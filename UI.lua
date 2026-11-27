@@ -1,0 +1,596 @@
+local ADDON, BT = ...
+
+-- ============================================================================
+--  UI toolkit (red Blacktide skin)
+--  Everything is built from plain frames (no Blizzard dropdowns or templates
+--  that gamepad users can't navigate). Lists, tabs and menus are driven by
+--  BT.GamePad through the same "actions" the mouse uses.
+-- ============================================================================
+local UI = { refreshers = {} }
+BT.UI = UI
+
+local WHITE = "Interface\\Buttons\\WHITE8x8"
+local C = {
+  bg = { 0.035, 0.02, 0.02, 0.97 },
+  panel = { 0.07, 0.035, 0.035, 0.92 },
+  border = { 0.80, 0.14, 0.14, 1 },
+  borderDim = { 0.42, 0.07, 0.07, 1 },
+  accent = { 0.98, 0.86, 0.60 },
+  text = { 0.95, 0.92, 0.86 },
+  dim = { 0.66, 0.58, 0.55 },
+  sel = { 0.75, 0.12, 0.12, 0.38 },
+  hover = { 1, 1, 1, 0.07 },
+  btn = { 0.22, 0.05, 0.05, 1 },
+  btnHover = { 0.40, 0.08, 0.08, 1 },
+  btnActive = { 0.55, 0.10, 0.10, 1 },
+}
+UI.colors = C
+UI.WHITE = WHITE
+
+-- ---------------------------------------------------------------------------
+--  Localized labels
+-- ---------------------------------------------------------------------------
+local labels = {}
+
+function UI.Text(parent, font, key, layer)
+  local fs = parent:CreateFontString(nil, layer or "OVERLAY", font or "GameFontHighlight")
+  if key then
+    fs.labelKey = key
+    fs:SetText(BT.L[key])
+    labels[#labels + 1] = fs
+  end
+  return fs
+end
+
+function UI.OnRefresh(fn)
+  UI.refreshers[#UI.refreshers + 1] = fn
+end
+
+function UI.RefreshLabels()
+  for _, fs in ipairs(labels) do
+    if fs.labelKey then fs:SetText(BT.L[fs.labelKey]) end
+  end
+  for _, fn in ipairs(UI.refreshers) do
+    local ok, err = pcall(fn)
+    if not ok then BT.Err("refresh", err) end
+  end
+end
+
+-- ---------------------------------------------------------------------------
+--  Basic widgets
+-- ---------------------------------------------------------------------------
+function UI.Box(parent, bg, border)
+  local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  f:SetBackdropColor(unpack(bg or C.panel))
+  f:SetBackdropBorderColor(unpack(border or C.borderDim))
+  return f
+end
+
+function UI.Button(parent, w, h, key, onClick)
+  local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+  b:SetSize(w, h)
+  b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  b.bgColor = C.btn
+  b:SetBackdropColor(unpack(b.bgColor))
+  b:SetBackdropBorderColor(unpack(C.border))
+  b.label = UI.Text(b, "GameFontHighlight", key)
+  b.label:SetPoint("CENTER")
+  b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
+  b:SetScript("OnEnter", function(s) s:SetBackdropColor(unpack(C.btnHover)) end)
+  b:SetScript("OnLeave", function(s) s:SetBackdropColor(unpack(s.bgColor)) end)
+  b:SetScript("OnClick", function(s, btn) if onClick then onClick(s, btn) end end)
+  function b:SetLabel(t) self.label:SetText(t) end
+  function b:SetActive(on)
+    self.bgColor = on and C.btnActive or C.btn
+    self:SetBackdropColor(unpack(self.bgColor))
+  end
+  return b
+end
+
+function UI.EditBox(parent, w, h)
+  local e = CreateFrame("EditBox", nil, parent, "BackdropTemplate")
+  e:SetSize(w, h)
+  e:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  e:SetBackdropColor(0.02, 0.012, 0.012, 1)
+  e:SetBackdropBorderColor(unpack(C.border))
+  e:SetFontObject("GameFontHighlight")
+  e:SetAutoFocus(false)
+  e:SetTextInsets(6, 6, 0, 0)
+  e:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+  e:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+  return e
+end
+
+-- Placeholder text for an EditBox (disappears when there is text).
+function UI.Placeholder(edit, key)
+  local fs = UI.Text(edit, "GameFontDisableSmall", key)
+  fs:SetPoint("LEFT", 6, 0)
+  fs:SetPoint("RIGHT", -6, 0)
+  fs:SetJustifyH("LEFT")
+  fs:SetWordWrap(false)
+  local function upd(s) fs:SetShown((s:GetText() or "") == "" and not s:HasFocus()) end
+  edit:HookScript("OnTextChanged", upd)
+  edit:HookScript("OnEditFocusGained", upd)
+  edit:HookScript("OnEditFocusLost", upd)
+  upd(edit)
+  return fs
+end
+
+-- Check box: [x] [icon] label
+function UI.Check(parent, labelKey, icon, onChange)
+  local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+  b:SetSize(20, 20)
+  b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  b:SetBackdropColor(0.02, 0.012, 0.012, 1)
+  b:SetBackdropBorderColor(unpack(C.border))
+  b.mark = b:CreateTexture(nil, "OVERLAY")
+  b.mark:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+  b.mark:SetPoint("CENTER")
+  b.mark:SetSize(24, 24)
+  b.mark:Hide()
+  local x = 26
+  if icon then
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(18, 18)
+    b.icon:SetPoint("LEFT", 26, 0)
+    b.icon:SetTexture(icon)
+    x = 48
+  end
+  b.label = UI.Text(b, "GameFontHighlight", labelKey)
+  b.label:SetPoint("LEFT", x, 0)
+  b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
+  b.checked = false
+  function b:SetChecked(v)
+    self.checked = v and true or false
+    self.mark:SetShown(self.checked)
+  end
+  function b:GetChecked() return self.checked end
+  b:SetScript("OnClick", function(s)
+    s:SetChecked(not s.checked)
+    if onChange then onChange(s.checked) end
+  end)
+  b:SetHitRectInsets(0, -(x + 70), 0, 0)
+  return b
+end
+
+-- Square icon that toggles on/off (role and class filters).
+function UI.IconToggle(parent, size, icon, onClick, tipText)
+  local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+  b:SetSize(size, size)
+  b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  b:SetBackdropColor(0.02, 0.012, 0.012, 1)
+  b.icon = b:CreateTexture(nil, "ARTWORK")
+  b.icon:SetPoint("TOPLEFT", 2, -2)
+  b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+  if icon then b.icon:SetTexture(icon) end
+  function b:SetOn(v)
+    self.on = v and true or false
+    self.icon:SetAlpha(self.on and 1 or 0.3)
+    self:SetBackdropBorderColor(unpack(self.on and C.border or C.borderDim))
+  end
+  b:SetOn(false)
+  b:SetScript("OnClick", function(s) if onClick then onClick(s) end end)
+  b:SetScript("OnEnter", function(s)
+    local t = type(tipText) == "function" and tipText() or tipText
+    if t and t ~= "" then
+      GameTooltip:SetOwner(s, "ANCHOR_TOP")
+      GameTooltip:SetText(t, 1, 1, 1)
+      GameTooltip:Show()
+    end
+  end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  return b
+end
+
+-- ---------------------------------------------------------------------------
+--  Virtual list
+--  opt = { rows, rowH, width, cols = { {x=, w=, justify=, font=}, ... },
+--          buildRow = function(row, list) ... end }   -- add custom widgets per row
+--  callbacks: render(row, item, index), onActivate(item), onAlt(item), onAlt2(item),
+--             onClick(item, index, button), onEnter(row, item), onLeave(row)
+-- ---------------------------------------------------------------------------
+local VList = {}
+VList.__index = VList
+
+function UI.VList(parent, opt)
+  local self = setmetatable({}, VList)
+  self.rowH = opt.rowH or 24
+  self.nRows = opt.rows or 12
+  self.cols = opt.cols or {}
+  self.data = {}
+  self.offset = 0
+  self.sel = 1
+  self.showSel = true
+
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(opt.width or 600, self.rowH * self.nRows)
+  self.frame = f
+  self.rows = {}
+
+  for i = 1, self.nRows do
+    local r = CreateFrame("Button", nil, f)
+    r:SetHeight(self.rowH)
+    r:SetPoint("TOPLEFT", 0, -(i - 1) * self.rowH)
+    r:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+    r.bg = r:CreateTexture(nil, "BACKGROUND")
+    r.bg:SetAllPoints()
+    r.bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.03 or 0)
+    r.headBg = r:CreateTexture(nil, "BACKGROUND", nil, 1)
+    r.headBg:SetAllPoints()
+    r.headBg:SetColorTexture(0.45, 0.06, 0.06, 0.55)
+    r.headBg:Hide()
+    r.selTex = r:CreateTexture(nil, "BORDER")
+    r.selTex:SetAllPoints()
+    r.selTex:SetColorTexture(unpack(C.sel))
+    r.selTex:Hide()
+    r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+    r.hl:SetAllPoints()
+    r.hl:SetColorTexture(unpack(C.hover))
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(self.rowH - 4, self.rowH - 4)
+    r.icon:SetPoint("LEFT", 2, 0)
+    r.icon:Hide()
+    r.cols = {}
+    for c, def in ipairs(self.cols) do
+      local fs = r:CreateFontString(nil, "OVERLAY", def.font or "GameFontHighlight")
+      fs:SetPoint("LEFT", def.x, 0)
+      fs:SetWidth(def.w)
+      fs:SetJustifyH(def.justify or "LEFT")
+      fs:SetWordWrap(false)
+      r.cols[c] = fs
+    end
+    if opt.buildRow then opt.buildRow(r, self) end
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r:SetScript("OnClick", function(s, btn) self:OnRowClick(s, btn) end)
+    r:SetScript("OnEnter", function(s) if self.onEnter and s.item then self.onEnter(s, s.item) end end)
+    r:SetScript("OnLeave", function(s) if self.onLeave then self.onLeave(s) end end)
+    self.rows[i] = r
+  end
+
+  -- thin scrollbar
+  local track = f:CreateTexture(nil, "BACKGROUND")
+  track:SetPoint("TOPRIGHT", 0, 0)
+  track:SetPoint("BOTTOMRIGHT", 0, 0)
+  track:SetWidth(5)
+  track:SetColorTexture(1, 1, 1, 0.05)
+  local thumb = f:CreateTexture(nil, "ARTWORK")
+  thumb:SetWidth(5)
+  thumb:SetColorTexture(0.85, 0.15, 0.15, 0.85)
+  self.track, self.thumb = track, thumb
+
+  f:EnableMouseWheel(true)
+  f:SetScript("OnMouseWheel", function(_, d) self:Scroll(-d * 3) end)
+  return self
+end
+
+function VList:ClampOffset()
+  local n = #self.data
+  local maxOff = math.max(0, n - self.nRows)
+  if self.offset > maxOff then self.offset = maxOff end
+  if self.offset < 0 then self.offset = 0 end
+end
+
+function VList:EnsureVisible()
+  local n = #self.data
+  if self.sel > n then self.sel = n end
+  if self.sel < 1 then self.sel = 1 end
+  if self.sel <= self.offset then self.offset = self.sel - 1 end
+  if self.sel > self.offset + self.nRows then self.offset = self.sel - self.nRows end
+  self:ClampOffset()
+end
+
+function VList:SetData(data, keepPosition)
+  self.data = data or {}
+  if not keepPosition then
+    self.sel = 1
+    self.offset = 0
+  end
+  self:EnsureVisible()
+  self:Refresh()
+end
+
+function VList:GetSelected()
+  return self.data[self.sel], self.sel
+end
+
+function VList:Refresh()
+  for i, r in ipairs(self.rows) do
+    local idx = self.offset + i
+    local item = self.data[idx]
+    r.item = item
+    r.dataIndex = idx
+    if item then
+      r:Show()
+      r.icon:Hide()
+      r.headBg:Hide()
+      for _, fs in ipairs(r.cols) do
+        fs:SetText("")
+        fs:SetAlpha(1)
+        fs:SetTextColor(C.text[1], C.text[2], C.text[3])
+      end
+      if self.render then
+        local ok, err = pcall(self.render, r, item, idx)
+        if not ok then BT.Err("list render", err) end
+      end
+      if self.showSel and idx == self.sel then r.selTex:Show() else r.selTex:Hide() end
+    else
+      r:Hide()
+    end
+  end
+  local n = #self.data
+  if n > self.nRows then
+    local h = self.rowH * self.nRows
+    local th = math.max(16, h * self.nRows / n)
+    local maxOff = n - self.nRows
+    local y = (h - th) * (self.offset / maxOff)
+    self.thumb:ClearAllPoints()
+    self.thumb:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", 0, -y)
+    self.thumb:SetHeight(th)
+    self.thumb:Show()
+    self.track:Show()
+  else
+    self.thumb:Hide()
+    self.track:Hide()
+  end
+  if self.onRefresh then self.onRefresh(self) end
+end
+
+function VList:OnRowClick(row, btn)
+  if not row.item then return end
+  self.sel = row.dataIndex
+  self:Refresh()
+  if self.onClick then self.onClick(row.item, row.dataIndex, btn) end
+end
+
+function VList:Move(delta)
+  if #self.data == 0 then return end
+  self.sel = self.sel + delta
+  if self.sel < 1 then self.sel = 1 end
+  if self.sel > #self.data then self.sel = #self.data end
+  self:EnsureVisible()
+  self:Refresh()
+  if self.onSelect then self.onSelect(self.data[self.sel], self.sel) end
+end
+
+function VList:Scroll(delta)
+  self.offset = self.offset + delta
+  self:ClampOffset()
+  self:Refresh()
+end
+
+function VList:Activate() local it = self.data[self.sel]; if it and self.onActivate then self.onActivate(it, self.sel) end end
+function VList:Alt()      local it = self.data[self.sel]; if it and self.onAlt then self.onAlt(it, self.sel) end end
+function VList:Alt2()     local it = self.data[self.sel]; if it and self.onAlt2 then self.onAlt2(it, self.sel) end end
+
+-- Standard mapping of gamepad actions onto a list. Returns true when handled.
+function VList:HandleAction(action)
+  if action == "UP" then self:Move(-1)
+  elseif action == "DOWN" then self:Move(1)
+  elseif action == "PAGEUP" then self:Move(-self.nRows)
+  elseif action == "PAGEDOWN" then self:Move(self.nRows)
+  elseif action == "ACCEPT" then self:Activate()
+  elseif action == "ALT" then self:Alt()
+  elseif action == "ALT2" then self:Alt2()
+  elseif action == "LEFT" and self.onLeft then self.onLeft(self:GetSelected())
+  elseif action == "RIGHT" and self.onRight then self.onRight(self:GetSelected())
+  else return false end
+  return true
+end
+
+-- ---------------------------------------------------------------------------
+--  Window
+--  opts: crest = true       big crest at the top-left (main window only)
+--        contentTop = n     distance from the top edge to the content (default 36)
+--        plaqueW = n        width of the title plaque
+-- ---------------------------------------------------------------------------
+function UI.Window(name, w, h, titleKey, opts)
+  opts = opts or {}
+  local f = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
+  f:SetSize(w, h)
+  f:SetPoint("CENTER")
+  f:SetFrameStrata("HIGH")
+  f:SetToplevel(true)
+  f:SetMovable(true)
+  f:EnableMouse(true)
+  f:SetClampedToScreen(true)
+  f:SetBackdrop({
+    bgFile = WHITE,
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    edgeSize = 16,
+    insets = { left = 4, right = 4, top = 4, bottom = 4 },
+  })
+  f:SetBackdropColor(unpack(C.bg))
+  f:SetBackdropBorderColor(unpack(C.border))
+  f:Hide()
+
+  local inner = CreateFrame("Frame", nil, f, "BackdropTemplate")
+  inner:SetPoint("TOPLEFT", 9, -9)
+  inner:SetPoint("BOTTOMRIGHT", -9, 9)
+  inner:SetBackdrop({ edgeFile = WHITE, edgeSize = 1 })
+  inner:SetBackdropBorderColor(unpack(C.borderDim))
+
+  -- title plaque (overlaps the top edge)
+  local plaque = UI.Box(f, { 0.13, 0.035, 0.035, 1 }, C.border)
+  plaque:SetSize(opts.plaqueW or 280, 28)
+  plaque:SetPoint("TOP", 0, 15)
+  plaque:SetFrameLevel(f:GetFrameLevel() + 6)
+  f.plaque = plaque
+  f.title = UI.Text(plaque, "GameFontNormal", titleKey)
+  f.title:SetPoint("CENTER")
+  f.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+
+  if opts.crest then
+    local crestFrame = CreateFrame("Frame", nil, f)
+    crestFrame:SetAllPoints()
+    crestFrame:SetFrameLevel(f:GetFrameLevel() + 8)
+    f.crest = crestFrame:CreateTexture(nil, "OVERLAY")
+    f.crest:SetSize(118, 118)
+    f.crest:SetPoint("TOPLEFT", -36, 42)
+    f.crest:SetTexture(BT.Config.logo)
+  end
+
+  f.closeBtn = UI.Button(f, 26, 26, nil, function() f:Hide() end)
+  f.closeBtn:SetPoint("TOPRIGHT", 3, 3)
+  f.closeBtn:SetFrameLevel(f:GetFrameLevel() + 8)
+  f.closeBtn:SetLabel("X")
+
+  local drag = CreateFrame("Frame", nil, f)
+  drag:SetPoint("TOPLEFT", 90, 0)
+  drag:SetPoint("TOPRIGHT", -34, 0)
+  drag:SetHeight(26)
+  drag:EnableMouse(true)
+  drag:RegisterForDrag("LeftButton")
+  drag:SetScript("OnDragStart", function() f:StartMoving() end)
+  drag:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
+
+  f.content = CreateFrame("Frame", nil, f)
+  f.content:SetPoint("TOPLEFT", 20, -(opts.contentTop or 36))
+  f.content:SetPoint("BOTTOMRIGHT", -20, 34)
+
+  f.hint = UI.Text(f, "GameFontHighlightSmall")
+  f.hint:SetPoint("BOTTOMLEFT", 22, 14)
+  f.hint:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+
+  f.ctx = {
+    onAction = function(action)
+      if action == "BACK" then f:Hide() end
+    end,
+  }
+
+  function f:UpdateHint()
+    local txt = ""
+    if BT.GamePad and BT.GamePad.UIActive() and self.hintFn then txt = self.hintFn() or "" end
+    self.hint:SetText(txt)
+  end
+
+  f:SetScript("OnShow", function(s)
+    s:SetScale((BT.GamePad and BT.GamePad.UIActive()) and 1.1 or 1)
+    BT.GamePad.Push(s.ctx)
+    s:UpdateHint()
+    if s.OnWindowShow then s:OnWindowShow() end
+  end)
+  f:SetScript("OnHide", function(s)
+    BT.GamePad.Pop(s.ctx)
+  end)
+
+  tinsert(UISpecialFrames, name)
+  return f
+end
+
+-- Vertical block tab attached to the RIGHT edge of a window.
+-- tipTitleKey / tipTextKey are locale keys (looked up on hover).
+function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
+  local b = CreateFrame("Button", nil, win, "BackdropTemplate")
+  b:SetSize(48, 48)
+  b.baseY = -54 - (index - 1) * 52
+  b:SetPoint("TOPLEFT", win, "TOPRIGHT", -3, b.baseY)
+  b:SetFrameLevel(win:GetFrameLevel() + 2)
+  b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
+  b.icon = b:CreateTexture(nil, "ARTWORK")
+  b.icon:SetSize(34, 34)
+  b.icon:SetPoint("CENTER", 2, 0)
+  b.icon:SetTexture(icon)
+  function b:SetActive(on)
+    self.active = on and true or false
+    self:ClearAllPoints()
+    if self.active then
+      self:SetBackdropColor(0.35, 0.06, 0.06, 1)
+      self:SetBackdropBorderColor(1, 0.25, 0.2, 1)
+      self.icon:SetAlpha(1)
+      self:SetPoint("TOPLEFT", win, "TOPRIGHT", 3, self.baseY)
+    else
+      self:SetBackdropColor(0.09, 0.03, 0.03, 1)
+      self:SetBackdropBorderColor(0.55, 0.09, 0.09, 1)
+      self.icon:SetAlpha(0.7)
+      self:SetPoint("TOPLEFT", win, "TOPRIGHT", -3, self.baseY)
+    end
+  end
+  b:SetActive(false)
+  b:SetScript("OnClick", function() if onClick then onClick() end end)
+  b:SetScript("OnEnter", function(s)
+    GameTooltip:SetOwner(s, "ANCHOR_LEFT")
+    GameTooltip:SetText(BT.L[tipTitleKey], 1, 1, 1)
+    if tipTextKey then GameTooltip:AddLine(BT.L[tipTextKey], 0.9, 0.8, 0.7, true) end
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  return b
+end
+
+-- ---------------------------------------------------------------------------
+--  Popup menu (own implementation: fully gamepad navigable)
+--  items = { { text = "...", getText = fn, onClick = fn, keepOpen = bool }, ... }
+-- ---------------------------------------------------------------------------
+local menu
+
+local function buildMenu()
+  menu = CreateFrame("Frame", "BlacktideMenu", UIParent, "BackdropTemplate")
+  menu:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
+  menu:SetBackdropColor(unpack(C.bg))
+  menu:SetBackdropBorderColor(unpack(C.border))
+  menu:SetFrameStrata("FULLSCREEN_DIALOG")
+  menu:SetToplevel(true)
+  menu:SetSize(340, 100)
+  menu:SetPoint("CENTER", 0, 40)
+  menu:EnableMouse(true)
+  menu:Hide()
+
+  menu.title = UI.Text(menu, "GameFontNormal")
+  menu.title:SetPoint("TOPLEFT", 14, -12)
+  menu.title:SetPoint("RIGHT", -14, 0)
+  menu.title:SetJustifyH("LEFT")
+  menu.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+
+  menu.list = UI.VList(menu, { rows = 10, rowH = 28, width = 316, cols = { { x = 8, w = 290 } } })
+  menu.list.frame:SetPoint("TOPLEFT", 12, -36)
+  menu.list.render = function(row, item)
+    local t = item.getText and item.getText() or item.text or ""
+    row.cols[1]:SetText(t)
+  end
+  local function choose(item)
+    if not item then return end
+    if item.keepOpen then
+      if item.onClick then item.onClick() end
+      menu.list:Refresh()
+    else
+      menu:Hide()
+      if item.onClick then item.onClick() end
+    end
+  end
+  menu.list.onActivate = choose
+  menu.list.onClick = function(item) choose(item) end
+
+  menu.hint = UI.Text(menu, "GameFontHighlightSmall")
+  menu.hint:SetPoint("BOTTOMLEFT", 14, 8)
+  menu.hint:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+
+  menu.ctx = {
+    onAction = function(action)
+      if action == "BACK" then menu:Hide() return end
+      menu.list:HandleAction(action)
+    end,
+  }
+  menu:SetScript("OnShow", function(s)
+    s:SetScale((BT.GamePad and BT.GamePad.UIActive()) and 1.1 or 1)
+    BT.GamePad.Push(s.ctx)
+    s.hint:SetText((BT.GamePad.UIActive()) and BT.L.hint_menu or "")
+  end)
+  menu:SetScript("OnHide", function(s) BT.GamePad.Pop(s.ctx) end)
+  tinsert(UISpecialFrames, "BlacktideMenu")
+end
+
+function UI.Menu(titleText, items)
+  if not menu then buildMenu() end
+  if menu:IsShown() then menu:Hide() end
+  menu.title:SetText(titleText or "")
+  local n = math.min(#items, 10)
+  menu:SetHeight(36 + n * 28 + 28)
+  menu.list:SetData(items)
+  menu:Show()
+  menu:Raise()
+end
+
+function UI.CloseMenu()
+  if menu and menu:IsShown() then menu:Hide() end
+end

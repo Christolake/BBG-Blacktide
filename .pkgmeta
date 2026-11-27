@@ -1,0 +1,9 @@
+package-as: Blacktide
+
+ignore:
+  - README.md
+  - CHANGELOG.md
+  - LICENSE
+  - .github
+  - .gitignore
+  - .gitattributes

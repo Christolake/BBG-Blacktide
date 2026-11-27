@@ -1,0 +1,11 @@
+<Bindings>
+  <Binding name="BLACKTIDE_TOGGLE" header="BLACKTIDE" category="ADDONS">
+    BlacktideToggle()
+  </Binding>
+  <Binding name="BLACKTIDE_PLAYERS" category="ADDONS">
+    BlacktideOpenTab(1)
+  </Binding>
+  <Binding name="BLACKTIDE_PROFESSIONS" category="ADDONS">
+    BlacktideOpenTab(2)
+  </Binding>
+</Bindings>

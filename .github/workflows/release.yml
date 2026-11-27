@@ -1,0 +1,26 @@
+name: Release
+
+# Push a tag like v0.2.0 and GitHub builds Blacktide-v0.2.0.zip (folder "Blacktide"
+# inside, ready to drop in Interface/AddOns) and attaches it to a GitHub Release.
+#
+# Optional CurseForge upload: add `## X-Curse-Project-ID: <id>` to Blacktide.toc and a
+# repository secret CF_API_KEY. Without them the packager just builds the zip.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: BigWigsMods/packager@v2
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}

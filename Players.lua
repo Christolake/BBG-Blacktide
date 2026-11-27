@@ -1,0 +1,524 @@
+local ADDON, BT = ...
+
+-- ============================================================================
+--  Players: guild roster with role / class / level filters, member actions
+--  and a remote gear viewer (needs the other player to run the addon too).
+-- ============================================================================
+local UI = BT.UI
+local L = BT.L
+local C = UI.colors
+local P = {}
+BT.Players = P
+
+local ROLE_CODES = { "T", "H", "D", "Y" }
+local ROLE_KEY = { T = "tank", H = "healer", D = "dps", Y = "hybrid" }
+local ROLE_ICON = {
+  T = "Interface\\Icons\\Ability_Defend",
+  H = "Interface\\Icons\\Spell_Holy_FlashHeal",
+  D = "Interface\\Icons\\Ability_MeleeDamage",
+  Y = "Interface\\Icons\\Ability_DualWield",   -- Hybrid: Shockadin, Enhancement tank...
+}
+local CLASS_ORDER = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
+local CLASS_SHEET = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+local LEVEL_PRESETS = {
+  { nil, nil, "all" }, { 60, 60, "60" }, { 50, 60, "50+" }, { 40, 60, "40+" }, { 30, 60, "30+" }, { 1, 29, "1-29" },
+}
+
+local F = { roles = {}, classes = {}, online = true, search = "", lmin = nil, lmax = nil, preset = 1 }
+
+local panel, list, countText
+local myChecks, roleToggles, classToggles = {}, {}, {}
+local onlineCheck, minBox, maxBox, searchBox
+
+local function roleLabel(code) return L[ROLE_KEY[code]] end
+
+local function className(class)
+  return (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class]) or class
+end
+
+local function setClassTexture(tex, class)
+  local tc = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
+  if tc then
+    tex:SetTexture(CLASS_SHEET)
+    tex:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
+    return true
+  end
+  tex:SetTexCoord(0, 1, 0, 1)
+  return false
+end
+
+-- ---------------------------------------------------------------------------
+--  My roles (several allowed) + sharing
+-- ---------------------------------------------------------------------------
+local function myRoles()
+  return BT.db.roles[BT.me] or ""
+end
+
+local function setMyRole(code, on)
+  local cur = myRoles():gsub(code, "")
+  if on then cur = cur .. code end
+  BT.db.roles[BT.me] = cur
+  BT.Comms.Broadcast("R", cur)
+end
+
+local function toggleMyRole(code)
+  setMyRole(code, not myRoles():find(code, 1, true))
+end
+
+BT.Comms.On("R", function(sender, dist, gk, roles)
+  roles = (roles or ""):gsub("[^THDY]", "")
+  BT.db.roles[sender] = roles
+  P.Refresh()
+end)
+
+BT.On("PLAYER_LOGIN", function()
+  BT.After(14, function()
+    local r = BT.db.roles[BT.me]
+    if r and r ~= "" then BT.Comms.Broadcast("R", r) end
+  end)
+end)
+
+-- ---------------------------------------------------------------------------
+--  Data
+-- ---------------------------------------------------------------------------
+local function passes(m)
+  if F.online and not m.online then return false end
+  if next(F.classes) and not F.classes[m.class] then return false end
+  if m.level < (F.lmin or 0) or m.level > (F.lmax or 999) then return false end
+  if next(F.roles) then
+    local r = BT.db.roles[m.name] or ""
+    local ok = false
+    for code in pairs(F.roles) do
+      if r:find(code, 1, true) then ok = true break end
+    end
+    if not ok then return false end
+  end
+  if F.search ~= "" then
+    local hay = (m.name .. " " .. (m.zone or "") .. " " .. (m.rank or "")):lower()
+    if not hay:find(F.search, 1, true) then return false end
+  end
+  return true
+end
+
+local function buildData()
+  local out = {}
+  for _, m in pairs(BT.roster) do
+    if passes(m) then out[#out + 1] = m end
+  end
+  table.sort(out, function(a, b)
+    if a.online ~= b.online then return a.online end
+    if a.level ~= b.level then return a.level > b.level end
+    return a.name < b.name
+  end)
+  return out
+end
+
+local function syncWidgets()
+  if not panel then return end
+  for _, code in ipairs(ROLE_CODES) do
+    myChecks[code]:SetChecked(myRoles():find(code, 1, true) ~= nil)
+    roleToggles[code]:SetOn(F.roles[code])
+  end
+  for _, class in ipairs(CLASS_ORDER) do classToggles[class]:SetOn(F.classes[class]) end
+  onlineCheck:SetChecked(F.online)
+  minBox:SetText(F.lmin and tostring(F.lmin) or "")
+  maxBox:SetText(F.lmax and tostring(F.lmax) or "")
+end
+
+function P.Refresh()
+  if not panel or not panel:IsVisible() then return end
+  local online, withRole = 0, 0
+  for name, m in pairs(BT.roster) do
+    if m.online then online = online + 1 end
+    local r = BT.db.roles[name]
+    if r and r ~= "" then withRole = withRole + 1 end
+  end
+  local data = buildData()
+  countText:SetText(BT.Lf("count_line", #data, online, withRole, BT.rosterCount or 0))
+  for _, code in ipairs(ROLE_CODES) do
+    myChecks[code]:SetChecked(myRoles():find(code, 1, true) ~= nil)
+  end
+  list:SetData(data, true)
+end
+
+BT.On("GUILD_ROSTER_UPDATE", function() P.Refresh() end)
+UI.OnRefresh(function() P.Refresh() end)
+
+local function clearFilters()
+  F.roles, F.classes = {}, {}
+  F.online, F.search, F.lmin, F.lmax, F.preset = true, "", nil, nil, 1
+  if searchBox then searchBox:SetText("") end
+  syncWidgets()
+  P.Refresh()
+end
+
+-- ---------------------------------------------------------------------------
+--  Member actions
+-- ---------------------------------------------------------------------------
+local function whisper(name)
+  if ChatFrame_SendTell then
+    ChatFrame_SendTell(name)
+  elseif ChatFrame_OpenChat then
+    ChatFrame_OpenChat("/w " .. name .. " ")
+  end
+end
+
+local function invite(name)
+  if C_PartyInfo and C_PartyInfo.InviteUnit then
+    C_PartyInfo.InviteUnit(name)
+  elseif InviteUnit then
+    InviteUnit(name)
+  end
+end
+
+function P.OpenMenu(name)
+  local m = BT.roster[name]
+  local items = {}
+  items[#items + 1] = { text = L.act_whisper, onClick = function() whisper(name) end }
+  if name ~= BT.me and m and m.online then
+    items[#items + 1] = { text = L.act_invite, onClick = function() invite(name) end }
+    items[#items + 1] = { text = L.act_gear, onClick = function() P.RequestGear(name) end }
+  end
+  items[#items + 1] = { text = L.cancel }
+  UI.Menu(name, items)
+end
+
+-- Filters menu (the gamepad way to reach every filter)
+local function mark(on) return on and "[x] " or "[  ] " end
+
+local function openFilterMenu()
+  local items = {}
+  items[#items + 1] = {
+    keepOpen = true,
+    getText = function() return mark(F.online) .. L.online_only end,
+    onClick = function() F.online = not F.online; syncWidgets(); P.Refresh() end,
+  }
+  for _, code in ipairs(ROLE_CODES) do
+    items[#items + 1] = {
+      keepOpen = true,
+      getText = function() return mark(F.roles[code]) .. L.role_label .. " " .. roleLabel(code) end,
+      onClick = function() F.roles[code] = (not F.roles[code]) or nil; syncWidgets(); P.Refresh() end,
+    }
+  end
+  for _, class in ipairs(CLASS_ORDER) do
+    items[#items + 1] = {
+      keepOpen = true,
+      getText = function() return mark(F.classes[class]) .. L.class_label .. " " .. className(class) end,
+      onClick = function() F.classes[class] = (not F.classes[class]) or nil; syncWidgets(); P.Refresh() end,
+    }
+  end
+  items[#items + 1] = {
+    keepOpen = true,
+    getText = function()
+      local p = LEVEL_PRESETS[F.preset]
+      return L.level_label .. " " .. (p[3] == "all" and L.all or p[3])
+    end,
+    onClick = function()
+      F.preset = (F.preset % #LEVEL_PRESETS) + 1
+      local p = LEVEL_PRESETS[F.preset]
+      F.lmin, F.lmax = p[1], p[2]
+      syncWidgets()
+      P.Refresh()
+    end,
+  }
+  for _, code in ipairs(ROLE_CODES) do
+    items[#items + 1] = {
+      keepOpen = true,
+      getText = function() return mark(myRoles():find(code, 1, true)) .. L.my_role_label .. " " .. roleLabel(code) end,
+      onClick = function() toggleMyRole(code); P.Refresh() end,
+    }
+  end
+  items[#items + 1] = { text = L.clear, onClick = clearFilters }
+  items[#items + 1] = { text = L.back }
+  UI.Menu(L.menu_filters, items)
+end
+
+-- ---------------------------------------------------------------------------
+--  Panel
+-- ---------------------------------------------------------------------------
+local function label(parent, key, x, y)
+  local fs = UI.Text(parent, "GameFontNormal", key)
+  fs:SetPoint("TOPLEFT", x, y)
+  fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+  return fs
+end
+
+function P.Build()
+  panel = CreateFrame("Frame")
+
+  -- row 1: my role (several allowed, Hybrid included)
+  label(panel, "my_role_label", 0, -6)
+  for i, code in ipairs(ROLE_CODES) do
+    local chk = UI.Check(panel, ROLE_KEY[code], ROLE_ICON[code], function(on) setMyRole(code, on); P.Refresh() end)
+    chk:SetPoint("TOPLEFT", 80 + (i - 1) * 108, -4)
+    myChecks[code] = chk
+  end
+  local note = UI.Text(panel, "GameFontHighlightSmall", "my_role_note")
+  note:SetPoint("TOPRIGHT", 0, -2)
+  note:SetWidth(230)
+  note:SetJustifyH("LEFT")
+  note:SetWordWrap(true)
+  note:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+
+  -- row 2: search / online / level range
+  label(panel, "search_label", 0, -42)
+  searchBox = UI.EditBox(panel, 190, 24)
+  searchBox:SetPoint("TOPLEFT", 64, -38)
+  UI.Placeholder(searchBox, "search_players_ph")
+  searchBox:SetScript("OnTextChanged", function(s)
+    F.search = (s:GetText() or ""):lower()
+    P.Refresh()
+  end)
+  onlineCheck = UI.Check(panel, "online_only", nil, function(on) F.online = on; P.Refresh() end)
+  onlineCheck:SetPoint("TOPLEFT", 270, -40)
+  label(panel, "level_label", 430, -42)
+  minBox = UI.EditBox(panel, 46, 24)
+  minBox:SetPoint("TOPLEFT", 490, -38)
+  minBox:SetNumeric(true)
+  minBox:SetMaxLetters(3)
+  minBox:SetJustifyH("CENTER")
+  local dash = UI.Text(panel, "GameFontNormal")
+  dash:SetPoint("TOPLEFT", 542, -42)
+  dash:SetText("-")
+  maxBox = UI.EditBox(panel, 46, 24)
+  maxBox:SetPoint("TOPLEFT", 556, -38)
+  maxBox:SetNumeric(true)
+  maxBox:SetMaxLetters(3)
+  maxBox:SetJustifyH("CENTER")
+  local function levelChanged()
+    F.lmin = tonumber(minBox:GetText())
+    F.lmax = tonumber(maxBox:GetText())
+    P.Refresh()
+  end
+  minBox:SetScript("OnTextChanged", function(s, user) if user then levelChanged() end end)
+  maxBox:SetScript("OnTextChanged", function(s, user) if user then levelChanged() end end)
+
+  -- row 3: role / class icon filters + clear
+  label(panel, "role_label", 0, -78)
+  for i, code in ipairs(ROLE_CODES) do
+    local t = UI.IconToggle(panel, 26, ROLE_ICON[code], function(b)
+      F.roles[code] = (not F.roles[code]) or nil
+      b:SetOn(F.roles[code])
+      P.Refresh()
+    end, function() return roleLabel(code) end)
+    t:SetPoint("TOPLEFT", 50 + (i - 1) * 30, -73)
+    roleToggles[code] = t
+  end
+  label(panel, "class_label", 190, -78)
+  for i, class in ipairs(CLASS_ORDER) do
+    local t = UI.IconToggle(panel, 26, nil, function(b)
+      F.classes[class] = (not F.classes[class]) or nil
+      b:SetOn(F.classes[class])
+      P.Refresh()
+    end, function() return className(class) end)
+    setClassTexture(t.icon, class)
+    t:SetPoint("TOPLEFT", 244 + (i - 1) * 30, -73)
+    classToggles[class] = t
+  end
+  local clear = UI.Button(panel, 90, 24, "clear", clearFilters)
+  clear:SetPoint("TOPRIGHT", 0, -73)
+
+  -- headers
+  local heads = { { "col_player", 46 }, { "col_level", 226 }, { "col_role", 290 }, { "col_zone", 380 } }
+  for _, h in ipairs(heads) do
+    local fs = UI.Text(panel, "GameFontNormalSmall", h[1])
+    fs:SetPoint("TOPLEFT", h[2], -108)
+    fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+  end
+
+  list = UI.VList(panel, {
+    rows = 13, rowH = 24, width = 730,
+    cols = { { x = 46, w = 176 }, { x = 224, w = 44, justify = "CENTER" }, { x = 380, w = 330 } },
+    buildRow = function(r)
+      r.dot = r:CreateTexture(nil, "ARTWORK")
+      r.dot:SetSize(8, 8)
+      r.dot:SetPoint("LEFT", 6, 0)
+      r.cIcon = r:CreateTexture(nil, "ARTWORK")
+      r.cIcon:SetSize(18, 18)
+      r.cIcon:SetPoint("LEFT", 22, 0)
+      r.rIcons = {}
+      for i = 1, 4 do
+        local t = r:CreateTexture(nil, "ARTWORK")
+        t:SetSize(16, 16)
+        t:SetPoint("LEFT", 284 + (i - 1) * 20, 0)
+        r.rIcons[i] = t
+      end
+    end,
+  })
+  list.frame:SetPoint("TOPLEFT", 0, -126)
+  list.render = function(row, m)
+    row.dot:SetColorTexture(m.online and 0.2 or 0.4, m.online and 0.9 or 0.4, m.online and 0.25 or 0.4, 1)
+    if setClassTexture(row.cIcon, m.class) then row.cIcon:Show() else row.cIcon:Hide() end
+    row.cols[1]:SetText(BT.ClassHex(m.class) .. m.name .. "|r")
+    row.cols[2]:SetText(m.level)
+    row.cols[3]:SetText(m.zone or "")
+    local roles = BT.db.roles[m.name] or ""
+    local n = 0
+    for _, code in ipairs(ROLE_CODES) do
+      if roles:find(code, 1, true) then
+        n = n + 1
+        row.rIcons[n]:SetTexture(ROLE_ICON[code])
+        row.rIcons[n]:Show()
+      end
+    end
+    for i = n + 1, 4 do row.rIcons[i]:Hide() end
+    local a = m.online and 1 or 0.45
+    for _, fs in ipairs(row.cols) do fs:SetAlpha(a) end
+    row.cIcon:SetAlpha(a)
+  end
+  list.onActivate = function(m) P.OpenMenu(m.name) end
+  list.onClick = function(m) P.OpenMenu(m.name) end
+  list.onAlt = function(m) whisper(m.name) end
+  list.onAlt2 = function() openFilterMenu() end
+
+  countText = UI.Text(panel, "GameFontHighlightSmall")
+  countText:SetPoint("BOTTOMLEFT", 0, 22)
+  countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+  local help = UI.Text(panel, "GameFontHighlightSmall", "players_help")
+  help:SetPoint("BOTTOMLEFT", 0, 4)
+  help:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+
+  panel.OnShowTab = function()
+    BT.RequestRoster()
+    syncWidgets()
+    P.Refresh()
+  end
+  panel.onAction = function(action) list:HandleAction(action) end
+  panel.hintKey = "hint_players"
+  return panel
+end
+
+-- ============================================================================
+--  Remote gear viewer
+-- ============================================================================
+local SLOT_NAMES = {
+  [1] = "HEADSLOT", [2] = "NECKSLOT", [3] = "SHOULDERSLOT", [4] = "SHIRTSLOT", [5] = "CHESTSLOT",
+  [6] = "WAISTSLOT", [7] = "LEGSSLOT", [8] = "FEETSLOT", [9] = "WRISTSLOT", [10] = "HANDSSLOT",
+  [11] = "FINGER0SLOT", [12] = "FINGER1SLOT", [13] = "TRINKET0SLOT", [14] = "TRINKET1SLOT",
+  [15] = "BACKSLOT", [16] = "MAINHANDSLOT", [17] = "SECONDARYHANDSLOT", [18] = "RANGEDSLOT", [19] = "TABARDSLOT",
+}
+local SLOT_ORDER = { 1, 2, 3, 15, 5, 4, 19, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17, 18 }
+
+BT.gear = BT.gear or {}
+local gearWin, gearList, gearName
+
+local function itemInfo(itemString)
+  local id = tonumber(itemString:match("item:(%d+)"))
+  local name, link, quality, icon
+  if C_Item and C_Item.GetItemInfo and id then
+    name, link, quality = C_Item.GetItemInfo(itemString)
+    if not name and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+  end
+  if id and C_Item and C_Item.GetItemIconByID then icon = C_Item.GetItemIconByID(id) end
+  return id, name, link, quality, icon
+end
+
+local function gearData()
+  local out = {}
+  local data = BT.gear[gearName] or {}
+  for _, slot in ipairs(SLOT_ORDER) do
+    out[#out + 1] = { slot = slot, item = data[slot] }
+  end
+  return out
+end
+
+local function refreshGear()
+  if gearWin and gearWin:IsShown() then gearList:SetData(gearData(), true) end
+end
+
+local function buildGearWindow()
+  gearWin = UI.Window("BlacktideGearFrame", 470, 500, nil, { plaqueW = 300 })
+  gearWin.title:SetText("")
+  gearWin.hintFn = function() return L.hint_list end
+  gearWin.status = UI.Text(gearWin.content, "GameFontHighlightSmall")
+  gearWin.status:SetPoint("TOPLEFT", 0, 0)
+  gearWin.status:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+
+  gearList = UI.VList(gearWin.content, {
+    rows = 13, rowH = 28, width = 430,
+    cols = { { x = 34, w = 110, font = "GameFontNormalSmall" }, { x = 148, w = 270 } },
+  })
+  gearList.frame:SetPoint("TOPLEFT", 0, -22)
+  gearList.render = function(row, e)
+    row.cols[1]:SetText(_G[SLOT_NAMES[e.slot]] or ("#" .. e.slot))
+    if e.item then
+      local id, name, link, quality, icon = itemInfo(e.item)
+      row.icon:SetTexture(icon)
+      row.icon:Show()
+      local hex = "|cffffffff"
+      if quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality] then
+        hex = ITEM_QUALITY_COLORS[quality].hex or hex
+      end
+      row.cols[2]:SetText(hex .. (name or "...") .. "|r")
+    else
+      row.cols[2]:SetText("|cff666666" .. L.gear_empty .. "|r")
+    end
+  end
+  gearList.onEnter = function(row, e)
+    if e.item then
+      GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+      pcall(GameTooltip.SetHyperlink, GameTooltip, e.item)
+      GameTooltip:Show()
+    end
+  end
+  gearList.onLeave = function() GameTooltip:Hide() end
+  local function linkIt(e)
+    if e.item then
+      local _, _, link = itemInfo(e.item)
+      if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+    end
+  end
+  gearList.onActivate = linkIt
+  gearList.onAlt = linkIt
+  gearList.onClick = function(e) linkIt(e) end
+  gearWin.ctx.onAction = function(action)
+    if action == "BACK" then gearWin:Hide() return end
+    gearList:HandleAction(action)
+  end
+end
+
+BT.On("GET_ITEM_INFO_RECEIVED", function() refreshGear() end)
+
+function P.RequestGear(name)
+  if not gearWin then buildGearWindow() end
+  gearName = name
+  BT.gear[name] = {}
+  gearWin.title:SetText(BT.Lf("gear_title", name))
+  gearWin.status:SetText(BT.Lf("gear_waiting", name))
+  gearList:SetData(gearData())
+  gearWin:Show()
+  BT.Comms.Whisper(name, "Q")
+  BT.After(8, function()
+    if gearWin:IsShown() and gearName == name and not next(BT.gear[name] or {}) then
+      gearWin.status:SetText(BT.Lf("gear_offline", name))
+    end
+  end)
+end
+
+BT.Comms.On("Q", function(sender, dist, gk)
+  if not BT.roster[sender] then return end   -- only guild members may ask
+  for slot = 1, 19 do
+    local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
+    if link then
+      local itemString = link:match("(item:[%-%d:]+)")
+      if itemString then BT.Comms.Whisper(sender, "G", slot, itemString) end
+    end
+  end
+  BT.Comms.Whisper(sender, "G", 0, "")   -- end marker
+end)
+
+BT.Comms.On("G", function(sender, dist, gk, slot, itemString)
+  slot = tonumber(slot)
+  if not slot or not gearName or sender ~= gearName then return end
+  if slot == 0 then
+    if gearWin and gearWin:IsShown() then gearWin.status:SetText("") end
+    return
+  end
+  if slot < 1 or slot > 19 or not itemString or not itemString:match("^item:[%-%d:]+$") then return end
+  BT.gear[sender] = BT.gear[sender] or {}
+  BT.gear[sender][slot] = itemString
+  if gearWin and gearWin:IsShown() then
+    gearWin.status:SetText("")
+    refreshGear()
+  end
+end)

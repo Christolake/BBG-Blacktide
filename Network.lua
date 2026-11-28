@@ -36,7 +36,31 @@ N.PALETTE = {
 }
 
 local function cc() return BT.Config.community end
-local function cfgData() return BT.db.community end
+-- The community settings belong to a GUILD (the saved data is shared by all
+-- characters of the account, who may be in different guilds).
+local function cfgData()
+  local g = BT.GuildName() or "-"
+  BT.db.communityByGuild = BT.db.communityByGuild or {}
+  local d = BT.db.communityByGuild[g]
+  if not d then
+    local old = BT.db.community
+    if g ~= "-" and old and (old.rev or 0) > 0 and not BT.db.communityMigrated then
+      d = old                          -- 0.4 / 0.5 kept a single list
+      BT.db.communityMigrated = true
+    else
+      d = { rev = 0, by = "", allies = {} }
+    end
+    BT.db.communityByGuild[g] = d
+  end
+  return d
+end
+N.Data = cfgData
+
+-- My guild accepted the community invitation (guilds of Config.guilds are
+-- always in).
+function N.IsApproved()
+  return BT.db ~= nil and BT.GuildName() ~= nil and cfgData().approved == true
+end
 
 -- ---------------------------------------------------------------------------
 --  Allied guilds
@@ -81,11 +105,11 @@ local function sendConfig()
   local d = cfgData()
   local n = #d.allies
   if n == 0 then
-    BT.Comms.Broadcast("CF", d.rev, d.by, 0, 0, "", "", 1)
+    BT.Comms.Broadcast("CF", d.rev, d.by, 0, 0, "", "", 1, d.approved and 1 or 0)
     return
   end
   for i, a in ipairs(d.allies) do
-    BT.Comms.Broadcast("CF", d.rev, d.by, i, n, a.name, a.color, a.banners == false and 0 or 1)
+    BT.Comms.Broadcast("CF", d.rev, d.by, i, n, a.name, a.color, a.banners == false and 0 or 1, d.approved and 1 or 0)
   end
 end
 
@@ -143,13 +167,13 @@ end
 
 -- receiving the list (only lists made by an officer of this guild count)
 local pending
-BT.Comms.On("CF", function(sender, dist, gk, rev, by, idx, total, name, color, banners)
+BT.Comms.On("CF", function(sender, dist, gk, rev, by, idx, total, name, color, banners, approved)
   if dist ~= "GUILD" then return end
   rev, idx, total = tonumber(rev) or 0, tonumber(idx) or 0, tonumber(total) or 0
   N.syncSeen = math.max(N.syncSeen or 0, rev)
   by = BT.Short(by)
   if rev <= cfgData().rev or not BT.IsOfficerName(by) then return end
-  if not pending or pending.rev ~= rev then pending = { rev = rev, by = by, total = total, got = 0, list = {} } end
+  if not pending or pending.rev ~= rev then pending = { rev = rev, by = by, total = total, got = 0, list = {}, approved = (approved == "1") } end
   if total > 0 and idx >= 1 and idx <= total and not pending.list[idx] then
     color = (color or ""):match("^%x%x%x%x%x%x$") and color:lower() or "ffffff"
     pending.list[idx] = { name = BT.Clip((name or ""):gsub("|", ""), 40), color = color, banners = banners ~= "0" }
@@ -157,7 +181,11 @@ BT.Comms.On("CF", function(sender, dist, gk, rev, by, idx, total, name, color, b
   end
   if pending.got >= pending.total then
     local d = cfgData()
-    d.rev, d.by, d.allies = pending.rev, pending.by, {}
+    local was = d.approved
+    d.rev, d.by, d.allies, d.approved = pending.rev, pending.by, {}, pending.approved or nil
+    if d.approved and not was and not BT.GuildCfgByName(BT.GuildName()) then
+      BT.Print(BT.Lf("community_now_member", BT.GuildName() or "?"))
+    end
     for i = 1, pending.total do
       if pending.list[i] and pending.list[i].name ~= "" then d.allies[#d.allies + 1] = pending.list[i] end
     end
@@ -217,7 +245,10 @@ function N.Join()
   BT.After(1, hideChannel)
   BT.After(3, function()
     hideChannel()
-    if BT.Comms.CommunityId() then askHello(true) end
+    if BT.Comms.CommunityId() then
+      askHello(true)
+      N.AskMembership()
+    end
     changed()
   end)
 end
@@ -231,7 +262,7 @@ BT.On("PLAYER_LOGIN", function()
   end
   BT.After(8, N.Join)
   BT.After(20, function()
-    if BT.InGuild() then BT.Comms.Broadcast("CQ", cfgData().rev) end
+    if IsInGuild and IsInGuild() then BT.Comms.Broadcast("CQ", cfgData().rev) end
   end)
   BT.After(30, function()
     local now = BT.Now()
@@ -737,3 +768,95 @@ function N.OpenAllyRoster(guild)
   local r = N.allyRoster[guild]
   if not r or BT.Now() - (r.t or 0) > 30 then N.RequestAllyRoster(guild) end
 end
+
+-- ---------------------------------------------------------------------------
+--  Joining the BBG Community (guilds that are not in Config.guilds)
+--
+--  1. An officer of a member guild adds the new guild in the Community tab:
+--     that is the invitation.
+--  2. A player of the new guild logs in and asks on the channel (CM) whether
+--     their guild is in. One member of every guild that invited it answers
+--     (CI). An officer of the new guild gets "accept?"; anyone else is told
+--     that an officer has to accept.
+--  3. Accepting marks the guild as approved, adds the inviting guilds back as
+--     allies (so the alliance works both ways) and sends both to the whole
+--     guild with the usual officer list (CF). Every member then has the full
+--     addon (now, or at their next login).
+--    CM                  (channel, from the new guild) "is my guild in?"
+--    CI  guild           (channel, from a member guild) "<guild> is invited"
+-- ---------------------------------------------------------------------------
+N.invites = {}        -- inviting guild -> true (for my guild)
+local lastAsk, ciAnswered, prompted = 0, {}, false
+
+function N.AskMembership(force)
+  if BT.InGuild() or not BT.GuildName() then return end
+  if not force and GetTime() - lastAsk < 30 then return end
+  lastAsk = GetTime()
+  BT.Comms.CommunityAny("CM")
+end
+
+-- member guilds: answer for guilds we invited (one member per guild answers)
+BT.Comms.On("CM", function(sender, dist, gk)
+  if dist ~= "CHANNEL" or BT.Comms.fromOwn or not BT.InGuild() then return end
+  local g = BT.Comms.fromGuild
+  if not N.IsAlly(g) then return end
+  local asked = GetTime()
+  BT.After(0.5 + math.random() * 3.5, function()
+    if (ciAnswered[g] or 0) >= asked then return end
+    ciAnswered[g] = GetTime()
+    BT.Comms.Community("CI", g)
+  end)
+end)
+
+function N.HasInvite()
+  return next(N.invites) ~= nil
+end
+
+local function inviterList()
+  local t = {}
+  for g in pairs(N.invites) do t[#t + 1] = g end
+  table.sort(t)
+  return table.concat(t, ", ")
+end
+
+function N.AcceptCommunity()
+  if not BT.IsOfficerSelf() or not N.HasInvite() then return end
+  local d = cfgData()
+  d.approved = true
+  for g in pairs(N.invites) do
+    if not findAlly(g) then
+      table.insert(d.allies, { name = g, color = cc().defaultAllyColor or "ffffff", banners = true })
+    end
+  end
+  edited()
+  BT.Print(BT.Lf("community_now_member", BT.GuildName() or "?"))
+  UI.Menu(L.community_reload_q, {
+    { text = L.community_reload_now, onClick = function() ReloadUI() end },
+    { text = L.community_reload_later },
+  })
+end
+
+-- What a player of an invited (not yet approved) guild sees.
+function N.ShowInvite()
+  local g = BT.GuildName() or "?"
+  if BT.IsOfficerSelf() then
+    UI.Menu(BT.Lf("community_invite_q", inviterList(), g), {
+      { text = L.community_invite_accept, onClick = N.AcceptCommunity },
+      { text = L.community_invite_later },
+    })
+  else
+    BT.Print(BT.Lf("community_invite_wait", g, inviterList()))
+  end
+end
+
+BT.Comms.On("CI", function(sender, dist, gk, target)
+  if dist ~= "CHANNEL" then return end
+  if BT.Comms.fromOwn then ciAnswered[target or ""] = GetTime() return end
+  if not target or target:lower() ~= (BT.GuildName() or ""):lower() then return end
+  N.invites[BT.Comms.fromGuild] = true
+  if BT.InGuild() then return end
+  if not prompted then
+    prompted = true
+    BT.After(1, N.ShowInvite)
+  end
+end)

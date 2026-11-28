@@ -273,8 +273,20 @@ end
 -- get the addon. Anyone else (no guild, or another guild) only sees the
 -- "ask to join" window. To bring a new allied guild in, add its block to
 -- Config.guilds.
+local generic = {}
 function BT.MyGuildCfg()
-  return BT.GuildCfgByName(BT.GuildName())
+  local g = BT.GuildName()
+  local cfg = BT.GuildCfgByName(g)
+  if cfg then return cfg end
+  -- a guild that accepted the BBG Community invitation (see Network.lua)
+  if g and BT.Network and BT.Network.IsApproved() then
+    if not generic[g] then
+      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false },
+        { __index = BT.Config.guilds.blacktide })
+    end
+    return generic[g]
+  end
+  return nil
 end
 
 -- Guild info arrives a few seconds after login: true while it is still unknown.
@@ -403,22 +415,27 @@ local function isOfficerException(name)
   return list ~= nil and name ~= nil and list[BT.Short(name)] == true
 end
 
+-- Officer rank limit of my guild (also for guilds not approved yet, so their
+-- officers can accept the community invitation).
+local function maxRank()
+  local cfg = BT.GuildCfgByName(BT.GuildName())
+  return (cfg and cfg.officerMaxRank) or 1
+end
+
 function BT.IsOfficerSelf()
   if isOfficerException(BT.me or UnitName("player")) then return true end
-  local cfg = BT.MyGuildCfg()
-  if not cfg then return false end
+  if not BT.GuildName() then return false end
   local _, _, rankIndex = GetGuildInfo("player")
-  return rankIndex ~= nil and rankIndex <= cfg.officerMaxRank
+  return rankIndex ~= nil and rankIndex <= maxRank()
 end
 
 -- Officer status of another player is taken from the server-provided roster,
 -- so it cannot be faked through addon messages.
 function BT.IsOfficerName(name)
-  local cfg = BT.MyGuildCfg()
-  if not cfg then return false end
+  if not BT.GuildName() then return false end
   local r = BT.roster[BT.Short(name)]
   if r and isOfficerException(name) then return true end
-  return r ~= nil and r.rankIndex ~= nil and r.rankIndex <= cfg.officerMaxRank
+  return r ~= nil and r.rankIndex ~= nil and r.rankIndex <= maxRank()
 end
 
 -- ---------------------------------------------------------------------------
@@ -469,6 +486,6 @@ BT.On("PLAYER_LOGIN", function()
   BT.After(3, function() BT.RequestRoster(true) end)
   BT.After(2, function() BT.Print(BT.Lf("loaded", BT.Config.version)) end)
   BT.After(10, function()
-    if not BT.InGuild() then BT.Print(BT.L.not_in_guild) end
+    if not BT.InGuild() and not (IsInGuild and IsInGuild()) then BT.Print(BT.L.not_in_guild) end
   end)
 end)

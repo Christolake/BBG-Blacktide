@@ -94,6 +94,7 @@ end
 -- Only these kinds are accepted from the channel; everything else is guild-only.
 local COMMUNITY_KINDS = {
   CH = true, GC = true, AC = true, JR = true, AQ = true, AR = true,   -- hello, chat, announcement, join request, roster
+  CM = true, CI = true,                                    -- "is my guild in?" / "yes, you are invited"
   B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true,   -- bounties
 }
 
@@ -129,13 +130,14 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender)
   if not fn then return end
   Comms.fromGuild, Comms.fromOwn = nil, true
   if dist == "CHANNEL" then
-    if not BT.InGuild() then return end   -- non-members only send join requests
+    -- non-members only send join requests and receive community invitations
+    if not BT.InGuild() and kind ~= "CI" then return end
     if not COMMUNITY_KINDS[kind] then return end
     local gname
     gname, rest = rest:match("^([^%^]*)%^?(.*)$")
     if not gname or gname == "" then return end
     local own = (gname == BT.GuildName())
-    if not own and kind ~= "CH" and kind ~= "JR" and not (BT.Network and BT.Network.IsAlly(gname)) then return end
+    if not own and kind ~= "CH" and kind ~= "JR" and kind ~= "CI" and not (BT.Network and BT.Network.IsAlly(gname)) then return end
     Comms.fromGuild, Comms.fromOwn = gname, own
   elseif dist ~= "GUILD" and dist ~= "WHISPER" then
     return

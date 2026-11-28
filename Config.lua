@@ -9,7 +9,7 @@ local ADDON, BT = ...
 -- ============================================================================
 
 BT.Config = {
-  version = "0.5.1",
+  version = "0.5.2",
   addonPrefix = "BLKT",
   logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
 
@@ -18,6 +18,7 @@ BT.Config = {
   officerExceptions = {
     ["Lakhae Sunblight"] = true,
     ["Lakhae"] = true,       -- in case the client only gives the first name
+    ["Lakynn Timesong"] = true,   -- testing: officer of the third guild
   },
 
   -- Bounty board

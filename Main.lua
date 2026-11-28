@@ -106,6 +106,14 @@ local function gate()
     return false
   end
   if win and win:IsShown() then win:Hide() end
+  if BT.Network.HasInvite() then
+    BT.Network.ShowInvite()          -- my guild is invited to the BBG Community
+    return false
+  end
+  if BT.GuildName() then
+    BT.Network.AskMembership(true)   -- maybe nobody answered yet: ask again
+    BT.Print(BT.Lf("community_not_member", BT.GuildName()))
+  end
   BT.Recruit.OpenAsk()
   return false
 end

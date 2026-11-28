@@ -53,7 +53,7 @@ function R.Guilds()
   end
   add(BT.Config.guilds.blacktide and BT.Config.guilds.blacktide.displayName)
   for _, cfg in pairs(BT.Config.guilds) do add(cfg.displayName) end
-  for _, a in ipairs(BT.db and BT.db.community.allies or {}) do add(a.name) end
+  for _, a in ipairs(BT.db and BT.Network.Data().allies or {}) do add(a.name) end
   return out
 end
 

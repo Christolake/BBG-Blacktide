@@ -1,13 +1,13 @@
 local ADDON, BT = ...
 
 -- ============================================================================
---  Network ("BBG Community") and Roleplay tabs: placeholders for now.
+--  Network ("BBG Community") tab: placeholder for now.
 --
 --  Network will link the Blacktide with its sister guilds (Artissanus Gherræ
 --  and others). The groundwork is already in place: Config.guilds is a table
 --  of guilds and Comms.Channels() is the one place where a shared channel
 --  between guilds will be added.
---  Roleplay: ideas still open (TRP3 Extended campaigns, Kinship...).
+--  The Roleplay tab (Bounty Board) lives in Roleplay.lua and Bounty.lua.
 -- ============================================================================
 local UI = BT.UI
 local C = UI.colors
@@ -43,4 +43,3 @@ local function placeholder(titleKey, blurbKey, hintKey)
 end
 
 function N.BuildNetwork() return placeholder("tab_network", "network_blurb") end
-function N.BuildRoleplay() return placeholder("tab_roleplay", "roleplay_blurb") end

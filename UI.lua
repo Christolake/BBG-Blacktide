@@ -117,29 +117,57 @@ function UI.Placeholder(edit, key)
   return fs
 end
 
+-- Gamepad focus frame: a gold outline drawn around any frame.
+function UI.AddFocus(f, pad)
+  pad = pad or 3
+  local fr = CreateFrame("Frame", nil, f, "BackdropTemplate")
+  fr:SetPoint("TOPLEFT", -pad, pad)
+  fr:SetPoint("BOTTOMRIGHT", pad, -pad)
+  fr:SetBackdrop({ edgeFile = WHITE, edgeSize = 2 })
+  fr:SetBackdropBorderColor(1, 0.82, 0.2, 1)
+  fr:SetFrameLevel(f:GetFrameLevel() + 5)
+  fr:Hide()
+  f.focusFrame = fr
+  function f:SetFocused(on) self.focusFrame:SetShown(on and true or false) end
+  return fr
+end
+
 -- Check box: [x] [icon] label
-function UI.Check(parent, labelKey, icon, onChange)
-  local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
-  b:SetSize(20, 20)
-  b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-  b:SetBackdropColor(0.02, 0.012, 0.012, 1)
-  b:SetBackdropBorderColor(unpack(C.border))
-  b.mark = b:CreateTexture(nil, "OVERLAY")
+-- The whole thing (box + icon + label) is one button of exactly `width`
+-- pixels, so check boxes placed side by side never steal each other's clicks.
+function UI.Check(parent, labelKey, icon, onChange, width)
+  local x = icon and 48 or 26
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(width or (x + 96), 22)
+
+  b.box = CreateFrame("Frame", nil, b, "BackdropTemplate")
+  b.box:SetSize(20, 20)
+  b.box:SetPoint("LEFT", 0, 0)
+  b.box:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  b.box:SetBackdropColor(0.02, 0.012, 0.012, 1)
+  b.box:SetBackdropBorderColor(unpack(C.border))
+  b.box:EnableMouse(false)
+  b.mark = b.box:CreateTexture(nil, "OVERLAY")
   b.mark:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
   b.mark:SetPoint("CENTER")
   b.mark:SetSize(24, 24)
   b.mark:Hide()
-  local x = 26
   if icon then
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(18, 18)
     b.icon:SetPoint("LEFT", 26, 0)
     b.icon:SetTexture(icon)
-    x = 48
   end
   b.label = UI.Text(b, "GameFontHighlight", labelKey)
   b.label:SetPoint("LEFT", x, 0)
+  b.label:SetPoint("RIGHT", 0, 0)
+  b.label:SetJustifyH("LEFT")
+  b.label:SetWordWrap(false)
   b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
+  b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+  b.hl:SetAllPoints()
+  b.hl:SetColorTexture(unpack(C.hover))
+  UI.AddFocus(b, 2)
   b.checked = false
   function b:SetChecked(v)
     self.checked = v and true or false
@@ -150,7 +178,6 @@ function UI.Check(parent, labelKey, icon, onChange)
     s:SetChecked(not s.checked)
     if onChange then onChange(s.checked) end
   end)
-  b:SetHitRectInsets(0, -(x + 70), 0, 0)
   return b
 end
 

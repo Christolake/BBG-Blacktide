@@ -9,9 +9,23 @@ local ADDON, BT = ...
 -- ============================================================================
 
 BT.Config = {
-  version = "0.2.0",
+  version = "0.3.0",
   addonPrefix = "BLKT",
   logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
+
+  -- Characters that get the officer options whatever their guild rank
+  -- (for testing). Character name only, without the realm.
+  officerExceptions = {
+    ["Lakhae"] = true,       -- Lakhae Sunblight
+  },
+
+  -- Bounty board
+  bounty = {
+    keepClosedDays = 30,     -- claimed / expired / removed bounties stay listed this long
+    sightingEvery = 120,     -- seconds between "last seen" updates for the same target
+    warnEvery = 300,         -- seconds between "wanted player nearby" chat warnings
+    attackerWindow = 15,     -- the hostile player who hit you within this many seconds before you died gets the kill
+  },
 
   guilds = {
     blacktide = {

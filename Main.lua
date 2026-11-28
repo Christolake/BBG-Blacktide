@@ -17,7 +17,7 @@ local TAB_DEFS = {
   { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\Icons\\INV_Misc_GroupLooking" },
   { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\Icons\\Trade_BlackSmithing" },
   { key = "network",     build = function() return BT.Network.BuildNetwork() end, icon = "Interface\\Icons\\Achievement_GuildPerk_EverybodysFriend" },
-  { key = "roleplay",    build = function() return BT.Network.BuildRoleplay() end, icon = "Interface\\Icons\\INV_Misc_Book_09" },
+  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\Icons\\INV_Misc_Book_09" },
   { key = "announce",    build = function() return BT.Settings.BuildAnnounce() end, icon = "Interface\\Icons\\INV_Misc_Bell_01" },
   { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\Icons\\INV_Misc_Gear_01" },
 }
@@ -35,7 +35,29 @@ local function selectTab(idx)
   end
   local t = tabs[idx]
   if t.panel.OnShowTab then t.panel.OnShowTab() end
+  M.UpdateTitle()
   M.UpdateHint()
+end
+
+-- A tab can rename the window (panel.titleKey), e.g. the Bounty Board.
+function M.UpdateTitle()
+  if not win then return end
+  local t = tabs[current]
+  local key = (t and t.panel.titleKey) or "title"
+  win.title.labelKey = key
+  win.title:SetText(L[key])
+end
+
+function M.IsTabShown(key)
+  if not win or not win:IsShown() then return false end
+  local d = TAB_DEFS[current]
+  return d ~= nil and d.key == key
+end
+
+function M.OpenTab(key)
+  for i, d in ipairs(TAB_DEFS) do
+    if d.key == key then M.Open(i) return end
+  end
 end
 
 function M.UpdateHint()
@@ -183,6 +205,8 @@ local function debug()
     "C_Spell.GetSpellTexture", "C_SpellBook.IsSpellKnown", "C_Item.GetItemInfo", "C_Item.GetItemIconByID",
     "C_GuildInfo.GuildRoster", "C_PartyInfo.InviteUnit", "C_GamePad.IsEnabled",
     "SetOverrideBindingClick", "RegisterStateDriver", "GetGuildRosterMOTD", "CLASS_ICON_TCOORDS",
+    "CombatLogGetCurrentEventInfo", "GetPlayerInfoByGUID", "GetServerTime", "RACE_ICON_TCOORDS",
+    "GetCoinTextureString", "C_NamePlate.GetNamePlates",
   }
   local missing = {}
   for _, c in ipairs(checks) do
@@ -241,6 +265,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else
       BT.Print(L.help_gamepad)
     end
+  elseif cmd == "bounty" or cmd == "bounties" then
+    BT.Roleplay.OpenBoard()
   elseif cmd == "emblem" then
     BT.Print(BT.Emblem.Process(rest))
   elseif cmd == "debug" then
@@ -248,7 +274,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

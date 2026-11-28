@@ -34,6 +34,8 @@ function BT.PlaySound(kind)
     milestone = snd("READY_CHECK", 8960),
     officer = snd("RAID_WARNING", 8959),
     welcome = snd("IG_PLAYER_INVITE", 880),
+    bounty_new = snd("RAID_WARNING", 8959),
+    bounty_claimed = snd("PVP_THROUGH_QUEUE", 8459),
   }
   local id = ids[kind or "welcome"] or 880
   pcall(PlaySound, id)

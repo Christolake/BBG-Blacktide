@@ -68,7 +68,13 @@ local function buildOptions()
       if BT.Main then BT.Main.UpdateHint() end
     end),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
+    toggle("bountyAlerts", "opt_bounty_alerts"),
+    toggle("bountyWarn", "opt_bounty_warn"),
+    cycle("autoBounty", "opt_auto_bounty", { 0, 2, 3, 4, 5 }, function(v)
+      return (v or 0) == 0 and L.off or BT.Lf("n_deaths", v)
+    end),
     action("opt_test", function() BT.Alerts.Test() end),
+    action("opt_test_bounty", function() BT.Bounty.TestBanners() end),
     action("opt_move", function() BT.Alerts.SetUnlocked(not BT.Alerts.unlocked) end),
     action("opt_bindings", function() BT.Print(L.gamepad_hint_bindings) end),
   }

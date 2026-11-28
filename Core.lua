@@ -68,6 +68,13 @@ BT.defaults = {
   seeded = {},
   shownMilestones = {},
   versions = {},
+  -- bounty board
+  bounties = {},
+  deathsBy = {},
+  seen = {},
+  autoBounty = 3,            -- kills by the same player before offering a bounty (0 = off)
+  bountyWarn = true,         -- chat warning when a wanted player is nearby
+  bountyAlerts = true,       -- banner for new bounties / claimed bounties
 }
 
 local function merge(dst, src)
@@ -88,6 +95,7 @@ BT.On("ADDON_LOADED", function(_, name)
   BlacktideDB = BlacktideDB or {}
   merge(BlacktideDB, BT.defaults)
   BT.db = BlacktideDB
+  BT.MigrateNames()
   BT.SetLanguage(BT.db.lang)
   BT.Comms.Init()
 end)
@@ -101,10 +109,64 @@ function BT.Print(msg)
   end
 end
 
+-- Character names never contain "-" or spaces, so everything after them is a
+-- realm. The guild lives on one realm, so the realm is always dropped: this
+-- keeps "Name" and "Name-Realm" from showing up as two different players.
 function BT.Short(name)
-  if not name then return "?" end
-  if Ambiguate then return Ambiguate(name, "none") end
-  return (name:gsub("%-.*$", ""))
+  if type(name) ~= "string" or name == "" then return "?" end
+  return name:match("^[^%-%s]+") or name
+end
+
+-- Older versions stored some players as "Name-Realm". Merge them into "Name".
+local NAME_KEYED = { "prof", "notes", "roles", "favoriteCrafters", "versions" }
+function BT.MigrateNames()
+  for _, key in ipairs(NAME_KEYED) do
+    local t = BT.db[key]
+    if type(t) == "table" then
+      local moves = {}
+      for k in pairs(t) do
+        if type(k) == "string" and BT.Short(k) ~= k then moves[#moves + 1] = k end
+      end
+      for _, k in ipairs(moves) do
+        local short, v = BT.Short(k), t[k]
+        t[k] = nil
+        if key == "prof" and type(t[short]) == "table" and type(v) == "table" then
+          for pid, d in pairs(v) do
+            local cur = t[short][pid]
+            if not cur or (d.t or 0) > (cur.t or 0) then t[short][pid] = d end
+          end
+        elseif t[short] == nil then
+          t[short] = v
+        end
+      end
+    end
+  end
+end
+
+-- Server time when available, so every member agrees on dates.
+function BT.Now()
+  if GetServerTime then
+    local ok, t = pcall(GetServerTime)
+    if ok and t then return t end
+  end
+  return time()
+end
+
+-- Cuts a string to at most n bytes without splitting a UTF-8 character.
+function BT.Clip(s, n)
+  s = tostring(s or "")
+  if #s <= n then return s end
+  local cut = n
+  while cut > 0 do
+    local b = s:byte(cut + 1)
+    if not b or b < 0x80 or b >= 0xC0 then break end
+    cut = cut - 1
+  end
+  return s:sub(1, cut)
+end
+
+function BT.Trim(s)
+  return ((tostring(s or "")):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
 function BT.ClassHex(classFile)
@@ -147,7 +209,13 @@ function BT.InGuild()
   return BT.MyGuildCfg() ~= nil
 end
 
+local function isOfficerException(name)
+  local list = BT.Config.officerExceptions
+  return list ~= nil and name ~= nil and list[BT.Short(name)] == true
+end
+
 function BT.IsOfficerSelf()
+  if isOfficerException(BT.me or UnitName("player")) then return true end
   local cfg = BT.MyGuildCfg()
   if not cfg then return false end
   local _, _, rankIndex = GetGuildInfo("player")
@@ -160,6 +228,7 @@ function BT.IsOfficerName(name)
   local cfg = BT.MyGuildCfg()
   if not cfg then return false end
   local r = BT.roster[BT.Short(name)]
+  if r and isOfficerException(name) then return true end
   return r ~= nil and r.rankIndex ~= nil and r.rankIndex <= cfg.officerMaxRank
 end
 

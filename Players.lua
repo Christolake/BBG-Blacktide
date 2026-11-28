@@ -249,13 +249,13 @@ function P.Build()
   -- row 1: my role (several allowed, Hybrid included)
   label(panel, "my_role_label", 0, -6)
   for i, code in ipairs(ROLE_CODES) do
-    local chk = UI.Check(panel, ROLE_KEY[code], ROLE_ICON[code], function(on) setMyRole(code, on); P.Refresh() end)
-    chk:SetPoint("TOPLEFT", 80 + (i - 1) * 108, -4)
+    local chk = UI.Check(panel, ROLE_KEY[code], ROLE_ICON[code], function(on) setMyRole(code, on); P.Refresh() end, 100)
+    chk:SetPoint("TOPLEFT", 80 + (i - 1) * 104, -3)
     myChecks[code] = chk
   end
   local note = UI.Text(panel, "GameFontHighlightSmall", "my_role_note")
   note:SetPoint("TOPRIGHT", 0, -2)
-  note:SetWidth(230)
+  note:SetWidth(220)
   note:SetJustifyH("LEFT")
   note:SetWordWrap(true)
   note:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
@@ -378,12 +378,54 @@ function P.Build()
   help:SetPoint("BOTTOMLEFT", 0, 4)
   help:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
+  -- Gamepad: two zones. "list" (the members) and "roles" (the My role row).
+  -- Up on the first member jumps to the roles row; Down goes back.
+  local zone, roleIdx = "list", 1
+  local function setZone(z)
+    zone = z
+    for i, code in ipairs(ROLE_CODES) do
+      myChecks[code]:SetFocused(z == "roles" and i == roleIdx)
+    end
+    list.showSel = (z == "list")
+    list:Refresh()
+    panel.hintKey = (z == "roles") and "hint_players_roles" or "hint_players"
+    if BT.Main then BT.Main.UpdateHint() end
+  end
+  panel.onAction = function(action)
+    if zone == "roles" then
+      if action == "LEFT" then
+        roleIdx = (roleIdx - 2) % #ROLE_CODES + 1
+        setZone("roles")
+      elseif action == "RIGHT" then
+        roleIdx = roleIdx % #ROLE_CODES + 1
+        setZone("roles")
+      elseif action == "ACCEPT" then
+        local code = ROLE_CODES[roleIdx]
+        toggleMyRole(code)
+        P.Refresh()
+      elseif action == "DOWN" then
+        setZone("list")
+      elseif action == "ALT2" then
+        openFilterMenu()
+      end
+      return
+    end
+    if action == "UP" and list.sel <= 1 then
+      setZone("roles")
+      return
+    end
+    list:HandleAction(action)
+  end
+  panel.onBack = function()
+    if zone == "roles" then setZone("list") return true end
+  end
+
   panel.OnShowTab = function()
     BT.RequestRoster()
     syncWidgets()
     P.Refresh()
+    setZone(zone)
   end
-  panel.onAction = function(action) list:HandleAction(action) end
   panel.hintKey = "hint_players"
   return panel
 end

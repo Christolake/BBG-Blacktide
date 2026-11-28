@@ -1,10 +1,12 @@
 ## Interface: 16001
-## Title: Blacktide
-## Title-esES: Blacktide
-## Notes: Official addon of the Blacktide guild: logo in chat, guild alerts, players, professions, officer announcements and full gamepad support.
-## Notes-esES: Addon oficial de la hermandad Blacktide: logo en el chat, alertas, jugadores, profesiones, avisos de oficiales y soporte completo de mando.
+## Title: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
+## Category: Guild
+## Category-esES: Hermandad
+## Title-esES: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
+## Notes: Official addon of the Blacktide guild: logo in chat, guild alerts, players, professions, bounty board, officer announcements and full gamepad support.
+## Notes-esES: Addon oficial de la hermandad Blacktide: logo en el chat, alertas, jugadores, profesiones, tablón de recompensas, avisos de oficiales y soporte completo de mando.
 ## Author: Blacktide
-## Version: 0.2.0
+## Version: 0.3.0
 ## SavedVariables: BlacktideDB
 ## IconTexture: Interface\AddOns\Blacktide\Media\logo
 
@@ -19,5 +21,7 @@ Alerts.lua
 Players.lua
 Professions.lua
 Network.lua
+Bounty.lua
+Roleplay.lua
 Settings.lua
 Main.lua

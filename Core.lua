@@ -75,6 +75,18 @@ BT.defaults = {
   autoBounty = 3,            -- kills by the same player before offering a bounty (0 = off)
   bountyWarn = true,         -- chat warning when a wanted player is nearby
   bountyAlerts = true,       -- banner for new bounties / claimed bounties
+  joinReq = {},              -- join requests received for my guild (relayed to officers)
+  joinAskNever = false,      -- "don't ask me again" on the join popup
+  joinAskedAt = 0,
+
+  -- BBG Community
+  community = { rev = 0, by = "", allies = {} },   -- set by officers, synced to the guild
+  communityChat = true,      -- personal: show allied guilds' chat
+  communitySeen = {},        -- guilds seen on the community channel
+  guildTabards = {},         -- guild -> tabard (emblem + colors) shared on the channel
+  plateTags = true,          -- guild tag + emblem on friendly nameplates
+  themeMode = "tabard",      -- "tabard" (guild tabard colors) or "guild" (guild default)
+  theme = nil,               -- last colors used, applied at load
 }
 
 local function merge(dst, src)
@@ -96,6 +108,7 @@ BT.On("ADDON_LOADED", function(_, name)
   merge(BlacktideDB, BT.defaults)
   BT.db = BlacktideDB
   BT.MigrateNames()
+  if BT.UI and BT.UI.ApplyTheme and BT.db.theme then BT.UI.ApplyTheme(BT.db.theme.main, BT.db.theme.edge) end
   BT.SetLanguage(BT.db.lang)
   BT.Comms.Init()
 end)
@@ -112,9 +125,64 @@ end
 -- Character names never contain "-" or spaces, so everything after them is a
 -- realm. The guild lives on one realm, so the realm is always dropped: this
 -- keeps "Name" and "Name-Realm" from showing up as two different players.
+-- WoW Forever characters have two names ("Lakhae Sunblight"): keep every
+-- word, only drop a "-Realm" suffix.
 function BT.Short(name)
   if type(name) ~= "string" or name == "" then return "?" end
-  return name:match("^[^%-%s]+") or name
+  local n = BT.Trim((name:gsub("%-[^%s%-]*$", "")))
+  if n == "" then return name end
+  return n
+end
+
+-- Name of a unit, with both names when the client gives them (UnitName may
+-- return only the first one; the GUID lookup returns the full name).
+function BT.UnitFullName(unit)
+  local n = UnitName(unit)
+  if type(n) ~= "string" or (issecretvalue and issecretvalue(n)) then return nil end
+  local guid = UnitGUID and UnitGUID(unit)
+  if guid and GetPlayerInfoByGUID then
+    local ok, _, _, _, _, _, gn = pcall(GetPlayerInfoByGUID, guid)
+    if ok and type(gn) == "string" and #gn > #n then n = gn end
+  end
+  return BT.Short(n)
+end
+
+-- ---------------------------------------------------------------------------
+--  Who am I: UnitName("player") may be only the first name. The full name is
+--  found through the player GUID (or the guild roster) and saved data stored
+--  under the short name is moved to the full one.
+-- ---------------------------------------------------------------------------
+BT.myNames = {}
+local SELF_KEYED = { "prof", "notes", "roles", "favoriteCrafters", "announced", "seeded" }
+
+function BT.IsMe(name)
+  return name ~= nil and (name == BT.me or BT.myNames[name] == true)
+end
+
+function BT.SetMe(name)
+  if not name or name == "" or name == "?" or name == BT.me then return end
+  local old = BT.me
+  BT.me = name
+  BT.myNames[name] = true
+  if not old or not BT.db then return end
+  for _, key in ipairs(SELF_KEYED) do
+    local t = BT.db[key]
+    if type(t) == "table" and t[old] ~= nil and t[name] == nil then
+      t[name], t[old] = t[old], nil
+    end
+  end
+  for _, b in pairs(BT.db.bounties or {}) do
+    if b.by == old then b.by = name end
+    if b.payer == old then b.payer = name end
+    if b.slainBy == old then b.slainBy = name end
+  end
+end
+
+function BT.ResolveMe()
+  local first = UnitName("player")
+  if first then BT.myNames[first] = true end
+  local full = BT.UnitFullName("player")
+  if full and (not BT.me or #full > #BT.me) then BT.SetMe(full) end
 end
 
 -- Older versions stored some players as "Name-Realm". Merge them into "Name".
@@ -201,8 +269,129 @@ function BT.GuildCfgByName(g)
   return nil
 end
 
+-- Only the guilds listed in Config.guilds (Blacktide and its allied guilds)
+-- get the addon. Anyone else (no guild, or another guild) only sees the
+-- "ask to join" window. To bring a new allied guild in, add its block to
+-- Config.guilds.
 function BT.MyGuildCfg()
   return BT.GuildCfgByName(BT.GuildName())
+end
+
+-- Guild info arrives a few seconds after login: true while it is still unknown.
+function BT.GuildLoading()
+  return IsInGuild and IsInGuild() and not BT.GuildName()
+end
+
+-- ---------------------------------------------------------------------------
+--  Full names ("Lakhae Sunblight"): what the member set in the addon, else
+--  their roleplay name (Total RP 3 / MRP / XRP), else the character name.
+-- ---------------------------------------------------------------------------
+local function stripCodes(s)
+  s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|", "")
+  return BT.Trim(s)
+end
+
+-- Roleplay name from Total RP 3, or from any MSP addon (Kinship RP, MRP,
+-- XRP...). Every call is protected: a roleplay addon that errors on a name
+-- must never break our windows. Results are cached for a minute.
+local rpCache = {}
+
+local function realmSuffix()
+  local r = GetNormalizedRealmName and GetNormalizedRealmName()
+  if (not r or r == "") and GetRealmName then r = (GetRealmName() or ""):gsub("[%s%-]", "") end
+  if r and r ~= "" then return r end
+  return nil
+end
+
+local function lookupRP(name)
+  local realm = realmSuffix()
+  local id = realm and (name .. "-" .. realm) or nil
+  -- Total RP 3
+  local trp = AddOn_TotalRP3 and AddOn_TotalRP3.Player
+  if id and trp and trp.CreateFromCharacterID then
+    local ok, p = pcall(trp.CreateFromCharacterID, id)
+    if ok and p and p.GetRoleplayingName then
+      local ok2, n = pcall(p.GetRoleplayingName, p)
+      if ok2 and type(n) == "string" then
+        n = stripCodes(n)
+        if n ~= "" and n ~= name then return n end
+      end
+    end
+  end
+  -- MSP (Kinship RP, MRP, XRP): own profile in msp.my, others in msp.char
+  if msp then
+    local na
+    if BT.IsMe and BT.IsMe(name) and type(msp.my) == "table" then na = msp.my.NA end
+    if not na and id and msp.char then
+      local ok, c = pcall(function() return msp.char[id] end)
+      if ok and type(c) == "table" and type(c.field) == "table" then na = c.field.NA end
+    end
+    if type(na) == "string" then
+      na = stripCodes(na)
+      if na ~= "" and na ~= name then return na end
+    end
+  end
+  return nil
+end
+
+function BT.RPName(name)
+  if type(name) ~= "string" or name == "" or name == "?" then return nil end
+  local now = GetTime()
+  local c = rpCache[name]
+  if c and now - c.t < 60 then return c.v end
+  local ok, v = pcall(lookupRP, name)
+  v = (ok and v) and BT.Clip(v, 40) or nil
+  rpCache[name] = { v = v, t = now }
+  return v
+end
+
+-- Full roleplay profile (MSP fields: Kinship RP, MRP, XRP; Total RP 3 shares
+-- them too with MSP users). Unknown fields are left out.
+local RP_FIELDS = { "NA", "NT", "NI", "AG", "RA", "RC", "AH", "AW", "AE", "HH", "HB", "MO", "CU", "DE" }
+function BT.RPFields(name)
+  local out = {}
+  if type(name) ~= "string" or name == "" then return out end
+  pcall(function()
+    local f
+    if BT.IsMe(name) and msp and type(msp.my) == "table" then
+      f = msp.my
+    elseif msp and msp.char then
+      local realm = realmSuffix()
+      if realm then
+        local c = msp.char[name .. "-" .. realm]
+        f = type(c) == "table" and c.field or nil
+      end
+    end
+    if type(f) == "table" then
+      for _, k in ipairs(RP_FIELDS) do
+        local v = f[k]
+        if type(v) == "string" then
+          v = stripCodes(v)
+          if v ~= "" then out[k] = v end
+        end
+      end
+    end
+  end)
+  if not out.NA then out.NA = BT.RPName(name) end
+  return out
+end
+
+-- Ask the player's RP addon for their profile (answer arrives a bit later).
+function BT.RequestRP(name)
+  local realm = realmSuffix()
+  if not realm or not msp or not msp.Request or BT.IsMe(name) then return end
+  pcall(msp.Request, msp, name .. "-" .. realm, RP_FIELDS)
+end
+
+-- Name to show: the roleplay name (Total RP 3 / Kinship RP / MRP / XRP) when there is one,
+-- otherwise the character's own two names.
+function BT.MyFullName()
+  return BT.RPName(BT.me) or BT.me or "?"
+end
+
+function BT.FullName(name)
+  if not name then return "?" end
+  return BT.RPName(name) or name
 end
 
 function BT.InGuild()
@@ -250,8 +439,10 @@ end
 function BT.RebuildRoster()
   local n = GetNumGuildMembers and GetNumGuildMembers() or 0
   local r = {}
+  local myGuid = UnitGUID and UnitGUID("player")
   for i = 1, n do
-    local name, rank, rankIndex, level, classLoc, zone, _, _, online, status, classFile = GetGuildRosterInfo(i)
+    local name, rank, rankIndex, level, classLoc, zone, _, _, online, status, classFile, _, _, _, _, _, guid = GetGuildRosterInfo(i)
+    if name and guid and guid == myGuid then BT.SetMe(BT.Short(name)) end
     if name then
       local short = BT.Short(name)
       r[short] = {
@@ -274,6 +465,7 @@ end)
 -- ============================================================================
 BT.On("PLAYER_LOGIN", function()
   BT.me = UnitName("player")
+  BT.ResolveMe()
   BT.After(3, function() BT.RequestRoster(true) end)
   BT.After(2, function() BT.Print(BT.Lf("loaded", BT.Config.version)) end)
   BT.After(10, function()

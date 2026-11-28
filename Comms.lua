@@ -88,17 +88,58 @@ function Comms.Whisper(target, kind, ...)
 end
 
 -- ---------------------------------------------------------------------------
+--  BBG Community channel (hidden custom channel shared by allied guilds)
+--  Wire format:  KIND ^ GUILDKEY ^ GUILDNAME ^ field ...
+-- ---------------------------------------------------------------------------
+-- Only these kinds are accepted from the channel; everything else is guild-only.
+local COMMUNITY_KINDS = {
+  CH = true, GC = true, AC = true, JR = true, AQ = true, AR = true,   -- hello, chat, announcement, join request, roster
+  B1 = true, B2 = true, B3 = true, B4 = true, BN = true, BK = true, BQ = true,   -- bounties
+}
+
+function Comms.CommunityId()
+  local cc = BT.Config.community
+  if not cc or not GetChannelName then return nil end
+  local id = GetChannelName(cc.channel)
+  if type(id) == "number" and id > 0 then return id end
+  return nil
+end
+
+function Comms.Community(kind, ...)
+  if not BT.InGuild() or not BT.db then return end
+  local id = Comms.CommunityId()
+  if not id then return end
+  local g = (BT.GuildName() or ""):gsub("%" .. SEP, " ")
+  local msg = build(kind, ...)
+  local k, rest = msg:match("^([^%^]*%^[^%^]*)(.*)$")
+  enqueue("CHANNEL", id, k .. SEP .. g .. rest)
+end
+
+-- ---------------------------------------------------------------------------
 --  Receiving
 -- ---------------------------------------------------------------------------
 BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender)
   if prefix ~= PREFIX or type(text) ~= "string" then return end
   if issecretvalue and (issecretvalue(text) or issecretvalue(sender)) then return end
   local who = BT.Short(sender)
-  if who == BT.me then return end
+  if BT.IsMe(who) then return end
   local kind, gk, rest = text:match("^([^%^]*)%^([^%^]*)%^?(.*)$")
-  if not kind or not BT.Config.guilds[gk] then return end
+  if not kind or kind == "" then return end
   local fn = handlers[kind]
   if not fn then return end
+  Comms.fromGuild, Comms.fromOwn = nil, true
+  if dist == "CHANNEL" then
+    if not BT.InGuild() then return end   -- non-members only send join requests
+    if not COMMUNITY_KINDS[kind] then return end
+    local gname
+    gname, rest = rest:match("^([^%^]*)%^?(.*)$")
+    if not gname or gname == "" then return end
+    local own = (gname == BT.GuildName())
+    if not own and kind ~= "CH" and kind ~= "JR" and not (BT.Network and BT.Network.IsAlly(gname)) then return end
+    Comms.fromGuild, Comms.fromOwn = gname, own
+  elseif dist ~= "GUILD" and dist ~= "WHISPER" then
+    return
+  end
   local fields = {}
   if rest ~= "" then
     local pos = 1
@@ -113,6 +154,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender)
     end
   end
   local ok, err = pcall(fn, who, dist, gk, unpack(fields))
+  Comms.fromGuild, Comms.fromOwn = nil, true
   if not ok then BT.Err("comm " .. kind, err) end
 end)
 
@@ -147,3 +189,14 @@ BT.On("PLAYER_LOGIN", function()
     Comms.Broadcast("H", BT.Config.version)
   end)
 end)
+
+-- Same as Community() but also works for players without a guild (join requests).
+function Comms.CommunityAny(kind, ...)
+  local id = Comms.CommunityId()
+  if not id then return false end
+  local g = ((BT.GuildName() or "-"):gsub("%" .. SEP, " "))
+  local msg = build(kind, ...)
+  local k, rest = msg:match("^([^%^]*%^[^%^]*)(.*)$")
+  enqueue("CHANNEL", id, k .. SEP .. g .. rest)
+  return true
+end

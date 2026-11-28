@@ -135,6 +135,7 @@ local function whoLine(b)
   if (b.level or 0) > 0 then parts[#parts + 1] = BT.Lf("level_n", b.level) end
   if b.race and b.race ~= "" then parts[#parts + 1] = BT.Bounty.RaceName(b.race, b.sex) end
   if b.class and b.class ~= "" then parts[#parts + 1] = BT.Bounty.ClassName(b.class) end
+  if b.full and b.full ~= "" and b.full ~= b.target then table.insert(parts, 1, "(" .. b.target .. ")") end
   if #parts == 0 then return L.unknown end
   return table.concat(parts, " ")
 end
@@ -239,7 +240,7 @@ local function renderCard(card, b)
   card:Show()
   local live = setPortrait(card.portrait, b)
   card.live:SetShown(live ~= nil)
-  card.name:SetText(b.target)
+  card.name:SetText(BT.Bounty.Display(b))
   card.who:SetText(whoLine(b))
   card.guild:SetText(guildLine(b))
   card.reward:SetText(BT.Bounty.Money(b.reward))
@@ -264,7 +265,8 @@ function R.RefreshBoard()
   if boardSel < 1 then boardSel = 1 end
   local first = boardPage() * PER_PAGE
   for i, card in ipairs(cards) do
-    renderCard(card, boardData[first + i])
+    local ok, err = pcall(renderCard, card, boardData[first + i])
+    if not ok then card:Hide(); BT.Err("bounty card", err) end
     card:SetFocused(first + i == boardSel and boardData[first + i] ~= nil)
   end
   filterBtn:SetLabel(L["filter_" .. FILTERS[filterIdx]])
@@ -429,12 +431,12 @@ function R.RefreshDetail()
     D.modelNote:SetText(L.model_none)
   end
 
-  D.name:SetText(b.target)
+  D.name:SetText(BT.Bounty.Display(b))
   D.who:SetText(whoLine(b))
   D.guild:SetText(guildLine(b))
   D.reason:SetText(b.reason or "")
   D.reward:SetText(BT.Lf("detail_reward", BT.Bounty.Money(b.reward), BT.Bounty.PayerText(b)))
-  D.posted:SetText(BT.Lf("detail_posted", b.by or "?", BT.Bounty.Date(b.posted)))
+  D.posted:SetText(BT.Lf("detail_posted", BT.FullName(b.by), BT.Bounty.Date(b.posted)) .. (b.from and (" - " .. BT.Network.ColoredGuild(b.from)) or ""))
   D.active:SetText((b.expires or 0) > 0 and BT.Lf("detail_until", BT.Bounty.Date(b.expires)) or (L.detail_active .. " " .. L.until_slain))
   if b.seen and b.seen ~= "" then
     D.seen:SetText(BT.Lf("detail_seen", b.seen, BT.Bounty.Ago(b.seenAt), b.seenBy or "?"))
@@ -593,7 +595,7 @@ local function buildDetail()
   D.slainBtn:SetPoint("BOTTOMRIGHT", 0, 6)
   D.slainBox = UI.EditBox(detail, 140, 26)
   D.slainBox:SetPoint("RIGHT", D.slainBtn, "LEFT", -6, 0)
-  D.slainBox:SetMaxLetters(24)
+  D.slainBox:SetMaxLetters(40)
   D.slainLbl = UI.Text(detail, "GameFontNormal", "slain_by_lbl")
   D.slainLbl:SetPoint("RIGHT", D.slainBox, "LEFT", -6, 0)
   D.slainLbl:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
@@ -710,6 +712,7 @@ local function updateForm()
   f.class:SetLabel("< " .. (fState.class ~= "" and (BT.ClassHex(fState.class) .. BT.Bounty.ClassName(fState.class) .. "|r") or L.unknown) .. " >")
   f.days:SetLabel("< " .. durationText(fState.days) .. " >")
   f.payer:SetLabel("< " .. payerText(fState.payer) .. " >")
+  f.share:SetLabel("< " .. (fState.share and L.share_all or L.share_guild) .. " >")
   f.payerOther:SetShown(fState.payer == "other")
 
   local name = BT.Short(BT.Trim(f.name:GetText()))
@@ -739,6 +742,8 @@ local function fillFrom(info, overwrite)
   if info.guild and info.guild ~= "" and (overwrite or f.guild:GetText() == "") then f.guild:SetText(info.guild) end
   if info.rank and info.rank ~= "" and (overwrite or f.rank:GetText() == "") then f.rank:SetText(info.rank) end
   if info.unit and (overwrite or f.seen:GetText() == "") then f.seen:SetText(BT.Bounty.ZoneText()) end
+  local rp = BT.RPName(BT.Short(BT.Trim(f.name:GetText())))
+  if rp and (overwrite or f.full:GetText() == "") then f.full:SetText(rp) end
   updateForm()
   return true
 end
@@ -758,7 +763,7 @@ local function useTarget()
     form.msg:SetText("|cffff6655" .. L.form_no_target .. "|r")
     return
   end
-  local name = BT.Short(UnitName("target"))
+  local name = BT.UnitFullName("target")
   form.name:SetText(name)
   fillFrom(BT.Bounty.Lookup(name), true)
   form.msg:SetText("|cff66dd66" .. L.form_filled .. "|r")
@@ -775,7 +780,7 @@ local function submit()
     target = f.name:GetText(), race = fState.race, class = fState.class, sex = fState.sex,
     level = f.level:GetText(), guild = f.guild:GetText(), rank = f.rank:GetText(),
     reason = f.reason:GetText(), days = fState.days, reward = gold * 10000 + silver * 100,
-    payer = payer, seen = f.seen:GetText(),
+    payer = payer, seen = f.seen:GetText(), full = f.full:GetText(), share = fState.share,
   }, fState.editId)
   if not b then
     f.msg:SetText("|cffff6655" .. L[err or "bounty_err_name"] .. "|r")
@@ -788,7 +793,7 @@ local function submit()
 end
 
 local function buildForm()
-  form = UI.Window("BlacktideBountyForm", 700, 600, "bounty_form_title", { plaqueW = 300 })
+  form = UI.Window("BlacktideBountyForm", 700, 668, "bounty_form_title", { plaqueW = 300 })
   form.hintFn = function() return L.hint_bounty_form end
   local c = form.content
   local LBL_W, CTRL_X = 150, 156
@@ -835,12 +840,16 @@ local function buildForm()
   -- name
   addRow("form_name", 30, function(r)
     form.name = edit(r, 160)
-    form.name:SetMaxLetters(24)
+    form.name:SetMaxLetters(40)
     form.name:SetScript("OnEnterPressed", function(s) s:ClearFocus(); lookupTyped() end)
     form.name:HookScript("OnEditFocusLost", function() lookupTyped() end)
     local t = UI.Button(r, 140, 24, "form_use_target", useTarget)
     t:SetPoint("LEFT", form.name, "RIGHT", 8, 0)
   end, { activate = function() form.name:SetFocus() end })
+
+  -- full name (roleplay name, optional)
+  addRow("form_full", 30, function(r) form.full = edit(r, 220); form.full:SetMaxLetters(40) end,
+    { activate = function() form.full:SetFocus() end })
 
   -- race / class
   local function setRace(dir) fState.race = cycleList(RACE_OPTS, fState.race, dir); updateForm() end
@@ -861,7 +870,7 @@ local function buildForm()
   -- guild / rank
   addRow("form_guild", 30, function(r) form.guild = edit(r, 220); form.guild:SetMaxLetters(30) end,
     { activate = function() form.guild:SetFocus() end })
-  addRow("form_rank", 30, function(r) form.rank = edit(r, 220); form.rank:SetMaxLetters(24) end,
+  addRow("form_rank", 30, function(r) form.rank = edit(r, 220); form.rank:SetMaxLetters(40) end,
     { activate = function() form.rank:SetFocus() end })
 
   -- reason (multi line)
@@ -913,7 +922,7 @@ local function buildForm()
     form.payer = cycler(r, setPayer)
     form.payerOther = UI.EditBox(r, 110, 24)
     form.payerOther:SetPoint("LEFT", form.payer, "RIGHT", 8, 0)
-    form.payerOther:SetMaxLetters(24)
+    form.payerOther:SetMaxLetters(40)
   end, { activate = function()
            if fState.payer == "other" then form.payerOther:SetFocus() else setPayer(1) end
          end,
@@ -926,6 +935,11 @@ local function buildForm()
     local here = UI.Button(r, 80, 24, "form_here", function() form.seen:SetText(BT.Bounty.ZoneText()) end)
     here:SetPoint("LEFT", form.seen, "RIGHT", 8, 0)
   end, { activate = function() form.seen:SetFocus() end, right = function() form.seen:SetText(BT.Bounty.ZoneText()) end })
+
+  -- share with the BBG Community
+  local function setShare() fState.share = not fState.share; updateForm() end
+  addRow("form_share", 30, function(r) form.share = cycler(r, setShare) end,
+    { activate = setShare, left = setShare, right = setShare })
 
   -- buttons
   addRow(nil, 34, function(r)
@@ -994,6 +1008,7 @@ function R.OpenForm(id, prefill)
     race = src.race or "", class = src.class or "", sex = src.sex or 0,
     days = b and (b.days or 0) or 0,
     payer = "me",
+    share = not (b and b.share == false),
   }
   f.name:SetText(src.target or "")
   f.level:SetText((src.level and src.level > 0) and tostring(src.level) or "")
@@ -1001,6 +1016,7 @@ function R.OpenForm(id, prefill)
   f.rank:SetText(src.rank or "")
   f.reason:SetText(src.reason or "")
   f.seen:SetText(src.seen or "")
+  f.full:SetText(src.full or "")
   f.payerOther:SetText("")
   local reward = b and b.reward or 0
   f.gold:SetText(reward > 0 and tostring(math.floor(reward / 10000)) or "")
@@ -1018,7 +1034,7 @@ function R.OpenForm(id, prefill)
   f.msg:SetText(BT.InGuild() and "" or L.form_not_in_guild)
   -- nothing typed yet and a player targeted: start from the target
   if not b and not prefill and UnitExists("target") and UnitIsPlayer("target") and not UnitIsUnit("target", "player") then
-    local tn = BT.Short(UnitName("target"))
+    local tn = BT.UnitFullName("target")
     if not BT.roster[tn] then
       f.name:SetText(tn)
       fillFrom(BT.Bounty.Lookup(tn), true)

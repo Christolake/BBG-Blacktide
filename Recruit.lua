@@ -1,0 +1,462 @@
+local ADDON, BT = ...
+
+-- ============================================================================
+--  Join requests ("I want to join your guild")
+--
+--  A player with the addon who is not in the guild gets a popup (or /bt join):
+--  pick a guild (Blacktide or an allied guild) and write a few words. The
+--  request travels on the BBG Community channel, so EVERY online member of
+--  that guild with the addon receives it, not only officers:
+--    * one member answers the player ("your request was received") and passes
+--      the request to the whole guild, where every member keeps a copy;
+--    * officers get a chat notice and see the list in the Announce tab
+--      (or /bt requests) with Invite / Whisper / Decline;
+--    * an officer who logs in later still gets it: members pass their copies
+--      on at login. Nobody asking to join is lost.
+--
+--  Wire:
+--    JR  guild class level race msg          (channel) the request
+--    JA  guild                               (whisper) "received" to the player
+--    JQ  name guild class level race t msg via   (guild) relay of a request
+--    JD  name status                         (guild) invited / declined (officers)
+--    JS                                      (guild) "send me the requests" (login)
+-- ============================================================================
+local UI = BT.UI
+local L = BT.L
+local C = UI.colors
+local R = {}
+BT.Recruit = R
+
+local KEEP_DAYS = 14
+
+local function clean(s, n) return BT.Clip(BT.Trim((tostring(s or ""):gsub("|", "/"))), n) end
+local function reqs() return BT.db.joinReq end
+
+local function count()
+  local n = 0
+  for _ in pairs(reqs()) do n = n + 1 end
+  return n
+end
+R.Count = count
+
+local listeners = {}
+local function changed()
+  for _, fn in ipairs(listeners) do pcall(fn) end
+end
+
+-- Guilds a player can ask for: every guild of Config.guilds (Blacktide first)
+-- plus the allied guilds known to this client.
+function R.Guilds()
+  local out, seen = {}, {}
+  local function add(n)
+    if n and n ~= "" and not seen[n:lower()] then seen[n:lower()] = true; out[#out + 1] = n end
+  end
+  add(BT.Config.guilds.blacktide and BT.Config.guilds.blacktide.displayName)
+  for _, cfg in pairs(BT.Config.guilds) do add(cfg.displayName) end
+  for _, a in ipairs(BT.db and BT.db.community.allies or {}) do add(a.name) end
+  return out
+end
+
+local function sameGuild(a, b)
+  return a and b and a:lower() == b:lower()
+end
+
+-- ---------------------------------------------------------------------------
+--  Member side
+-- ---------------------------------------------------------------------------
+local relayedAt = {}   -- name -> time a JQ for it was last seen
+
+local function notifyOfficer(name, r, fresh)
+  if not BT.IsOfficerSelf() then return end
+  BT.Print(BT.Lf(fresh and "join_new" or "join_pending", BT.ClassHex(r.class) .. name .. "|r",
+    (r.level or 0) > 0 and r.level or "?", r.msg ~= "" and ('"' .. r.msg .. '"') or ""))
+  if fresh then BT.PlaySound("welcome") end
+end
+
+local function store(name, r)
+  local old = reqs()[name]
+  reqs()[name] = r
+  if not old then notifyOfficer(name, r, true) end
+  changed()
+end
+
+local function relay(name, r)
+  relayedAt[name] = GetTime()
+  BT.Comms.Broadcast("JQ", name, r.guild, r.class or "", r.level or 0, r.race or "", r.t or 0, r.msg or "", r.via or "")
+end
+
+BT.Comms.On("JR", function(sender, dist, gk, guild, class, level, race, msg)
+  if dist ~= "CHANNEL" or not BT.InGuild() then return end
+  if not sameGuild(guild, BT.GuildName()) or BT.roster[sender] then return end
+  local r = {
+    guild = clean(guild, 40), class = clean(class, 12), level = tonumber(level) or 0,
+    race = clean(race, 12), msg = clean(msg, 120), t = BT.Now(),
+  }
+  store(sender, r)
+  -- one member answers and passes it to the guild (the first one to do it)
+  local asked = GetTime()
+  BT.After(0.5 + math.random() * 3, function()
+    if (relayedAt[sender] or 0) >= asked then return end
+    r.via = BT.me
+    relay(sender, r)
+    BT.Comms.Whisper(sender, "JA", BT.GuildName() or "")
+  end)
+end)
+
+BT.Comms.On("JQ", function(sender, dist, gk, name, guild, class, level, race, t, msg, via)
+  if dist ~= "GUILD" then return end
+  name = BT.Short(clean(name, 40))
+  if name == "?" or BT.roster[name] then return end
+  relayedAt[name] = GetTime()
+  local cur = reqs()[name]
+  t = tonumber(t) or 0
+  if cur and (cur.t or 0) >= t then return end
+  store(name, {
+    guild = clean(guild, 40), class = clean(class, 12), level = tonumber(level) or 0,
+    race = clean(race, 12), msg = clean(msg, 120), t = t, via = (via and via ~= "") and BT.Short(clean(via, 40)) or nil,
+  })
+end)
+
+BT.Comms.On("JD", function(sender, dist, gk, name, status)
+  if dist ~= "GUILD" or not BT.IsOfficerName(sender) then return end
+  name = BT.Short(clean(name, 40))
+  local r = reqs()[name]
+  if not r then return end
+  if status == "invited" then r.invited = BT.Now() else reqs()[name] = nil end
+  changed()
+end)
+
+BT.Comms.On("JS", function(sender, dist, gk)
+  if dist ~= "GUILD" or count() == 0 then return end
+  local asked = GetTime()
+  BT.After(2 + math.random() * 8, function()
+    for name, r in pairs(reqs()) do
+      if (relayedAt[name] or 0) < asked then relay(name, r) end
+    end
+  end)
+end)
+
+-- the player joined (or left our sight for too long): drop the request
+BT.On("GUILD_ROSTER_UPDATE", function()
+  if (BT.rosterCount or 0) == 0 then return end
+  local now, any = BT.Now(), false
+  for name, r in pairs(reqs()) do
+    if BT.roster[name] or now - (r.t or 0) > KEEP_DAYS * 86400 then reqs()[name] = nil; any = true end
+  end
+  if any then changed() end
+end)
+
+BT.On("PLAYER_LOGIN", function()
+  BT.After(24, function()
+    if not BT.InGuild() then return end
+    if BT.IsOfficerSelf() then BT.Comms.Broadcast("JS") end
+    BT.After(10, function()
+      if BT.IsOfficerSelf() and count() > 0 then BT.Print(BT.Lf("join_count", count())) end
+    end)
+  end)
+end)
+
+-- officer actions
+local function done(name, status)
+  reqs()[name] = nil
+  BT.Comms.Broadcast("JD", name, status)
+  changed()
+end
+
+-- Guild commands only run from the chat box in this client: the Invite button
+-- of the requests window puts "/ginvite <name>" there (BT.Guild.RunCommands)
+-- and this records that it was sent. The request stays (marked "invited")
+-- until the player shows up in the guild roster, or an officer declines it.
+local lastMark = {}
+function R.MarkInvited(name)
+  if not name or GetTime() - (lastMark[name] or 0) < 2 then return end
+  lastMark[name] = GetTime()
+  local r = reqs()[name]
+  if r then r.invited = BT.Now() end
+  BT.Print(BT.Lf("join_invited", name))
+  BT.Comms.Broadcast("JD", name, "invited")
+  changed()
+end
+
+function R.Decline(name)
+  if BT.IsOfficerSelf() then done(name, "declined") end
+end
+
+local function whisper(name)
+  if ChatFrame_SendTell then ChatFrame_SendTell(name) elseif ChatFrame_OpenChat then ChatFrame_OpenChat("/w " .. name .. " ") end
+end
+
+-- ---------------------------------------------------------------------------
+--  Requester side: the "ask to join" window
+-- ---------------------------------------------------------------------------
+local ask, askRows, askSel, guildIdx = nil, {}, 1, 1
+local lastSent = 0
+
+local function selectedGuild()
+  local g = R.Guilds()
+  if guildIdx > #g then guildIdx = 1 end
+  return g[guildIdx]
+end
+
+local function updateAsk()
+  ask.guild:SetLabel("< " .. (selectedGuild() or "?") .. " >")
+  for i, r in ipairs(askRows) do r.sel:SetShown(i == askSel) end
+end
+
+local function guildDropdown()
+  local items = {}
+  for i, g in ipairs(R.Guilds()) do
+    items[#items + 1] = { text = g, onClick = function() guildIdx = i; updateAsk() end }
+  end
+  UI.Menu(L.join_choose_guild, items)
+end
+
+local waitToken = 0
+function R.Send()
+  local guild = selectedGuild()
+  if not guild then return end
+  if sameGuild(guild, BT.GuildName()) then ask.status:SetText("|cffff6655" .. L.join_already .. "|r") return end
+  if GetTime() - lastSent < 60 then ask.status:SetText("|cffff6655" .. L.join_wait .. "|r") return end
+  local _, class = UnitClass("player")
+  local _, race = UnitRace("player")
+  if not BT.Comms.CommunityAny("JR", guild, class or "", UnitLevel("player") or 0, race or "", clean(ask.msg:GetText(), 120)) then
+    BT.Network.Join()
+    ask.status:SetText("|cffff6655" .. L.join_connecting .. "|r")
+    return
+  end
+  lastSent = GetTime()
+  BT.db.joinAskedAt = BT.Now()
+  ask.status:SetText(BT.Lf("join_sent", guild))
+  waitToken = waitToken + 1
+  local token = waitToken
+  BT.After(15, function()
+    if token == waitToken and ask:IsShown() then ask.status:SetText("|cffffaa33" .. BT.Lf("join_no_answer", guild) .. "|r") end
+  end)
+end
+
+BT.Comms.On("JA", function(sender, dist, gk, guild)
+  if dist ~= "WHISPER" then return end
+  waitToken = waitToken + 1
+  guild = clean(guild, 40)
+  local text = BT.Lf("join_received", guild, sender)
+  BT.Print(text)
+  if ask and ask:IsShown() then ask.status:SetText("|cff66dd66" .. text .. "|r") end
+end)
+
+local function buildAsk()
+  ask = UI.Window("BlacktideJoinFrame", 380, 214, "join_title", { plaqueW = 240 })
+  ask.hintFn = function() return L.hint_join end
+  local c = ask.content
+
+
+  local function row(y, labelKey, h)
+    local r = CreateFrame("Frame", nil, c)
+    r:SetPoint("TOPLEFT", 0, y)
+    r:SetSize(340, h or 32)
+    r.sel = r:CreateTexture(nil, "BACKGROUND")
+    r.sel:SetAllPoints()
+    r.sel:SetColorTexture(unpack(C.sel))
+    if labelKey then
+      local lb = UI.Text(r, "GameFontNormal", labelKey)
+      lb:SetPoint("LEFT", 6, 0)
+      lb:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+    end
+    askRows[#askRows + 1] = r
+    return r
+  end
+
+  local r1 = row(0, "join_guild")
+  ask.guild = UI.Button(r1, 250, 26, nil, function(_, btn)
+    if btn == "RightButton" then guildIdx = guildIdx % #R.Guilds() + 1; updateAsk() else guildDropdown() end
+  end)
+  ask.guild:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  ask.guild:SetPoint("LEFT", 86, 0)
+  r1.activate = guildDropdown
+  r1.left = function() guildIdx = (guildIdx - 2) % #R.Guilds() + 1; updateAsk() end
+  r1.right = function() guildIdx = guildIdx % #R.Guilds() + 1; updateAsk() end
+
+  local r2 = row(-34, "join_message")
+  ask.msg = UI.EditBox(r2, 250, 26)
+  ask.msg:SetPoint("LEFT", 86, 0)
+  ask.msg:SetMaxLetters(120)
+  UI.Placeholder(ask.msg, "join_message_ph")
+  r2.activate = function() ask.msg:SetFocus() end
+
+  local r3 = row(-70, nil, 32)
+  local send = UI.Button(r3, 110, 26, "join_send", R.Send)
+  send:SetPoint("LEFT", 4, 0)
+  local later = UI.Button(r3, 70, 26, "join_later", function() ask:Hide() end)
+  later:SetPoint("LEFT", send, "RIGHT", 8, 0)
+  local never = UI.Button(r3, 130, 26, "join_never", function()
+    BT.db.joinAskNever = true
+    BT.Print(L.join_never_note)
+    ask:Hide()
+  end)
+  never:SetPoint("LEFT", later, "RIGHT", 8, 0)
+  r3.activate = R.Send
+
+  ask.status = UI.Text(c, "GameFontHighlightSmall")
+  ask.status:SetPoint("TOPLEFT", 2, -108)
+  ask.status:SetWidth(336)
+  ask.status:SetJustifyH("LEFT")
+
+  ask.ctx.onAction = function(action)
+    if action == "BACK" then
+      local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+      if f then f:ClearFocus() else ask:Hide() end
+      return
+    end
+    local r = askRows[askSel]
+    if action == "UP" then askSel = math.max(1, askSel - 1); updateAsk()
+    elseif action == "DOWN" then askSel = math.min(#askRows, askSel + 1); updateAsk()
+    elseif action == "LEFT" and r.left then r.left()
+    elseif action == "RIGHT" and r.right then r.right()
+    elseif action == "ACCEPT" and r.activate then r.activate()
+    elseif action == "ALT" then R.Send() end
+  end
+end
+
+function R.OpenAsk()
+  if not BT.db then return end
+  if not ask then buildAsk() end
+  ask.status:SetText(BT.InGuild() and BT.Lf("join_in_other", BT.GuildName()) or "")
+  askSel = 1
+  updateAsk()
+  ask:Show()
+  ask:Raise()
+end
+
+-- popup for players without a guild (once per session, not after "never")
+BT.On("PLAYER_LOGIN", function()
+  BT.After(20, function()
+    if BT.InGuild() or BT.db.joinAskNever or (IsInGuild and IsInGuild()) then return end
+    R.OpenAsk()
+  end)
+end)
+
+-- ---------------------------------------------------------------------------
+--  Officer window: the requests
+-- ---------------------------------------------------------------------------
+local rw, rwList
+
+local function reqData()
+  local out = {}
+  for name, r in pairs(reqs()) do out[#out + 1] = { name = name, r = r } end
+  table.sort(out, function(a, b) return (a.r.t or 0) > (b.r.t or 0) end)
+  return out
+end
+
+local function refreshReq()
+  if rw and rw:IsShown() then
+    rwList:SetData(reqData(), true)
+    rw.empty:SetShown(#rwList.data == 0)
+  end
+end
+table.insert(listeners, refreshReq)
+
+local function reqMenu(e)
+  if not e then return end
+  UI.Menu(e.name, {
+    { text = L.act_whisper, onClick = function() whisper(e.name) end },
+    { text = L.join_decline, onClick = function() R.Decline(e.name) end },
+    { text = L.back },
+  })
+end
+
+local function buildRequests()
+  rw = UI.Window("BlacktideRequestsFrame", 660, 460, "join_requests_title", { plaqueW = 300 })
+  rw.hintFn = function() return L.hint_requests end
+  local c = rw.content
+  local heads = { { "col_player", 8 }, { "col_who", 220 }, { "col_when", 380 }, { "col_via", 470 } }
+  for _, h in ipairs(heads) do
+    local fs = UI.Text(c, "GameFontNormalSmall", h[1])
+    fs:SetPoint("TOPLEFT", h[2], 0)
+    fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+  end
+  rwList = UI.VList(c, {
+    rows = 9, rowH = 34, width = 620,
+    cols = { { x = 8, w = 205 }, { x = 220, w = 155 }, { x = 380, w = 85 }, { x = 470, w = 140 } },
+    buildRow = function(r)
+      r.msg = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      r.msg:SetPoint("BOTTOMLEFT", 8, 2)
+      r.msg:SetWidth(590)
+      r.msg:SetJustifyH("LEFT")
+      r.msg:SetWordWrap(false)
+      for _, fs in ipairs(r.cols) do
+        local p, rel, rp, x = fs:GetPoint()
+        fs:SetPoint(p, rel, rp, x, 7)
+      end
+    end,
+  })
+  rwList.frame:SetPoint("TOPLEFT", 0, -16)
+  rwList.render = function(row, e)
+    local r = e.r
+    row.cols[1]:SetText(BT.ClassHex(r.class) .. BT.FullName(e.name) .. "|r")
+    local who = {}
+    if (r.level or 0) > 0 then who[#who + 1] = BT.Lf("level_n", r.level) end
+    if r.race and r.race ~= "" then who[#who + 1] = BT.Bounty.RaceName(r.race) end
+    if r.class and r.class ~= "" then who[#who + 1] = BT.Bounty.ClassName(r.class) end
+    row.cols[2]:SetText(table.concat(who, " "))
+    row.cols[3]:SetText(BT.Bounty.Ago(r.t))
+    if r.invited then
+      row.cols[4]:SetText("|cff66dd66" .. BT.Lf("join_invited_ago", BT.Bounty.Ago(r.invited)) .. "|r")
+    else
+      row.cols[4]:SetText(r.via and r.via ~= "" and BT.Lf("join_via", r.via) or "")
+    end
+    row.cols[4]:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    row.msg:SetText(r.msg ~= "" and ('"' .. r.msg .. '"') or "")
+    row.msg:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+  end
+  rwList.onActivate = reqMenu
+  rwList.onClick = function(e) reqMenu(e) end
+
+  rwList.onAlt2 = function(e) whisper(e.name) end
+  rwList.onEnter = function(row, e)
+    if e.r.msg and e.r.msg ~= "" then
+      GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+      GameTooltip:SetText(BT.FullName(e.name), 1, 1, 1)
+      GameTooltip:AddLine(e.r.msg, 0.9, 0.8, 0.7, true)
+      GameTooltip:Show()
+    end
+  end
+  rwList.onLeave = function() GameTooltip:Hide() end
+  rw.ctx.onAction = function(action)
+    if action == "BACK" then rw:Hide() return end
+    rwList:HandleAction(action)
+  end
+  rw.empty = UI.Text(c, "GameFontHighlight", "join_none")
+  rw.empty:SetPoint("TOP", 0, -60)
+  rw.empty:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+
+  -- Invite: guild commands only run from the chat box in this client, so the
+  -- helper puts "/ginvite <name>" there and the officer presses Enter.
+  local function inviteSelected()
+    local e = rwList:GetSelected()
+    if not e then return end
+    BT.Guild.RunCommands({ { cmd = "/ginvite " .. e.name, name = e.name } }, function(it) R.MarkInvited(it.name) end)
+  end
+  local inv = UI.Button(c, 220, 28, nil, inviteSelected)
+  inv:SetPoint("BOTTOMLEFT", 0, 0)
+  rw.inviteBtn = inv
+  local note = UI.Text(c, "GameFontHighlightSmall", "join_invite_note")
+  note:SetPoint("LEFT", inv, "RIGHT", 10, 0)
+  note:SetWidth(380)
+  note:SetJustifyH("LEFT")
+  note:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+  rwList.onRefresh = function(l)
+    local e = l:GetSelected()
+    inv:SetLabel(e and BT.Lf("join_invite_name", BT.FullName(e.name)) or L.join_invite)
+    inv:SetAlpha(e and 1 or 0.5)
+  end
+  rwList.onAlt = function() inviteSelected() end
+end
+
+function R.OpenRequests()
+  if not BT.db then return end
+  if not BT.IsOfficerSelf() then BT.Print(L.join_officers_only) return end
+  if not rw then buildRequests() end
+  rw:Show()
+  refreshReq()
+end
+
+function R.OnChange(fn) listeners[#listeners + 1] = fn end

@@ -68,6 +68,12 @@ local function buildOptions()
       if BT.Main then BT.Main.UpdateHint() end
     end),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
+    cycle("themeMode", "opt_theme", { "tabard", "guild" }, function(v) return L["theme_" .. v] end, function()
+      UI.RefreshTheme()
+      BT.Print(L.theme_reload)
+    end),
+    toggle("communityChat", "opt_community_chat"),
+    toggle("plateTags", "opt_plate_tags", function() if BT.Plates then BT.Plates.RefreshAll() end end),
     toggle("bountyAlerts", "opt_bounty_alerts"),
     toggle("bountyWarn", "opt_bounty_warn"),
     cycle("autoBounty", "opt_auto_bounty", { 0, 2, 3, 4, 5 }, function(v)
@@ -75,6 +81,7 @@ local function buildOptions()
     end),
     action("opt_test", function() BT.Alerts.Test() end),
     action("opt_test_bounty", function() BT.Bounty.TestBanners() end),
+    action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
     action("opt_move", function() BT.Alerts.SetUnlocked(not BT.Alerts.unlocked) end),
     action("opt_bindings", function() BT.Print(L.gamepad_hint_bindings) end),
   }
@@ -121,12 +128,17 @@ end
 -- ---------------------------------------------------------------------------
 local annPanel, annList, annBox, annNote
 
+local annCommunity = false   -- chosen at send time: guild only / whole BBG Community
+
 local function annItems()
   local items = {}
+  items[#items + 1] = { kind = "target" }
   for _, text in ipairs(L.presets) do
     items[#items + 1] = { text = text, kind = "preset" }
   end
   items[#items + 1] = { text = L.announce_custom, kind = "custom" }
+  items[#items + 1] = { kind = "requests" }
+  items[#items + 1] = { kind = "guild", text = L.gm_item }
   return items
 end
 
@@ -134,7 +146,7 @@ local function confirmSend(text)
   if not text or text:gsub("%s", "") == "" then return end
   UI.Menu(L.announce_confirm, {
     { text = L.yes, onClick = function()
-        if BT.Alerts.SendAnnouncement(text) then BT.Print(L.announce_sent) end
+        if BT.Alerts.SendAnnouncement(text, annCommunity) then BT.Print(L.announce_sent) end
       end },
     { text = L.no },
   })
@@ -167,14 +179,28 @@ function S.BuildAnnounce()
   })
   annList.frame:SetPoint("TOPLEFT", 0, -40)
   annList.render = function(row, it)
-    row.cols[1]:SetText(it.text)
+    if it.kind == "requests" then
+      row.cols[1]:SetText(BT.Lf("join_requests_item", BT.Recruit.Count()))
+    elseif it.kind == "target" then
+      row.cols[1]:SetText(L.announce_target .. "  |cffffd100< " .. (annCommunity and L.announce_to_community or L.announce_to_guild) .. " >|r")
+    else
+      row.cols[1]:SetText(it.text)
+    end
     if it.kind ~= "preset" then row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end
   end
   local function pick(it)
     if it.kind == "preset" then confirmSend(it.text)
-    elseif it.kind == "custom" then confirmSend(annBox:GetText()) end
+    elseif it.kind == "custom" then confirmSend(annBox:GetText())
+    elseif it.kind == "requests" then BT.Recruit.OpenRequests()
+    elseif it.kind == "guild" then BT.Guild.Open()
+    elseif it.kind == "target" then
+      annCommunity = not annCommunity
+      annList:Refresh()
+    end
   end
   annList.onActivate = pick
+  annList.onLeft = function(it) if it and it.kind == "target" then pick(it) end end
+  annList.onRight = annList.onLeft
   annList.onClick = function(it) pick(it) end
 
   annPanel.OnShowTab = function()

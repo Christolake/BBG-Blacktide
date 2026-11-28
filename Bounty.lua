@@ -122,8 +122,17 @@ end
 
 function B.IsActive(b) return B.State(b) == "active" end
 
+-- Bounties of allied guilds can only be changed by their poster.
 function B.CanManage(b)
-  return b ~= nil and (b.by == BT.me or BT.IsOfficerSelf())
+  if b == nil then return false end
+  if b.from then return b.by == BT.me end
+  return b.by == BT.me or BT.IsOfficerSelf()
+end
+
+-- "Grimgor Bloodfang" if known, else the character name.
+function B.Display(b)
+  if b.full and b.full ~= "" then return b.full end
+  return BT.RPName(b.target) or b.target or "?"
 end
 
 local function canManageName(sender, b)
@@ -133,9 +142,14 @@ end
 -- Active bounty on that player, if any.
 local wanted = {}   -- short name -> id (active only), rebuilt by B.Reindex
 function B.Reindex()
-  wanted = {}
+  wanted, B.byFirst = {}, {}
   for id, b in pairs(db()) do
-    if B.IsActive(b) and b.target then wanted[b.target] = id end
+    if B.IsActive(b) and b.target then
+      wanted[b.target] = id
+      -- first name only (some game events may give just that): only if unique
+      local first = b.target:match("^(%S+)")
+      if first and first ~= b.target then B.byFirst[first] = (B.byFirst[first] == nil) and id or false end
+    end
   end
   B.wantedCount = 0
   for _ in pairs(wanted) do B.wantedCount = B.wantedCount + 1 end
@@ -144,6 +158,7 @@ end
 function B.ForTarget(name)
   if not name then return nil end
   local id = wanted[name] or wanted[BT.Short(name)]
+  if not id and not name:find(" ", 1, true) then id = B.byFirst[BT.Short(name)] or nil end
   local b = id and db()[id]
   if b and B.IsActive(b) then return b end
   return nil
@@ -212,11 +227,7 @@ end
 -- ---------------------------------------------------------------------------
 --  Who is who: live units and a small cache of players seen recently
 -- ---------------------------------------------------------------------------
-local function unitName(unit)
-  local n = UnitName(unit)
-  if not n or (issecretvalue and issecretvalue(n)) then return nil end
-  return BT.Short(n)
-end
+local function unitName(unit) return BT.UnitFullName(unit) end
 
 -- Returns a unit token for that player if the client can see them right now.
 function B.FindUnit(name)
@@ -248,7 +259,7 @@ local function infoFromUnit(unit)
 end
 
 local function rememberInfo(name, info)
-  if not name or name == "?" or name == BT.me then return end
+  if not name or name == "?" or BT.IsMe(name) then return end
   local seen = BT.db.seen
   local old = seen[name] or {}
   for k, v in pairs(info) do
@@ -300,18 +311,29 @@ end
 -- ---------------------------------------------------------------------------
 --  Sending
 -- ---------------------------------------------------------------------------
+-- Guild always; the BBG Community too unless the bounty is guild-only.
+-- commOnly: answering an allied guild's sync request (community only).
+local commOnly = false
+local function out(b, kind, ...)
+  if not commOnly then BT.Comms.Broadcast(kind, ...) end
+  if b.share ~= false then BT.Comms.Community(kind, ...) end
+end
+
 local function send1(b)
-  BT.Comms.Broadcast("B1", b.id, b.r1 or 0, b.target, b.race or "", b.class or "", b.level or 0, b.sex or 0,
+  out(b, "B1", b.id, b.r1 or 0, b.target, b.race or "", b.class or "", b.level or 0, b.sex or 0,
     b.guild or "", b.rank or "", b.by or "", b.posted or 0, b.expires or 0, b.reward or 0, b.payer or "")
 end
 local function send2(b)
-  BT.Comms.Broadcast("B2", b.id, b.r2 or 0, b.reason or "")
+  out(b, "B2", b.id, b.r2 or 0, b.reason or "")
 end
 local function send3(b)
-  BT.Comms.Broadcast("B3", b.id, b.status or "active", b.slainBy or "", b.slainAt or 0, b.slainZone or "",
+  out(b, "B3", b.id, b.status or "active", b.slainBy or "", b.slainAt or 0, b.slainZone or "",
     b.seen or "", b.seenAt or 0, b.seenBy or "")
 end
-local function sendAll(b) send1(b); send2(b); send3(b) end
+local function send4(b)
+  out(b, "B4", b.id, b.r1 or 0, b.full or "", b.share == false and 0 or 1)
+end
+local function sendAll(b) send1(b); send2(b); send3(b); send4(b) end
 
 -- ---------------------------------------------------------------------------
 --  Banners
@@ -320,9 +342,9 @@ local function bannerNew(b)
   if not BT.db.bountyAlerts then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_new,
-    text = BT.Lf("alert_bounty_new", GOLD_NAME .. (b.target or "?") .. "|r", b.by or "?") .. "\n" ..
+    text = BT.Lf("alert_bounty_new", GOLD_NAME .. B.Display(b) .. "|r", b.by or "?") .. "\n" ..
            BT.Lf("alert_bounty_reward", B.Money(b.reward), B.PayerText(b)),
-    chat = BT.Lf("alert_bounty_new", b.target or "?", b.by or "?"),
+    chat = BT.Lf("alert_bounty_new", B.Display(b), b.by or "?"),
     icon = B.SKULL,
     sound = "bounty_new",
   })
@@ -332,9 +354,9 @@ local function bannerClaimed(b, force)
   if not BT.db.bountyAlerts and not force then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_claimed,
-    text = BT.Lf("alert_bounty_claimed", GOLD_NAME .. (b.slainBy or "?") .. "|r", b.target or "?") .. "\n" ..
+    text = BT.Lf("alert_bounty_claimed", GOLD_NAME .. BT.FullName(b.slainBy) .. "|r", B.Display(b)) .. "\n" ..
            BT.Lf("alert_bounty_reward", B.Money(b.reward), B.PayerText(b)),
-    chat = BT.Lf("alert_bounty_claimed", b.slainBy or "?", b.target or "?"),
+    chat = BT.Lf("alert_bounty_claimed", BT.FullName(b.slainBy), B.Display(b)),
     icon = B.SKULL,
     sound = "bounty_claimed",
   })
@@ -348,7 +370,7 @@ end
 function B.Save(f, id)
   local target = BT.Short(BT.Trim(f.target))
   if target == "?" or target == "" then return nil, "bounty_err_name" end
-  if target == BT.me then return nil, "bounty_err_self" end
+  if BT.IsMe(target) then return nil, "bounty_err_self" end
   if BT.roster[target] then return nil, "bounty_err_guild" end
   local reason = BT.Trim(f.reason)
   if reason == "" then return nil, "bounty_err_reason" end
@@ -361,7 +383,7 @@ function B.Save(f, id)
     local other = B.ForTarget(target)
     if other then return nil, "bounty_err_exists" end
     b = {
-      id = BT.Clip(BT.me .. "-" .. now .. "-" .. math.random(100, 999), 40),
+      id = string.format("%x%03d", now, math.random(0, 999)) .. BT.Clip((BT.me:gsub("[%s%^]", "")), 8),
       by = BT.me, posted = now, status = "active",
     }
     db()[b.id] = b
@@ -376,14 +398,16 @@ function B.Save(f, id)
   b.sex = tonumber(f.sex) or 0
   b.guild = BT.Clip(BT.Trim(f.guild), 30)
   b.rank = BT.Clip(BT.Trim(f.rank), 24)
-  b.reason = clean(reason, 170)
+  b.reason = clean(reason, 150)
+  b.full = BT.Clip(clean(BT.Trim(f.full)), 40)
+  b.share = (f.share ~= false)
   local days = tonumber(f.days) or 0
   if isNew or days ~= (b.days or 0) then
     b.expires = (days > 0) and (now + days * DAY) or 0
   end
   b.days = days
   b.reward = math.max(0, math.min(tonumber(f.reward) or 0, 99999999))
-  b.payer = (f.payer == B.GUILDBANK) and B.GUILDBANK or BT.Clip(BT.Short(BT.Trim(f.payer ~= "" and f.payer or BT.me)), 24)
+  b.payer = (f.payer == B.GUILDBANK) and B.GUILDBANK or BT.Clip(BT.Short(BT.Trim(f.payer ~= "" and f.payer or BT.me)), 40)
   local seen = BT.Trim(f.seen)
   if seen ~= "" and seen ~= b.seen then
     b.seen, b.seenAt, b.seenBy = BT.Clip(seen, 60), now, BT.me
@@ -392,7 +416,7 @@ function B.Save(f, id)
 
   sendAll(b)
   if isNew then
-    BT.Comms.Broadcast("BN", b.id)
+    out(b, "BN", b.id)
     bannerNew(b)
   end
   changed()
@@ -417,7 +441,7 @@ function B.Claim(b, killer, zone)
   b.slainZone = BT.Clip(zone or zoneText(), 60)
   b.announced = true
   send3(b)
-  BT.Comms.Broadcast("BK", b.id, b.slainBy, b.slainZone)
+  out(b, "BK", b.id, b.slainBy, b.slainZone)
   bannerClaimed(b, true)
   changed()
   return true
@@ -447,7 +471,7 @@ local function getOrCreate(id)
   return b
 end
 
-local function guildOnly(dist) return dist == "GUILD" end
+local function guildOnly(dist) return dist == "GUILD" or dist == "CHANNEL" end
 
 local function inList(v, list)
   for _, x in ipairs(list) do if x == v then return true end end
@@ -455,11 +479,12 @@ local function inList(v, list)
 end
 
 BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level, sex, guild, rank, by, posted, expires, reward, payer)
+  if B.IsWiped(posted) then return end
   if not guildOnly(dist) then return end
   rev = tonumber(rev) or 0
   local b = getOrCreate(id)
   if not b or rev <= (b.r1 or -1) then return end
-  target = BT.Short(clean(target, 24))
+  target = BT.Short(clean(target, 40))
   if target == "?" then return end
   b.r1 = rev
   b.target = target
@@ -469,13 +494,25 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
   b.sex = tonumber(sex) or 0
   b.guild = clean(guild, 30)
   b.rank = clean(rank, 24)
-  b.by = BT.Short(clean(by, 24))
+  b.by = BT.Short(clean(by, 40))
   b.posted = tonumber(posted) or 0
   b.expires = tonumber(expires) or 0
   b.reward = math.max(0, math.min(tonumber(reward) or 0, 99999999))
-  payer = clean(payer, 24)
+  payer = clean(payer, 40)
   b.payer = (payer == B.GUILDBANK) and B.GUILDBANK or BT.Short(payer)
   b.days = (b.expires > 0) and math.floor((b.expires - b.posted) / DAY + 0.5) or 0
+  if dist == "CHANNEL" and not BT.Comms.fromOwn and not b.from then b.from = BT.Comms.fromGuild end
+  changed()
+end)
+
+BT.Comms.On("B4", function(sender, dist, gk, id, rev, full, share)
+  if not guildOnly(dist) then return end
+  rev = tonumber(rev) or 0
+  local b = getOrCreate(id)
+  if not b or rev < (b.r4 or -1) then return end
+  b.r4 = rev
+  b.full = clean(full, 40)
+  b.share = (share ~= "0")
   changed()
 end)
 
@@ -485,7 +522,7 @@ BT.Comms.On("B2", function(sender, dist, gk, id, rev, reason)
   local b = getOrCreate(id)
   if not b or rev <= (b.r2 or -1) then return end
   b.r2 = rev
-  b.reason = clean(reason, 170)
+  b.reason = clean(reason, 150)
   changed()
 end)
 
@@ -498,14 +535,14 @@ BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slain
   if rNew > rOld then
     b.status = status
     if status == "slain" then
-      b.slainBy = BT.Short(clean(slainBy, 24))
+      b.slainBy = BT.Short(clean(slainBy, 40))
       b.slainAt = tonumber(slainAt) or 0
       b.slainZone = clean(slainZone, 60)
     end
   end
   seenAt = tonumber(seenAt) or 0
   if seenAt > (b.seenAt or 0) and seen and seen ~= "" then
-    b.seen, b.seenAt, b.seenBy = clean(seen, 60), seenAt, BT.Short(clean(seenBy, 24))
+    b.seen, b.seenAt, b.seenBy = clean(seen, 60), seenAt, BT.Short(clean(seenBy, 40))
   end
   changed()
 end)
@@ -522,7 +559,7 @@ end)
 BT.Comms.On("BK", function(sender, dist, gk, id, killer, zone)
   if not guildOnly(dist) then return end
   local b = db()[id]
-  killer = BT.Short(clean(killer, 24))
+  killer = BT.Short(clean(killer, 40))
   if not b or b.announced or b.status == "removed" then return end
   -- the killer reports their own kill; posters and officers may confirm one by hand
   if killer ~= sender and not canManageName(sender, b) then return end
@@ -547,10 +584,29 @@ local function syncPayload()
   return out
 end
 
+-- Sync requests: from my guild (login) or from an allied guild (community).
+-- One member answers (the first to say BZ / BZC), everybody merges.
+local syncPendingC, syncTokenC = false, 0
 BT.Comms.On("BQ", function(sender, dist, gk)
   if not guildOnly(dist) then return end
+  local community = (dist == "CHANNEL")
+  if community and BT.Comms.fromOwn then return end   -- my guild already syncs on the guild channel
   local list = syncPayload()
   if #list == 0 then return end
+  if community then
+    syncTokenC = syncTokenC + 1
+    local token = syncTokenC
+    syncPendingC = true
+    BT.After(3 + math.random() * 12, function()
+      if not syncPendingC or token ~= syncTokenC then return end
+      syncPendingC = false
+      BT.Comms.Broadcast("BZC")
+      commOnly = true
+      for _, b in ipairs(syncPayload()) do if b.share ~= false then sendAll(b) end end
+      commOnly = false
+    end)
+    return
+  end
   syncToken = syncToken + 1
   local token = syncToken
   syncPending = true
@@ -563,6 +619,16 @@ BT.Comms.On("BQ", function(sender, dist, gk)
 end)
 
 BT.Comms.On("BZ", function() syncPending = false end)
+BT.Comms.On("BZC", function(sender, dist) if dist == "GUILD" then syncPendingC = false end end)
+
+-- Ask the allied guilds for their board (login, new alliance). Max once a minute.
+local lastCommunitySync = 0
+function B.RequestCommunitySync(force)
+  if not force and GetTime() - lastCommunitySync < 60 then return end
+  lastCommunitySync = GetTime()
+  BT.Comms.Community("BQ")
+end
+BT.On("PLAYER_LOGIN", function() BT.After(35, B.RequestCommunitySync) end)
 
 BT.On("PLAYER_LOGIN", function()
   BT.After(1, function()
@@ -630,7 +696,7 @@ local function onMyKill(name, guid)
   if b then B.Claim(b, BT.me, zoneText()) end
 end
 
-BT.On("COMBAT_LOG_EVENT_UNFILTERED", function()
+local function onCombatLog()
   if not CombatLogGetCurrentEventInfo then return end
   local _, sub, _, sGUID, sName, sFlags, _, dGUID, dName, dFlags = CombatLogGetCurrentEventInfo()
   if type(sub) ~= "string" or (issecretvalue and issecretvalue(sub)) then return end
@@ -647,9 +713,43 @@ BT.On("COMBAT_LOG_EVENT_UNFILTERED", function()
     lastAttacker = { name = BT.Short(sName), guid = sGUID, t = GetTime() }
   end
   if B.wantedCount and B.wantedCount > 0 then
-    if type(sName) == "string" and isPlayer(sFlags) and wanted[BT.Short(sName)] then sighted(BT.Short(sName)) end
-    if type(dName) == "string" and isPlayer(dFlags) and wanted[BT.Short(dName)] then sighted(BT.Short(dName)) end
+    if type(sName) == "string" and isPlayer(sFlags) and B.ForTarget(BT.Short(sName)) then sighted(BT.Short(sName)) end
+    if type(dName) == "string" and isPlayer(dFlags) and B.ForTarget(BT.Short(dName)) then sighted(BT.Short(dName)) end
   end
+end
+
+-- Some clients (like this one) forbid addons from reading the combat log:
+-- registering it raises ADDON_ACTION_FORBIDDEN. Only use it where allowed.
+B.combatLog = (CombatLogGetCurrentEventInfo ~= nil) and (issecretvalue == nil)
+if B.combatLog then BT.On("COMBAT_LOG_EVENT_UNFILTERED", onCombatLog) end
+
+-- Without the combat log --------------------------------------------------
+-- Kills: the honor-kill line ("Name dies, honorable kill...") for a wanted player.
+BT.On("CHAT_MSG_COMBAT_HONOR_GAIN", function(_, msg)
+  if B.combatLog or type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
+  for name, id in pairs(wanted) do
+    if msg:find(name, 1, true) then
+      local b = B.Get(id)
+      if b and B.IsActive(b) then B.Claim(b, BT.me, zoneText()) end
+      return
+    end
+  end
+end)
+
+-- Deaths: the last hostile player who had you targeted.
+local function watchUnit(unit)
+  if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) then return end
+  if not (UnitCanAttack and UnitCanAttack(unit, "player")) then return end
+  if UnitIsUnit(unit .. "target", "player") then
+    local n = BT.UnitFullName(unit)
+    if n then lastAttacker = { name = n, guid = UnitGUID(unit), t = GetTime() } end
+  end
+end
+B.WatchUnit = watchUnit
+
+BT.On("UNIT_TARGET", function(_, unit)
+  if B.combatLog or type(unit) ~= "string" then return end
+  if unit == "target" or unit == "mouseover" or unit:find("^nameplate") then watchUnit(unit) end
 end)
 
 -- Auto bounty: the same player killed you N times.
@@ -673,6 +773,10 @@ local function offerAutoBounty(name, n)
 end
 
 BT.On("PLAYER_DEAD", function()
+  if not B.combatLog and not lastAttacker then
+    watchUnit("target")
+    for i = 1, 40 do watchUnit("nameplate" .. i) end
+  end
   local a = lastAttacker
   lastAttacker = nil
   if not a or GetTime() - a.t > (cfg().attackerWindow or 15) then return end
@@ -693,4 +797,50 @@ function B.TestBanners()
   local fake = { target = "Grimgor", by = BT.me or "?", reward = 500000, payer = B.GUILDBANK, slainBy = BT.me or "?" }
   bannerNew(fake)
   bannerClaimed(fake, true)
+end
+
+-- ---------------------------------------------------------------------------
+--  Cleanup / debugging
+--  Wipe(): empties the board. An officer can do it for the whole guild:
+--  every member then ignores any bounty posted before that moment, so the old
+--  ones can't come back with the login sync.
+-- ---------------------------------------------------------------------------
+local function wipeBefore(t)
+  BT.db.bountyWipe = math.max(BT.db.bountyWipe or 0, t)
+  for id, b in pairs(db()) do
+    if (b.posted or 0) <= t then db()[id] = nil end
+  end
+  changed()
+end
+
+function B.Wipe(forGuild)
+  local t = BT.Now()
+  wipeBefore(t)
+  if forGuild and BT.IsOfficerSelf() then BT.Comms.Broadcast("BW", t) end
+  BT.Print(forGuild and L.bounty_wiped_guild or L.bounty_wiped)
+end
+
+BT.Comms.On("BW", function(sender, dist, gk, t)
+  if dist ~= "GUILD" or not BT.IsOfficerName(sender) then return end
+  t = tonumber(t) or 0
+  if t <= (BT.db.bountyWipe or 0) then return end
+  wipeBefore(t)
+  BT.Print(BT.Lf("bounty_wiped_by", sender))
+end)
+
+function B.IsWiped(posted)
+  return (tonumber(posted) or 0) <= (BT.db.bountyWipe or 0)
+end
+
+function B.Debug()
+  local total, active, closed, broken = 0, 0, 0, 0
+  for _, b in pairs(db()) do
+    total = total + 1
+    if not b.target then broken = broken + 1
+    elseif B.IsActive(b) then active = active + 1
+    else closed = closed + 1 end
+  end
+  BT.Print(BT.Lf("bounty_debug", total, active, closed, broken, B.wantedCount or 0))
+  BT.Print("me = " .. tostring(BT.me) .. " | combat log: " .. (B.combatLog and "yes" or "no (honor kills + targeting)") ..
+           " | wipe: " .. (BT.db.bountyWipe and B.Date(BT.db.bountyWipe) or "-"))
 end

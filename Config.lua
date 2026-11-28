@@ -9,14 +9,15 @@ local ADDON, BT = ...
 -- ============================================================================
 
 BT.Config = {
-  version = "0.3.0",
+  version = "0.5.0",
   addonPrefix = "BLKT",
   logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
 
   -- Characters that get the officer options whatever their guild rank
   -- (for testing). Character name only, without the realm.
   officerExceptions = {
-    ["Lakhae"] = true,       -- Lakhae Sunblight
+    ["Lakhae Sunblight"] = true,
+    ["Lakhae"] = true,       -- in case the client only gives the first name
   },
 
   -- Bounty board
@@ -25,6 +26,16 @@ BT.Config = {
     sightingEvery = 120,     -- seconds between "last seen" updates for the same target
     warnEvery = 300,         -- seconds between "wanted player nearby" chat warnings
     attackerWindow = 15,     -- the hostile player who hit you within this many seconds before you died gets the kill
+  },
+
+  -- BBG Community: every member of every allied guild joins this hidden chat
+  -- channel; guild chat, bounties and community announcements travel on it.
+  -- Change the name / password here to start a separate community.
+  community = {
+    channel = "BBGCommunity",
+    password = "tiderising",
+    chatColor = { 0.55, 0.92, 0.62 },    -- shade of green for allied guilds' chat lines
+    defaultAllyColor = "ffffff",
   },
 
   guilds = {
@@ -37,6 +48,11 @@ BT.Config = {
       nameMatch = { "blacktide" },
 
       logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
+
+      -- Window / banner colors when the tabard colors can't be read (or the
+      -- "Colors: guild default" option is chosen). main = fill, edge = border.
+      theme = { main = { 0.55, 0.10, 0.10 }, edge = { 0.85, 0.16, 0.14 } },
+      welcomeTitle = "alert_t_welcome",   -- locale key of the login banner title
 
       -- Chat / bubble logo rules (case-insensitive, whole words).
       --  direct : the logo appears right after any of these words/phrases.
@@ -64,6 +80,22 @@ BT.Config = {
         mount = { 33388 },      -- Apprentice Riding
         epicmount = { 33391 },  -- Journeyman Riding
       },
+    },
+
+    -- Allied guild of the BBG Community. No logo / chat phrases yet: add them
+    -- here later (copy the fields of the Blacktide block).
+    artissanus = {
+      key = "artissanus",
+      displayName = "Artissanus Gherræ",
+      nameMatch = { "artissanus" },
+      logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
+      theme = { main = { 0.70, 0.70, 0.72 }, edge = { 0.95, 0.95, 0.95 } },
+      officerMaxRank = 1,
+      milestones = {
+        levels = { 40, 50, 60 },
+        members = { 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000 },
+      },
+      ridingSpells = { mount = { 33388 }, epicmount = { 33391 } },
     },
 
     -- FUTURE (not active yet): copy the block above and edit it.

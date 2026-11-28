@@ -57,8 +57,7 @@ end
 
 local function quickReject(lower)
   for _, cfg in pairs(BT.Config.guilds) do
-    local quick = cfg.emblem and cfg.emblem.quick
-    if not quick then return false end
+    local quick = cfg.emblem and cfg.emblem.quick or {}
     for _, q in ipairs(quick) do
       if lower:find(q, 1, true) then return false end
     end

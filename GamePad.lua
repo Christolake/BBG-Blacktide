@@ -84,9 +84,13 @@ local function apply()
     applied = false
     return
   end
+  -- the top window may send a button straight to one of its secure buttons
+  -- (protected actions such as guild invites need a real button press)
+  local top = stack[#stack]
+  local secure = (top and top.secure) or {}
   for action, keys in pairs(KEYS) do
     for _, key in ipairs(keys) do
-      pcall(SetOverrideBindingClick, driver, true, key, "BlacktideGP_" .. action)
+      pcall(SetOverrideBindingClick, driver, true, key, secure[action] or ("BlacktideGP_" .. action))
     end
   end
   applied = true
@@ -102,14 +106,14 @@ function GP.Push(ctx)
     if stack[i] == ctx then table.remove(stack, i) end
   end
   stack[#stack + 1] = ctx
-  if not applied then apply() end
+  if not applied or ctx.secure or (stack[#stack - 1] and stack[#stack - 1].secure) then apply() end
 end
 
 function GP.Pop(ctx)
   for i = #stack, 1, -1 do
     if stack[i] == ctx then table.remove(stack, i) end
   end
-  if #stack == 0 then clear() end
+  if #stack == 0 then clear() elseif ctx.secure or stack[#stack].secure then apply() end
 end
 
 -- A change of the "gamepad" setting takes effect immediately.

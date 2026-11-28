@@ -97,8 +97,21 @@ local function build()
   win.OnWindowShow = function() selectTab(current) end
 end
 
+-- Not a member of Blacktide or an allied guild: only the join window.
+local function gate()
+  if BT.InGuild() then return true end
+  if BT.GuildLoading() then
+    BT.Print(BT.L.guild_loading)
+    BT.RequestRoster(true)
+    return false
+  end
+  if win and win:IsShown() then win:Hide() end
+  BT.Recruit.OpenAsk()
+  return false
+end
+
 function M.Open(tabIndex)
-  if not BT.db then return end
+  if not BT.db or not gate() then return end
   if not win then build() end
   if tabIndex then current = tabIndex end
   if win:IsShown() then
@@ -109,7 +122,7 @@ function M.Open(tabIndex)
 end
 
 function M.Toggle()
-  if not BT.db then return end
+  if not BT.db or not gate() then return end
   if not win then build() end
   if win:IsShown() then win:Hide() else win:Show() end
 end
@@ -265,8 +278,27 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else
       BT.Print(L.help_gamepad)
     end
+  elseif cmd == "join" then
+    BT.Recruit.OpenAsk()
+  elseif cmd == "guild" or cmd == "gm" then
+    BT.Guild.Open()
+  elseif cmd == "requests" then
+    BT.Recruit.OpenRequests()
+  elseif cmd == "ctest" then
+    BT.Network.TestChat(nil, rest)
   elseif cmd == "bounty" or cmd == "bounties" then
-    BT.Roleplay.OpenBoard()
+    local sub = rest:lower()
+    if sub == "clear" then
+      local items = {}
+      if BT.IsOfficerSelf() then items[#items + 1] = { text = L.bounty_clear_guild, onClick = function() BT.Bounty.Wipe(true) end } end
+      items[#items + 1] = { text = L.bounty_clear_me, onClick = function() BT.Bounty.Wipe(false) end }
+      items[#items + 1] = { text = L.cancel }
+      BT.UI.Menu(L.bounty_clear_q, items)
+    elseif sub == "debug" then
+      BT.Bounty.Debug()
+    else
+      BT.Roleplay.OpenBoard()
+    end
   elseif cmd == "emblem" then
     BT.Print(BT.Emblem.Process(rest))
   elseif cmd == "debug" then
@@ -274,7 +306,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_join", "help_requests", "help_guild", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

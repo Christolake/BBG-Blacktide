@@ -447,7 +447,7 @@ local function buildDetail()
       row.cols[1]:SetPoint("LEFT", 32, 0)
       row.cols[1]:SetWidth(270)
       local m = BT.roster[e.name]
-      row.cols[1]:SetText(BT.ClassHex(m and m.class) .. e.name .. "|r")
+      row.cols[1]:SetText(BT.ClassHex(m and m.class) .. BT.FullName(e.name) .. "|r")
       row.cols[2]:SetText((e.rank and e.rank > 0) and tostring(e.rank) or "")
       row.cols[1]:SetAlpha((m and m.online) and 1 or 0.45)
     end
@@ -564,7 +564,7 @@ function P.OpenRecipes(who, pid)
   rwWho, rwPid, rwFilter = who, pid, ""
   rwSearch:SetText("")
   local d = BT.db.prof[who] and BT.db.prof[who][pid]
-  rw.title:SetText(BT.Lf("recipes_of", who .. " - " .. profName(pid, d and d.name)))
+  rw.title:SetText(BT.Lf("recipes_of", BT.FullName(who) .. " - " .. profName(pid, d and d.name)))
   rwList:SetData(recipeEntries())
   rw:Show()
 end
@@ -651,7 +651,7 @@ function P.Build()
       row.barBG:Show()
       row.barFill:Show()
       local star = BT.db.favoriteCrafters[e.who] and "|cffffd100*|r " or ""
-      row.cols[1]:SetText(star .. BT.ClassHex(m and m.class) .. e.who .. "|r")
+      row.cols[1]:SetText(star .. BT.ClassHex(m and m.class) .. BT.FullName(e.who) .. "|r")
       local rank, max = e.d.rank or 0, e.d.max or 0
       row.cols[2]:SetText(rank)
       local frac = (max > 0) and math.min(1, rank / max) or 0

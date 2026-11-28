@@ -13,7 +13,7 @@ BT.Alerts = A
 
 local SIZES = { 0.8, 1.0, 1.25 }
 local POS = { { "TOP", 0, -120 }, { "CENTER", 0, 180 }, { "BOTTOM", 0, 240 } }
-local RED = { 0.85, 0.16, 0.14 }       -- thin lines and glow (change here to restyle)
+local RED = BT.UI.colors.edge          -- thin lines and glow (follows the guild theme)
 local GOLD_NAME = "|cffffb21a"         -- highlighted player name
 
 local queue, current, f = {}, nil, nil
@@ -104,13 +104,16 @@ local function build()
   gradient(f.bgR, "HORIZONTAL", 0.02, 0.01, 0.01, 0.9, 0)
 
   -- thin top / bottom lines, also fading at the ends
+  f.lines = {}
   local function line(point)
     local l = f:CreateTexture(nil, "ARTWORK")
+    f.lines[#f.lines + 1] = { l, 0, 1 }
     l:SetPoint(point .. "LEFT", 0, 0)
     l:SetWidth(390)
     l:SetHeight(2)
     gradient(l, "HORIZONTAL", RED[1], RED[2], RED[3], 0, 1)
     local r = f:CreateTexture(nil, "ARTWORK")
+    f.lines[#f.lines + 1] = { r, 1, 0 }
     r:SetPoint(point .. "RIGHT", 0, 0)
     r:SetWidth(390)
     r:SetHeight(2)
@@ -172,6 +175,8 @@ local function place()
 end
 
 local function layout(a)
+  for _, ln in ipairs(f.lines) do gradient(ln[1], "HORIZONTAL", RED[1], RED[2], RED[3], ln[2], ln[3]) end
+  f.glow:SetVertexColor(RED[1], RED[2], RED[3])
   f.icon:SetTexture(a.icon or BT.Config.logo)
   f.title:SetText(a.title or "BLACKTIDE")
   f.text:SetText(a.text or "")
@@ -247,12 +252,15 @@ local function currentMotd()
 end
 
 local function welcomeAlert(motd)
-  local name = UnitName("player") or "?"
+  local name = BT.me or UnitName("player") or "?"
   local hello = BT.Lf("alert_welcome_back", GOLD_NAME .. name .. "|r")
   local text = hello
   if motd and motd ~= "" then text = hello .. "\n\n" .. motd:sub(1, 240) end
+  local cfg = BT.MyGuildCfg()
+  local title = BT.L.alert_t_welcome
+  if cfg and not cfg.welcomeTitle then title = (cfg.displayName or ""):upper() end
   return {
-    title = BT.L.alert_t_welcome,
+    title = title,
     text = text,
     chat = hello,
     sound = "welcome",
@@ -496,14 +504,28 @@ end)
 -- --- Officer announcements ---------------------------------------------------
 local function trim(s) return ((s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 
-function A.SendAnnouncement(text)
+-- community = true: every allied guild of the BBG Community sees it too.
+function A.SendAnnouncement(text, community)
   text = trim(text)
   if text == "" or not BT.IsOfficerSelf() then return false end
-  text = text:sub(1, 180)
+  text = BT.Clip(text, 180)
   BT.Comms.Broadcast("A", text)
+  if community then BT.Comms.Community("AC", text) end
   A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer" })
   return true
 end
+
+-- Announcement from an officer of an allied guild (own guild got "A").
+BT.Comms.On("AC", function(sender, dist, gk, text)
+  if dist ~= "CHANNEL" or BT.Comms.fromOwn or not text or text == "" then return end
+  if BT.Network and not BT.Network.ShowsBanners(BT.Comms.fromGuild) then return end
+  text = text:gsub("|", "/")
+  A.Push({
+    title = BT.L.alert_t_officer,
+    text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(BT.Comms.fromGuild) .. " |cffbbbbbb(" .. sender .. ")|r",
+    sound = "officer",
+  })
+end)
 
 BT.Comms.On("A", function(sender, dist, gk, text)
   if dist ~= "GUILD" or not BT.IsOfficerName(sender) or not text or text == "" then return end

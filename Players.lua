@@ -94,7 +94,7 @@ local function passes(m)
     if not ok then return false end
   end
   if F.search ~= "" then
-    local hay = (m.name .. " " .. (m.zone or "") .. " " .. (m.rank or "")):lower()
+    local hay = (m.name .. " " .. BT.FullName(m.name) .. " " .. (m.zone or "") .. " " .. (m.rank or "")):lower()
     if not hay:find(F.search, 1, true) then return false end
   end
   return true
@@ -175,12 +175,13 @@ function P.OpenMenu(name)
   local m = BT.roster[name]
   local items = {}
   items[#items + 1] = { text = L.act_whisper, onClick = function() whisper(name) end }
+  items[#items + 1] = { text = L.rp_profile, onClick = function() P.ShowProfile(name) end }
   if name ~= BT.me and m and m.online then
     items[#items + 1] = { text = L.act_invite, onClick = function() invite(name) end }
     items[#items + 1] = { text = L.act_gear, onClick = function() P.RequestGear(name) end }
   end
   items[#items + 1] = { text = L.cancel }
-  UI.Menu(name, items)
+  UI.Menu(BT.FullName(name), items)
 end
 
 -- Filters menu (the gamepad way to reach every filter)
@@ -253,12 +254,6 @@ function P.Build()
     chk:SetPoint("TOPLEFT", 80 + (i - 1) * 104, -3)
     myChecks[code] = chk
   end
-  local note = UI.Text(panel, "GameFontHighlightSmall", "my_role_note")
-  note:SetPoint("TOPRIGHT", 0, -2)
-  note:SetWidth(220)
-  note:SetJustifyH("LEFT")
-  note:SetWordWrap(true)
-  note:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
   -- row 2: search / online / level range
   label(panel, "search_label", 0, -42)
@@ -349,7 +344,7 @@ function P.Build()
   list.render = function(row, m)
     row.dot:SetColorTexture(m.online and 0.2 or 0.4, m.online and 0.9 or 0.4, m.online and 0.25 or 0.4, 1)
     if setClassTexture(row.cIcon, m.class) then row.cIcon:Show() else row.cIcon:Hide() end
-    row.cols[1]:SetText(BT.ClassHex(m.class) .. m.name .. "|r")
+    row.cols[1]:SetText(BT.ClassHex(m.class) .. BT.FullName(m.name) .. "|r")
     row.cols[2]:SetText(m.level)
     row.cols[3]:SetText(m.zone or "")
     local roles = BT.db.roles[m.name] or ""
@@ -367,6 +362,17 @@ function P.Build()
     row.cIcon:SetAlpha(a)
   end
   list.onActivate = function(m) P.OpenMenu(m.name) end
+  list.onEnter = function(row, m)
+    local rp = BT.RPFields(m.name)
+    if not rp.NT and not rp.CU and not rp.NA then return end
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:SetText(rp.NA or m.name, 1, 0.82, 0)
+    if rp.NT then GameTooltip:AddLine(rp.NT, 0.9, 0.8, 0.7, true) end
+    if rp.CU then GameTooltip:AddLine(L.rp_currently .. " " .. rp.CU, 0.7, 0.9, 0.7, true) end
+    GameTooltip:AddLine(L.rp_tooltip_hint, 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+  end
+  list.onLeave = function() GameTooltip:Hide() end
   list.onClick = function(m) P.OpenMenu(m.name) end
   list.onAlt = function(m) whisper(m.name) end
   list.onAlt2 = function() openFilterMenu() end
@@ -564,3 +570,75 @@ BT.Comms.On("G", function(sender, dist, gk, slot, itemString)
     refreshGear()
   end
 end)
+
+-- ============================================================================
+--  Roleplay profile viewer (Kinship RP / MRP / XRP / Total RP 3 via MSP)
+-- ============================================================================
+local rpWin, rpName
+local RP_LINES = {
+  { "AG", "rp_age" }, { "RA", "rp_race" }, { "RC", "rp_class" }, { "AH", "rp_height" }, { "AW", "rp_weight" },
+  { "AE", "rp_eyes" }, { "HH", "rp_home" }, { "HB", "rp_birth" }, { "NI", "rp_nick" }, { "MO", "rp_motto" },
+}
+
+local function renderProfile()
+  if not rpWin or not rpWin:IsShown() then return end
+  local f = BT.RPFields(rpName)
+  rpWin.name:SetText(f.NA or rpName)
+  rpWin.titleLine:SetText(f.NT or "")
+  local lines = {}
+  for _, l in ipairs(RP_LINES) do
+    if f[l[1]] then lines[#lines + 1] = "|cffe8c477" .. L[l[2]] .. ":|r " .. f[l[1]] end
+  end
+  if f.CU then lines[#lines + 1] = "\n|cffe8c477" .. L.rp_currently .. "|r " .. f.CU end
+  if f.DE then lines[#lines + 1] = "\n|cffe8c477" .. L.rp_description .. "|r\n" .. BT.Clip(f.DE, 1200) end
+  if #lines == 0 then lines[1] = "|cff999999" .. L.rp_none .. "|r" end
+  rpWin.body:SetText(table.concat(lines, "\n"))
+  rpWin.scroll:UpdateScrollChildRect()
+end
+
+function P.ShowProfile(name)
+  if not rpWin then
+    rpWin = UI.Window("BlacktideRPProfileFrame", 480, 480, "rp_profile", { plaqueW = 260 })
+    rpWin.hintFn = function() return L.hint_list end
+    local c = rpWin.content
+    rpWin.name = UI.Text(c, "GameFontNormalLarge")
+    rpWin.name:SetPoint("TOPLEFT", 0, 0)
+    rpWin.name:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+    rpWin.titleLine = UI.Text(c, "GameFontHighlight")
+    rpWin.titleLine:SetPoint("TOPLEFT", rpWin.name, "BOTTOMLEFT", 0, -4)
+    rpWin.titleLine:SetWidth(440)
+    rpWin.titleLine:SetJustifyH("LEFT")
+    rpWin.titleLine:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    local sf = CreateFrame("ScrollFrame", nil, c)
+    sf:SetPoint("TOPLEFT", 0, -50)
+    sf:SetPoint("BOTTOMRIGHT", 0, 0)
+    local child = CreateFrame("Frame", nil, sf)
+    child:SetSize(430, 10)
+    sf:SetScrollChild(child)
+    rpWin.body = child:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    rpWin.body:SetPoint("TOPLEFT", 0, 0)
+    rpWin.body:SetWidth(430)
+    rpWin.body:SetJustifyH("LEFT")
+    rpWin.body:SetJustifyV("TOP")
+    rpWin.body:SetSpacing(2)
+    sf:EnableMouseWheel(true)
+    local function scroll(d)
+      local max = math.max(0, rpWin.body:GetStringHeight() - sf:GetHeight())
+      sf:SetVerticalScroll(math.max(0, math.min(max, sf:GetVerticalScroll() + d)))
+    end
+    sf:SetScript("OnMouseWheel", function(_, d) scroll(-d * 40) end)
+    rpWin.scroll = sf
+    rpWin.ctx.onAction = function(action)
+      if action == "BACK" then rpWin:Hide()
+      elseif action == "UP" or action == "PAGEUP" then scroll(-60)
+      elseif action == "DOWN" or action == "PAGEDOWN" then scroll(60) end
+    end
+  end
+  rpName = name
+  rpWin.scroll:SetVerticalScroll(0)
+  rpWin:Show()
+  renderProfile()
+  BT.RequestRP(name)
+  BT.After(2, renderProfile)
+  BT.After(5, renderProfile)
+end

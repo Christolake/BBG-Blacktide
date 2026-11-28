@@ -23,9 +23,95 @@ local C = {
   btn = { 0.22, 0.05, 0.05, 1 },
   btnHover = { 0.40, 0.08, 0.08, 1 },
   btnActive = { 0.55, 0.10, 0.10, 1 },
+  plaque = { 0.13, 0.035, 0.035, 1 },
+  head = { 0.45, 0.06, 0.06, 0.55 },
+  thumb = { 0.85, 0.15, 0.15, 0.85 },
+  tabOn = { 0.35, 0.06, 0.06, 1 }, tabOnBorder = { 1, 0.25, 0.2, 1 },
+  tabOff = { 0.09, 0.03, 0.03, 1 }, tabOffBorder = { 0.55, 0.09, 0.09, 1 },
+  edge = { 0.85, 0.16, 0.14 },        -- banner lines / glow
 }
 UI.colors = C
 UI.WHITE = WHITE
+
+-- ---------------------------------------------------------------------------
+--  Theme: every color of the skin comes from two colors (the guild tabard's
+--  background = main, and its border = edge). Colors are changed in place,
+--  so windows built afterwards use them. Already open windows keep the old
+--  ones until /reload.
+-- ---------------------------------------------------------------------------
+local function set(t, r, g, b, a)
+  t[1], t[2], t[3] = math.min(1, r), math.min(1, g), math.min(1, b)
+  if a then t[4] = a end
+end
+
+-- keep very dark or very pale tabard colors usable
+local function normalize(c, minL, maxL)
+  local r, g, b = c[1] or 0, c[2] or 0, c[3] or 0
+  local l = 0.3 * r + 0.59 * g + 0.11 * b
+  if l < minL then
+    if l < 0.02 then return { minL, minL, minL } end
+    local k = minL / l
+    return { r * k, g * k, b * k }
+  end
+  if l > maxL then
+    local k = maxL / l
+    return { r * k, g * k, b * k }
+  end
+  return { r, g, b }
+end
+
+function UI.ApplyTheme(main, edge)
+  if type(main) ~= "table" or type(edge) ~= "table" then return end
+  local m = normalize(main, 0.18, 0.6)
+  local e = normalize(edge, 0.35, 0.85)
+  local mr, mg, mb = m[1], m[2], m[3]
+  local er, eg, eb = e[1], e[2], e[3]
+  set(C.bg, mr * 0.07 + 0.01, mg * 0.07 + 0.01, mb * 0.07 + 0.01, 0.97)
+  set(C.panel, mr * 0.14 + 0.01, mg * 0.14 + 0.01, mb * 0.14 + 0.01, 0.92)
+  set(C.border, er, eg, eb, 1)
+  set(C.borderDim, er * 0.5, eg * 0.5, eb * 0.5, 1)
+  set(C.sel, mr * 1.2, mg * 1.2, mb * 1.2, 0.38)
+  set(C.btn, mr * 0.4, mg * 0.4, mb * 0.4, 1)
+  set(C.btnHover, mr * 0.75, mg * 0.75, mb * 0.75, 1)
+  set(C.btnActive, mr, mg, mb, 1)
+  set(C.plaque, mr * 0.24, mg * 0.24, mb * 0.24, 1)
+  set(C.head, mr * 0.8, mg * 0.8, mb * 0.8, 0.55)
+  set(C.thumb, er, eg, eb, 0.85)
+  set(C.tabOn, mr * 0.65, mg * 0.65, mb * 0.65, 1)
+  set(C.tabOnBorder, er * 1.15, eg * 1.15, eb * 1.15, 1)
+  set(C.tabOff, mr * 0.17, mg * 0.17, mb * 0.17, 1)
+  set(C.tabOffBorder, er * 0.65, eg * 0.65, eb * 0.65, 1)
+  set(C.edge, er, eg, eb)
+end
+
+-- Tabard colors of the player's guild, when the client can tell them.
+local function tabardColors()
+  if C_GuildInfo and C_GuildInfo.GetGuildTabardInfo then
+    local ok, t = pcall(C_GuildInfo.GetGuildTabardInfo, "player")
+    if ok and type(t) == "table" and t.backgroundColor and t.borderColor and t.backgroundColor.GetRGB then
+      return { t.backgroundColor:GetRGB() }, { t.borderColor:GetRGB() }
+    end
+  end
+  return nil
+end
+
+function UI.RefreshTheme()
+  if not BT.db then return end
+  local main, edge
+  if BT.db.themeMode == "tabard" then main, edge = tabardColors() end
+  if not main then
+    local cfg = BT.MyGuildCfg()
+    local th = (cfg and cfg.theme) or BT.Config.guilds.blacktide.theme
+    main, edge = th.main, th.edge
+  end
+  UI.ApplyTheme(main, edge)
+  BT.db.theme = { main = main, edge = edge }
+end
+
+UI.TabardAvailable = function() return tabardColors() ~= nil end
+
+BT.On("PLAYER_LOGIN", function() BT.After(4, UI.RefreshTheme) end)
+BT.On("PLAYER_GUILD_UPDATE", function() BT.After(1, UI.RefreshTheme) end)
 
 -- ---------------------------------------------------------------------------
 --  Localized labels
@@ -245,7 +331,7 @@ function UI.VList(parent, opt)
     r.bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.03 or 0)
     r.headBg = r:CreateTexture(nil, "BACKGROUND", nil, 1)
     r.headBg:SetAllPoints()
-    r.headBg:SetColorTexture(0.45, 0.06, 0.06, 0.55)
+    r.headBg:SetColorTexture(unpack(C.head))
     r.headBg:Hide()
     r.selTex = r:CreateTexture(nil, "BORDER")
     r.selTex:SetAllPoints()
@@ -283,7 +369,7 @@ function UI.VList(parent, opt)
   track:SetColorTexture(1, 1, 1, 0.05)
   local thumb = f:CreateTexture(nil, "ARTWORK")
   thumb:SetWidth(5)
-  thumb:SetColorTexture(0.85, 0.15, 0.15, 0.85)
+  thumb:SetColorTexture(unpack(C.thumb))
   self.track, self.thumb = track, thumb
 
   f:EnableMouseWheel(true)
@@ -438,7 +524,7 @@ function UI.Window(name, w, h, titleKey, opts)
   inner:SetBackdropBorderColor(unpack(C.borderDim))
 
   -- title plaque (overlaps the top edge)
-  local plaque = UI.Box(f, { 0.13, 0.035, 0.035, 1 }, C.border)
+  local plaque = UI.Box(f, C.plaque, C.border)
   plaque:SetSize(opts.plaqueW or 280, 28)
   plaque:SetPoint("TOP", 0, 15)
   plaque:SetFrameLevel(f:GetFrameLevel() + 6)
@@ -522,13 +608,13 @@ function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
     self.active = on and true or false
     self:ClearAllPoints()
     if self.active then
-      self:SetBackdropColor(0.35, 0.06, 0.06, 1)
-      self:SetBackdropBorderColor(1, 0.25, 0.2, 1)
+      self:SetBackdropColor(unpack(C.tabOn))
+      self:SetBackdropBorderColor(unpack(C.tabOnBorder))
       self.icon:SetAlpha(1)
       self:SetPoint("TOPLEFT", win, "TOPRIGHT", 3, self.baseY)
     else
-      self:SetBackdropColor(0.09, 0.03, 0.03, 1)
-      self:SetBackdropBorderColor(0.55, 0.09, 0.09, 1)
+      self:SetBackdropColor(unpack(C.tabOff))
+      self:SetBackdropBorderColor(unpack(C.tabOffBorder))
       self.icon:SetAlpha(0.7)
       self:SetPoint("TOPLEFT", win, "TOPRIGHT", -3, self.baseY)
     end

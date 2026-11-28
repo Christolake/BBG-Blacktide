@@ -104,6 +104,50 @@ local function makeScroll(parent, rollH)
   return f
 end
 
+-- Race / gender of a bounty: from the saved likeness, else from the form.
+local RACE_FILE = {}
+for file, id in pairs(BT.Bounty.RACE_ID) do RACE_FILE[id] = file end
+local ATLAS_RACE = { Scourge = "undead", NightElf = "nightelf" }
+
+local function raceOf(b)
+  local race = b.race
+  if (not race or race == "") and b.look then race = RACE_FILE[b.look.race] end
+  local sex = (b.look and b.look.sex and b.look.sex > 0) and b.look.sex or b.sex
+  return race, sex
+end
+
+-- modern race portrait atlas ("raceicon128-orc-male"), when the client has it
+local function setRaceAtlas(tex, race, sex)
+  if not race or race == "" or not tex.SetAtlas then return false end
+  local r = ATLAS_RACE[race] or race:lower()
+  local g = (sex == 3) and "female" or "male"
+  for _, name in ipairs({ "raceicon128-" .. r .. "-" .. g, "raceicon-" .. r .. "-" .. g }) do
+    local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name)
+    if info then
+      tex:SetTexCoord(0, 1, 0, 1)
+      tex:SetAtlas(name)
+      return true
+    end
+  end
+  return false
+end
+
+-- Rebuild the 3D model from the saved likeness (race, gender, gear).
+-- Needs a client whose models accept a custom race; false otherwise.
+local function renderLook(model, look)
+  if not look or (look.race or 0) == 0 or not model.SetCustomRace then return false end
+  local ok = pcall(function()
+    model:ClearModel()
+    model:SetUnit("player")
+    model:SetCustomRace(look.race, (look.sex == 3) and 1 or 0)
+    if model.Undress then model:Undress() end
+    for id in (look.items or ""):gmatch("%d+:(%d+)") do
+      model:TryOn("item:" .. id)
+    end
+  end)
+  return ok
+end
+
 -- Portrait for a bounty: live face if the player is near, else race / class icon.
 local function setPortrait(tex, b)
   local unit = BT.Bounty.FindUnit(b.target)
@@ -112,7 +156,9 @@ local function setPortrait(tex, b)
     SetPortraitTexture(tex, unit)
     return unit
   end
-  local key = (b.race and b.race ~= "") and (b.race:upper() .. "_" .. ((b.sex == 3) and "FEMALE" or "MALE"))
+  local race, sex = raceOf(b)
+  if setRaceAtlas(tex, race, sex) then return nil end
+  local key = (race and race ~= "") and (race:upper() .. "_" .. ((sex == 3) and "FEMALE" or "MALE"))
   local tc = key and RACE_ICON_TCOORDS and RACE_ICON_TCOORDS[key]
   if tc then
     tex:SetTexture(RACE_SHEET)
@@ -425,10 +471,17 @@ function R.RefreshDetail()
     D.portrait:Hide()
     D.modelNote:SetText(L.model_live)
   else
-    D.model:Hide()
-    D.portrait:Show()
-    setPortrait(D.portrait, b)
-    D.modelNote:SetText(L.model_none)
+    -- not around: rebuild them from the saved likeness, else race portrait
+    D.model:Show()
+    if renderLook(D.model, b.look) then
+      D.portrait:Hide()
+      D.modelNote:SetText(BT.Lf("model_offline", BT.Bounty.Date(b.look.t), b.look.by or "?"))
+    else
+      D.model:Hide()
+      D.portrait:Show()
+      setPortrait(D.portrait, b)
+      D.modelNote:SetText(b.look and BT.Lf("model_look_portrait", BT.Bounty.Date(b.look.t), b.look.by or "?") or L.model_none)
+    end
   end
 
   D.name:SetText(BT.Bounty.Display(b))
@@ -542,7 +595,7 @@ local function buildDetail()
   mbox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
   mbox:SetBackdropColor(0.10, 0.07, 0.04, 0.85)
   mbox:SetBackdropBorderColor(INK[1], INK[2], INK[3], 1)
-  D.model = CreateFrame("PlayerModel", nil, mbox)
+  D.model = CreateFrame("DressUpModel", nil, mbox)
   D.model:SetPoint("TOPLEFT", 3, -3)
   D.model:SetPoint("BOTTOMRIGHT", -3, 3)
   D.model:EnableMouse(true)

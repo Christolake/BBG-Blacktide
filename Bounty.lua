@@ -333,7 +333,7 @@ end
 local function send4(b)
   out(b, "B4", b.id, b.r1 or 0, b.full or "", b.share == false and 0 or 1)
 end
-local function sendAll(b) send1(b); send2(b); send3(b); send4(b) end
+local function sendAll(b) send1(b); send2(b); send3(b); send4(b); if B.SendLook then B.SendLook(b) end end
 
 -- ---------------------------------------------------------------------------
 --  Banners
@@ -419,6 +419,8 @@ function B.Save(f, id)
     out(b, "BN", b.id)
     bannerNew(b)
   end
+  local u = B.FindUnit(b.target)
+  if u then B.Capture(b, u, true) end
   changed()
   return b
 end
@@ -673,7 +675,11 @@ local function rememberUnit(unit)
   if not name or BT.roster[name] then return end
   rememberInfo(name, infoFromUnit(unit))
   capSeen()
-  if B.wantedCount and B.wantedCount > 0 then sighted(name) end
+  if B.wantedCount and B.wantedCount > 0 then
+    sighted(name)
+    local b = B.ForTarget(name)
+    if b then B.Capture(b, unit) end
+  end
 end
 
 BT.On("PLAYER_TARGET_CHANGED", function() rememberUnit("target") end)
@@ -844,3 +850,74 @@ function B.Debug()
   BT.Print("me = " .. tostring(BT.me) .. " | combat log: " .. (B.combatLog and "yes" or "no (honor kills + targeting)") ..
            " | wipe: " .. (BT.db.bountyWipe and B.Date(BT.db.bountyWipe) or "-"))
 end
+
+-- ---------------------------------------------------------------------------
+--  Likeness ("offline portrait")
+--  The game can't save a picture of another player, so we save what they
+--  look like: race, gender and (when the game lets us inspect them) their
+--  visible gear. Captured whenever a member sees the wanted player, shared
+--  with everybody (newest wins), and used by the board to rebuild the model
+--  when they are not around.
+--    B5  id t raceID sex items by     items = slot:itemID,slot:itemID,...
+-- ---------------------------------------------------------------------------
+local LOOK_SLOTS = { 1, 3, 4, 5, 6, 7, 8, 9, 10, 15, 16, 17, 18, 19 }
+local lastLook, inspecting = {}, nil
+
+function B.SendLook(b)
+  local k = b.look
+  if k and (k.race or 0) > 0 then out(b, "B5", b.id, k.t or 0, k.race or 0, k.sex or 0, k.items or "", k.by or "") end
+end
+
+function B.Capture(b, unit, force)
+  if not b or not unit or not UnitExists(unit) then return end
+  local now = BT.Now()
+  if not force and now - (lastLook[b.id] or 0) < 600 then return end
+  lastLook[b.id] = now
+  local _, raceFile, raceID = UnitRace(unit)
+  raceID = tonumber(raceID) or (raceFile and B.RACE_ID[raceFile]) or 0
+  if raceID == 0 then return end
+  local old = b.look
+  b.look = { t = now, race = raceID, sex = UnitSex(unit) or 0, items = old and old.items or "", by = BT.me }
+  if (not b.race or b.race == "") and raceFile then b.race = raceFile end
+  if (b.sex or 0) == 0 then b.sex = b.look.sex end
+  -- gear: only if the game lets us inspect that player
+  if CanInspect and NotifyInspect and not InCombatLockdown() then
+    local ok, can = pcall(CanInspect, unit)
+    if ok and can then
+      inspecting = { guid = UnitGUID(unit), unit = unit, b = b, t = GetTime() }
+      pcall(NotifyInspect, unit)
+    end
+  end
+  B.SendLook(b)
+  changed()
+end
+
+BT.On("INSPECT_READY", function(_, guid)
+  local i = inspecting
+  if not i or i.guid ~= guid or GetTime() - i.t > 5 then return end
+  inspecting = nil
+  if UnitGUID(i.unit) ~= guid then return end
+  local ids = {}
+  for _, s in ipairs(LOOK_SLOTS) do
+    local id = GetInventoryItemID(i.unit, s)
+    if id then ids[#ids + 1] = s .. ":" .. id end
+  end
+  if #ids > 0 and i.b.look then
+    i.b.look.items = table.concat(ids, ",")
+    i.b.look.t = BT.Now()
+    B.SendLook(i.b)
+    changed()
+  end
+end)
+
+BT.Comms.On("B5", function(sender, dist, gk, id, t, race, sex, items, by)
+  if not guildOnly(dist) then return end
+  local b = getOrCreate(id)
+  if not b then return end
+  t = tonumber(t) or 0
+  if b.look and (b.look.t or 0) >= t then return end
+  items = tostring(items or "")
+  if not items:match("^[%d:,]*$") then items = "" end
+  b.look = { t = t, race = tonumber(race) or 0, sex = tonumber(sex) or 0, items = items, by = BT.Short(clean(by, 40)) }
+  changed()
+end)

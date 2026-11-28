@@ -9,7 +9,7 @@ local ADDON, BT = ...
 -- ============================================================================
 
 BT.Config = {
-  version = "0.5.0",
+  version = "0.5.1",
   addonPrefix = "BLKT",
   logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
 

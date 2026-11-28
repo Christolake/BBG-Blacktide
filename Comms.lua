@@ -94,7 +94,7 @@ end
 -- Only these kinds are accepted from the channel; everything else is guild-only.
 local COMMUNITY_KINDS = {
   CH = true, GC = true, AC = true, JR = true, AQ = true, AR = true,   -- hello, chat, announcement, join request, roster
-  B1 = true, B2 = true, B3 = true, B4 = true, BN = true, BK = true, BQ = true,   -- bounties
+  B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true,   -- bounties
 }
 
 function Comms.CommunityId()

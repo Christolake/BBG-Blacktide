@@ -326,9 +326,12 @@ end
 -- Guild always; the BBG Community too unless the bounty is guild-only.
 -- commOnly: answering an allied guild's sync request (community only).
 local commOnly = false
+-- An allied guild's bounty (b.from) is never re-shared on the community as
+-- ours: only its sightings / looks / kills / witness reports travel.
+local DESCRIPTION = { B1 = true, B2 = true, B4 = true }
 local function out(b, kind, ...)
   if not commOnly then BT.Comms.Broadcast(kind, ...) end
-  if b.share ~= false then BT.Comms.Community(kind, ...) end
+  if b.share ~= false and not (b.from and DESCRIPTION[kind]) then BT.Comms.Community(kind, ...) end
 end
 
 local function send1(b)
@@ -496,11 +499,17 @@ end
 -- ---------------------------------------------------------------------------
 local syncPending, syncToken = false, 0
 
-local function getOrCreate(id)
+local MAX_BOUNTIES = 400   -- saved records (active + recently closed), all guilds
+
+local function getOrCreate(id, sender)
   id = clean(id, 40)
   if id == "" then return nil end
   local b = db()[id]
   if not b then
+    local n = 0
+    for _ in pairs(db()) do n = n + 1 end
+    if n >= MAX_BOUNTIES then return nil end
+    if sender and not Sec.Budget("bounty_new:" .. sender, 30, 600) then return nil end
     b = { id = id, status = "active", r1 = -1, r2 = -1, created = BT.Now() }
     db()[id] = b
   end
@@ -535,16 +544,17 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
   local from = origin(dist)
   if from == "guild" and not Sec.IsGuildmate(by) then return end   -- invented poster
   local b = db()[clean(id, 40)]
-  local takeover = b and b.from and from == "guild"                  -- the real one from my guild
-  if b and not takeover then
+  if b then
     if rev <= (b.r1 or -1) then return end
     if not mayChange(sender, b) then return end                      -- someone else's bounty
+    if b.from and from == "guild" then return end                    -- an allied guild's bounty stays theirs
   end
   target = BT.Short(clean(target, 40))
   if target == "?" then return end
-  b = b or getOrCreate(id)
+  local wasBank = b and b.payer == B.GUILDBANK
+  b = b or getOrCreate(id, sender)
   if not b then return end
-  local knownBy = (not takeover and b.by and b.by ~= "") and b.by or nil
+  local knownBy = (b.by and b.by ~= "") and b.by or nil
   b.r1 = rev
   b.target = target
   b.race = inList(race, B.RACES) and race or ""
@@ -558,8 +568,12 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
   b.expires = tonumber(expires) or 0
   b.reward = math.max(0, math.min(tonumber(reward) or 0, 99999999))
   payer = clean(payer, 40)
-  if payer == B.GUILDBANK and not (from == "guild" and BT.IsOfficerName(b.by)) then
-    payer = b.by                                                     -- only officers spend the guild bank
+  -- only officers spend the guild bank: the SENDER must be a real officer of
+  -- my guild (the poster, or an officer re-syncing it), or the bounty already
+  -- was a guild-bank one; the "posted by" name in the message proves nothing
+  if payer == B.GUILDBANK and not (from == "guild" and BT.IsOfficerName(b.by)
+      and (BT.IsOfficerName(sender) or wasBank)) then
+    payer = b.by
   end
   b.payer = (payer == B.GUILDBANK) and B.GUILDBANK or BT.Short(payer)
   b.days = (b.expires > 0) and math.floor((b.expires - b.posted) / DAY + 0.5) or 0
@@ -597,6 +611,7 @@ end)
 local function claimFrom(sender, dist, b, killer)
   if mayChange(sender, b) then return "accept" end
   if killer ~= sender then return "refuse" end
+  if not Sec.Budget("bounty_claim:" .. sender, 5, 600) then return "refuse" end   -- a few claims per 10 min
   if origin(dist) == "guild" and Sec.IsGuildmate(sender) then return "accept" end
   return "pending"
 end

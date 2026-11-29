@@ -41,6 +41,73 @@ UI.colors = C
 UI.WHITE = WHITE
 
 -- ---------------------------------------------------------------------------
+--  Controller button icons (the game's own art: Xbox / PlayStation / Switch,
+--  whichever controller the game shows). Hint texts keep their "[A] Send"
+--  form in Locale.lua; UI.PadText turns the [..] parts into icons.
+-- ---------------------------------------------------------------------------
+local PAD_FALLBACK = {
+  PAD1 = "gamepad-xbox1-buttona-normal", PAD2 = "gamepad-xbox1-buttonb-normal",
+  PAD3 = "gamepad-xbox1-buttonx-normal", PAD4 = "gamepad-xbox1-buttony-normal",
+  PADLSHOULDER = "gamepad-xbox1-trigger-lb-normal", PADRSHOULDER = "gamepad-xbox1-trigger-rb-normal",
+  PADDUP = "gamepad-xbox1-dpadup-normal", PADDDOWN = "gamepad-xbox1-dpaddown-normal",
+  PADDLEFT = "gamepad-xbox1-dpadleft-normal", PADDRIGHT = "gamepad-xbox1-dpadright-normal",
+  PADRSTICK = "gamepad-xbox1-stick-r3-normal", DPAD = "gamepad-xbox1-dpadall-normal",
+}
+local function atlasExists(a)
+  if type(a) ~= "string" or a == "" then return false end
+  if not (C_Texture and C_Texture.GetAtlasInfo) then return true end
+  local ok, info = pcall(C_Texture.GetAtlasInfo, a)
+  return ok and info ~= nil
+end
+local atlasCache = {}
+function UI.PadAtlas(token)
+  if atlasCache[token] ~= nil then return atlasCache[token] or nil end
+  local a
+  local U = InputIconTextureSetUtility
+  if token ~= "DPAD" and U and U.GetNormalActiveInputIconButtonTexture then
+    local ok, r = pcall(U.GetNormalActiveInputIconButtonTexture, token)
+    if ok and atlasExists(r) then a = r end
+  end
+  if not a and atlasExists(PAD_FALLBACK[token]) then a = PAD_FALLBACK[token] end
+  atlasCache[token] = a or false
+  return a
+end
+function UI.PadIcon(token, size, label)
+  local a = UI.PadAtlas(token)
+  if not a then return "[" .. (label or token) .. "]" end
+  size = size or 20
+  if CreateAtlasMarkup then
+    local ok, m = pcall(CreateAtlasMarkup, a, size, size)
+    if ok and m then return m end
+  end
+  return "|A:" .. a .. ":" .. size .. ":" .. size .. "|a"
+end
+local PAD_TOKENS = {
+  ["A"] = { "PAD1" }, ["B"] = { "PAD2" }, ["X"] = { "PAD3" }, ["Y"] = { "PAD4" },
+  ["LB"] = { "PADLSHOULDER" }, ["RB"] = { "PADRSHOULDER" }, ["LB/RB"] = { "PADLSHOULDER", "PADRSHOULDER" },
+  ["Up/Down"] = { "PADDUP", "PADDDOWN" }, ["Arriba/Abajo"] = { "PADDUP", "PADDDOWN" },
+  ["Left/Right"] = { "PADDLEFT", "PADDRIGHT" }, ["Izq/Der"] = { "PADDLEFT", "PADDRIGHT" },
+  ["Down"] = { "PADDDOWN" }, ["Abajo"] = { "PADDDOWN" }, ["Up"] = { "PADDUP" }, ["Arriba"] = { "PADDUP" },
+  ["D-pad"] = { "DPAD" }, ["Cruceta"] = { "DPAD" },
+}
+function UI.PadText(text, size)
+  return (tostring(text or ""):gsub("%[([^%]]+)%]", function(key)
+    local tokens = PAD_TOKENS[key]
+    if not tokens then return nil end
+    local out = {}
+    for _, t in ipairs(tokens) do out[#out + 1] = UI.PadIcon(t, size, key) end
+    return table.concat(out, "")
+  end))
+end
+
+-- things that change when the controller comes or goes, or the game's
+-- focus moves to / from our windows (hint bars, R icons)
+UI.padWatchers = {}
+function UI.PadChanged()
+  for _, fn in ipairs(UI.padWatchers) do pcall(fn) end
+end
+
+-- ---------------------------------------------------------------------------
 --  Theme: every color of the skin comes from two colors (the guild tabard's
 --  background = main, and its border = edge). Colors are changed in place,
 --  so windows built afterwards use them. Already open windows keep the old
@@ -391,6 +458,12 @@ function UI.VList(parent, opt)
   thumb:SetWidth(5)
   thumb:SetColorTexture(unpack(C.thumb))
   self.track, self.thumb = track, thumb
+  -- controller: the right stick scrolls (the game's "R" mark on the bar)
+  self.padR = f:CreateTexture(nil, "OVERLAY")
+  self.padR:SetSize(18, 18)
+  self.padR:SetPoint("CENTER", thumb, "CENTER", 0, 0)
+  self.padR:Hide()
+  UI.padWatchers[#UI.padWatchers + 1] = function() if self.frame:IsVisible() then self:Refresh() end end
 
   f:EnableMouseWheel(true)
   f:SetScript("OnMouseWheel", function(_, d) self:Scroll(-d * 3) end)
@@ -462,9 +535,17 @@ function VList:Refresh()
     self.thumb:SetHeight(th)
     self.thumb:Show()
     self.track:Show()
+    local ratlas = BT.GamePad and BT.GamePad.UIActive() and UI.PadAtlas("PADRSTICK")
+    if ratlas then
+      self.padR:SetAtlas(ratlas)
+      self.padR:Show()
+    else
+      self.padR:Hide()
+    end
   else
     self.thumb:Hide()
     self.track:Hide()
+    self.padR:Hide()
   end
   if self.onRefresh then self.onRefresh(self) end
 end
@@ -586,6 +667,20 @@ function UI.Window(name, w, h, titleKey, opts)
   f.hint:SetPoint("BOTTOMLEFT", 22, 14)
   f.hint:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
+  -- controller: what the buttons do, with the buttons' own icons, on a strip
+  -- under the window (like the game's gamepad windows); only while this
+  -- window has the controller
+  f.padBar = CreateFrame("Frame", nil, f, "BackdropTemplate")
+  f.padBar:SetHeight(36)
+  f.padBar:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
+  f.padBar:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 12,
+                         insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+  f.padBar:SetBackdropColor(0.03, 0.025, 0.02, 0.92)
+  f.padBar:SetBackdropBorderColor(0.55, 0.50, 0.42, 1)
+  f.padBar.text = f.padBar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  f.padBar.text:SetPoint("LEFT", 12, 0)
+  f.padBar:Hide()
+
   f.ctx = {
     onAction = function(action)
       if action == "BACK" then f:Hide() end
@@ -594,9 +689,20 @@ function UI.Window(name, w, h, titleKey, opts)
 
   function f:UpdateHint()
     local txt = ""
-    if BT.GamePad and BT.GamePad.UIActive() and self.hintFn then txt = self.hintFn() or "" end
-    self.hint:SetText(txt)
+    local pad = BT.GamePad and BT.GamePad.UIActive()
+    if pad and self.hintFn then txt = self.hintFn() or "" end
+    self.hint:SetText("")
+    if txt ~= "" and (not BT.GamePad.HasFocus or BT.GamePad.HasFocus(self)) then
+      local spaced = txt:gsub("%s%s+", "      ")
+      self.padBar.text:SetText(UI.PadText(spaced, 22))
+      self.padBar:SetWidth(self.padBar.text:GetStringWidth() + 26)
+      self.padBar:Show()
+    else
+      self.padBar:Hide()
+    end
   end
+  UI.padWatchers[#UI.padWatchers + 1] = function() if f:IsShown() then f:UpdateHint() end end
+  if BT.GamePad and BT.GamePad.Native then BT.GamePad.Native(f, f.ctx) end
 
   f:SetScript("OnShow", function(s)
     s:SetScale((BT.GamePad and BT.GamePad.UIActive()) and 1.1 or 1)
@@ -723,9 +829,10 @@ local function buildMenu()
   menu:SetScript("OnShow", function(s)
     s:SetScale((BT.GamePad and BT.GamePad.UIActive()) and 1.1 or 1)
     BT.GamePad.Push(s.ctx)
-    s.hint:SetText((BT.GamePad.UIActive()) and BT.L.hint_menu or "")
+    s.hint:SetText((BT.GamePad.UIActive()) and UI.PadText(BT.L.hint_menu, 16) or "")
   end)
   menu:SetScript("OnHide", function(s) BT.GamePad.Pop(s.ctx) end)
+  if BT.GamePad and BT.GamePad.Native then BT.GamePad.Native(menu, menu.ctx) end
   tinsert(UISpecialFrames, "BlacktideMenu")
 end
 

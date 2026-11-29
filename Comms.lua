@@ -282,6 +282,9 @@ end
 
 local warned = false
 Comms.On("H", function(sender, dist, gk, version)
+  if dist ~= "GUILD" then return end
+  version = tostring(version or "")
+  if #version > 12 or not version:match("^%d+%.%d+%.%d+$") then return end   -- "1.2.3" only
   BT.db.versions[sender] = version
   if not warned and version and versionNewer(version, BT.Config.version) then
     warned = true

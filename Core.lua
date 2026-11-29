@@ -119,6 +119,7 @@ BT.On("ADDON_LOADED", function(_, name)
   BlacktideDB = BlacktideDB or {}
   merge(BlacktideDB, BT.defaults)
   BT.db = BlacktideDB
+  BT.db.authorityKey = nil   -- never on disk (0.8.0 - 0.8.3 saved it here): see Security.lua
   BT.MigrateNames()
   if BT.UI and BT.UI.ApplyTheme and BT.db.theme then BT.UI.ApplyTheme(BT.db.theme.main, BT.db.theme.edge) end
   BT.SetLanguage(BT.db.lang)

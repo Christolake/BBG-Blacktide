@@ -126,27 +126,40 @@ function S.BuildSettings()
   return settingsPanel
 end
 
+
 -- ---------------------------------------------------------------------------
---  Announce (officers)
+--  Officer tab: announcements, guild tools, BBG Community link
+--  One list in three sections (gamepad: Up/Down + A). The "How to link
+--  guilds" guide shows on mouse-over (info button or its row) and is printed
+--  in chat when the row is activated (gamepad).
 -- ---------------------------------------------------------------------------
-local annPanel, annList, annBox, annNote
+local annPanel, annList, annBox, annNote, annInfo, annTitle
 
 local annCommunity = false   -- chosen at send time: guild only / whole BBG Community
 
 local function annItems()
   local items = {}
+  items[#items + 1] = { kind = "header", text = L.off_sec_announce }
   items[#items + 1] = { kind = "target" }
+  items[#items + 1] = { text = L.announce_custom, kind = "custom" }
   for _, text in ipairs(L.presets) do
     items[#items + 1] = { text = text, kind = "preset" }
   end
-  items[#items + 1] = { text = L.announce_custom, kind = "custom" }
+  items[#items + 1] = { kind = "header", text = L.off_sec_guild }
   items[#items + 1] = { kind = "requests" }
   items[#items + 1] = { kind = "guild", text = L.gm_item }
+  items[#items + 1] = { kind = "header", text = L.off_sec_bank }
+  items[#items + 1] = { kind = "bankinfo" }
+  items[#items + 1] = { kind = "bankboard", text = L.bank_board_item }
+  items[#items + 1] = { kind = "banklog", text = L.bank_log_item }
+  items[#items + 1] = { kind = "header", text = L.off_sec_community }
+  items[#items + 1] = { kind = "channel" }
+  items[#items + 1] = { kind = "howto", text = L.off_howto_item }
   return items
 end
 
 local function confirmSend(text)
-  if not text or text:gsub("%s", "") == "" then return end
+  if not text or text:gsub("%s", "") == "" then BT.Print(L.off_box_empty) return end
   UI.Menu(L.announce_confirm, {
     { text = L.yes, onClick = function()
         if BT.Alerts.SendAnnouncement(text, annCommunity) then BT.Print(L.announce_sent) end
@@ -155,12 +168,55 @@ local function confirmSend(text)
   })
 end
 
+local function showHowTo(owner)
+  GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
+  GameTooltip:SetText(L.off_howto_title, 1, 0.82, 0)
+  for _, line in ipairs(L.off_howto_steps) do
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(line, 0.95, 0.9, 0.8, true)
+  end
+  GameTooltip:Show()
+end
+
+local function printHowTo()
+  BT.Print("|cffffd100" .. L.off_howto_title .. "|r")
+  for _, line in ipairs(L.off_howto_steps) do BT.Print(line) end
+end
+
+-- community channel actions (same as /bt channel ...)
+local function channelMenu()
+  local N = BT.Network
+  local items = {}
+  if not N.ChannelName() then
+    items[#items + 1] = { text = L.off_chan_new, onClick = function() N.NewChannel(); annList:Refresh() end }
+  else
+    items[#items + 1] = { text = L.off_chan_show, onClick = function() N.ShowChannel() end }
+  end
+  items[#items + 1] = { text = L.off_chan_join, onClick = function()
+      local name, pw = (annBox:GetText() or ""):match("^%s*(%S+)%s+(%S+)%s*$")
+      if not name then BT.Print(L.off_chan_join_help) return end
+      if N.SetChannel(name, pw) then annBox:SetText("") end
+      annList:Refresh()
+    end }
+  if N.ChannelName() then
+    items[#items + 1] = { text = L.off_chan_clear, onClick = function()
+        UI.Menu(L.off_chan_clear_q, {
+          { text = L.yes, onClick = function() N.ClearChannel(); annList:Refresh() end },
+          { text = L.no },
+        })
+      end }
+  end
+  items[#items + 1] = { text = L.no }
+  UI.Menu(L.off_chan_title, items)
+end
+
 local function refreshAnnounce()
   if not annPanel or not annPanel:IsVisible() then return end
   local officer = BT.IsOfficerSelf()
   annNote:SetText(officer and "" or L.announce_officers_only)
   annList.frame:SetShown(officer)
   annBox:SetShown(officer)
+  annTitle:SetShown(officer)
   if officer then annList:SetData(annItems(), true) end
 end
 
@@ -168,34 +224,65 @@ function S.BuildAnnounce()
   annPanel = CreateFrame("Frame")
 
   annNote = UI.Text(annPanel, "GameFontNormal")
-  annNote:SetPoint("TOPLEFT", 8, -10)
+  annNote:SetPoint("TOPLEFT", 8, -40)
   annNote:SetPoint("RIGHT", -8, 0)
   annNote:SetJustifyH("LEFT")
 
+  annTitle = UI.Text(annPanel, "GameFontNormalLarge", "off_title")
+  annTitle:SetPoint("TOPLEFT", 8, -4)
+  annTitle:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+
+  -- info button: mouse over = how to link guilds; click = same in chat
+  annInfo = UI.Button(annPanel, 210, 24, nil, function() printHowTo() end)
+  annInfo:SetPoint("TOPRIGHT", -4, 0)
+  annInfo:SetLabel("|cffffd100(i)|r  " .. L.off_howto_button)
+  annInfo:HookScript("OnEnter", function(s) showHowTo(s) end)
+  annInfo:HookScript("OnLeave", function() GameTooltip:Hide() end)
+
   annBox = UI.EditBox(annPanel, 730, 28)
-  annBox:SetPoint("TOPLEFT", 0, 0)
+  annBox:SetPoint("TOPLEFT", 0, -30)
   annBox:SetMaxLetters(180)
+  UI.Placeholder(annBox, "off_box_placeholder")
 
   annList = UI.VList(annPanel, {
-    rows = 10, rowH = 30, width = 730,
+    rows = 15, rowH = 24, width = 730,
     cols = { { x = 8, w = 690 } },
   })
-  annList.frame:SetPoint("TOPLEFT", 0, -40)
+  annList.frame:SetPoint("TOPLEFT", 0, -64)
   annList.render = function(row, it)
-    if it.kind == "requests" then
-      row.cols[1]:SetText(BT.Lf("join_requests_item", BT.Recruit.Count()))
+    local t = row.cols[1]
+    if it.kind == "header" then
+      t:SetText("|cffffd100" .. it.text .. "|r")
+      return
+    elseif it.kind == "requests" then
+      t:SetText("   " .. BT.Lf("join_requests_item", BT.Recruit.Count()))
     elseif it.kind == "target" then
-      row.cols[1]:SetText(L.announce_target .. "  |cffffd100< " .. (annCommunity and L.announce_to_community or L.announce_to_guild) .. " >|r")
+      t:SetText("   " .. L.announce_target .. "  |cffffd100< " .. (annCommunity and L.announce_to_community or L.announce_to_guild) .. " >|r")
+    elseif it.kind == "channel" then
+      local name = BT.Network.ChannelName()
+      t:SetText("   " .. L.off_chan_item .. "  " .. (name and ("|cff66ff66" .. L.off_chan_on .. "|r") or ("|cffff6666" .. L.off_chan_off .. "|r")))
+    elseif it.kind == "bankinfo" then
+      t:SetText("   |cffbbbbbb" .. BT.Bank.Summary() .. "|r")
+      return
+    elseif it.kind == "preset" then
+      t:SetText("      " .. it.text)
+      return
     else
-      row.cols[1]:SetText(it.text)
+      t:SetText("   " .. it.text)
     end
-    if it.kind ~= "preset" then row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end
+    t:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   end
   local function pick(it)
+    if not it then return end
     if it.kind == "preset" then confirmSend(it.text)
     elseif it.kind == "custom" then confirmSend(annBox:GetText())
     elseif it.kind == "requests" then BT.Recruit.OpenRequests()
     elseif it.kind == "guild" then BT.Guild.Open()
+    elseif it.kind == "channel" then channelMenu()
+    elseif it.kind == "howto" then printHowTo()
+    elseif it.kind == "bankinfo" then BT.Print(L.bank_how)
+    elseif it.kind == "bankboard" then BT.Bank.OpenBoard()
+    elseif it.kind == "banklog" then BT.Bank.OpenLog()
     elseif it.kind == "target" then
       annCommunity = not annCommunity
       annList:Refresh()
@@ -205,6 +292,16 @@ function S.BuildAnnounce()
   annList.onLeft = function(it) if it and it.kind == "target" then pick(it) end end
   annList.onRight = annList.onLeft
   annList.onClick = function(it) pick(it) end
+  annList.onEnter = function(row, it)
+    if it and it.kind == "howto" then showHowTo(row) end
+    if it and it.kind == "bankinfo" then
+      GameTooltip:SetOwner(row, "ANCHOR_LEFT")
+      GameTooltip:SetText(L.off_sec_bank, 1, 0.82, 0)
+      GameTooltip:AddLine(L.bank_how, 0.95, 0.9, 0.8, true)
+      GameTooltip:Show()
+    end
+  end
+  annList.onLeave = function() GameTooltip:Hide() end
 
   annPanel.OnShowTab = function()
     BT.RequestRoster()

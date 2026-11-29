@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.8.4
+- Fixed: only the first community announcement reached other guilds (the limit was 1 every 2 minutes per sender). Now up to 5 every 10 minutes.
+- Another guild's announcement banner uses **that guild's color** (its tabard color when it was shared, else the color your officers chose for it), along with its emblem.
+- **Officer tab overhaul**: sections (Announcements / My guild / BBG Community), a text box with a hint, and an **(i) How to link guilds** guide (mouse over the button or its row; click or gamepad A prints it in chat).
+- The private community channel can be managed from the officer tab: create, show name and password, join the one typed in the text box, clear (same as `/bt channel`).
+- Fixed: class icons in an allied guild's online list.
+- **Quarterdeck** (was "Announce"; Spanish: Alcázar): the officers' tab now holds the announcements, the guild tools, the **guild bank** and the BBG Community link.
+- **Guild bank: top donors and a longer bank log** (`/bt bank`, `/bt bank log`). Read from the game's own bank log each time the bank is opened and kept on that PC, so the history grows past the game's last entries. Leaderboard for the last 7 / 30 days or everything recorded (gold first, then items). Nothing is sent to or taken from other players: nobody can fake a donation. `/bt bank check` shows what the client offers.
+- **New guild colors** for the community: Duskstone, Sanguine, Scarlet, Ember, Aurum, Fel, Tidesage, Azure, Cobalt, Amethyst, Crimson, Argentum. Guilds with no color chosen use Argentum.
+- The main window's content sits lower, so the big crest no longer crowds the top rows.
+- **Gamepad, native style** (WoW Forever's gamepad interface):
+  - Blacktide windows join the game's window list: the focused one glows gold and the **View** button moves between them and the game's windows (bags, character...). The controller is the game's while another window has the focus and ours again when View comes back.
+  - The button help is a strip under the window with the controller's own button icons (Xbox / PlayStation / Switch art, as the game shows them).
+  - LB / RB icons above and below the side tabs; scrollable lists show the right-stick (R) icon.
+  - `/bt gamepad status` shows what the controller support sees (for bug reports).
+
+**Security (fixes from the 0.8.3 security review):**
+- **New 2048-bit authority keys** (RSA): the 1024-bit keys are retired. Lists signed with them no longer count: until a leader approves the guilds again with a new key, the community is the founding guilds of `Config.lua`. Signing still never freezes the game (it is spread over frames).
+- **The authority key is no longer saved.** It stays in memory until logout / reload (import it again each session with `/bt authority`). Copies saved by 0.8.0 - 0.8.3 are wiped from your saved variables at login.
+- Community list: versions more than a day ahead of the server clock are refused, the saved list is re-checked against the current keys at login (a removed key stops counting), and each sender can make you check only a few signatures per minute.
+- Allied guild chat: only well-formed item / spell / quest links are kept; any other color code or link becomes plain text.
+- Bounties: "paid by the guild bank" needs a real officer as the sender; an allied guild's bounty can no longer be turned into one of ours, nor re-shared as ours (its sightings and kills still are); limits on saved bounties, new bounties and kill claims per player.
+- Allied announcements are titled "ALLIED GUILD ANNOUNCEMENT" and limited per player and per guild.
+- Smaller checks: version notices, profession notes, the allied-list sync, allied online lists (only when asked, size-capped) and hellos are validated / rate-limited; bug reports also hide guildmates', allied players' and community guilds' names.
+
 ## 0.8.3
 - **New art**: the Blacktide shield is the minimap button and the icon in the AddOns list; the Blacktide emblem is the big crest in the window. Banners show the logo for Blacktide and each guild's own emblem for other guilds (Artissanus Gherræ, The Tide Rises), falling back to the Blacktide emblem. Game copies of the images are 256x256 / 128x128 (originals kept in `Art/`, not packaged).
 - **Bug reports** (`/bt bug` or Settings): the addon builds a link to a new GitHub issue with the description and the technical details (version, game build, language, recent addon errors; no character or guild names). Copy it, paste it in a browser, Submit.

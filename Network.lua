@@ -28,11 +28,21 @@ local C = UI.colors
 local N = {}
 BT.Network = N
 
+-- Colors officers can give each community guild (names are the same in
+-- every language). hex in lower case, as stored and sent.
 N.PALETTE = {
-  { "ffffff", "pal_white" }, { "ff3030", "pal_red" }, { "ff2400", "pal_scarlet" }, { "e2481f", "pal_ember" },
-  { "ff8c1a", "pal_orange" }, { "ffd100", "pal_gold" }, { "ffff66", "pal_yellow" }, { "66ff66", "pal_green" },
-  { "33e0c0", "pal_teal" }, { "55d8ff", "pal_cyan" }, { "4d8cff", "pal_blue" }, { "b070ff", "pal_purple" },
-  { "ff70c0", "pal_pink" }, { "b0b0b0", "pal_gray" },
+  { name = "Duskstone", hex = "82768f" },
+  { name = "Sanguine",  hex = "a65c4e" },
+  { name = "Scarlet",   hex = "f86b60" },
+  { name = "Ember",     hex = "f99d63" },
+  { name = "Aurum",     hex = "e9d28b" },
+  { name = "Fel",       hex = "cbed57" },
+  { name = "Tidesage",  hex = "48c7ad" },
+  { name = "Azure",     hex = "8eeff5" },
+  { name = "Cobalt",    hex = "7296ef" },
+  { name = "Amethyst",  hex = "c096f6" },
+  { name = "Crimson",   hex = "e83e80" },
+  { name = "Argentum",  hex = "d5f5ff" },
 }
 
 local function cc() return BT.Config.community end
@@ -113,7 +123,7 @@ function N.ColoredGuild(gname)
 end
 
 function N.ColorName(hex)
-  for _, p in ipairs(N.PALETTE) do if p[1] == hex then return L[p[2]] end end
+  for _, p in ipairs(N.PALETTE) do if p.hex == hex then return p.name end end
   return "#" .. (hex or "?")
 end
 
@@ -200,10 +210,11 @@ end
 function N.CycleColor(gname, dir)
   if not N.CanEdit() or not N.IsAlly(gname) then return end
   local a = entry(gname)
-  local idx = 1
-  for i, p in ipairs(N.PALETTE) do if p[1] == a.color then idx = i end end
+  local idx = 0
+  for i, p in ipairs(N.PALETTE) do if p.hex == a.color then idx = i end end
+  if idx == 0 and (dir or 1) < 0 then idx = 1 end           -- (an old color: start at either end)
   idx = (idx - 1 + (dir or 1)) % #N.PALETTE + 1
-  a.color = N.PALETTE[idx][1]
+  a.color = N.PALETTE[idx].hex
   edited()
 end
 
@@ -224,14 +235,15 @@ end
 local pending
 BT.Comms.On("CF", function(sender, dist, gk, rev, by, idx, total, name, color, banners, approved)
   if dist ~= "GUILD" then return end
-  rev, idx, total = tonumber(rev) or 0, tonumber(idx) or 0, tonumber(total) or 0
+  rev, idx, total = tonumber(rev) or 0, tonumber(idx) or 0, math.min(tonumber(total) or 0, 60)
+  -- only a real officer may SEND the list (server roster), whatever "by" says
+  if not BT.IsOfficerName(sender) then return end
   N.syncSeen = math.max(N.syncSeen or 0, rev)
   by = BT.Short(by)
-  -- only a real officer may SEND the list (server roster), whatever "by" says
-  if rev <= cfgData().rev or not BT.IsOfficerName(sender) then return end
+  if rev <= cfgData().rev then return end
   if not pending or pending.rev ~= rev then pending = { rev = rev, by = by, total = total, got = 0, list = {}, approved = (approved == "1") } end
   if total > 0 and idx >= 1 and idx <= total and not pending.list[idx] then
-    color = (color or ""):match("^%x%x%x%x%x%x$") and color:lower() or "ffffff"
+    color = (color or ""):match("^%x%x%x%x%x%x$") and color:lower() or (cc().defaultAllyColor or "d5f5ff")
     pending.list[idx] = { name = BT.Clip((name or ""):gsub("|", ""), 40), color = color, banners = banners ~= "0", blocked = (banners == "2") or nil }
     pending.got = pending.got + 1
   end
@@ -555,6 +567,8 @@ BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, b
     helloPending.cancel = true          -- a guildmate is already answering
     return
   end
+  if not BT.Security.Allow("hello", sender, 20) then return end   -- one hello per player every 20 s
+  version = tostring(version or ""):match("^%d+%.%d+%.%d+$") or "?"
   -- only guilds of the community send hellos (the addon is locked for others)
   BT.db.communitySeen[g] = { t = BT.Now(), online = tonumber(online) or 0, version = version, last = sender }   -- (a hello never grants membership: only the signed list does)
   if BT.Plates then BT.Plates.StoreTabard(g, emblem, bg, bd, ec) end
@@ -665,10 +679,11 @@ end
 function N.TestBanner(gname)
   gname = gname or N.SAMPLE_GUILD
   BT.Alerts.Push({
-    title = L.alert_t_officer,
+    title = L.alert_t_allied,
     text = L.community_test_banner .. "\n|cffbbbbbb- " .. N.ColoredGuild(gname) .. " |cffbbbbbb(Seraphine)|r",
     sound = "officer",
     icon = BT.GuildEmblem(gname),
+    color = BT.Alerts.GuildColor(gname),
   })
 end
 
@@ -750,7 +765,7 @@ table.insert(listeners, function() N.Refresh() end)
 local function colorMenu(gname)
   local items = {}
   for _, p in ipairs(N.PALETTE) do
-    items[#items + 1] = { text = "|cff" .. p[1] .. L[p[2]] .. "|r", onClick = function() N.SetColor(gname, p[1]) end }
+    items[#items + 1] = { text = "|cff" .. p.hex .. p.name .. "|r", onClick = function() N.SetColor(gname, p.hex) end }
   end
   UI.Menu(BT.Lf("community_color_of", gname), items)
 end
@@ -996,18 +1011,25 @@ BT.Comms.On("AR", function(sender, dist, gk, idx, total, list)
   local g = BT.Comms.fromGuild
   idx = tonumber(idx) or 1
   local r = N.allyRoster[g]
+  -- only answers I asked for (in the last minute), and a sane size
+  local asked = N.rosterAsked[(g or ""):lower()]
+  if not asked or GetTime() - asked > 60 then return end
   if not r or idx == 1 then r = { t = BT.Now(), members = {}, by = sender }; N.allyRoster[g] = r end
   for entry in (list or ""):gmatch("[^;]+") do
-    local name, class, level, zone = entry:match("^([^:]*):([^:]*):([^:]*):(.*)$")
+    if #r.members >= 500 then break end
+    local name, class, level = entry:match("^([^:]*):([^:]*):([^:]*):")
     if name and name ~= "" then
-      r.members[#r.members + 1] = { name = BT.Short(name:gsub("|", "")), class = class, level = tonumber(level) or 0, zone = (zone or ""):gsub("|", "") }
+      r.members[#r.members + 1] = { name = BT.Short(BT.Security.CleanName(name, 40)), class = (class or ""):match("^%u+$") or "",
+                                    level = math.max(0, math.min(tonumber(level) or 0, 100)) }
     end
   end
   if N.RefreshAllyRoster then N.RefreshAllyRoster() end
 end)
 
+N.rosterAsked = {}
 function N.RequestAllyRoster(guild)
   if not guild then return end
+  N.rosterAsked[guild:lower()] = GetTime()
   BT.Comms.Community("AQ", guild)
 end
 
@@ -1067,7 +1089,7 @@ function N.OpenAllyRoster(guild)
     arList.render = function(row, m)
       local tc = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[m.class]
       if tc then
-        row.cIcon:SetTexture("Interface\GLUES\CHARACTERCREATE\UI-CHARACTERCREATE-CLASSES")
+        row.cIcon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
         row.cIcon:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
         row.cIcon:Show()
       else

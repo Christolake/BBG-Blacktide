@@ -93,19 +93,21 @@ function S.CleanName(s, max)
   return BT.Clip(BT.Trim((tostring(s or ""):gsub("[|%^;~:]", ""))), max or 40)
 end
 
--- chat lines from other guilds: keep colors and item / spell / quest links
--- (they only show a tooltip), drop textures and every other kind of link
+-- chat lines from other guilds: only WELL-FORMED item / spell / enchant /
+-- quest links are rebuilt (color + numeric data + [name]); every other "|"
+-- (colors, textures, other links, broken links) becomes a plain "/", so an
+-- ally can't fake system or officer lines.
 local SAFE_LINKS = { item = true, spell = true, enchant = true, quest = true }
 function S.CleanChat(s)
-  s = tostring(s or "")
-  s = s:gsub("|[Tt].-|t", ""):gsub("|A.-|a", ""):gsub("|K.-|k", "")
-  s = s:gsub("|H([^|]*)|h(.-)|h", function(data, text)
-    local kind = data:match("^(%a+)")
-    if kind and SAFE_LINKS[kind] then return "|H" .. data .. "|h" .. text .. "|h" end
-    return text
+  s = tostring(s or ""):gsub("[%z\1\2]", "")
+  local keep = {}
+  s = s:gsub("|c(%x%x%x%x%x%x%x%x)|H(%a+)(:[%-%d:]*)|h(%[[^|%[%]]*%])|h|r", function(color, kind, data, text)
+    if not SAFE_LINKS[kind] or #data > 120 then return nil end
+    keep[#keep + 1] = "|c" .. color .. "|H" .. kind .. data .. "|h" .. text .. "|h|r"
+    return "\1" .. #keep .. "\2"
   end)
-  -- any other "|" that is not a color code becomes a plain "/"
-  s = s:gsub("|([^cCrRHh|])", "/%1")
+  s = s:gsub("|", "/")
+  s = s:gsub("\1(%d+)\2", function(i) return keep[tonumber(i)] or "" end)
   return s
 end
 
@@ -338,7 +340,10 @@ end
 local signer
 function S.SignAsync(msg, dHex, nHex, done)
   local co = coroutine.create(function()
-    return modPow(encoded(msg, #nHex / 2), dHex, nHex, 40)
+    -- a pause every few multiplications: each costs (bits/1024)^2 as much, so a
+    -- 2048-bit key pauses 4x as often and each frame stays light (no freeze)
+    local every = math.max(4, math.floor(40 * (256 / #nHex) ^ 2))
+    return modPow(encoded(msg, #nHex / 2), dHex, nHex, every)
   end)
   signer = signer or CreateFrame("Frame")
   signer:SetScript("OnUpdate", function(self)
@@ -374,16 +379,23 @@ local function ring()
 end
 S.Ring = ring
 
--- The private key of this computer (imported by Blacktide's leaders only):
+-- The private key (imported by Blacktide's leaders only, /bt authority):
 -- { d = private exponent, n = the matching public key, name = which key }.
--- 0.8.0 stored only the private part: it belonged to the first key.
-local function myKey()
-  local k = BT.db and BT.db.authorityKey
-  if type(k) == "string" and k ~= "" then
-    local first = ring()[1]
-    k = first and { d = k, n = first.n, name = first.name } or nil
-    if BT.db then BT.db.authorityKey = k end
+-- It lives in MEMORY for this session only: saved variables are plain text
+-- on disk and readable by every other addon, so it is never saved there
+-- (copies saved by 0.8.0 - 0.8.3 are wiped). Import it again after a reload.
+local sessionKey
+
+function S.WipeSavedKey()
+  if BT.db and BT.db.authorityKey ~= nil then
+    BT.db.authorityKey = nil
+    return true
   end
+end
+
+local function myKey()
+  S.WipeSavedKey()
+  local k = sessionKey
   if type(k) == "table" and k.d and k.n then
     for _, r in ipairs(ring()) do
       if r.n == k.n then return k end           -- still in the ring (not revoked)
@@ -431,7 +443,7 @@ function S.ImportKey(dHex, done)
     if not r then done(false) return end
     S.SignAsync(test, dHex, r.n, function(sig)
       if sig and S.Verify(test, sig, r.n, e) then
-        BT.db.authorityKey = { d = dHex, n = r.n, name = r.name }
+        sessionKey = { d = dHex, n = r.n, name = r.name }
         done(true, r.name)
       else
         try()
@@ -441,7 +453,7 @@ function S.ImportKey(dHex, done)
   try()
 end
 
-function S.ForgetKey() if BT.db then BT.db.authorityKey = nil end end
+function S.ForgetKey() sessionKey = nil; S.WipeSavedKey() end
 
 -- ---------------------------------------------------------------------------
 --  Key import window (Blacktide leaders): /bt authority
@@ -460,6 +472,7 @@ function S.OpenKeyWindow()
     kw.box = UI.EditBox(c, 480, 90)
     kw.box:SetPoint("TOPLEFT", 0, -80)
     kw.box:SetMultiLine(true)
+    kw.box:SetMaxLetters(2048)            -- a 2048-bit key is 512 characters
     kw.box:SetTextInsets(8, 8, 6, 6)
     kw.box:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
     local imp = UI.Button(c, 160, 26, "auth_import", function()

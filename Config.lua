@@ -9,7 +9,7 @@ local ADDON, BT = ...
 -- ============================================================================
 
 BT.Config = {
-  version = "0.8.3",
+  version = "0.8.4",
   addonPrefix = "BLKT",
   -- Images (Media folder; game copies, 256x256 or 128x128 - originals in Art/):
   --   logo  : round Blacktide shield with the name (Blacktide banners, chat)
@@ -38,22 +38,27 @@ BT.Config = {
   authority = {
     guild = "Blacktide",
     e = "010001",
+    -- RSA 2048-bit (since 0.8.4; lists signed with the old 1024-bit keys no
+    -- longer count).
     -- Key ring: a list signed with ANY of these keys is accepted, so losing
     -- one key never locks the community. Each private key is a separate file
     -- kept by the people below; if one leaks, delete its line here.
     keys = {
       { name = "Guild Master",
-        n = "b4a2ec3ead64eabd4182e440b0de537f51e03083d02f1a660cad6ab52597deed39d4a87172c2e0509ff7c33c8bf52d20"
-          .. "da47289106592763231b7ff7d7e48dd2cae7471b4e2393225a4cd8e758fd221840127e326af86ffde71872eba4499ec0"
-          .. "53d8e013a7347896d3857c0e01757b5fe7a17aae0081201b3540f3fcf3e52d47" },
+        n = "c9d62a5bfb4202aa224b41dbebd8eedf4451eae6a9f0db90047282a63fcae4f449787316ca71344959b3221b25186ca04a064203f7a5d7e543d28fd6dc4d89ed"
+          .. "c0c41ccf64cb1358a1752e4ca813e46e37bea35b62161e175b3e401d9ee37bc7cd1cf978e7bb0f86189d261d2dc12350f6192775ad0ea0ecdac637d561ee6968"
+          .. "cb90080d5f88fcc36ba4897241f9d06e19f6bed13bef71480ac56b7c15463b2f007be9762ff862779f9034b346bec6a58e11e939b73f3d957c014eacafa71278"
+          .. "ed1f1f6e5b806ad4224bfe9acf110a7019eebebbd1517ba0eaab797c055949bbb79d606721481d7b028a664683220f0a20425c783128e065b6dcfc07d487205d" },
       { name = "Backup (offline)",
-        n = "bd1cc4adfbd65bbc9c397eaa99ebf0966846f750845ac8ae062186567e8e6604a6b42b4b77607d871b57f0f0ddf81998"
-          .. "8cb67718f4ec1e0a355312ca0b933e67c1f20d6f0ec2104c4f444e4ec7e2f3503871dcf7e2c35a900c14d4d39da711f0"
-          .. "59d89cce51e5139a9279ac2fc79567f3fda23d0edbe974d66928bc91000a5f93" },
+        n = "a606f102b5458c5bb15ef07ea73d5005f60d4127c2eb54653e630e65cec1c6691680e2d673229d4430a2dec4e7fceee9901f21da270d93c02449dcd22ec5042c"
+          .. "c67c3ef44d6f5c7ec840ec0dd20ea7ba5e3a469837a8a16590880b3ce6413d8e78953cb45a5c3da516e78b4d23fe18d1f02c06b5b373e328c99f7c22e1b5930e"
+          .. "00fb2893e337be91d56015257283a30d43d6e8f3985f743048373483625b30b7ea6665970432946a260d23887e82482e6fccfcd2a13b086d461ebbafa8243544"
+          .. "e1aa15b666e168f32e076b6534dfad032be764a65764a4df5b1a45c5c4452e4e4b829550ade2b0dec1057c55c9f16378bdf3124084edbc306f89ebe3ca2cf097" },
       { name = "Officer",
-        n = "e13e6b1ec868606ede4349a578f13a3a9ecc9322582eab43593c4bd7d48365f05e1daf8ad1e0decbdb71dc945879425b"
-          .. "e54ab5e3c7ae10158599b77fa51213bca1461bd6f861b2f523e09cba2201e980021da8234f5f3103578f7d67989090aa"
-          .. "9454be26f8db7dab304da4af48b3a3f4f9c9d30ab3ffe4ab595e48395b8dd859" },
+        n = "9806988a95dde16464ae0011ad93c9b2196e6c05370956081a59a25e3ca8eefb1cc58504ea6833847374abbdfa62b92ea67eeddae443f89d432c3f475c384188"
+          .. "57a72246b3eade2fb8e0e553d9b5e2ef15d97ba866c8022f0a16b82bcc73f057b09aba3f9b0df05885e6b06c4080ef29928fb7630eea5b45bcf4bbc57c48c179"
+          .. "4eeaf1eb26e912b476d59af23d95c8fd76882725f4dadcc78635b9681a1ae9125f77dbd6bd3fdc5ec333a476cda6681f3c69ee4d0de6ad90be77918db6e3012b"
+          .. "b306754ea1298c861ed7cb21e5dbdfea5f67cd7a63181fec9ad122c24763b16d8055e097554de90b2f6813cd4f926411601336a09952b3f86ca583061f13d4fd" },
     },
   },
 
@@ -86,7 +91,7 @@ BT.Config = {
     lobby = "BBGLobby",
     legacyChannels = { "BBGCommunity" },  -- old public channel (password was in the source): left at login
     chatColor = { 0.55, 0.92, 0.62 },    -- shade of green for allied guilds' chat lines
-    defaultAllyColor = "ffffff",
+    defaultAllyColor = "d5f5ff",          -- Argentum (Network.lua PALETTE)
   },
 
   guilds = {

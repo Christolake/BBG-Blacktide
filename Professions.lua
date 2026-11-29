@@ -201,7 +201,7 @@ end)
 
 BT.Comms.On("N", function(sender, dist, gk, note)
   if dist ~= "GUILD" and not BT.roster[sender] then return end
-  BT.db.notes[sender] = (note or ""):sub(1, 60)
+  BT.db.notes[sender] = BT.Security.CleanText(note, 60)
   P.Refresh()
 end)
 

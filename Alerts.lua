@@ -393,7 +393,35 @@ local function place()
 end
 
 local function themeFor(a)
-  return THEMES[a.theme or THEME_OF_SOUND[a.sound or ""] or "GUILD"] or THEMES.GUILD
+  local theme = THEMES[a.theme or THEME_OF_SOUND[a.sound or ""] or "GUILD"] or THEMES.GUILD
+  if a.color then   -- another guild's banner: that guild's color
+    local t = {}
+    for k, v in pairs(theme) do t[k] = v end
+    t.color = a.color
+    theme = t
+  end
+  return theme
+end
+
+-- Color of another guild for its banners: its tabard border (or background)
+-- when it was shared, else the color my officers chose for it. nil = default.
+function A.GuildColor(gname)
+  if not gname or gname == BT.GuildName() then return nil end
+  local t = BT.db.guildTabards and BT.db.guildTabards[gname]
+  local h = t and (t.bd or t.bg)
+  if not h and BT.Network and BT.Network.IsAlly(gname) then
+    local c = BT.Network.AllyColor(gname)
+    if c ~= ((BT.Config.community or {}).defaultAllyColor or "ffffff") then h = c end
+  end
+  if type(h) ~= "string" or not h:match("^%x%x%x%x%x%x$") then return nil end
+  local r, g, b = tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255
+  local l = 0.3 * r + 0.59 * g + 0.11 * b
+  if l < 0.35 then   -- keep very dark tabards visible
+    if l < 0.02 then return { 0.6, 0.6, 0.6 } end
+    local k = 0.35 / l
+    r, g, b = math.min(1, r * k), math.min(1, g * k), math.min(1, b * k)
+  end
+  return { r, g, b }
 end
 
 local function layout(a)
@@ -822,16 +850,19 @@ end
 -- and always with the sender's character name (that one the game vouches for).
 BT.Comms.On("AC", function(sender, dist, gk, text)
   if dist ~= "CHANNEL" or BT.Comms.fromOwn or not text or text == "" then return end
-  if not BT.Security.Allow("announce", sender, 120) then return end
-  text = BT.Clip(text:gsub("|", "/"), 180)
   local from = BT.Comms.fromGuild
+  -- up to 5 per player and 10 per guild every 10 minutes
+  if not BT.Security.Budget("announce:" .. sender, 5, 600) then return end
+  if not BT.Security.Budget("announce_g:" .. tostring(from), 10, 600) then return end
+  text = BT.Clip(text:gsub("|", "/"), 180)
   A.Push({
-    title = BT.L.alert_t_officer,
+    title = BT.L.alert_t_allied,             -- any allied member can send one: not "officer"
     text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(from) .. " |cffbbbbbb(" .. sender .. ")|r",
     chat = BT.Network.ColoredGuild(from) .. " " .. sender .. ": " .. text,
     sound = "officer",
     chatOnly = not BT.Network.ShowsBanners(from),
     icon = BT.GuildEmblem(from),             -- that guild's emblem (Blacktide emblem if none)
+    color = A.GuildColor(from),              -- and that guild's color
   })
 end)
 

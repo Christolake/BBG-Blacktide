@@ -71,7 +71,8 @@ end
 UI.OnRefresh(function() M.UpdateHint() end)
 
 local function build()
-  win = UI.Window("BlacktideMainFrame", 780, 580, "title", { crest = true, contentTop = 64, plaqueW = 300 })
+  -- contentTop 84: room under the big crest (the top rows no longer touch it)
+  win = UI.Window("BlacktideMainFrame", 780, 600, "title", { crest = true, contentTop = 84, plaqueW = 300 })
 
   for i, d in ipairs(TAB_DEFS) do
     local panel = d.build()
@@ -81,6 +82,26 @@ local function build()
     local b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, function() selectTab(i) end)
     tabs[i] = { button = b, panel = panel }
   end
+
+  -- controller: LB above the tabs, RB below them (like the game's windows)
+  local function padTabIcon(token, y)
+    local t = win:CreateTexture(nil, "OVERLAY")
+    t:SetSize(30, 30)
+    t:SetPoint("CENTER", win, "TOPRIGHT", 21, y)
+    t:Hide()
+    return t
+  end
+  local lastY = -54 - (#TAB_DEFS - 1) * 52 - 48
+  win.padLB, win.padRB = padTabIcon("PADLSHOULDER", -36), padTabIcon("PADRSHOULDER", lastY - 18)
+  local function updatePadTabs()
+    local on = BT.GamePad.UIActive() and BT.GamePad.HasFocus(win)
+    for tex, token in pairs({ [win.padLB] = "PADLSHOULDER", [win.padRB] = "PADRSHOULDER" }) do
+      local a = on and UI.PadAtlas(token)
+      if a then tex:SetAtlas(a); tex:Show() else tex:Hide() end
+    end
+  end
+  UI.padWatchers[#UI.padWatchers + 1] = updatePadTabs
+  win:HookScript("OnShow", updatePadTabs)
 
   win.ctx.onAction = function(action)
     if action == "PREV" then selectTab(current - 1) return end
@@ -278,9 +299,16 @@ SlashCmdList["BLACKTIDE"] = function(input)
       BT.GamePad.Reapply()
       M.UpdateHint()
       BT.Print(L.opt_gamepad .. ": " .. L[v])
+    elseif v == "status" then
+      BT.Print(BT.GamePad.Status())
     else
       BT.Print(L.help_gamepad)
     end
+  elseif cmd == "bank" then
+    local v = rest:lower()
+    if v == "check" then BT.Bank.Check()
+    elseif v == "log" then BT.Bank.OpenLog()
+    else BT.Bank.OpenBoard() end
   elseif cmd == "join" then
     BT.Recruit.OpenAsk()
   elseif cmd == "guild" or cmd == "gm" then
@@ -333,7 +361,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_join", "help_requests", "help_guild", "help_channel", "help_authority", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_join", "help_requests", "help_guild", "help_channel", "help_bank", "help_authority", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

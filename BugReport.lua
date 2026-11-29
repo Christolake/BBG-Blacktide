@@ -41,11 +41,26 @@ local function errorLines()
     end
     if #out >= 10 then break end
   end
-  -- never send names: player / guild names are replaced
-  local me, guild = BT.me, BT.GuildName()
+  -- never send names: my name, my guild, my guildmates, community / allied
+  -- guilds and players seen in other guilds are replaced (longest first)
+  local names = {}
+  local function add(n, tag)
+    if type(n) == "string" and #n >= 3 then names[#names + 1] = { n = n, tag = tag } end
+  end
+  add(BT.me, "<me>")
+  add(BT.GuildName(), "<guild>")
+  for n in pairs(BT.roster or {}) do add(n, "<player>") end
+  if BT.Registry then for _, g in ipairs(BT.Registry.Members()) do add(g, "<guild>") end end
+  for g in pairs(BT.db.communitySeen or {}) do add(g, "<guild>") end
+  for n in pairs(BT.db.versions or {}) do add(n, "<player>") end
+  for _, r in pairs((BT.Network and BT.Network.allyRoster) or {}) do
+    for _, m in ipairs(r.members or {}) do add(m.name, "<player>") end
+  end
+  table.sort(names, function(a, b) return #a.n > #b.n end)
   for i, e in ipairs(out) do
-    if me and me ~= "" then e = e:gsub((me:gsub("%p", "%%%0")), "<me>") end
-    if guild and guild ~= "" then e = e:gsub((guild:gsub("%p", "%%%0")), "<guild>") end
+    for _, x in ipairs(names) do
+      e = e:gsub((x.n:gsub("%p", "%%%0")), x.tag)
+    end
     out[i] = e
   end
   return out

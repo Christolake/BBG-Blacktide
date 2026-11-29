@@ -159,16 +159,36 @@ end
 
 -- Approve a guild for the WHOLE community (officers of any member guild).
 -- Written to the registry and broadcast: every addon user updates at once.
+-- Unblock a guild for my guild (officers), and / or approve it for the WHOLE
+-- community: only Blacktide's leaders holding the authority key can do that
+-- (the list is signed, see Registry.lua / Security.lua).
 function N.AddAlly(gname)
-  gname = BT.Clip(BT.Trim((gname or ""):gsub("[|%^;~:]", "")), 40)
-  if gname == "" or not N.CanEdit() then return false end
-  if gname:lower() == (BT.GuildName() or ""):lower() then return false end
+  gname = BT.Security.CleanName(gname, 40)
+  if gname == "" or gname:lower() == (BT.GuildName() or ""):lower() then return false end
   local a = findAlly(gname)
-  if a and a.blocked then a.blocked = nil; edited() end      -- unblock for my guild
-  if not BT.Registry.IsMember(gname) then BT.Registry.Approve(gname) end
+  if a and a.blocked and N.CanEdit() then a.blocked = nil; edited() end      -- unblock for my guild
+  if not BT.Registry.IsMember(gname) then
+    if not BT.Security.CanRule() then
+      BT.Print(BT.Lf("community_only_authority", BT.Security.AuthorityGuild() or "?"))
+      return false
+    end
+    BT.Print(BT.L.community_signing)
+    BT.Registry.Approve(gname, function(ok)
+      BT.Print(ok and BT.Lf("community_signed", gname) or BT.L.community_sign_failed)
+    end)
+  end
   if BT.db.communitySeen[gname] then BT.db.communitySeen[gname].pending = nil end
   changed()
   return true
+end
+
+-- Remove a guild from the WHOLE community (authority key holders only).
+function N.RemoveFromCommunity(gname)
+  if not BT.Security.CanRule() then return end
+  BT.Print(BT.L.community_signing)
+  BT.Registry.Remove(gname, function(ok)
+    BT.Print(ok and BT.Lf("community_removed", gname) or BT.L.community_sign_failed)
+  end)
 end
 -- Block: my guild stops seeing that guild (chat, banners, bounties).
 function N.RemoveAlly(gname)
@@ -207,7 +227,8 @@ BT.Comms.On("CF", function(sender, dist, gk, rev, by, idx, total, name, color, b
   rev, idx, total = tonumber(rev) or 0, tonumber(idx) or 0, tonumber(total) or 0
   N.syncSeen = math.max(N.syncSeen or 0, rev)
   by = BT.Short(by)
-  if rev <= cfgData().rev or not BT.IsOfficerName(by) then return end
+  -- only a real officer may SEND the list (server roster), whatever "by" says
+  if rev <= cfgData().rev or not BT.IsOfficerName(sender) then return end
   if not pending or pending.rev ~= rev then pending = { rev = rev, by = by, total = total, got = 0, list = {}, approved = (approved == "1") } end
   if total > 0 and idx >= 1 and idx <= total and not pending.list[idx] then
     color = (color or ""):match("^%x%x%x%x%x%x$") and color:lower() or "ffffff"
@@ -231,7 +252,7 @@ BT.Comms.On("CF", function(sender, dist, gk, rev, by, idx, total, name, color, b
 end)
 
 BT.Comms.On("CQ", function(sender, dist, gk, rev)
-  if dist ~= "GUILD" then return end
+  if dist ~= "GUILD" or not BT.IsOfficerSelf() then return end      -- officers answer
   local mine = cfgData().rev
   if mine <= (tonumber(rev) or 0) then return end
   BT.After(2 + math.random() * 8, function()
@@ -241,21 +262,216 @@ BT.Comms.On("CQ", function(sender, dist, gk, rev)
 end)
 
 -- ---------------------------------------------------------------------------
---  Hidden channel
+--  Community channel name + password (officers) - credit: CyberM00
+--  Not in the addon's files: officers set it in game and it reaches the guild
+--  over the guild's own addon channel (only real officers are believed).
+--  Every guild of the community must use the same one: officers agree on it
+--  privately (/bt channel show on one side, /bt channel set on the other).
+--  Stored per guild in cfgData().chan = { name, pw, rev, by }.
+--    CK  rev name password   (guild / whisper, from an officer)
+--    KQ  rev                 (guild) "send me the channel" (login)
 -- ---------------------------------------------------------------------------
+local ALNUM = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+
+local function validChannel(n)
+  if type(n) ~= "string" or #n < 4 or #n > 24 or not n:match("^%a%w+$") then return false end
+  local l = n:lower()
+  if l == cc().lobby:lower() then return false end
+  for _, old in ipairs(cc().legacyChannels or {}) do if l == old:lower() then return false end end
+  return true
+end
+
+local function validPassword(p)
+  return type(p) == "string" and #p >= 8 and #p <= 24 and p:match("^%w+$") ~= nil
+end
+
+local function randomString(n)
+  local mix = math.floor(((debugprofilestop and debugprofilestop()) or 0) * 1000) + (time and time() or 0)
+  local out = {}
+  for i = 1, n do
+    local r = (math.random(0, 1048575) + mix * (i + 1)) % #ALNUM + 1
+    mix = math.floor(mix / 3) + math.random(0, 997)
+    out[i] = ALNUM:sub(r, r)
+  end
+  return table.concat(out)
+end
+
+function N.ChannelName()
+  if not BT.db or not BT.InGuild() then return nil end
+  local c = cfgData().chan
+  return c and c.name or nil
+end
+
+local function sendChannel(target)
+  local c = cfgData().chan
+  if not c then return end
+  if target then
+    BT.Comms.Whisper(target, "CK", c.rev or 0, c.name or "", c.pw or "")
+  else
+    BT.Comms.Broadcast("CK", c.rev or 0, c.name or "", c.pw or "")
+  end
+end
+
+local function storeChannel(name, pw, rev, by)
+  local d = cfgData()
+  if name and name ~= "" then d.chan = { name = name, pw = pw, rev = rev, by = by }
+  else d.chan = { rev = rev, by = by } end      -- cleared
+  N.Join()
+  changed()
+end
+
+local function nextRev(old) return math.max(BT.Now(), (old and old.rev or 0) + 1) end
+
+function N.SetChannel(name, pw)
+  if not N.CanEdit() then BT.Print(L.community_officers_only) return false end
+  if not validChannel(name) then BT.Print(L.channel_bad_name) return false end
+  if not validPassword(pw) then BT.Print(L.channel_bad_password) return false end
+  storeChannel(name, pw, nextRev(cfgData().chan), BT.me)
+  sendChannel()
+  BT.Print(BT.Lf("channel_set", name))
+  BT.Print(L.channel_share_hint)
+  return true
+end
+
+-- A brand-new random channel: whoever knew the old one is shut out.
+function N.NewChannel()
+  return N.SetChannel("BBG" .. randomString(9), randomString(14))
+end
+
+function N.ClearChannel()
+  if not N.CanEdit() then BT.Print(L.community_officers_only) return end
+  storeChannel(nil, nil, nextRev(cfgData().chan), BT.me)
+  sendChannel()
+  BT.Print(L.channel_cleared)
+end
+
+function N.ShowChannel()
+  if not N.CanEdit() then BT.Print(L.community_officers_only) return end
+  local c = cfgData().chan
+  if not c or not c.name then BT.Print(L.channel_none) return end
+  BT.Print(BT.Lf("channel_show", c.name, c.pw or ""))
+end
+
+BT.Comms.On("CK", function(sender, dist, gk, rev, name, pw)
+  -- only a real officer of my guild (server roster), never a claimed name
+  if (dist ~= "GUILD" and dist ~= "WHISPER") or not BT.IsOfficerName(sender) then return end
+  rev = tonumber(rev) or 0
+  local old = cfgData().chan
+  if rev <= ((old and old.rev) or 0) then return end
+  if name == nil or name == "" then
+    storeChannel(nil, nil, rev, sender)
+  elseif validChannel(name) and validPassword(pw) then
+    storeChannel(name, pw, rev, sender)
+  end
+end)
+
+-- login: "send me the channel"; officers answer the asker only
+BT.Comms.On("KQ", function(sender, dist, gk, rev)
+  if dist ~= "GUILD" or not BT.IsOfficerSelf() or not BT.roster[sender] then return end
+  local c = cfgData().chan
+  if not c or (c.rev or 0) <= (tonumber(rev) or 0) then return end
+  if not BT.Security.Allow("KQ", sender, 60) then return end
+  BT.After(1 + math.random() * 4, function() sendChannel(BT.WhisperTarget(sender)) end)
+end)
+
+-- ---------------------------------------------------------------------------
+--  Who sent it: the guild of a community channel sender - credit: CyberM00
+--  BT.db.senderGuild[name] = { g = guild, v = true if read from the game, t }
+--    * verified: GetGuildInfo(unit) when the player was targeted, moused
+--      over, on a nameplate or in my group. Always wins over a claim.
+--    * pinned: the first guild a never-seen sender claimed; a later claim of
+--      another guild is refused. Pins expire after 7 days of silence.
+-- ---------------------------------------------------------------------------
+local PIN_KEEP, VERIFIED_KEEP, MAX_BINDINGS = 7 * 86400, 30 * 86400, 1000
+
+local function bindings() return BT.db.senderGuild end
+
+local function liveBinding(name)
+  local b = bindings()[name]
+  if not b then return nil end
+  if BT.Now() - (b.t or 0) > (b.v and VERIFIED_KEEP or PIN_KEEP) then
+    bindings()[name] = nil
+    return nil
+  end
+  return b
+end
+
+-- Returns ok, isOwnGuild.
+function N.Authenticate(sender, gname)
+  if not BT.db or type(sender) ~= "string" or type(gname) ~= "string" or gname == "" then return false end
+  if BT.SameGuild(gname, BT.GuildName()) then
+    return BT.roster[sender] ~= nil, true             -- my guild: the server roster is the proof
+  end
+  if BT.roster[sender] then return false end          -- a guildmate posing as another guild
+  if not N.IsAlly(gname) then return false end
+  local b = liveBinding(sender)
+  if b then
+    if not BT.SameGuild(b.g, gname) then return false end
+    if not b.v then b.t = BT.Now() end
+    return true, false
+  end
+  bindings()[sender] = { g = gname, t = BT.Now() }
+  BT.Security.Cap(bindings(), MAX_BINDINGS, "t")
+  return true, false
+end
+
+-- the guild the GAME shows for a visible player (kept only for players that
+-- matter: already known senders, or members of an allied guild)
+local function verifyUnit(unit)
+  if not BT.db or not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
+  local name = BT.UnitFullName(unit)
+  if not name or name == "?" then return end
+  local _, realm = UnitName(unit)
+  if type(realm) == "string" and realm ~= "" then
+    local mine = (GetNormalizedRealmName and GetNormalizedRealmName()) or ""
+    if realm:gsub("[%s%-]", ""):lower() ~= mine:lower() then name = BT.SenderKey(name, realm) end
+  end
+  if BT.roster[name] then return end
+  local guild = GetGuildInfo and GetGuildInfo(unit)
+  if type(guild) ~= "string" or guild == "" or (issecretvalue and issecretvalue(guild)) then return end
+  local s = bindings()
+  if not s[name] and not N.IsAlly(guild) then return end
+  s[name] = { g = guild, v = true, t = BT.Now() }
+  BT.Security.Cap(s, MAX_BINDINGS, "t")
+end
+N.VerifyUnit = verifyUnit
+
+BT.On("PLAYER_TARGET_CHANGED", function() verifyUnit("target") end)
+BT.On("UPDATE_MOUSEOVER_UNIT", function() verifyUnit("mouseover") end)
+BT.On("NAME_PLATE_UNIT_ADDED", function(_, unit) verifyUnit(unit) end)
+BT.On("GROUP_ROSTER_UPDATE", function()
+  for i = 1, 4 do verifyUnit("party" .. i) end
+end)
+
+-- ---------------------------------------------------------------------------
+--  Hidden channels: the public lobby and the private community channel
+-- ---------------------------------------------------------------------------
+local function ourChannels()
+  local t = { cc().lobby }
+  local n = N.ChannelName()
+  if n then t[#t + 1] = n end
+  return t
+end
+
 local function hideChannel()
-  local name = cc().channel
-  for i = 1, (NUM_CHAT_WINDOWS or 10) do
-    local f = _G["ChatFrame" .. i]
-    if f and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
+  for _, name in ipairs(ourChannels()) do
+    for i = 1, (NUM_CHAT_WINDOWS or 10) do
+      local f = _G["ChatFrame" .. i]
+      if f and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
+    end
   end
 end
 
 local function isOurChannel(...)
-  local name = cc().channel:lower()
+  local names = ourChannels()
   for i = 1, select("#", ...) do
     local v = select(i, ...)
-    if type(v) == "string" and not (issecretvalue and issecretvalue(v)) and v:lower():find(name, 1, true) then return true end
+    if type(v) == "string" and not (issecretvalue and issecretvalue(v)) then
+      local lv = v:lower()
+      for _, name in ipairs(names) do
+        if lv:find(name:lower(), 1, true) then return true end
+      end
+    end
   end
   return false
 end
@@ -272,18 +488,36 @@ local function askHello(ask)
   BT.Comms.Community("CH", online, BT.Config.version, ask and "?" or "", t.emblem or 0, t.bg or "", t.bd or "", t.ec or "")
 end
 
+local joinedName
+local function leave(name)
+  if name and LeaveChannelByName and GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then
+    pcall(LeaveChannelByName, name)
+  end
+end
+
 function N.Join()
-  -- players without a guild join too, so they can send join requests
-  if not BT.Comms.CommunityId() and JoinTemporaryChannel then
-    pcall(JoinTemporaryChannel, cc().channel, cc().password)
+  if not JoinTemporaryChannel then return end
+  local want = N.ChannelName()
+  local c = BT.InGuild() and cfgData().chan or nil
+  -- the old public channel (its password was in the source)
+  for _, old in ipairs(cc().legacyChannels or {}) do
+    if not want or old:lower() ~= want:lower() then leave(old) end
+  end
+  -- the officers set a new channel: leave the old one
+  if joinedName and joinedName ~= want then leave(joinedName) end
+  joinedName = want
+  -- lobby: everybody (players without a guild send join requests there)
+  if not BT.Comms.LobbyId() then pcall(JoinTemporaryChannel, cc().lobby) end
+  -- community: only members, once an officer set it
+  if want and c and c.pw and not BT.Comms.CommunityId() then
+    pcall(JoinTemporaryChannel, want, c.pw)
   end
   BT.After(1, hideChannel)
   BT.After(3, function()
     hideChannel()
-    if BT.Comms.CommunityId() then
-      askHello(true)
-      N.AskMembership()
-    end
+    if BT.Comms.CommunityId() then askHello(true) end
+    if BT.Comms.LobbyId() then N.AskMembership() end
+    if N.AskShare then BT.After(5, N.AskShare) end
     changed()
   end)
 end
@@ -297,13 +531,16 @@ BT.On("PLAYER_LOGIN", function()
   end
   BT.After(8, N.Join)
   BT.After(20, function()
-    if IsInGuild and IsInGuild() then BT.Comms.Broadcast("CQ", cfgData().rev) end
+    if IsInGuild and IsInGuild() then
+      BT.Comms.Broadcast("CQ", cfgData().rev)
+      local ch = cfgData().chan
+      BT.Comms.Broadcast("KQ", ch and ch.rev or 0)
+    end
   end)
   BT.After(30, function()
     local now = BT.Now()
     for g, s in pairs(BT.db.communitySeen) do
-      local keep = s.member and 60 or 7
-      if now - (s.t or 0) > keep * 86400 then BT.db.communitySeen[g] = nil end
+      if now - (s.t or 0) > (N.IsAlly(g) and 60 or 7) * 86400 then BT.db.communitySeen[g] = nil end
     end
   end)
 end)
@@ -319,7 +556,7 @@ BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, b
     return
   end
   -- only guilds of the community send hellos (the addon is locked for others)
-  BT.db.communitySeen[g] = { t = BT.Now(), online = tonumber(online) or 0, version = version, last = sender, member = true }
+  BT.db.communitySeen[g] = { t = BT.Now(), online = tonumber(online) or 0, version = version, last = sender }   -- (a hello never grants membership: only the signed list does)
   if BT.Plates then BT.Plates.StoreTabard(g, emblem, bg, bd, ec) end
   changed()
   if ask == "?" then
@@ -363,6 +600,8 @@ local MAXPART = 150
 BT.On("CHAT_MSG_GUILD", function(_, text, author)
   if type(text) ~= "string" or (issecretvalue and (issecretvalue(text) or issecretvalue(author))) then return end
   if not BT.IsMe(BT.Short(author)) or not BT.Comms.CommunityId() then return end
+  -- only when this player chose to share their guild chat (credit: CyberM00)
+  if BT.db.shareGuildChat ~= true then return end
   local _, class = UnitClass("player")
   local full = BT.MyFullName()
   if full == BT.me then full = "" end
@@ -384,7 +623,8 @@ BT.Comms.On("GC", function(sender, dist, gk, part, total, class, full, text)
   if dist ~= "CHANNEL" or BT.Comms.fromOwn or not BT.db.communityChat then return end
   part, total = tonumber(part) or 1, math.min(tonumber(total) or 1, 3)
   -- keep item links and colors, drop textures / atlas / other escapes
-  text = (text or ""):gsub("|[Tt].-|t", ""):gsub("|A.-|a", ""):gsub("|K.-|k", ""):gsub("|([^cCrRHh|])", "||%1")
+  -- keep colors and item / spell links, drop icons and any other link (Security.lua)
+  text = BT.Security.CleanChat(text)
   full = BT.Clip((full or ""):gsub("|", ""), 40)
   local g = BT.Comms.fromGuild
   if BT.db.communitySeen[g] then BT.db.communitySeen[g].t = BT.Now() end
@@ -393,7 +633,11 @@ BT.Comms.On("GC", function(sender, dist, gk, part, total, class, full, text)
     return
   end
   local buf = chatBuf[sender]
-  if not buf or part == 1 then buf = { parts = {}, n = 0 }; chatBuf[sender] = buf end
+  if not buf or part == 1 then
+    buf = { parts = {}, n = 0, t = GetTime() }
+    chatBuf[sender] = buf
+    BT.Security.Cap(chatBuf, 30, "t")         -- half-received lines never pile up
+  end
   if not buf.parts[part] then buf.parts[part] = text; buf.n = buf.n + 1 end
   if buf.n >= total then
     chatBuf[sender] = nil
@@ -424,6 +668,7 @@ function N.TestBanner(gname)
     title = L.alert_t_officer,
     text = L.community_test_banner .. "\n|cffbbbbbb- " .. N.ColoredGuild(gname) .. " |cffbbbbbb(Seraphine)|r",
     sound = "officer",
+    icon = BT.GuildEmblem(gname),
   })
 end
 
@@ -484,11 +729,16 @@ function N.Refresh()
   for _, m in pairs(BT.roster) do if m.online then online = online + 1 end end
   if g then myGuildText:SetText(myGuildText:GetText() .. "  |cffbbbbbb" .. BT.Lf("community_online", online) .. "|r") end
   local id = BT.Comms.CommunityId()
-  statusText:SetText((id and ("|cff66dd66" .. L.community_connected .. "|r") or ("|cffff6655" .. L.community_offline .. "|r")) ..
-    "  |cffbbbbbb" .. BT.Lf("community_guild_count", #BT.Registry.Members()) .. "|r")
+  local conn = id and ("|cff66dd66" .. L.community_connected .. "|r")
+    or (N.ChannelName() and ("|cffff6655" .. L.community_offline .. "|r") or ("|cffffaa33" .. L.channel_not_set .. "|r"))
+  statusText:SetText(conn ..
+    "  |cffbbbbbb" .. BT.Lf("community_guild_count", #BT.Registry.Members()) .. "  |  " ..
+    (BT.Registry.IsSigned() and BT.Lf("community_signed_list", BT.Security.AuthorityGuild() or "?") or BT.L.community_unsigned_list) .. "|r")
   local officer = N.CanEdit()
-  addBox:SetShown(officer)
-  addBtn:SetShown(officer)
+  -- typing a guild name approves it for the whole community: key holders only
+  local ruler = BT.Security.CanRule()
+  addBox:SetShown(ruler)
+  addBtn:SetShown(ruler)
   editNote:SetText(officer and L.community_officer_help or L.community_officers_only)
   chatCheck:SetChecked(BT.db.communityChat)
   testGuildBtn:SetLabel("< " .. N.ColoredGuild(testGuild()) .. " >")
@@ -524,10 +774,22 @@ local function rowMenu(it)
         UI.Menu(BT.Lf("community_remove_q", it.name), {
           { text = L.yes, onClick = function() N.RemoveAlly(it.name) end }, { text = L.no } })
       end }
-    else
-      local label = (it.kind == "blocked") and L.community_unblock or ((it.seen and it.seen.pending) and L.community_invite_this or L.community_add_this)
-      items[#items + 1] = { text = label, onClick = function() N.AddAlly(it.name) end }
+    elseif it.kind == "blocked" then
+      items[#items + 1] = { text = L.community_unblock, onClick = function() N.AddAlly(it.name) end }
     end
+  end
+  -- the whole community: only Blacktide's leaders with the authority key
+  if BT.Security.CanRule() then
+    if it.kind == "seen" then
+      items[#items + 1] = { text = L.community_invite_this, onClick = function() N.AddAlly(it.name) end }
+    elseif it.kind == "ally" and not BT.Security.IsAuthorityGuild(it.name) then
+      items[#items + 1] = { text = L.community_remove_all, onClick = function()
+        UI.Menu(BT.Lf("community_remove_all_q", it.name), {
+          { text = L.yes, onClick = function() N.RemoveFromCommunity(it.name) end }, { text = L.no } })
+      end }
+    end
+  elseif it.kind == "seen" then
+    items[#items + 1] = { text = BT.Lf("community_ask_authority", BT.Security.AuthorityGuild() or "?") }
   end
   items[#items + 1] = { text = L.back }
   UI.Menu(it.name, items)
@@ -693,9 +955,11 @@ end
 N.allyRoster = {}      -- guild -> { t, members = { {name, class, level, zone}, ... } }
 local rosterAnswered = 0
 
+-- Name, class and level only: zones are NOT shared (anyone on the channel can
+-- ask by naming an allied guild, and on a PvP realm a member's location is
+-- worth protecting).
 local function packMember(m)
-  local zone = (m.zone or ""):gsub("[:;%^|]", " ")
-  return (m.name:gsub("[:;%^|]", " ")) .. ":" .. (m.class or "") .. ":" .. (m.level or 0) .. ":" .. BT.Clip(zone, 30)
+  return (m.name:gsub("[:;%^|]", " ")) .. ":" .. (m.class or "") .. ":" .. (m.level or 0) .. ":"
 end
 
 local function sendRoster()
@@ -717,6 +981,7 @@ end
 BT.Comms.On("AQ", function(sender, dist, gk, guild)
   if dist ~= "CHANNEL" or BT.Comms.fromOwn then return end
   if not guild or guild:lower() ~= (BT.GuildName() or ""):lower() then return end
+  if not BT.Security.Allow("roster_ask", BT.Comms.fromGuild or "?", 30) then return end
   local asked = GetTime()
   BT.After(0.5 + math.random() * 3.5, function()
     if rosterAnswered >= asked then return end
@@ -861,15 +1126,20 @@ BT.Comms.On("CM", function(sender, dist, gk)
     BT.Registry.Announce()        -- they are in: their list is just old, sync it
     return
   end
+  -- anyone can claim any guild name here: one request per name every 10 min,
+  -- at most 30 waiting guilds kept, and the chat notice only for whoever can
+  -- actually approve (Blacktide's leaders with the key)
+  if not BT.Security.Allow("join_ask", g, 600) then return end
   local first = not (BT.db.communitySeen[g] and BT.db.communitySeen[g].pending)
   BT.db.communitySeen[g] = { t = BT.Now(), online = 0, last = sender, pending = true }
-  if first and BT.IsOfficerSelf() then BT.Print(BT.Lf("community_wants_join_msg", g, sender)) end
+  BT.Security.Cap(BT.db.communitySeen, 60, "t")
+  if first and BT.Security.CanRule() then BT.Print(BT.Lf("community_wants_join_msg", g, sender)) end
   changed()
 end)
 
 -- still not a member: ask again every 2 minutes
 C_Timer.NewTicker(120, function()
-  if BT.db and not BT.InGuild() and BT.GuildName() and BT.Comms.CommunityId() then
+  if BT.db and not BT.InGuild() and BT.GuildName() and BT.Comms.LobbyId() then
     N.AskMembership(true)
   end
 end)
@@ -892,7 +1162,7 @@ BT.Registry.OnChange(function(changedEntries)
     if BT.db.communitySeen[x.name] then BT.db.communitySeen[x.name].pending = nil end
     local fresh = (BT.Now() - (tonumber(x.t) or 0)) < 600
     if x.status == "member" and fresh and mine and x.name:lower() ~= mine:lower() and BT.InGuild() then
-      local by = (x.via ~= "" and x.via) or "?"
+      local by = BT.Security.AuthorityGuild() or "?"
       BT.Alerts.Push({
         title = L.alert_t_community,
         text = BT.Lf("community_joined", "|cff" .. N.AllyColor(x.name) .. x.name .. "|r", by),
@@ -918,3 +1188,20 @@ BT.On("PLAYER_LOGIN", function()
     wasMember = (g and BT.Registry.IsMember(g)) and true or false
   end)
 end)
+
+-- ---------------------------------------------------------------------------
+--  Sharing my guild chat: a personal choice, asked once (credit: CyberM00 -
+--  opt-in). Allied guilds read what is shared, so nobody shares by default.
+-- ---------------------------------------------------------------------------
+local asked = false
+local function askShare()
+  if asked or not BT.db or BT.db.shareGuildChat ~= nil then return end
+  if not BT.InGuild() or not BT.Comms.CommunityId() then return end
+  asked = true
+  UI.Menu(L.share_chat_q, {
+    { text = L.share_chat_yes, onClick = function() BT.db.shareGuildChat = true; BT.Print(L.share_chat_on) end },
+    { text = L.share_chat_no, onClick = function() BT.db.shareGuildChat = false; BT.Print(L.share_chat_off) end },
+  })
+end
+N.AskShare = askShare
+BT.On("PLAYER_LOGIN", function() BT.After(25, askShare) end)

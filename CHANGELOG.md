@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.8.3
+- **New art**: the Blacktide shield is the minimap button and the icon in the AddOns list; the Blacktide emblem is the big crest in the window. Banners show the logo for Blacktide and each guild's own emblem for other guilds (Artissanus Gherræ, The Tide Rises), falling back to the Blacktide emblem. Game copies of the images are 256x256 / 128x128 (originals kept in `Art/`, not packaged).
+- **Bug reports** (`/bt bug` or Settings): the addon builds a link to a new GitHub issue with the description and the technical details (version, game build, language, recent addon errors; no character or guild names). Copy it, paste it in a browser, Submit.
+- Addon errors are kept (last 15) for bug reports.
+- `.previews` and `Art` are left out of the packaged addon.
+
+## 0.8.2
+Security work from CyberM00's `cyberm00-security-feature-changes` branch, ported onto 0.8 (credit: CyberM00):
+- **Private community channel**: its name and password are no longer in the addon. Officers set them in game (`/bt channel new | set | show | clear`) and they reach the guild over the guild channel; allied guilds agree on the same one privately. Public things (the signed community list, "may we join?", join requests) moved to a public **lobby** channel. The old public channel is left at login.
+- **Who sent it**: a community-channel sender must match the guild the game showed for them, or the guild they first claimed (pinned); guildmates are checked against the roster. Players from other realms keep their realm name.
+- **Witnessed kills**: a bounty kill becomes *verified* when another addon user saw the target die; the poster or an officer can confirm an unwitnessed kill (not their own). A witness from your guild also settles a kill reported from another guild. In a group, the honor-kill claim waits a moment so groupmates witness instead of all claiming.
+- **Sharing guild chat with allies is a personal choice** (asked once; Settings).
+- **Officer test bypass is local only** (`/bt debug officer`, only for `Config.officerExceptions`, until reload); `testMode` removed.
+- Only real officers may send the guild's ally list and channel; CI actions pinned to verified commits, read-only permissions, any bad file fails the check.
+
+## 0.8.1
+- **Authority key ring**: a community list signed with ANY of Blacktide's keys is accepted (Guild Master, an offline backup, an officer key), so losing one key never locks the community. A key can be withdrawn by removing its line from `Config.lua`. Keys imported with 0.8.0 keep working.
+- `/bt authority` shows which key this PC holds.
+
+## 0.8.0
+- **Blacktide rules the BBG Community**: the list of community guilds is now a single document signed by Blacktide (RSA + SHA-256, in plain Lua). Every addon user checks the signature with the public key in `Config.lua`; only Blacktide's leaders holding the private key (`/bt authority`, never shipped) can approve or remove guilds. Unsigned lists from older versions are discarded.
+- **New `Security.lua`**: signatures, rate limits, size caps and text cleaning in one place.
+- Bounties: records are only created from a full description; kills reported from outside the guild wait for the poster or an officer to confirm; posters and officers can reopen a claimed bounty; only officers can make the guild bank pay.
+- Online lists shared with allied guilds no longer include zones; allied chat keeps only item / spell links; waiting-guild lists, chat buffers and announcement limits are capped.
+- Test officers only work while `testMode = true` in `Config.lua` (turn it off for release).
+- Removed the "Accept guilds approved by other guilds" setting (no longer needed).
+
 ## 0.7.0
 - **New look**: windows use the game's classic dialog frame (thick carved border, header plaque, red close button), framed tabs with glow, framed panels, buttons and boxes; all tinted with the guild tabard colors.
 - **New banner animation**: lines opening from the middle, title zoom-in with a flash, turning light rays behind the crest, an expanding ring, a burst of sparks, rising embers and a glint running along the edges. Every kind of alert has its own color / size / sound (guild banners use the tabard color).

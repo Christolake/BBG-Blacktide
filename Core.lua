@@ -11,12 +11,23 @@ local frame = CreateFrame("Frame")
 BT.eventFrame = frame
 
 local seenErrors = {}
+-- Errors are shown once, and the last ones are kept for bug reports
+-- (/bt bug): session list + the last 15 in the saved data.
+BT.errors = {}
 function BT.Err(where, err)
   local key = tostring(where) .. tostring(err)
   if seenErrors[key] then return end
   seenErrors[key] = true
+  local line = tostring(where) .. ": " .. tostring(err)
+  BT.errors[#BT.errors + 1] = line
+  if BT.db then
+    BT.db.errorLog = BT.db.errorLog or {}
+    table.insert(BT.db.errorLog, { t = time and time() or 0, v = BT.Config.version, e = line:sub(1, 300) })
+    while #BT.db.errorLog > 15 do table.remove(BT.db.errorLog, 1) end
+  end
   if DEFAULT_CHAT_FRAME then
-    DEFAULT_CHAT_FRAME:AddMessage("|cffff5555Blacktide error (" .. tostring(where) .. "):|r " .. tostring(err))
+    DEFAULT_CHAT_FRAME:AddMessage("|cffff5555Blacktide error (" .. tostring(where) .. "):|r " .. tostring(err) ..
+      "  |cffbbbbbb(/bt bug)|r")
   end
 end
 
@@ -84,8 +95,8 @@ BT.defaults = {
   communityChat = true,      -- personal: show allied guilds' chat
   communitySeen = {},        -- guilds seen on the community channel
   guildTabards = {},         -- guild -> tabard (emblem + colors) shared on the channel
+  senderGuild = {},          -- community sender -> guild (seen in game, or first claim)
   plateTags = true,          -- guild tag + emblem on friendly nameplates
-  trustOtherGuilds = true,   -- accept guilds approved by officers of OTHER community guilds
   themeMode = "tabard",      -- "tabard" (guild tabard colors) or "guild" (guild default)
   theme = nil,               -- last colors used, applied at load
 }
@@ -238,6 +249,51 @@ function BT.Trim(s)
   return ((tostring(s or "")):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- Text from other players, for names: no escape codes / control characters.
+function BT.SafeName(s, max)
+  s = BT.Trim((tostring(s or ""):gsub("[|%c]", "")))
+  return BT.Clip(s, max or 40)
+end
+
+-- Emblem image of a guild: its own (Config.guilds[..].crest, or
+-- Config.crests for guilds approved through the signed list), else the
+-- Blacktide emblem.
+function BT.GuildEmblem(g)
+  if type(g) ~= "string" or g == "" then return BT.Config.crest end
+  local cfg = BT.GuildCfgByName(g)
+  if cfg and cfg.crest then return cfg.crest end
+  return (BT.Config.crests and BT.Config.crests[g:lower()]) or BT.Config.crest
+end
+
+-- Image on my guild's banners and chat lines: Blacktide keeps its logo;
+-- every other guild shows its own emblem.
+function BT.BannerIcon()
+  local cfg = BT.MyGuildCfg()
+  if cfg and cfg.key == "blacktide" then return BT.Config.logo end
+  return BT.GuildEmblem(BT.GuildName())
+end
+
+function BT.SameGuild(a, b)
+  return type(a) == "string" and type(b) == "string" and a:lower() == b:lower()
+end
+
+-- Key for a player from ANOTHER realm: "Name-Realm" (realm without spaces or
+-- dashes, as chat senders give it), so a cross-realm "Bob-Other" never shares
+-- a key with a same-realm "Bob". (credit: CyberM00)
+function BT.SenderKey(name, realm)
+  if realm and realm ~= "" then
+    name = tostring(name) .. "-" .. tostring(realm):gsub("[%s%-]", "")
+  end
+  return BT.SafeName(name, 60)
+end
+
+-- Where to whisper a guildmate: the roster's own name (keeps the realm of a
+-- guildmate on a connected realm).
+function BT.WhisperTarget(name)
+  local r = name and BT.roster[name]
+  return (r and r.full) or name
+end
+
 function BT.ClassHex(classFile)
   local c = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
   if not c then return "|cffffffff" end
@@ -282,7 +338,7 @@ function BT.MyGuildCfg()
   -- a guild that accepted the BBG Community invitation (see Network.lua)
   if g and BT.Network and BT.Network.IsApproved() then
     if not generic[g] then
-      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false },
+      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false, logo = false, crest = false },
         { __index = BT.Config.guilds.blacktide })
     end
     return generic[g]
@@ -411,9 +467,19 @@ function BT.InGuild()
   return BT.MyGuildCfg() ~= nil
 end
 
+-- Officer TEST bypass (credit: CyberM00): a character listed in
+-- Config.officerExceptions gets the officer options on ITS OWN client only,
+-- after typing /bt debug officer (off again after a reload). Other players
+-- never treat it as an officer: their checks use the real guild rank.
+BT.officerTest = false
 local function isOfficerException(name)
+  if not BT.officerTest then return false end
   local list = BT.Config.officerExceptions
   return list ~= nil and name ~= nil and list[BT.Short(name)] == true
+end
+function BT.CanTestOfficer()
+  local list = BT.Config.officerExceptions
+  return list ~= nil and list[BT.Short(BT.me or UnitName("player") or "")] == true
 end
 
 -- Officer rank limit of my guild (also for guilds not approved yet, so their
@@ -435,7 +501,6 @@ end
 function BT.IsOfficerName(name)
   if not BT.GuildName() then return false end
   local r = BT.roster[BT.Short(name)]
-  if r and isOfficerException(name) then return true end
   return r ~= nil and r.rankIndex ~= nil and r.rankIndex <= maxRank()
 end
 
@@ -456,7 +521,7 @@ end
 
 function BT.RebuildRoster()
   local n = GetNumGuildMembers and GetNumGuildMembers() or 0
-  local r = {}
+  local r, full = {}, {}
   local myGuid = UnitGUID and UnitGUID("player")
   for i = 1, n do
     local name, rank, rankIndex, level, classLoc, zone, _, _, online, status, classFile, _, _, _, _, _, guid = GetGuildRosterInfo(i)
@@ -467,10 +532,14 @@ function BT.RebuildRoster()
         name = short, rank = rank, rankIndex = rankIndex, level = level or 0,
         classLoc = classLoc, class = classFile, zone = zone,
         online = online and true or false, status = status,
+        full = name,   -- as the server gives it ("Name" or "Name-Realm"): whisper target
       }
+      -- guildmates from a connected realm (Comms keeps their realm): "Name-Realm" -> roster key
+      if name:find("-", 1, true) then full[name:lower()] = short end
     end
   end
   BT.roster = r
+  BT.rosterFull = full
   BT.rosterCount = n
 end
 

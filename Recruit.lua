@@ -339,7 +339,7 @@ function R.OpenAsk()
   ask:Show()
   ask:Raise()
   -- fetch the newest community guild list from the addon users online
-  if BT.Comms.CommunityId() then BT.Registry.Announce() else BT.Network.Join() end
+  if BT.Comms.LobbyId() then BT.Registry.Announce() else BT.Network.Join() end
 end
 
 -- the community guild list changed (Registry.lua): refresh the dropdown

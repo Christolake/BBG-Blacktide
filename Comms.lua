@@ -88,93 +88,166 @@ function Comms.Whisper(target, kind, ...)
 end
 
 -- ---------------------------------------------------------------------------
---  BBG Community channel (hidden custom channel shared by allied guilds)
---  Wire format:  KIND ^ GUILDKEY ^ GUILDNAME ^ field ...
+--  Channels (credit: the two-channel design is CyberM00's)
+--    * LOBBY (public, Config.community.lobby): everybody joins, even players
+--      without a guild. Carries only what may be public: the signed community
+--      list, "may my guild join?" and join requests.
+--    * COMMUNITY (private): its name and password are set by officers in game
+--      (/bt channel, Network.lua), never written in the addon. Carries allied
+--      chat, bounties, announcements, online lists.
+--  Wire format on both:  KIND ^ GUILDKEY ^ GUILDNAME ^ field ...
 -- ---------------------------------------------------------------------------
--- Only these kinds are accepted from the channel; everything else is guild-only.
--- registry packets: accepted from anyone (Registry.lua checks who may write)
-local REGISTRY_KINDS = { RV = true, RE = true, RA = true }
-
+local LOBBY_KINDS = {
+  RV = true, RD = true,        -- the community list (signed, Registry.lua)
+  CM = true,                   -- "may my guild join?"
+  JR = true,                   -- join request (player -> guild)
+}
+local COMMUNITY_KINDS = {
+  CH = true, GC = true, AC = true, AQ = true, AR = true,     -- hello, chat, announcement, roster
+  B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true, BR = true, BV = true,   -- bounties
+}
 -- addon messages accepted by whisper (one-to-one answers); everything else
--- must come on the guild channel or the community channel
+-- must come on the guild channel or one of the two channels above
 local WHISPER_KINDS = {
   Q = true, G = true,          -- gear request / answer
   P = true, N = true,          -- professions / note sent to whoever asked (PS)
   X = true, Y = true,          -- recipe materials request / answer
   JA = true,                   -- "your join request was received"
+  CK = true,                   -- community channel name + password (from an officer)
 }
+-- per sender, per minute (received)
+local LIMITS = { lobby = 10, community = 300, WHISPER = 200 }
 
-local COMMUNITY_KINDS = {
-  CH = true, GC = true, AC = true, JR = true, AQ = true, AR = true,   -- hello, chat, announcement, join request, roster
-  CM = true,                                               -- "may my guild join?"
-  RV = true, RE = true, RA = true,                         -- community registry (Registry.lua)
-  B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true,   -- bounties
-}
-
-function Comms.CommunityId()
-  local cc = BT.Config.community
-  if not cc or not GetChannelName then return nil end
-  local id = GetChannelName(cc.channel)
+local function channelId(name)
+  if not name or name == "" or not GetChannelName then return nil end
+  local id = GetChannelName(name)
   if type(id) == "number" and id > 0 then return id end
   return nil
 end
 
-function Comms.Community(kind, ...)
-  if not BT.InGuild() or not BT.db then return end
-  local id = Comms.CommunityId()
-  if not id then return end
-  local g = (BT.GuildName() or ""):gsub("%" .. SEP, " ")
+function Comms.CommunityId() return channelId(BT.Network and BT.Network.ChannelName()) end
+function Comms.LobbyId() return channelId(BT.Config.community.lobby) end
+
+local function sendOn(id, kind, ...)
+  local g = BT.SafeName(((BT.GuildName() or "-"):gsub("%" .. SEP, " ")))
+  if g == "" then g = "-" end
   local msg = build(kind, ...)
   local k, rest = msg:match("^([^%^]*%^[^%^]*)(.*)$")
   enqueue("CHANNEL", id, k .. SEP .. g .. rest)
 end
 
+-- private community channel (members of community guilds only)
+function Comms.Community(kind, ...)
+  if not BT.InGuild() or not BT.db then return false end
+  local id = Comms.CommunityId()
+  if not id then return false end
+  sendOn(id, kind, ...)
+  return true
+end
+
+-- public lobby (works without a guild too)
+function Comms.Lobby(kind, ...)
+  if not BT.db then return false end
+  local id = Comms.LobbyId()
+  if not id then return false end
+  sendOn(id, kind, ...)
+  return true
+end
+Comms.CommunityAny = Comms.Lobby      -- (older name)
+
+-- which of our two channels a CHANNEL message came from (number and / or name)
+local function channelKind(localID, chName)
+  local cid, lid = Comms.CommunityId(), Comms.LobbyId()
+  localID = tonumber(localID)
+  if localID and localID > 0 then
+    if cid and localID == cid then return "community" end
+    if lid and localID == lid then return "lobby" end
+  end
+  if type(chName) == "string" and chName ~= "" then
+    local n = chName:gsub("^%d+%.%s*", ""):lower()
+    local cn = BT.Network and BT.Network.ChannelName()
+    if cn and n == cn:lower() then return "community" end
+    if n == BT.Config.community.lobby:lower() then return "lobby" end
+  end
+  return nil
+end
+
+local function myRealm()
+  local r = GetNormalizedRealmName and GetNormalizedRealmName()
+  if (not r or r == "") and GetRealmName then r = (GetRealmName() or ""):gsub("[%s%-]", "") end
+  return r
+end
+
+-- true when the sender name carries a realm that is not mine
+local function foreignRealm(name)
+  local realm = type(name) == "string" and name:match("%-([^%s%-]+)$")
+  if not realm then return false end
+  local mine = myRealm()
+  if not mine or mine == "" then return true end    -- can't tell: treat as foreign
+  return realm:lower() ~= mine:lower()
+end
+
 -- ---------------------------------------------------------------------------
 --  Receiving
+--  Handlers get (sender, dist, gk, fields...). For channel messages:
+--    Comms.fromChannel  "community" or "lobby"
+--    Comms.fromGuild    the sender's guild (authenticated on the community
+--                       channel, only a claim on the lobby)
+--    Comms.fromOwn      true only when the sender is on my guild roster
 -- ---------------------------------------------------------------------------
-BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender)
-  if prefix ~= PREFIX or type(text) ~= "string" then return end
+local function reset() Comms.fromGuild, Comms.fromOwn, Comms.fromChannel = nil, true, nil end
+reset()
+
+BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChannelID, localID, chName)
+  if prefix ~= PREFIX or type(text) ~= "string" or type(sender) ~= "string" then return end
   if issecretvalue and (issecretvalue(text) or issecretvalue(sender)) then return end
+  if not BT.db then return end
   local who = BT.Short(sender)
   if BT.IsMe(who) then return end
+  -- A player from ANOTHER realm keeps the realm in the name, so "Bob-Other"
+  -- never passes as guildmate / officer "Bob" (credit: CyberM00). Guildmates
+  -- on a connected realm are recognised through the roster.
+  if dist ~= "GUILD" and foreignRealm(sender) then
+    who = (BT.rosterFull and BT.rosterFull[sender:lower()]) or BT.SenderKey(sender)
+  end
   local kind, gk, rest = text:match("^([^%^]*)%^([^%^]*)%^?(.*)$")
   if not kind or kind == "" then return end
   local fn = handlers[kind]
   if not fn then return end
-  Comms.fromGuild, Comms.fromOwn = nil, true
+
+  local gname, own, which = nil, true, nil
   if dist == "CHANNEL" then
-    -- The community channel is open to anyone who knows its name (it ships in
-    -- the addon): every message on it is written by a stranger until proven
-    -- otherwise. The game vouches for the SENDER'S NAME only; the guild name
-    -- in the message is just what the sender wrote.
-    -- non-members only send join requests (the community registry is for
-    -- everybody: unguilded players need it too)
-    if not BT.InGuild() and not REGISTRY_KINDS[kind] then return end
-    if not COMMUNITY_KINDS[kind] then return end
-    local gname
+    which = channelKind(localID, chName) or channelKind(nil, target)
+    if which == "community" then
+      if not COMMUNITY_KINDS[kind] or not BT.InGuild() then return end
+    elseif which == "lobby" then
+      if not LOBBY_KINDS[kind] then return end
+    else
+      return
+    end
+    if not BT.Security.Budget(which .. ":" .. who, LIMITS[which], 60) then return end
     gname, rest = rest:match("^([^%^]*)%^?(.*)$")
-    if not gname then return end
-    -- clean the claimed guild name once, here (no colors / icons / links)
-    gname = BT.Clip(BT.Trim((gname:gsub("|", ""))), 40)
+    gname = BT.SafeName(gname)
     if gname == "" then return end
-    local myGuild = BT.GuildName()
-    local own = (myGuild ~= nil and gname:lower() == myGuild:lower())
-    -- claiming MY guild is checked against my own guild roster (server data)
-    if own and not BT.roster[who] then return end
-    if not own and kind ~= "CH" and kind ~= "JR" and kind ~= "CM"
-       and not REGISTRY_KINDS[kind] and not (BT.Network and BT.Network.IsAlly(gname)) then return end
-    Comms.fromGuild, Comms.fromOwn = gname, own
+    if which == "community" then
+      -- who is this, really? (my roster / the guild the game showed / pinned)
+      local ok, isOwn = BT.Network.Authenticate(who, gname)
+      if not ok then return end
+      own = isOwn
+    else
+      own = BT.SameGuild(gname, BT.GuildName()) and BT.roster[who] ~= nil
+    end
   elseif dist == "WHISPER" then
-    -- whispers can come from anybody: only the few kinds that are real
-    -- one-to-one answers are accepted (each handler checks the rest)
     if not WHISPER_KINDS[kind] then return end
+    if not BT.Security.Budget("w:" .. who, LIMITS.WHISPER, 60) then return end
   elseif dist ~= "GUILD" then
     return
   end
+
   local fields = {}
   if rest ~= "" then
     local pos = 1
-    while true do
+    while #fields < 32 do
       local s = rest:find(SEP, pos, true)
       if not s then
         fields[#fields + 1] = rest:sub(pos)
@@ -184,8 +257,9 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender)
       pos = s + 1
     end
   end
+  Comms.fromGuild, Comms.fromOwn, Comms.fromChannel = gname, own, which
   local ok, err = pcall(fn, who, dist, gk, unpack(fields))
-  Comms.fromGuild, Comms.fromOwn = nil, true
+  reset()
   if not ok then BT.Err("comm " .. kind, err) end
 end)
 
@@ -220,14 +294,3 @@ BT.On("PLAYER_LOGIN", function()
     Comms.Broadcast("H", BT.Config.version)
   end)
 end)
-
--- Same as Community() but also works for players without a guild (join requests).
-function Comms.CommunityAny(kind, ...)
-  local id = Comms.CommunityId()
-  if not id then return false end
-  local g = ((BT.GuildName() or "-"):gsub("%" .. SEP, " "))
-  local msg = build(kind, ...)
-  local k, rest = msg:match("^([^%^]*%^[^%^]*)(.*)$")
-  enqueue("CHANNEL", id, k .. SEP .. g .. rest)
-  return true
-end

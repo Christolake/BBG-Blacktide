@@ -398,8 +398,8 @@ end
 
 local function layout(a)
   local theme = themeFor(a)
-  f.icon:SetTexture(a.icon or BT.Config.logo)
-  f.iconGlow:SetTexture(a.icon or BT.Config.logo)
+  f.icon:SetTexture(a.icon or BT.BannerIcon())
+  f.iconGlow:SetTexture(a.icon or BT.BannerIcon())
   f.title:SetText(a.title or "BLACKTIDE")
   f.text:SetText(a.text or "")
   local bh = f.text:GetStringHeight() or 16
@@ -426,7 +426,7 @@ end
 
 -- chat echo, like Por la Ñ: small crest + colored title + text (no [Blacktide] prefix)
 local function chatEcho(a)
-  local line = "|T" .. BT.Config.logo .. ":18|t |cffe8c477" .. (a.title or "") .. "|r " .. (a.chat or a.text or "")
+  local line = "|T" .. (a.icon or BT.BannerIcon()) .. ":18|t |cffe8c477" .. (a.title or "") .. "|r " .. (a.chat or a.text or "")
   if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(line) end
 end
 
@@ -820,11 +820,9 @@ end
 -- so: a chat line by default, the full banner only for guilds my officers
 -- ticked "Show their banners" for, at most one per sender every 2 minutes,
 -- and always with the sender's character name (that one the game vouches for).
-local lastAC = {}
 BT.Comms.On("AC", function(sender, dist, gk, text)
   if dist ~= "CHANNEL" or BT.Comms.fromOwn or not text or text == "" then return end
-  if GetTime() - (lastAC[sender] or -999) < 120 then return end
-  lastAC[sender] = GetTime()
+  if not BT.Security.Allow("announce", sender, 120) then return end
   text = BT.Clip(text:gsub("|", "/"), 180)
   local from = BT.Comms.fromGuild
   A.Push({
@@ -833,6 +831,7 @@ BT.Comms.On("AC", function(sender, dist, gk, text)
     chat = BT.Network.ColoredGuild(from) .. " " .. sender .. ": " .. text,
     sound = "officer",
     chatOnly = not BT.Network.ShowsBanners(from),
+    icon = BT.GuildEmblem(from),             -- that guild's emblem (Blacktide emblem if none)
   })
 end)
 

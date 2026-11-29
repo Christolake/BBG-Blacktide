@@ -1,0 +1,488 @@
+local ADDON, BT = ...
+
+-- ============================================================================
+--  Security: every trust decision of the addon in one place.
+--
+--  The rule: trust what the game server vouches for (the sender's character
+--  name, the guild channel, my own guild roster) and nothing a message says
+--  about itself. The community channel is open to anyone (its name ships in
+--  the addon), so a message there can claim any guild.
+--
+--  The one thing that must work across guilds, the list of community guilds,
+--  is therefore SIGNED: Blacktide (Config.authority) holds a private key that
+--  never leaves its leaders' computers; every copy of the addon has the
+--  matching public key and checks the signature. Nobody without the private
+--  key can make a list that any client accepts.
+--
+--    Signature: RSA (PKCS#1 v1.5) over SHA-256, written here in plain Lua
+--    (the game has no crypto). Verifying costs ~20 multiplications;
+--    signing (only the key holder, rarely) runs over a few frames.
+-- ============================================================================
+local S = {}
+BT.Security = S
+
+-- ---------------------------------------------------------------------------
+--  Small helpers: who is who
+-- ---------------------------------------------------------------------------
+-- on my guild roster (server data)
+function S.IsGuildmate(name) return name ~= nil and BT.roster[name] ~= nil end
+
+-- officer of my guild (server data: rank)
+function S.IsOfficer(name) return name ~= nil and BT.IsOfficerName(name) end
+
+-- ---------------------------------------------------------------------------
+--  Limits: rate limiting and bounded tables (so invented names can't make
+--  lists grow forever)
+-- ---------------------------------------------------------------------------
+local buckets = {}
+
+-- true when `key` may act now (at most once every `seconds` per bucket)
+function S.Allow(bucket, key, seconds)
+  local b = buckets[bucket]
+  if not b then b = { n = 0, t = {} }; buckets[bucket] = b end
+  local now = GetTime()
+  local last = b.t[key]
+  if last and now - last < seconds then return false end
+  if not last then b.n = b.n + 1 end
+  b.t[key] = now
+  if b.n > 300 then           -- forget old keys
+    for k, t in pairs(b.t) do
+      if now - t > seconds then b.t[k] = nil; b.n = b.n - 1 end
+    end
+  end
+  return true
+end
+
+-- at most `max` hits per `window` seconds per key (per-sender message budget)
+local budgets, nBudgets = {}, 0
+function S.Budget(key, max, window)
+  local now = GetTime()
+  local b = budgets[key]
+  if not b or now - b.s >= window then
+    if not b then
+      nBudgets = nBudgets + 1
+      if nBudgets > 3000 then budgets, nBudgets = {}, 1 end
+    end
+    b = { s = now, n = 0 }
+    budgets[key] = b
+  end
+  b.n = b.n + 1
+  return b.n <= max
+end
+
+-- keep at most `max` entries in tbl, dropping the oldest (by field `field`)
+function S.Cap(tbl, max, field)
+  local list = {}
+  for k, v in pairs(tbl) do list[#list + 1] = { k = k, t = (type(v) == "table" and tonumber(v[field or "t"])) or 0 } end
+  if #list <= max then return end
+  table.sort(list, function(a, b) return a.t < b.t end)
+  for i = 1, #list - max do tbl[list[i].k] = nil end
+end
+
+-- ---------------------------------------------------------------------------
+--  Cleaning received text
+-- ---------------------------------------------------------------------------
+-- plain text: no escape sequences at all
+function S.CleanText(s, max)
+  s = BT.Trim((tostring(s or ""):gsub("|", "/")))
+  return max and BT.Clip(s, max) or s
+end
+
+-- names (guilds / characters): also no separators of our own formats
+function S.CleanName(s, max)
+  return BT.Clip(BT.Trim((tostring(s or ""):gsub("[|%^;~:]", ""))), max or 40)
+end
+
+-- chat lines from other guilds: keep colors and item / spell / quest links
+-- (they only show a tooltip), drop textures and every other kind of link
+local SAFE_LINKS = { item = true, spell = true, enchant = true, quest = true }
+function S.CleanChat(s)
+  s = tostring(s or "")
+  s = s:gsub("|[Tt].-|t", ""):gsub("|A.-|a", ""):gsub("|K.-|k", "")
+  s = s:gsub("|H([^|]*)|h(.-)|h", function(data, text)
+    local kind = data:match("^(%a+)")
+    if kind and SAFE_LINKS[kind] then return "|H" .. data .. "|h" .. text .. "|h" end
+    return text
+  end)
+  -- any other "|" that is not a color code becomes a plain "/"
+  s = s:gsub("|([^cCrRHh|])", "/%1")
+  return s
+end
+
+-- ============================================================================
+--  SHA-256
+-- ============================================================================
+local bit = bit
+local MOD32 = 4294967296
+local band, bor, bxor, bnot, rshift, lshift = bit.band, bit.bor, bit.bxor, bit.bnot, bit.rshift, bit.lshift
+local function u(x) return x % MOD32 end
+local function rrot(x, n) return u(bor(rshift(x, n), lshift(x, 32 - n))) end
+local function x3(a, b, c) return bxor(bxor(a, b), c) end   -- 2-argument calls only (every client)
+
+local K = {
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+}
+
+-- hex SHA-256 of a string (bytes)
+function S.SHA256(msg)
+  local len = #msg
+  msg = msg .. "\128" .. string.rep("\0", (55 - len) % 64)
+  local bits = len * 8
+  local tail = {}
+  for i = 7, 0, -1 do
+    tail[#tail + 1] = string.char(math.floor(bits / 2 ^ (8 * i)) % 256)
+  end
+  msg = msg .. table.concat(tail)
+  local h0, h1, h2, h3 = 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a
+  local h4, h5, h6, h7 = 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+  local w = {}
+  for chunk = 1, #msg, 64 do
+    for i = 0, 15 do
+      local p = chunk + i * 4
+      local b1, b2, b3, b4 = msg:byte(p, p + 3)
+      w[i + 1] = ((b1 * 256 + b2) * 256 + b3) * 256 + b4
+    end
+    for j = 17, 64 do
+      local x, y = w[j - 15], w[j - 2]
+      local s0 = x3(rrot(x, 7), rrot(x, 18), rshift(x, 3))
+      local s1 = x3(rrot(y, 17), rrot(y, 19), rshift(y, 10))
+      w[j] = u(w[j - 16] + u(s0) + w[j - 7] + u(s1))
+    end
+    local a, b, c, d, e, f, g, h = h0, h1, h2, h3, h4, h5, h6, h7
+    for j = 1, 64 do
+      local S1 = u(x3(rrot(e, 6), rrot(e, 11), rrot(e, 25)))
+      local ch = u(bxor(band(e, f), band(u(bnot(e)), g)))
+      local t1 = u(h + S1 + ch + K[j] + w[j])
+      local S0 = u(x3(rrot(a, 2), rrot(a, 13), rrot(a, 22)))
+      local maj = u(x3(band(a, b), band(a, c), band(b, c)))
+      local t2 = u(S0 + maj)
+      h, g, f, e, d, c, b, a = g, f, e, u(d + t1), c, b, a, u(t1 + t2)
+    end
+    h0, h1, h2, h3 = u(h0 + a), u(h1 + b), u(h2 + c), u(h3 + d)
+    h4, h5, h6, h7 = u(h4 + e), u(h5 + f), u(h6 + g), u(h7 + h)
+  end
+  -- each word as two 16-bit halves: %x on numbers above 2^31 is not safe in every Lua build
+  local out = {}
+  for _, v in ipairs({ h0, h1, h2, h3, h4, h5, h6, h7 }) do
+    out[#out + 1] = string.format("%04x%04x", math.floor(v / 65536), v % 65536)
+  end
+  return table.concat(out)
+end
+
+-- ============================================================================
+--  Big numbers (base 2^24 limbs, little endian, 1-based) + Montgomery
+-- ============================================================================
+local B = 16777216.0        -- 2^24: limb products stay below 2^53 (exact)
+local floor = math.floor
+
+local function fromHex(hex, k)
+  hex = hex:gsub("^0x", ""):lower()
+  local x, i = {}, #hex
+  while i > 0 do
+    local s = math.max(1, i - 5)
+    x[#x + 1] = tonumber(hex:sub(s, i), 16) + 0.0     -- float, like the game's Lua
+    i = s - 1
+  end
+  for j = #x + 1, k or #x do x[j] = 0 end
+  return x
+end
+
+local function toHex(x, nbytes)
+  local parts = {}
+  for i = #x, 1, -1 do parts[#parts + 1] = string.format("%06x", x[i]) end
+  local h = table.concat(parts):gsub("^0+", "")
+  if #h < nbytes * 2 then h = string.rep("0", nbytes * 2 - #h) .. h end
+  return h
+end
+
+local function geq(a, b, k)
+  for i = k, 1, -1 do
+    if a[i] ~= b[i] then return a[i] > b[i] end
+  end
+  return true
+end
+
+local function subInPlace(a, b, k)
+  local borrow = 0
+  for i = 1, k do
+    local v = a[i] - b[i] - borrow
+    if v < 0 then v = v + B; borrow = 1 else borrow = 0 end
+    a[i] = v
+  end
+end
+
+-- -n^-1 mod 2^24 (n odd)
+local function negInv(n0)
+  local x = n0
+  for _ = 1, 5 do
+    -- reduce between steps so every product stays below 2^53 (exact)
+    local t = (2 - (n0 * x) % B) % B
+    x = (x * t) % B
+  end
+  return (B - x) % B
+end
+
+-- a * b * R^-1 mod n  (CIOS Montgomery multiplication)
+local function montMul(a, b, n, np, k)
+  local t = {}
+  for i = 1, k + 2 do t[i] = 0 end
+  for i = 1, k do
+    local ai, c = a[i], 0
+    for j = 1, k do
+      local s = t[j] + ai * b[j] + c
+      c = floor(s / B)
+      t[j] = s - c * B
+    end
+    local s = t[k + 1] + c
+    c = floor(s / B)
+    t[k + 1] = s - c * B
+    t[k + 2] = t[k + 2] + c
+    local m = (t[1] * np) % B
+    s = t[1] + m * n[1]
+    c = floor(s / B)
+    for j = 2, k do
+      s = t[j] + m * n[j] + c
+      c = floor(s / B)
+      t[j - 1] = s - c * B
+    end
+    s = t[k + 1] + c
+    c = floor(s / B)
+    t[k] = s - c * B
+    t[k + 1] = t[k + 2] + c
+    t[k + 2] = 0
+  end
+  local r = {}
+  for i = 1, k do r[i] = t[i] end
+  if t[k + 1] > 0 or geq(r, n, k) then subInPlace(r, n, k) end
+  return r
+end
+
+local ctxCache = {}
+local function context(nHex)
+  local c = ctxCache[nHex]
+  if c then return c end
+  local n = fromHex(nHex)
+  local k = #n
+  -- R^2 mod n, R = B^k: start at 1 and double 2*24*k times
+  local x = {}
+  for i = 1, k do x[i] = 0 end
+  x[1] = 1
+  for _ = 1, 2 * 24 * k do
+    local carry = 0
+    for i = 1, k do
+      local v = x[i] * 2 + carry
+      if v >= B then x[i] = v - B; carry = 1 else x[i] = v; carry = 0 end
+    end
+    if carry == 1 or geq(x, n, k) then subInPlace(x, n, k) end
+  end
+  c = { n = n, k = k, np = negInv(n[1]), r2 = x, bytes = #nHex / 2 }
+  ctxCache[nHex] = c
+  return c
+end
+
+-- base ^ exp mod n (exp as hex). yieldEvery: inside a coroutine, yield
+-- every that many multiplications so long work spreads over frames.
+local function modPow(baseHex, expHex, nHex, yieldEvery)
+  local c = context(nHex)
+  local k, n, np = c.k, c.n, c.np
+  local base = fromHex(baseHex, k)
+  local bm = montMul(base, c.r2, n, np, k)
+  local one = { 1 }
+  for i = 2, k do one[i] = 0 end
+  local r = montMul(one, c.r2, n, np, k)        -- R mod n (Montgomery 1)
+  local count = 0
+  expHex = expHex:gsub("^0+", "")
+  for i = 1, #expHex do
+    local d = tonumber(expHex:sub(i, i), 16)
+    for bitPos = 3, 0, -1 do
+      r = montMul(r, r, n, np, k)
+      if floor(d / 2 ^ bitPos) % 2 == 1 then r = montMul(r, bm, n, np, k) end
+      count = count + 1
+      if yieldEvery and count % yieldEvery == 0 then coroutine.yield() end
+    end
+  end
+  r = montMul(r, one, n, np, k)
+  return toHex(r, c.bytes)
+end
+
+-- ============================================================================
+--  RSA PKCS#1 v1.5 with SHA-256
+-- ============================================================================
+local DIGEST_INFO = "3031300d060960864801650304020105000420"
+
+local function encoded(msg, nbytes)
+  local h = S.SHA256(msg)
+  local pad = nbytes - 3 - #DIGEST_INFO / 2 - 32
+  return "0001" .. string.rep("ff", pad) .. "00" .. DIGEST_INFO .. h
+end
+
+function S.Verify(msg, sigHex, nHex, eHex)
+  if type(sigHex) ~= "string" or not sigHex:match("^%x+$") or #sigHex ~= #nHex then return false end
+  local ok, out = pcall(modPow, sigHex, eHex or "010001", nHex)
+  return ok and out == encoded(msg, #nHex / 2)
+end
+
+-- synchronous signing (used by tests; in game use SignAsync)
+function S.Sign(msg, dHex, nHex)
+  return modPow(encoded(msg, #nHex / 2), dHex, nHex)
+end
+
+-- signs over several frames, then calls done(sigHex) (or done(nil, err))
+local signer
+function S.SignAsync(msg, dHex, nHex, done)
+  local co = coroutine.create(function()
+    return modPow(encoded(msg, #nHex / 2), dHex, nHex, 40)
+  end)
+  signer = signer or CreateFrame("Frame")
+  signer:SetScript("OnUpdate", function(self)
+    local ok, res = coroutine.resume(co)
+    if not ok then
+      self:SetScript("OnUpdate", nil)
+      done(nil, res)
+    elseif coroutine.status(co) == "dead" then
+      self:SetScript("OnUpdate", nil)
+      done(res)
+    end
+  end)
+end
+
+-- ============================================================================
+--  The community authority (Blacktide)
+-- ============================================================================
+local function authority() return BT.Config.authority or {} end
+
+function S.AuthorityGuild() return authority().guild end
+
+function S.IsAuthorityGuild(g)
+  local a = authority().guild
+  return a ~= nil and g ~= nil and g:lower() == a:lower()
+end
+
+-- The key ring: every public key that may sign community lists.
+local function ring()
+  local a = authority()
+  if type(a.keys) == "table" then return a.keys end
+  if a.n then return { { name = "Authority", n = a.n } } end    -- (one key, old config)
+  return {}
+end
+S.Ring = ring
+
+-- The private key of this computer (imported by Blacktide's leaders only):
+-- { d = private exponent, n = the matching public key, name = which key }.
+-- 0.8.0 stored only the private part: it belonged to the first key.
+local function myKey()
+  local k = BT.db and BT.db.authorityKey
+  if type(k) == "string" and k ~= "" then
+    local first = ring()[1]
+    k = first and { d = k, n = first.n, name = first.name } or nil
+    if BT.db then BT.db.authorityKey = k end
+  end
+  if type(k) == "table" and k.d and k.n then
+    for _, r in ipairs(ring()) do
+      if r.n == k.n then return k end           -- still in the ring (not revoked)
+    end
+  end
+  return nil
+end
+
+function S.HasKey() return myKey() ~= nil end
+function S.KeyName() local k = myKey(); return k and k.name end
+
+-- may this character sign community lists? (key + officer of the authority guild)
+function S.CanRule()
+  return S.HasKey() and S.IsAuthorityGuild(BT.GuildName()) and BT.IsOfficerSelf()
+end
+
+-- valid when signed by ANY key of the ring; returns true, key name
+function S.VerifyAuthority(msg, sigHex)
+  local e = authority().e
+  for _, r in ipairs(ring()) do
+    if type(sigHex) == "string" and #sigHex == #r.n and S.Verify(msg, sigHex, r.n, e) then
+      return true, r.name
+    end
+  end
+  return false
+end
+
+function S.SignAuthority(msg, done)
+  local k = myKey()
+  if not k then done(nil, "no key") return end
+  S.SignAsync(msg, k.d, k.n, done)
+end
+
+-- Import a private key (hex). It must belong to one of the ring's public
+-- keys: for each, sign a test message and verify it.
+function S.ImportKey(dHex, done)
+  dHex = tostring(dHex or ""):gsub("%s", ""):lower()
+  local keys = ring()
+  if not dHex:match("^%x+$") or #keys == 0 then done(false) return end
+  local test, e = "blacktide-key-check", authority().e
+  local i = 0
+  local function try()
+    i = i + 1
+    local r = keys[i]
+    if not r then done(false) return end
+    S.SignAsync(test, dHex, r.n, function(sig)
+      if sig and S.Verify(test, sig, r.n, e) then
+        BT.db.authorityKey = { d = dHex, n = r.n, name = r.name }
+        done(true, r.name)
+      else
+        try()
+      end
+    end)
+  end
+  try()
+end
+
+function S.ForgetKey() if BT.db then BT.db.authorityKey = nil end end
+
+-- ---------------------------------------------------------------------------
+--  Key import window (Blacktide leaders): /bt authority
+-- ---------------------------------------------------------------------------
+local kw
+function S.OpenKeyWindow()
+  local UI, L, C = BT.UI, BT.L, BT.UI.colors
+  if not kw then
+    kw = UI.Window("BlacktideAuthorityFrame", 520, 300, "auth_title", { plaqueW = 260 })
+    kw.hintFn = function() return "" end
+    local c = kw.content
+    kw.info = UI.Text(c, "GameFontHighlight")
+    kw.info:SetPoint("TOPLEFT", 0, 0)
+    kw.info:SetWidth(480)
+    kw.info:SetJustifyH("LEFT")
+    kw.box = UI.EditBox(c, 480, 90)
+    kw.box:SetPoint("TOPLEFT", 0, -80)
+    kw.box:SetMultiLine(true)
+    kw.box:SetTextInsets(8, 8, 6, 6)
+    kw.box:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+    local imp = UI.Button(c, 160, 26, "auth_import", function()
+      kw.status:SetText(L.auth_checking)
+      S.ImportKey(kw.box:GetText(), function(ok, keyName)
+        kw.box:SetText("")
+        kw.status:SetText(ok and ("|cff66dd66" .. BT.Lf("auth_ok", keyName or "?") .. "|r") or ("|cffff6655" .. L.auth_bad .. "|r"))
+        if ok and BT.Network then BT.Network.Refresh() end
+      end)
+    end)
+    imp:SetPoint("TOPLEFT", 0, -180)
+    local forget = UI.Button(c, 160, 26, "auth_forget", function()
+      S.ForgetKey()
+      kw.status:SetText(L.auth_forgotten)
+    end)
+    forget:SetPoint("LEFT", imp, "RIGHT", 8, 0)
+    kw.status = UI.Text(c, "GameFontHighlight")
+    kw.status:SetPoint("TOPLEFT", 0, -214)
+    kw.status:SetWidth(480)
+    kw.status:SetJustifyH("LEFT")
+  end
+  kw.info:SetText(BT.Lf("auth_info", S.AuthorityGuild() or "?") .. "\n" ..
+    (S.HasKey() and ("|cff66dd66" .. BT.Lf("auth_has_key", S.KeyName() or "?") .. "|r") or ("|cffbbbbbb" .. L.auth_no_key .. "|r")))
+  kw.status:SetText("")
+  kw:Show()
+end

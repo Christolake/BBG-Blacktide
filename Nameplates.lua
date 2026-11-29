@@ -155,8 +155,8 @@ local function setEmblem(d, unit, guild)
     return true
   end
   local cfg = BT.GuildCfgByName(guild)
-  if cfg and cfg.logo then
-    d.emblem:SetTexture(cfg.logo)
+  do
+    d.emblem:SetTexture(BT.GuildEmblem(guild))      -- its emblem, or Blacktide's
     return true
   end
   return false

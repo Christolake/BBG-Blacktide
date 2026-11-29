@@ -235,7 +235,7 @@ local function buildHub()
   local crest = hub:CreateTexture(nil, "ARTWORK")
   crest:SetSize(110, 110)
   crest:SetPoint("TOP", 0, -6)
-  crest:SetTexture(BT.Config.logo)
+  crest:SetTexture(BT.GuildEmblem(BT.GuildName()))
   crest:SetAlpha(0.35)
 
   local blurb = UI.Text(hub, "GameFontHighlight", "roleplay_blurb")
@@ -506,9 +506,10 @@ function R.RefreshDetail()
     D.stamp:Hide()
   end
   if st == "slain" then
-    D.status:SetText(BT.Lf("detail_slain", b.slainBy or "?", BT.Bounty.Date(b.slainAt), b.slainZone or ""))
+    D.status:SetText(BT.Lf("detail_slain", b.slainBy or "?", BT.Bounty.Date(b.slainAt), b.slainZone or "") .. "\n" ..
+      (b.verified and BT.Lf("detail_verified", b.verifiedBy or "?") or L.bounty_unverified))
   else
-    D.status:SetText("")
+    D.status:SetText(b.claim and BT.Lf("detail_claim_pending", b.claim.by, b.claim.guild or "?") or "")
   end
 
   local manage = BT.Bounty.CanManage(b)
@@ -555,6 +556,17 @@ local function detailMenu()
     items[#items + 1] = { text = L.bounty_edit, onClick = function() R.OpenForm(b.id) end }
     items[#items + 1] = { text = L.bounty_slain_me, onClick = function() markSlain(BT.me) end }
     items[#items + 1] = { text = BT.Lf("bounty_slain_name", D.slainBox:GetText() or ""), onClick = function() markSlain(D.slainBox:GetText()) end }
+  end
+  if manage and b.claim then
+    -- a kill reported from outside the guild waits for the poster or an officer
+    items[#items + 1] = { text = BT.Lf("bounty_claim_confirm", b.claim.by), onClick = function() BT.Bounty.ConfirmClaim(b.id); R.RefreshDetail() end }
+    items[#items + 1] = { text = L.bounty_claim_reject, onClick = function() BT.Bounty.RejectClaim(b.id); R.RefreshDetail() end }
+  end
+  if manage and BT.Bounty.State(b) == "slain" and not b.verified and not BT.IsMe(b.slainBy) then
+    items[#items + 1] = { text = BT.Lf("bounty_confirm_kill", b.slainBy or "?"), onClick = function() BT.Bounty.ConfirmKill(b.id); R.RefreshDetail() end }
+  end
+  if manage and BT.Bounty.State(b) == "slain" then
+    items[#items + 1] = { text = L.bounty_reopen, onClick = function() BT.Bounty.Reopen(b.id); R.RefreshDetail() end }
   end
   if manage then items[#items + 1] = { text = L.bounty_remove, onClick = removeCurrent } end
   if b.by and b.by ~= BT.me then

@@ -9,12 +9,57 @@ local ADDON, BT = ...
 -- ============================================================================
 
 BT.Config = {
-  version = "0.7.0",
+  version = "0.8.3",
   addonPrefix = "BLKT",
+  -- Images (Media folder; game copies, 256x256 or 128x128 - originals in Art/):
+  --   logo  : round Blacktide shield with the name (Blacktide banners, chat)
+  --   crest : the Blacktide guild emblem (big crest in the window; fallback
+  --           emblem for guilds that have none of their own)
+  --   icon  : the shield (minimap button, AddOns list)
   logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
+  crest = "Interface\\AddOns\\Blacktide\\Media\\Blacktide",
+  icon = "Interface\\AddOns\\Blacktide\\Media\\BlacktideIcon",
 
-  -- Characters that get the officer options whatever their guild rank
-  -- (for testing). Character name only, without the realm.
+  -- Bug reports (/bt bug): the addon builds a link to a new issue here, with
+  -- the details filled in; the player opens it in a browser. Change the url to
+  -- send reports somewhere else.
+  bugReport = { url = "https://github.com/Christolake/BBG-Blacktide/issues/new" },
+
+  -- Emblems of community guilds that are not in Config.guilds (approved
+  -- through the signed list). Key: guild name in lower case.
+  crests = {
+    ["the tide rises"] = "Interface\\AddOns\\Blacktide\\Media\\TheTideRises",
+  },
+
+  -- The ruler of the BBG Community. Only who holds one of Blacktide's PRIVATE keys
+  -- (its leaders, imported with /bt authority, never shipped) can change the
+  -- list of community guilds; every copy of the addon checks the signature
+  -- with these PUBLIC keys (safe to publish). See Security.lua / Registry.lua.
+  authority = {
+    guild = "Blacktide",
+    e = "010001",
+    -- Key ring: a list signed with ANY of these keys is accepted, so losing
+    -- one key never locks the community. Each private key is a separate file
+    -- kept by the people below; if one leaks, delete its line here.
+    keys = {
+      { name = "Guild Master",
+        n = "b4a2ec3ead64eabd4182e440b0de537f51e03083d02f1a660cad6ab52597deed39d4a87172c2e0509ff7c33c8bf52d20"
+          .. "da47289106592763231b7ff7d7e48dd2cae7471b4e2393225a4cd8e758fd221840127e326af86ffde71872eba4499ec0"
+          .. "53d8e013a7347896d3857c0e01757b5fe7a17aae0081201b3540f3fcf3e52d47" },
+      { name = "Backup (offline)",
+        n = "bd1cc4adfbd65bbc9c397eaa99ebf0966846f750845ac8ae062186567e8e6604a6b42b4b77607d871b57f0f0ddf81998"
+          .. "8cb67718f4ec1e0a355312ca0b933e67c1f20d6f0ec2104c4f444e4ec7e2f3503871dcf7e2c35a900c14d4d39da711f0"
+          .. "59d89cce51e5139a9279ac2fc79567f3fda23d0edbe974d66928bc91000a5f93" },
+      { name = "Officer",
+        n = "e13e6b1ec868606ede4349a578f13a3a9ecc9322582eab43593c4bd7d48365f05e1daf8ad1e0decbdb71dc945879425b"
+          .. "e54ab5e3c7ae10158599b77fa51213bca1461bd6f861b2f523e09cba2201e980021da8234f5f3103578f7d67989090aa"
+          .. "9454be26f8db7dab304da4af48b3a3f4f9c9d30ab3ffe4ab595e48395b8dd859" },
+    },
+  },
+
+  -- Officer TEST bypass: these characters may type /bt debug officer to get
+  -- the officer options on their OWN client (until a reload). Nobody else
+  -- treats them as officers: everything other players check uses real ranks.
   officerExceptions = {
     ["Lakhae Sunblight"] = true,
     ["Lakhae"] = true,       -- in case the client only gives the first name
@@ -29,15 +74,17 @@ BT.Config = {
     attackerWindow = 15,     -- the hostile player who hit you within this many seconds before you died gets the kill
   },
 
-  -- BBG Community: every member of every allied guild joins this hidden chat
-  -- channel; guild chat, bounties and community announcements travel on it.
-  -- Change the name / password here to start a separate community.
-  -- NOT A SECRET: they ship in every copy of the addon, so anybody can join
-  -- the channel. The addon treats every channel message as written by a
-  -- stranger (see Comms.lua): the password only keeps casual players out.
+  -- BBG Community: two hidden chat channels (design credit: CyberM00)
+  --  * the COMMUNITY channel (allied chat, bounties, announcements): its name
+  --    and password are NOT here. Officers set them in game (/bt channel) and
+  --    they reach the guild over the guild's own addon channel. Every guild of
+  --    the community must use the same name and password (agree on them
+  --    privately, officer to officer).
+  --  * the LOBBY: public, no password. Only what may be public travels there:
+  --    the signed list of community guilds, "may we join?" and join requests.
   community = {
-    channel = "BBGCommunity",
-    password = "tiderising",
+    lobby = "BBGLobby",
+    legacyChannels = { "BBGCommunity" },  -- old public channel (password was in the source): left at login
     chatColor = { 0.55, 0.92, 0.62 },    -- shade of green for allied guilds' chat lines
     defaultAllyColor = "ffffff",
   },
@@ -51,7 +98,8 @@ BT.Config = {
       -- of these: "Blacktide Reborn" is NOT Blacktide.
       nameMatch = { "blacktide" },
 
-      logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
+      logo = "Interface\\AddOns\\Blacktide\\Media\\logo",        -- banners, chat
+      crest = "Interface\\AddOns\\Blacktide\\Media\\Blacktide",  -- guild emblem
 
       -- Window / banner colors when the tabard colors can't be read (or the
       -- "Colors: guild default" option is chosen). main = fill, edge = border.
@@ -93,7 +141,8 @@ BT.Config = {
       key = "artissanus",
       displayName = "Artissanus Gherræ",
       nameMatch = { "artissanus gherræ" },
-      logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
+      logo = "Interface\\AddOns\\Blacktide\\Media\\ArtissanusGherrae",    -- their emblem
+      crest = "Interface\\AddOns\\Blacktide\\Media\\ArtissanusGherrae",
       theme = { main = { 0.70, 0.70, 0.72 }, edge = { 0.95, 0.95, 0.95 } },
       officerMaxRank = 1,
       milestones = {

@@ -150,24 +150,23 @@ end
 
 local function buildMinimap()
   btn = CreateFrame("Button", "BlacktideMinimapButton", Minimap)
-  btn:SetSize(32, 32)
+  btn:SetSize(30, 30)
   btn:SetFrameStrata("MEDIUM")
   btn:SetFrameLevel(8)
   btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   btn:RegisterForDrag("LeftButton")
 
-  local ring = btn:CreateTexture(nil, "OVERLAY")
-  ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-  ring:SetSize(54, 54)
-  ring:SetPoint("TOPLEFT")
-  local bg = btn:CreateTexture(nil, "BACKGROUND")
-  bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
-  bg:SetSize(22, 22)
-  bg:SetPoint("CENTER", 0, 1)
+  -- the Blacktide shield on its own (no round border), lit up on hover
   local icon = btn:CreateTexture(nil, "ARTWORK")
-  icon:SetTexture(BT.Config.logo)
-  icon:SetSize(24, 24)
-  icon:SetPoint("CENTER", 0, 1)
+  icon:SetTexture(BT.Config.icon)
+  icon:SetAllPoints()
+  local glow = btn:CreateTexture(nil, "HIGHLIGHT")
+  glow:SetTexture(BT.Config.icon)
+  glow:SetAllPoints()
+  glow:SetBlendMode("ADD")
+  glow:SetAlpha(0.35)
+  btn:SetScript("OnMouseDown", function() icon:SetPoint("TOPLEFT", 1, -1); icon:SetPoint("BOTTOMRIGHT", 1, -1) end)
+  btn:SetScript("OnMouseUp", function() icon:SetAllPoints() end)
 
   btn:SetScript("OnClick", function(_, button)
     if button == "RightButton" then M.Open(#TAB_DEFS) else M.Toggle() end
@@ -305,15 +304,36 @@ SlashCmdList["BLACKTIDE"] = function(input)
     end
   elseif cmd == "emblem" then
     BT.Print(BT.Emblem.Process(rest))
+  elseif cmd == "bug" or cmd == "report" then
+    BT.BugReport.Open()
+  elseif cmd == "channel" then
+    local sub, a1, a2 = rest:match("^(%S*)%s*(%S*)%s*(%S*)")
+    sub = (sub or ""):lower()
+    if sub == "new" then BT.Network.NewChannel()
+    elseif sub == "set" then BT.Network.SetChannel(a1, a2)
+    elseif sub == "show" then BT.Network.ShowChannel()
+    elseif sub == "clear" then BT.Network.ClearChannel()
+    else BT.Print(L.help_channel) end
+  elseif cmd == "authority" then
+    BT.Security.OpenKeyWindow()
   elseif cmd == "registry" then
     BT.Registry.Debug()
     BT.Registry.Announce()
   elseif cmd == "debug" then
-    debug()
+    if rest:lower() == "officer" then
+      if not BT.CanTestOfficer() then BT.Print(L.officer_test_denied)
+      else
+        BT.officerTest = not BT.officerTest
+        BT.Print(BT.officerTest and L.officer_test_on or L.officer_test_off)
+        if BT.Main and BT.Main.UpdateHint then BT.Main.UpdateHint() end
+      end
+    else
+      debug()
+    end
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_join", "help_requests", "help_guild", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_join", "help_requests", "help_guild", "help_channel", "help_authority", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

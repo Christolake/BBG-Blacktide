@@ -1,5 +1,7 @@
 # Blacktide
 
+![BBG Blacktide](.previews/BBG-Blacktide-GitHub.png)
+
 **EN** · [ES](#español)
 
 Official addon of the **Blacktide** guild (Big Billy Games community) for WoW *Forever* (RPPVP).

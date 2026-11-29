@@ -560,7 +560,7 @@ function UI.Window(name, w, h, titleKey, opts)
     f.crest = crestFrame:CreateTexture(nil, "OVERLAY")
     f.crest:SetSize(118, 118)
     f.crest:SetPoint("TOPLEFT", -36, 42)
-    f.crest:SetTexture(BT.Config.logo)
+    f.crest:SetTexture(BT.GuildEmblem(BT.GuildName()))   -- my guild's emblem (Blacktide's if none)
   end
 
   -- the game's own red close button

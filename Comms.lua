@@ -92,9 +92,22 @@ end
 --  Wire format:  KIND ^ GUILDKEY ^ GUILDNAME ^ field ...
 -- ---------------------------------------------------------------------------
 -- Only these kinds are accepted from the channel; everything else is guild-only.
+-- registry packets: accepted from anyone (Registry.lua checks who may write)
+local REGISTRY_KINDS = { RV = true, RE = true, RA = true }
+
+-- addon messages accepted by whisper (one-to-one answers); everything else
+-- must come on the guild channel or the community channel
+local WHISPER_KINDS = {
+  Q = true, G = true,          -- gear request / answer
+  P = true, N = true,          -- professions / note sent to whoever asked (PS)
+  X = true, Y = true,          -- recipe materials request / answer
+  JA = true,                   -- "your join request was received"
+}
+
 local COMMUNITY_KINDS = {
   CH = true, GC = true, AC = true, JR = true, AQ = true, AR = true,   -- hello, chat, announcement, join request, roster
-  CM = true, CI = true, CJ = true,                         -- "is my guild in?" / "you are invited" / "we joined"
+  CM = true,                                               -- "may my guild join?"
+  RV = true, RE = true, RA = true,                         -- community registry (Registry.lua)
   B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true,   -- bounties
 }
 
@@ -130,16 +143,32 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender)
   if not fn then return end
   Comms.fromGuild, Comms.fromOwn = nil, true
   if dist == "CHANNEL" then
-    -- non-members only send join requests and receive community invitations
-    if not BT.InGuild() and kind ~= "CI" then return end
+    -- The community channel is open to anyone who knows its name (it ships in
+    -- the addon): every message on it is written by a stranger until proven
+    -- otherwise. The game vouches for the SENDER'S NAME only; the guild name
+    -- in the message is just what the sender wrote.
+    -- non-members only send join requests (the community registry is for
+    -- everybody: unguilded players need it too)
+    if not BT.InGuild() and not REGISTRY_KINDS[kind] then return end
     if not COMMUNITY_KINDS[kind] then return end
     local gname
     gname, rest = rest:match("^([^%^]*)%^?(.*)$")
-    if not gname or gname == "" then return end
-    local own = (gname == BT.GuildName())
-    if not own and kind ~= "CH" and kind ~= "JR" and kind ~= "CI" and kind ~= "CM" and kind ~= "CJ" and not (BT.Network and BT.Network.IsAlly(gname)) then return end
+    if not gname then return end
+    -- clean the claimed guild name once, here (no colors / icons / links)
+    gname = BT.Clip(BT.Trim((gname:gsub("|", ""))), 40)
+    if gname == "" then return end
+    local myGuild = BT.GuildName()
+    local own = (myGuild ~= nil and gname:lower() == myGuild:lower())
+    -- claiming MY guild is checked against my own guild roster (server data)
+    if own and not BT.roster[who] then return end
+    if not own and kind ~= "CH" and kind ~= "JR" and kind ~= "CM"
+       and not REGISTRY_KINDS[kind] and not (BT.Network and BT.Network.IsAlly(gname)) then return end
     Comms.fromGuild, Comms.fromOwn = gname, own
-  elseif dist ~= "GUILD" and dist ~= "WHISPER" then
+  elseif dist == "WHISPER" then
+    -- whispers can come from anybody: only the few kinds that are real
+    -- one-to-one answers are accepted (each handler checks the rest)
+    if not WHISPER_KINDS[kind] then return end
+  elseif dist ~= "GUILD" then
     return
   end
   local fields = {}

@@ -146,6 +146,10 @@ local function scan()
   if #known == 0 then return end
   table.sort(known)
   BT.db.prof[BT.me] = BT.db.prof[BT.me] or {}
+  local old = BT.db.prof[BT.me][pid]
+  if old and (old.rank or 0) < BT.Alerts.PROF_MASTER and (info.skillLevel or 0) >= BT.Alerts.PROF_MASTER then
+    BT.Alerts.AnnounceProfession(BT.me, profName(pid, info.professionName), info.skillLevel)
+  end
   BT.db.prof[BT.me][pid] = {
     rank = info.skillLevel or 0, max = info.maxSkillLevel or 0,
     name = info.professionName or "", ids = known, t = time(),
@@ -181,11 +185,16 @@ BT.Comms.On("P", function(sender, dist, gk, pid, rank, max, name, idx, ids)
   local t = BT.db.prof[sender]
   if not t then t = {}; BT.db.prof[sender] = t end
   local d = t[pid]
+  local oldRank = d and d.rank
   if idx == 1 or not d then
     d = { ids = {} }
     t[pid] = d
   end
   d.rank, d.max, d.name, d.t = tonumber(rank) or 0, tonumber(max) or 0, name, time()
+  -- reached the skill cap since we last heard: celebrate it
+  if oldRank and oldRank < BT.Alerts.PROF_MASTER and d.rank >= BT.Alerts.PROF_MASTER then
+    BT.Alerts.AnnounceProfession(sender, profName(pid, name), d.rank)
+  end
   for s in ids:gmatch("%d+") do d.ids[#d.ids + 1] = tonumber(s) end
   P.Refresh()
 end)
@@ -229,6 +238,7 @@ BT.Comms.On("X", function(sender, dist, gk, rid)
 end)
 
 BT.Comms.On("Y", function(sender, dist, gk, rid, out, r)
+  if not BT.roster[sender] then return end      -- answers only from guild members
   rid, out = tonumber(rid), tonumber(out)
   if not rid or not out or not r or not r:match("^[%d:,]*$") then return end
   BT.db.recipes[rid] = { out = out, r = r }

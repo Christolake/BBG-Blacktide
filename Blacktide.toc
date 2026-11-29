@@ -6,7 +6,7 @@
 ## Notes: Official addon of the Blacktide guild: logo in chat, guild alerts, players, professions, bounty board, officer announcements and full gamepad support.
 ## Notes-esES: Addon oficial de la hermandad Blacktide: logo en el chat, alertas, jugadores, profesiones, tablón de recompensas, avisos de oficiales y soporte completo de mando.
 ## Author: Blacktide
-## Version: 0.5.4
+## Version: 0.7.0
 ## SavedVariables: BlacktideDB
 ## IconTexture: Interface\AddOns\Blacktide\Media\logo
 
@@ -14,6 +14,7 @@ Locale.lua
 Config.lua
 Core.lua
 Comms.lua
+Registry.lua
 Emblem.lua
 UI.lua
 GamePad.lua

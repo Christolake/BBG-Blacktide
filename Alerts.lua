@@ -13,36 +13,70 @@ BT.Alerts = A
 
 local SIZES = { 0.8, 1.0, 1.25 }
 local POS = { { "TOP", 0, -120 }, { "CENTER", 0, 180 }, { "BOTTOM", 0, 240 } }
-local RED = BT.UI.colors.edge          -- thin lines and glow (follows the guild theme)
 local GOLD_NAME = "|cffffb21a"         -- highlighted player name
+local W, H = 780, 150                  -- banner size (height grows with the text)
+local RAYS = "Interface\\Cooldown\\star4"
+local BURST = "Interface\\Cooldown\\starburst"
 
 local queue, current, f = {}, nil, nil
 
 -- ---------------------------------------------------------------------------
---  Sound
+--  Themes: color, sparks, size and sounds of every kind of alert.
+--  GUILD uses the guild theme color (tabard), so the guild's own banners
+--  (welcome, officer announcements) always match the guild.
+--  Sounds: a list; the first one the game agrees to play is used.
 -- ---------------------------------------------------------------------------
 local function snd(name, fallback)
   return (SOUNDKIT and SOUNDKIT[name]) or fallback
 end
 
+local THEMES = {
+  GUILD      = { color = nil,                  sparks = 10 },
+  LEVEL      = { color = { 1.00, 0.82, 0.20 }, sparks = 12 },
+  MAX        = { color = { 1.00, 0.62, 0.10 }, sparks = 22, big = true },
+  EPIC       = { color = { 0.78, 0.38, 1.00 }, sparks = 16 },
+  LEGENDARY  = { color = { 1.00, 0.50, 0.00 }, sparks = 22, big = true },
+  MOUNT      = { color = { 0.95, 0.70, 0.35 }, sparks = 14 },
+  MILESTONE  = { color = { 0.35, 0.95, 0.60 }, sparks = 16, big = true },
+  JOIN       = { color = { 0.35, 0.95, 0.60 }, sparks = 14 },
+  PROFESSION = { color = { 0.30, 0.80, 1.00 }, sparks = 16 },
+  BOUNTY     = { color = { 0.95, 0.20, 0.12 }, sparks = 10 },
+  CLAIMED    = { color = { 0.80, 0.06, 0.04 }, sparks = 22, big = true },
+}
+local THEME_OF_SOUND = {
+  level = "LEVEL", level_max = "MAX", epic = "EPIC", legendary = "LEGENDARY", mount = "MOUNT",
+  milestone = "MILESTONE", joined = "JOIN", profession = "PROFESSION",
+  bounty_new = "BOUNTY", bounty_claimed = "CLAIMED",
+}
+local SOUNDS = {
+  level = { 888 },
+  level_max = { 12891, 8455, 888 },
+  epic = { snd("UI_EPICLOOT_TOAST", 31578), 8454, 878 },
+  legendary = { snd("UI_LEGENDARY_LOOT_TOAST", 63971), 8455, 878 },
+  mount = { snd("IG_QUEST_LIST_COMPLETE", 878) },
+  milestone = { 8455, snd("READY_CHECK", 8960) },
+  joined = { snd("IG_PLAYER_INVITE", 880), 878 },
+  profession = { 8571, 878 },
+  officer = { snd("RAID_WARNING", 8959) },
+  welcome = { snd("IG_PLAYER_INVITE", 880) },
+  bounty_new = { snd("RAID_WARNING", 8959) },
+  bounty_claimed = { snd("PVP_THROUGH_QUEUE", 8459), 8455 },
+}
+
 function BT.PlaySound(kind)
-  local ids = {
-    level = 888,
-    epic = snd("UI_EPICLOOT_TOAST", 878),
-    legendary = snd("UI_LEGENDARY_LOOT_TOAST", 878),
-    mount = snd("IG_QUEST_LIST_COMPLETE", 878),
-    milestone = snd("READY_CHECK", 8960),
-    officer = snd("RAID_WARNING", 8959),
-    welcome = snd("IG_PLAYER_INVITE", 880),
-    bounty_new = snd("RAID_WARNING", 8959),
-    bounty_claimed = snd("PVP_THROUGH_QUEUE", 8459),
-  }
-  local id = ids[kind or "welcome"] or 880
-  pcall(PlaySound, id)
+  for _, id in ipairs(SOUNDS[kind or "welcome"] or SOUNDS.welcome) do
+    local ok, willPlay = pcall(PlaySound, id, "Master")
+    if ok and willPlay ~= false then return end
+  end
+end
+
+local function themeColor(theme)
+  local c = theme.color or BT.UI.colors.edge
+  return c[1], c[2], c[3]
 end
 
 -- ---------------------------------------------------------------------------
---  Banner frame
+--  Drawing helpers
 -- ---------------------------------------------------------------------------
 local function gradient(tex, orientation, r, g, b, a1, a2)
   local ok = pcall(function()
@@ -52,38 +86,34 @@ local function gradient(tex, orientation, r, g, b, a1, a2)
   if not ok then tex:SetColorTexture(r, g, b, (a1 + a2) / 2) end
 end
 
-local function onUpdate(self, el)
-  if A.unlocked then self:SetAlpha(1) end
-  -- glow pulse
-  self.pulse = (self.pulse or 0) + el
-  if self.glow then self.glow:SetAlpha(0.35 + 0.2 * math.sin(self.pulse * 2.2)) end
-  if A.unlocked or not current then return end
-  current.t = current.t + el
-  local t, dur = current.t, current.dur
-  local a
-  if t < 0.35 then
-    a = t / 0.35
-  elseif t < dur - 0.7 then
-    a = 1
-  elseif t < dur then
-    a = (dur - t) / 0.7
-  else
-    self:Hide()
-    current = nil
-    A.Next()
-    return
-  end
-  self:SetAlpha(a)
-end
-
 local function setFont(fs, path, size, flags)
   local ok = fs:SetFont(path, size, flags or "")
   if not ok then fs:SetFont(STANDARD_TEXT_FONT, size, flags or "") end
 end
 
+local function additive(parent, layer, file)
+  local t = parent:CreateTexture(nil, layer)
+  t:SetTexture(file)
+  t:SetBlendMode("ADD")
+  t:SetAlpha(0)
+  return t
+end
+
+local function rotate(tex, a) if tex.SetRotation then pcall(tex.SetRotation, tex, a) end end
+local function ease(p) p = math.min(1, math.max(0, p)); return 1 - (1 - p) * (1 - p) end
+
+-- ---------------------------------------------------------------------------
+--  Banner frame
+--    dark band fading to both sides; top / bottom lines that open from the
+--    middle; crest with two turning light rays, a ring that expands and a
+--    burst of sparks; title + divider + text that zoom in; embers rising;
+--    a glint that runs along the edges every few seconds.
+-- ---------------------------------------------------------------------------
+local MAX_EMBERS, MAX_BURST = 22, 26
+
 local function build()
   f = CreateFrame("Frame", "BlacktideAlertFrame", UIParent)
-  f:SetSize(780, 140)
+  f:SetSize(W, H)
   f:SetFrameStrata("FULLSCREEN_DIALOG")
   f:SetClampedToScreen(true)
   f:SetMovable(true)
@@ -91,67 +121,102 @@ local function build()
   f:EnableMouse(false)
   f:Hide()
 
-  -- dark band: fades in from both sides
-  f.bgL = f:CreateTexture(nil, "BACKGROUND")
-  f.bgL:SetPoint("TOPLEFT")
-  f.bgL:SetPoint("BOTTOMLEFT")
-  f.bgL:SetWidth(390)
-  gradient(f.bgL, "HORIZONTAL", 0.02, 0.01, 0.01, 0, 0.9)
-  f.bgR = f:CreateTexture(nil, "BACKGROUND")
-  f.bgR:SetPoint("TOPRIGHT")
-  f.bgR:SetPoint("BOTTOMRIGHT")
-  f.bgR:SetWidth(390)
-  gradient(f.bgR, "HORIZONTAL", 0.02, 0.01, 0.01, 0.9, 0)
+  local bgL = f:CreateTexture(nil, "BACKGROUND")
+  bgL:SetPoint("TOPLEFT")
+  bgL:SetPoint("BOTTOMRIGHT", f, "BOTTOM")
+  gradient(bgL, "HORIZONTAL", 0, 0, 0, 0, 0.85)
+  local bgR = f:CreateTexture(nil, "BACKGROUND")
+  bgR:SetPoint("TOPLEFT", f, "TOP")
+  bgR:SetPoint("BOTTOMRIGHT")
+  gradient(bgR, "HORIZONTAL", 0, 0, 0, 0.85, 0)
 
-  -- thin top / bottom lines, also fading at the ends
+  -- lines grow from the middle outwards
   f.lines = {}
-  local function line(point)
+  for _, edge in ipairs({ "TOP", "BOTTOM" }) do
     local l = f:CreateTexture(nil, "ARTWORK")
-    f.lines[#f.lines + 1] = { l, 0, 1 }
-    l:SetPoint(point .. "LEFT", 0, 0)
-    l:SetWidth(390)
     l:SetHeight(2)
-    gradient(l, "HORIZONTAL", RED[1], RED[2], RED[3], 0, 1)
+    l:SetPoint("RIGHT", f, edge, 0, 0)
     local r = f:CreateTexture(nil, "ARTWORK")
-    f.lines[#f.lines + 1] = { r, 1, 0 }
-    r:SetPoint(point .. "RIGHT", 0, 0)
-    r:SetWidth(390)
     r:SetHeight(2)
-    gradient(r, "HORIZONTAL", RED[1], RED[2], RED[3], 1, 0)
+    r:SetPoint("LEFT", f, edge, 0, 0)
+    f.lines[#f.lines + 1] = { l = l, r = r }
   end
-  line("TOP")
-  line("BOTTOM")
 
-  -- glow behind the crest
-  f.glow = f:CreateTexture(nil, "ARTWORK", nil, 1)
-  f.glow:SetTexture("Interface\\Cooldown\\star4")
-  f.glow:SetBlendMode("ADD")
-  f.glow:SetSize(230, 230)
-  f.glow:SetVertexColor(RED[1], 0.35, 0.25)
-  f.glow:SetPoint("CENTER", f, "LEFT", 112, 0)
+  -- white flash when it appears
+  f.flash = f:CreateTexture(nil, "OVERLAY", nil, 7)
+  f.flash:SetAllPoints()
+  f.flash:SetColorTexture(1, 1, 1, 1)
+  f.flash:SetBlendMode("ADD")
+  f.flash:SetAlpha(0)
 
-  f.icon = f:CreateTexture(nil, "OVERLAY")
-  f.icon:SetSize(112, 112)
-  f.icon:SetPoint("LEFT", 54, 0)
+  -- crest with light rays, ring and its own glow
+  local crest = CreateFrame("Frame", nil, f)
+  crest:SetSize(120, 120)
+  crest:SetPoint("CENTER", f, "LEFT", 66, 0)
+  crest:SetFrameLevel(f:GetFrameLevel() + 6)
+  f.crest = crest
+  f.rays = additive(crest, "BACKGROUND", RAYS)
+  f.rays:SetSize(240, 240)
+  f.rays:SetPoint("CENTER")
+  f.rays2 = additive(crest, "BACKGROUND", BURST)
+  f.rays2:SetSize(175, 175)
+  f.rays2:SetPoint("CENTER")
+  f.ring = additive(crest, "BACKGROUND", BURST)
+  f.ring:SetPoint("CENTER")
+  f.icon = crest:CreateTexture(nil, "ARTWORK")
+  f.icon:SetSize(116, 116)
+  f.icon:SetPoint("CENTER")
+  f.iconGlow = crest:CreateTexture(nil, "OVERLAY")
+  f.iconGlow:SetBlendMode("ADD")
+  f.iconGlow:SetAllPoints(f.icon)
+  f.iconGlow:SetAlpha(0)
 
-  f.title = f:CreateFontString(nil, "OVERLAY")
-  setFont(f.title, "Fonts\\MORPHEUS.TTF", 34, "")
-  f.title:SetPoint("TOP", f, "TOP", 85, -20)
-  f.title:SetWidth(580)
+  -- texts in their own frame so they can zoom in
+  local tf = CreateFrame("Frame", nil, f)
+  tf:SetSize(W - 150, H)
+  tf:SetPoint("CENTER", f, "CENTER", 66, 0)
+  tf:SetFrameLevel(f:GetFrameLevel() + 4)
+  f.textFrame = tf
+  f.title = tf:CreateFontString(nil, "OVERLAY")
+  setFont(f.title, "Fonts\\MORPHEUS.TTF", 32, "OUTLINE")
+  f.title:SetPoint("TOP", tf, "TOP", 0, -20)
+  f.title:SetWidth(W - 170)
   f.title:SetJustifyH("CENTER")
-  f.title:SetTextColor(0.99, 0.92, 0.74)
+  f.title:SetWordWrap(false)
   f.title:SetShadowColor(0, 0, 0, 1)
   f.title:SetShadowOffset(2, -2)
-
-  f.text = f:CreateFontString(nil, "OVERLAY")
+  f.divL = tf:CreateTexture(nil, "ARTWORK")
+  f.divL:SetHeight(1)
+  f.divL:SetPoint("TOPRIGHT", f.title, "BOTTOM", 0, -6)
+  f.divL:SetWidth(220)
+  f.divR = tf:CreateTexture(nil, "ARTWORK")
+  f.divR:SetHeight(1)
+  f.divR:SetPoint("TOPLEFT", f.title, "BOTTOM", 0, -6)
+  f.divR:SetWidth(220)
+  f.text = tf:CreateFontString(nil, "OVERLAY")
   setFont(f.text, STANDARD_TEXT_FONT, 15, "")
-  f.text:SetPoint("TOP", f.title, "BOTTOM", 0, -8)
-  f.text:SetWidth(580)
+  f.text:SetPoint("TOP", f.title, "BOTTOM", 0, -14)
+  f.text:SetWidth(W - 190)
   f.text:SetJustifyH("CENTER")
   f.text:SetJustifyV("TOP")
   f.text:SetTextColor(0.96, 0.93, 0.86)
   f.text:SetShadowColor(0, 0, 0, 1)
   f.text:SetShadowOffset(1, -1)
+
+  -- embers rising through the band, and the burst from the crest
+  f.embers, f.burst = {}, {}
+  for i = 1, MAX_EMBERS do f.embers[i] = { tex = additive(f, "OVERLAY", RAYS) } end
+  for i = 1, MAX_BURST do f.burst[i] = { tex = additive(f, "OVERLAY", RAYS) } end
+
+  -- glints running along the edges (top left->right, bottom right->left)
+  f.glints = {}
+  for i, edge in ipairs({ "TOP", "BOTTOM" }) do
+    local trail = additive(f, "OVERLAY", RAYS)
+    trail:SetSize(170, 14)
+    local dot = additive(f, "OVERLAY", RAYS)
+    dot:SetSize(44, 44)
+    f.glints[i] = { trail = trail, dot = dot, edge = edge, dir = (i == 1) and 1 or -1 }
+  end
 
   f:SetScript("OnDragStart", function(s) if A.unlocked then s:StartMoving() end end)
   f:SetScript("OnDragStop", function(s)
@@ -159,7 +224,160 @@ local function build()
     local p, _, rp, x, y = s:GetPoint()
     BT.db.alertPoint = { p, rp, x, y }
   end)
-  f:SetScript("OnUpdate", onUpdate)
+  f:SetScript("OnUpdate", function(s, el) A.OnUpdate(s, el) end)
+end
+
+local function bornEmber(e, delay)
+  e.life = -(delay or 0)
+  e.dur = 0.9 + math.random() * 1.3
+  e.x = (math.random() - 0.5) * (W - 60)
+  e.y = -f:GetHeight() / 2 + math.random() * 20
+  e.vel = 25 + math.random() * 45
+  local s = 8 + math.random() * 16
+  e.tex:SetSize(s, s)
+end
+
+-- colors + particles for one alert
+local function applyTheme(theme)
+  local r, g, b = themeColor(theme)
+  for _, l in ipairs(f.lines) do
+    gradient(l.l, "HORIZONTAL", r, g, b, 0, 1)
+    gradient(l.r, "HORIZONTAL", r, g, b, 1, 0)
+  end
+  gradient(f.divL, "HORIZONTAL", r, g, b, 0, 0.8)
+  gradient(f.divR, "HORIZONTAL", r, g, b, 0.8, 0)
+  f.rays:SetVertexColor(r, g, b)
+  f.rays2:SetVertexColor(r, g, b)
+  f.ring:SetVertexColor(r, g, b)
+  -- title: the theme color, lifted towards white so it always reads
+  f.title:SetTextColor(r + (1 - r) * 0.45, g + (1 - g) * 0.45, b + (1 - b) * 0.45)
+  for i, e in ipairs(f.embers) do
+    e.tex:SetVertexColor(r, g, b)
+    e.tex:SetAlpha(0)
+    if i <= (theme.sparks or 8) then bornEmber(e, math.random() * 1.2) else e.life = nil end
+  end
+  local n = theme.big and MAX_BURST or 14
+  for i, p in ipairs(f.burst) do
+    p.tex:SetAlpha(0)
+    p.on = i <= n
+    if p.on then
+      local dir = math.random() * 6.28
+      local force = 120 + math.random() * 260
+      p.vx = math.cos(dir) * force + 110
+      p.vy = math.sin(dir) * force + 60
+      p.dur = 0.7 + math.random() * 0.8
+      p.delay = 0.1 + math.random() * 0.12
+      local s = 10 + math.random() * 18
+      p.tex:SetSize(s, s)
+      if i % 3 == 0 then p.tex:SetVertexColor(1, 1, 1) else p.tex:SetVertexColor(r, g, b) end
+    end
+  end
+  for _, gl in ipairs(f.glints) do
+    gl.trail:SetVertexColor(r, g, b)
+    gl.dot:SetVertexColor(1, 1, 1)
+  end
+end
+
+local T_IN, T_OUT = 0.45, 0.7
+local SWEEP, SWEEP_EVERY = 1.1, 3.4
+
+local function animate(t, el, dur, big)
+  local h = f:GetHeight()
+  -- fade in / out
+  local a = 1
+  if t < T_IN then a = ease(t / T_IN) elseif t > dur - T_OUT then a = math.max(0, (dur - t) / T_OUT) end
+  f:SetAlpha(a)
+  -- lines open from the middle
+  local half = math.max(1, (W / 2) * ease(t / 0.55))
+  for _, l in ipairs(f.lines) do l.l:SetWidth(half); l.r:SetWidth(half) end
+  -- texts zoom in
+  local z = ease(t / 0.35)
+  f.textFrame:SetScale(1.45 - 0.45 * z)
+  f.textFrame:SetAlpha(z)
+  -- flash + crest glow at the start
+  local fl = math.max(0, 1 - t / 0.35)
+  f.flash:SetAlpha(fl * (big and 0.32 or 0.2))
+  f.iconGlow:SetAlpha(fl * 0.9)
+  -- rays turn slowly, in opposite directions
+  f.angle = (f.angle or 0) + el * 0.55
+  rotate(f.rays, f.angle)
+  rotate(f.rays2, -f.angle * 0.7)
+  local pulse = 0.55 + 0.2 * math.sin(t * 2.4)
+  f.rays:SetAlpha(pulse * a)
+  f.rays2:SetAlpha(pulse * 0.8 * a)
+  -- ring expanding from the crest
+  local dRing = big and 0.9 or 0.65
+  if t < dRing then
+    local p = t / dRing
+    local s = 90 + (big and 520 or 380) * ease(p)
+    f.ring:SetSize(s, s)
+    f.ring:SetAlpha((1 - p) * 0.85)
+  else
+    f.ring:SetAlpha(0)
+  end
+  -- burst of sparks with gravity
+  for _, p in ipairs(f.burst) do
+    if p.on then
+      local v = t - p.delay
+      if v >= p.dur then
+        p.on = false
+        p.tex:SetAlpha(0)
+      elseif v >= 0 then
+        p.tex:ClearAllPoints()
+        p.tex:SetPoint("CENTER", f, "CENTER", -W / 2 + 66 + p.vx * v, p.vy * v - 210 * v * v)
+        p.tex:SetAlpha(1 - v / p.dur)
+      end
+    end
+  end
+  -- embers rising
+  for _, e in ipairs(f.embers) do
+    if e.life then
+      e.life = e.life + el
+      if e.life >= e.dur then
+        if t < dur - T_OUT then bornEmber(e, 0) else e.life = nil; e.tex:SetAlpha(0) end
+      elseif e.life >= 0 then
+        local p = e.life / e.dur
+        e.tex:ClearAllPoints()
+        e.tex:SetPoint("CENTER", f, "CENTER", e.x, -h / 2 + 10 + e.vel * e.life)
+        e.tex:SetAlpha(math.sin(p * math.pi) * 0.9 * a)
+      end
+    end
+  end
+  -- glint along the edges
+  local phase = (t - 0.7) % SWEEP_EVERY
+  if t >= 0.7 and phase < SWEEP then
+    local p = phase / SWEEP
+    local strength = math.sin(p * math.pi)
+    for _, gl in ipairs(f.glints) do
+      local x = (p - 0.5) * (W - 120) * gl.dir
+      gl.trail:ClearAllPoints()
+      gl.trail:SetPoint("CENTER", f, gl.edge, x, 0)
+      gl.trail:SetAlpha(strength * 0.9 * a)
+      gl.dot:ClearAllPoints()
+      gl.dot:SetPoint("CENTER", f, gl.edge, x, 0)
+      gl.dot:SetAlpha(strength * a)
+      local s = (big and 52 or 42) * (0.7 + 0.3 * strength)
+      gl.dot:SetSize(s, s)
+    end
+  else
+    for _, gl in ipairs(f.glints) do gl.trail:SetAlpha(0); gl.dot:SetAlpha(0) end
+  end
+end
+
+function A.OnUpdate(self, el)
+  if A.unlocked then
+    self:SetAlpha(1)
+    return
+  end
+  if not current then return end
+  current.t = current.t + el
+  if current.t >= current.dur then
+    self:Hide()
+    current = nil
+    A.Next()
+    return
+  end
+  animate(current.t, el, current.dur, current.big)
 end
 
 local function place()
@@ -174,14 +392,21 @@ local function place()
   f:SetScale(SIZES[BT.db.alertSize] or 1)
 end
 
+local function themeFor(a)
+  return THEMES[a.theme or THEME_OF_SOUND[a.sound or ""] or "GUILD"] or THEMES.GUILD
+end
+
 local function layout(a)
-  for _, ln in ipairs(f.lines) do gradient(ln[1], "HORIZONTAL", RED[1], RED[2], RED[3], ln[2], ln[3]) end
-  f.glow:SetVertexColor(RED[1], RED[2], RED[3])
+  local theme = themeFor(a)
   f.icon:SetTexture(a.icon or BT.Config.logo)
+  f.iconGlow:SetTexture(a.icon or BT.Config.logo)
   f.title:SetText(a.title or "BLACKTIDE")
   f.text:SetText(a.text or "")
-  local th, bh = f.title:GetStringHeight() or 34, f.text:GetStringHeight() or 16
-  f:SetHeight(math.max(140, 20 + th + 8 + bh + 26))
+  local bh = f.text:GetStringHeight() or 16
+  f:SetHeight(math.max(H, 20 + 34 + 14 + bh + 26))
+  f.textFrame:SetHeight(f:GetHeight())
+  applyTheme(theme)
+  return theme
 end
 
 function A.Next()
@@ -191,9 +416,9 @@ function A.Next()
   if not a then return end
   if not f then build() end
   place()
-  layout(a)
+  local theme = layout(a)
   local len = #(a.text or "")
-  current = { t = 0, dur = (BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) }
+  current = { t = 0, big = theme.big, dur = (BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0) }
   f:SetAlpha(0)
   f:Show()
   if BT.db.alertSound then BT.PlaySound(a.sound) end
@@ -205,10 +430,11 @@ local function chatEcho(a)
   if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(line) end
 end
 
+-- a.chatOnly: only the chat line (no full-screen banner)
 function A.Push(a)
   if not BT.db then return end
-  if BT.db.alertChat then chatEcho(a) end
-  if not BT.db.alerts then return end
+  if BT.db.alertChat or a.chatOnly then chatEcho(a) end
+  if not BT.db.alerts or a.chatOnly then return end
   if #queue >= 6 then table.remove(queue, 1) end
   queue[#queue + 1] = a
   A.Next()
@@ -223,6 +449,7 @@ function A.SetUnlocked(v)
   if A.unlocked then
     place()
     layout({ title = "BLACKTIDE", text = BT.L.alert_unlocked })
+    animate(3, 0, 99, false)          -- show it settled (lines open, text in place)
     f:EnableMouse(true)
     f:SetAlpha(1)
     f:Show()
@@ -307,26 +534,96 @@ local function broadcastAllowed()
 end
 
 -- --- Level milestones -------------------------------------------------------
+-- --- Level milestones (with the guild count, e.g. "25 AT LEVEL 60!") --------
+-- Three sources, one announcement per player and level:
+--   * my own level up (instant),
+--   * guildmates with the addon (they send "L"),
+--   * the guild roster: levels are compared between roster updates, so
+--     members WITHOUT the addon are celebrated too.
+local lvlShown = {}       -- "name:level" -> true (this session)
+
+local function milestoneOf(cfg, level)
+  for _, l in ipairs(cfg.milestones.levels) do if l == level then return true end end
+  return false
+end
+
+-- how many members are at that level or higher (the player counts even if the
+-- roster has not caught up yet)
+local function countAtLeast(level, name)
+  local n, counted = 0, false
+  for who, m in pairs(BT.roster) do
+    if (m.level or 0) >= level then
+      n = n + 1
+      if who == name then counted = true end
+    end
+  end
+  if name and not counted then n = n + 1 end
+  return n
+end
+
+local function memberNoun(cfg)
+  return (cfg and cfg.memberNoun) or BT.L.member_noun
+end
+
+function A.AnnounceLevel(name, level)
+  local cfg = BT.MyGuildCfg()
+  if not cfg or not name or not level or not milestoneOf(cfg, level) then return end
+  local key = name .. ":" .. level
+  if lvlShown[key] then return end
+  lvlShown[key] = true
+  local maxLvl = cfg.milestones.levels[#cfg.milestones.levels]
+  local n = countAtLeast(level, name)
+  local isMax = level >= maxLvl
+  -- "Lakhae Sunblight reached level 60!" + "We are now 25 Blacktiders at level 60!"
+  local line1 = BT.IsMe(name) and BT.Lf("alert_level_self", level)
+    or BT.Lf("alert_level", GOLD_NAME .. BT.FullName(name) .. "|r", level)
+  local line2 = BT.Lf(isMax and "alert_count_max" or "alert_count_n", n, memberNoun(cfg), level, cfg.displayName)
+  A.Push({
+    title = BT.Lf(isMax and "alert_t_level_max" or "alert_t_level_n", n, level),
+    text = line1 .. "\n" .. line2,
+    chat = line1 .. " " .. line2,
+    sound = isMax and "level_max" or "level",
+    theme = isMax and "MAX" or "LEVEL",
+  })
+end
+
 BT.On("PLAYER_LEVEL_UP", function(_, newLevel)
   newLevel = tonumber(newLevel)
   local cfg = BT.MyGuildCfg()
-  if not cfg or not newLevel then return end
-  local isMilestone = false
-  for _, l in ipairs(cfg.milestones.levels) do
-    if l == newLevel then isMilestone = true end
-  end
-  if not isMilestone then return end
+  if not cfg or not newLevel or not milestoneOf(cfg, newLevel) then return end
   local an = myAnn()
   if an.lvl[newLevel] then return end
   an.lvl[newLevel] = true
-  A.Push({ title = BT.L.alert_t_level, text = BT.Lf("alert_level_self", newLevel), sound = "level" })
+  A.AnnounceLevel(BT.me, newLevel)
   if broadcastAllowed() then BT.Comms.Broadcast("L", newLevel) end
 end)
 
 BT.Comms.On("L", function(sender, dist, gk, level)
+  if dist ~= "GUILD" then return end
   level = tonumber(level)
   if not level or level < 1 or level > 100 then return end
-  A.Push({ title = BT.L.alert_t_level, text = BT.Lf("alert_level", sender, level), sound = "level" })
+  A.AnnounceLevel(sender, level)
+end)
+
+-- roster: compare each member's level with the last roster we saw
+local lastLevels   -- name -> level (nil until the first full roster)
+BT.On("GUILD_ROSTER_UPDATE", function()
+  local cfg = BT.MyGuildCfg()
+  if not cfg or (BT.rosterCount or 0) == 0 then return end
+  local first = (lastLevels == nil)
+  local now = {}
+  for name, m in pairs(BT.roster) do now[name] = m.level or 0 end
+  if not first then
+    for name, lvl in pairs(now) do
+      local before = lastLevels[name]
+      if before and lvl > before and not BT.IsMe(name) then
+        for _, l in ipairs(cfg.milestones.levels) do
+          if before < l and lvl >= l then A.AnnounceLevel(name, l) end
+        end
+      end
+    end
+  end
+  lastLevels = now
 end)
 
 -- --- First epic / legendary item --------------------------------------------
@@ -377,6 +674,7 @@ BT.On("PLAYER_EQUIPMENT_CHANGED", function()
 end)
 
 BT.Comms.On("E", function(sender, dist, gk, quality, itemId)
+  if dist ~= "GUILD" then return end
   quality, itemId = tonumber(quality), tonumber(itemId)
   local leg = (quality == 5)
   A.Push({
@@ -435,6 +733,7 @@ BT.On("SPELLS_CHANGED", queueMountCheck)
 BT.On("LEARNED_SPELL_IN_SKILL_LINE", queueMountCheck)
 
 BT.Comms.On("M", function(sender, dist, gk, kind)
+  if dist ~= "GUILD" then return end
   local key = (kind == "epic") and "alert_epicmount" or "alert_mount"
   A.Push({ title = BT.L.alert_t_mount, text = BT.Lf(key, sender), sound = "mount" })
 end)
@@ -491,6 +790,7 @@ BT.On("GUILD_ROSTER_UPDATE", function()
 end)
 
 BT.Comms.On("S", function(sender, dist, gk, count)
+  if dist ~= "GUILD" then return end
   count = tonumber(count)
   if not count then return end
   local shown = BT.db.shownMilestones[gk]
@@ -516,14 +816,23 @@ function A.SendAnnouncement(text, community)
 end
 
 -- Announcement from an officer of an allied guild (own guild got "A").
+-- Nobody can prove they are an officer of ANOTHER guild (the channel is open),
+-- so: a chat line by default, the full banner only for guilds my officers
+-- ticked "Show their banners" for, at most one per sender every 2 minutes,
+-- and always with the sender's character name (that one the game vouches for).
+local lastAC = {}
 BT.Comms.On("AC", function(sender, dist, gk, text)
   if dist ~= "CHANNEL" or BT.Comms.fromOwn or not text or text == "" then return end
-  if BT.Network and not BT.Network.ShowsBanners(BT.Comms.fromGuild) then return end
-  text = text:gsub("|", "/")
+  if GetTime() - (lastAC[sender] or -999) < 120 then return end
+  lastAC[sender] = GetTime()
+  text = BT.Clip(text:gsub("|", "/"), 180)
+  local from = BT.Comms.fromGuild
   A.Push({
     title = BT.L.alert_t_officer,
-    text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(BT.Comms.fromGuild) .. " |cffbbbbbb(" .. sender .. ")|r",
+    text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(from) .. " |cffbbbbbb(" .. sender .. ")|r",
+    chat = BT.Network.ColoredGuild(from) .. " " .. sender .. ": " .. text,
     sound = "officer",
+    chatOnly = not BT.Network.ShowsBanners(from),
   })
 end)
 
@@ -531,3 +840,77 @@ BT.Comms.On("A", function(sender, dist, gk, text)
   if dist ~= "GUILD" or not BT.IsOfficerName(sender) or not text or text == "" then return end
   A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer" })
 end)
+
+-- --- New member joined the guild (from the game's own system message) -------
+-- "<Name> has joined the guild." -> banner with the new member count.
+local function fmtPattern(fmt)
+  if type(fmt) ~= "string" or fmt == "" then return nil end
+  local p = fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1")
+  p = p:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)")
+  return "^" .. p .. "$"
+end
+
+local joinPattern
+BT.On("CHAT_MSG_SYSTEM", function(_, msg)
+  if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
+  joinPattern = joinPattern or fmtPattern(ERR_GUILD_JOIN_S)
+  local name = joinPattern and msg:match(joinPattern)
+  local cfg = BT.MyGuildCfg()
+  if not name or not cfg then return end
+  name = BT.Short(name)
+  BT.RequestRoster(true)
+  BT.After(2, function()
+    local n = math.max(GetNumGuildMembers and GetNumGuildMembers() or 0, BT.rosterCount or 0)
+    A.Push({
+      title = BT.L.alert_t_joined,
+      text = BT.Lf("alert_joined", GOLD_NAME .. BT.FullName(name) .. "|r", cfg.displayName, n),
+      chat = BT.Lf("alert_joined", BT.FullName(name), cfg.displayName, n),
+      sound = "joined",
+      theme = "JOIN",
+    })
+  end)
+end)
+
+-- --- Profession mastered (skill reaches the cap) ----------------------------
+-- Called by Professions.lua when a member's skill goes from below the cap to
+-- the cap (so old masters are never announced again).
+A.PROF_MASTER = 300
+local profShown = {}
+function A.AnnounceProfession(who, profName, rank)
+  if not BT.MyGuildCfg() or not who then return end
+  local key = who .. ":" .. tostring(profName)
+  if profShown[key] then return end
+  profShown[key] = true
+  local self = BT.IsMe(who)
+  A.Push({
+    title = BT.L.alert_t_profession,
+    text = BT.Lf(self and "alert_profession_self" or "alert_profession",
+      self and "" or (GOLD_NAME .. BT.FullName(who) .. "|r"), rank, profName),
+    sound = "profession",
+    theme = "PROFESSION",
+  })
+end
+
+-- --- Previews (Settings): show the new announcements with sample data -------
+function A.TestAnnouncements()
+  local cfg = BT.MyGuildCfg() or BT.Config.guilds.blacktide
+  local maxLvl = cfg.milestones.levels[#cfg.milestones.levels]
+  local sample = "Krauss Elmheim"
+  local n = math.max(1, countAtLeast(maxLvl))
+  A.Push({
+    title = BT.Lf("alert_t_level_max", n, maxLvl),
+    text = BT.Lf("alert_level", GOLD_NAME .. sample .. "|r", maxLvl) .. "\n" ..
+           BT.Lf("alert_count_max", n, memberNoun(cfg), maxLvl, cfg.displayName),
+    sound = "level_max", theme = "MAX",
+  })
+  A.Push({
+    title = BT.L.alert_t_joined,
+    text = BT.Lf("alert_joined", GOLD_NAME .. sample .. "|r", cfg.displayName, math.max(1, BT.rosterCount or 0)),
+    sound = "joined", theme = "JOIN",
+  })
+  A.Push({
+    title = BT.L.alert_t_profession,
+    text = BT.Lf("alert_profession", GOLD_NAME .. sample .. "|r", A.PROF_MASTER, BT.L.prof_164),
+    sound = "profession", theme = "PROFESSION",
+  })
+end

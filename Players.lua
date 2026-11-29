@@ -66,6 +66,7 @@ local function toggleMyRole(code)
 end
 
 BT.Comms.On("R", function(sender, dist, gk, roles)
+  if dist ~= "GUILD" then return end
   roles = (roles or ""):gsub("[^THDY]", "")
   BT.db.roles[sender] = roles
   P.Refresh()

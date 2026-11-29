@@ -73,6 +73,7 @@ local function buildOptions()
       BT.Print(L.theme_reload)
     end),
     toggle("communityChat", "opt_community_chat"),
+    toggle("trustOtherGuilds", "opt_trust_others"),
     toggle("plateTags", "opt_plate_tags", function() if BT.Plates then BT.Plates.RefreshAll() end end),
     toggle("bountyAlerts", "opt_bounty_alerts"),
     toggle("bountyWarn", "opt_bounty_warn"),
@@ -80,6 +81,7 @@ local function buildOptions()
       return (v or 0) == 0 and L.off or BT.Lf("n_deaths", v)
     end),
     action("opt_test", function() BT.Alerts.Test() end),
+    action("opt_test_announce", function() BT.Alerts.TestAnnouncements() end),
     action("opt_test_bounty", function() BT.Bounty.TestBanners() end),
     action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
     action("opt_move", function() BT.Alerts.SetUnlocked(not BT.Alerts.unlocked) end),

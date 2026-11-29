@@ -10,6 +10,12 @@ local UI = { refreshers = {} }
 BT.UI = UI
 
 local WHITE = "Interface\\Buttons\\WHITE8x8"
+-- the game's own window pieces (tinted with the guild colors)
+local DIALOG_BG = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark"
+local DIALOG_EDGE = "Interface\\DialogFrame\\UI-DialogBox-Border"
+local TIP_EDGE = "Interface\\Tooltips\\UI-Tooltip-Border"
+local HEADER = "Interface\\DialogFrame\\UI-DialogBox-Header"
+local HILITE = "Interface\\Buttons\\ButtonHilight-Square"
 local C = {
   bg = { 0.035, 0.02, 0.02, 0.97 },
   panel = { 0.07, 0.035, 0.035, 0.92 },
@@ -24,6 +30,7 @@ local C = {
   btnHover = { 0.40, 0.08, 0.08, 1 },
   btnActive = { 0.55, 0.10, 0.10, 1 },
   plaque = { 0.13, 0.035, 0.035, 1 },
+  tint = { 0.80, 0.60, 0.60, 1 },    -- multiplies the game's dark dialog background
   head = { 0.45, 0.06, 0.06, 0.55 },
   thumb = { 0.85, 0.15, 0.15, 0.85 },
   tabOn = { 0.35, 0.06, 0.06, 1 }, tabOnBorder = { 1, 0.25, 0.2, 1 },
@@ -75,6 +82,7 @@ function UI.ApplyTheme(main, edge)
   set(C.btnHover, mr * 0.75, mg * 0.75, mb * 0.75, 1)
   set(C.btnActive, mr, mg, mb, 1)
   set(C.plaque, mr * 0.24, mg * 0.24, mb * 0.24, 1)
+  set(C.tint, 0.55 + mr * 0.45, 0.55 + mg * 0.45, 0.55 + mb * 0.45, 1)
   set(C.head, mr * 0.8, mg * 0.8, mb * 0.8, 0.55)
   set(C.thumb, er, eg, eb, 0.85)
   set(C.tabOn, mr * 0.65, mg * 0.65, mb * 0.65, 1)
@@ -145,21 +153,32 @@ end
 -- ---------------------------------------------------------------------------
 --  Basic widgets
 -- ---------------------------------------------------------------------------
+-- Panel / "card": dark fill with the game's tooltip edge, tinted.
 function UI.Box(parent, bg, border)
   local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-  f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  f:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 12,
+                  insets = { left = 3, right = 3, top = 3, bottom = 3 } })
   f:SetBackdropColor(unpack(bg or C.panel))
-  f:SetBackdropBorderColor(unpack(border or C.borderDim))
+  f:SetBackdropBorderColor(unpack(border or C.border))
   return f
 end
 
 function UI.Button(parent, w, h, key, onClick)
   local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
   b:SetSize(w, h)
-  b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  b:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 10,
+                  insets = { left = 2, right = 2, top = 2, bottom = 2 } })
   b.bgColor = C.btn
   b:SetBackdropColor(unpack(b.bgColor))
   b:SetBackdropBorderColor(unpack(C.border))
+  b:SetHighlightTexture(HILITE, "ADD")
+  local hl = b:GetHighlightTexture()
+  if hl then
+    hl:ClearAllPoints()
+    hl:SetPoint("TOPLEFT", 3, -3)
+    hl:SetPoint("BOTTOMRIGHT", -3, 3)
+    hl:SetAlpha(0.35)
+  end
   b.label = UI.Text(b, "GameFontHighlight", key)
   b.label:SetPoint("CENTER")
   b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
@@ -177,12 +196,13 @@ end
 function UI.EditBox(parent, w, h)
   local e = CreateFrame("EditBox", nil, parent, "BackdropTemplate")
   e:SetSize(w, h)
-  e:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-  e:SetBackdropColor(0.02, 0.012, 0.012, 1)
-  e:SetBackdropBorderColor(unpack(C.border))
+  e:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 10,
+                  insets = { left = 2, right = 2, top = 2, bottom = 2 } })
+  e:SetBackdropColor(0.02, 0.012, 0.012, 0.9)
+  e:SetBackdropBorderColor(unpack(C.borderDim))
   e:SetFontObject("GameFontHighlight")
   e:SetAutoFocus(false)
-  e:SetTextInsets(6, 6, 0, 0)
+  e:SetTextInsets(8, 8, 0, 0)
   e:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
   e:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
   return e
@@ -507,30 +527,30 @@ function UI.Window(name, w, h, titleKey, opts)
   f:SetMovable(true)
   f:EnableMouse(true)
   f:SetClampedToScreen(true)
+  -- the game's classic dialog frame (thick carved border), tinted with the
+  -- guild colors: border = tabard border color, background = tabard color
   f:SetBackdrop({
-    bgFile = WHITE,
-    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-    edgeSize = 16,
-    insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    bgFile = DIALOG_BG,
+    edgeFile = DIALOG_EDGE,
+    tile = true, tileSize = 32, edgeSize = 32,
+    insets = { left = 11, right = 12, top = 12, bottom = 11 },
   })
-  f:SetBackdropColor(unpack(C.bg))
+  f:SetBackdropColor(unpack(C.tint))
   f:SetBackdropBorderColor(unpack(C.border))
   f:Hide()
 
-  local inner = CreateFrame("Frame", nil, f, "BackdropTemplate")
-  inner:SetPoint("TOPLEFT", 9, -9)
-  inner:SetPoint("BOTTOMRIGHT", -9, 9)
-  inner:SetBackdrop({ edgeFile = WHITE, edgeSize = 1 })
-  inner:SetBackdropBorderColor(unpack(C.borderDim))
-
-  -- title plaque (overlaps the top edge)
-  local plaque = UI.Box(f, C.plaque, C.border)
-  plaque:SetSize(opts.plaqueW or 280, 28)
-  plaque:SetPoint("TOP", 0, 15)
+  -- title on the game's header plaque (overlaps the top edge)
+  local plaque = CreateFrame("Frame", nil, f)
+  plaque:SetSize((opts.plaqueW or 280) + 140, 64)
+  plaque:SetPoint("TOP", 0, 12)
   plaque:SetFrameLevel(f:GetFrameLevel() + 6)
+  plaque.tex = plaque:CreateTexture(nil, "ARTWORK")
+  plaque.tex:SetAllPoints()
+  plaque.tex:SetTexture(HEADER)
+  plaque.tex:SetVertexColor(C.border[1] * 0.6 + 0.4, C.border[2] * 0.6 + 0.4, C.border[3] * 0.6 + 0.4)
   f.plaque = plaque
   f.title = UI.Text(plaque, "GameFontNormal", titleKey)
-  f.title:SetPoint("CENTER")
+  f.title:SetPoint("TOP", plaque, "TOP", 0, -14)
   f.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 
   if opts.crest then
@@ -543,10 +563,11 @@ function UI.Window(name, w, h, titleKey, opts)
     f.crest:SetTexture(BT.Config.logo)
   end
 
-  f.closeBtn = UI.Button(f, 26, 26, nil, function() f:Hide() end)
-  f.closeBtn:SetPoint("TOPRIGHT", 3, 3)
+  -- the game's own red close button
+  f.closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+  f.closeBtn:SetPoint("TOPRIGHT", -5, -5)
   f.closeBtn:SetFrameLevel(f:GetFrameLevel() + 8)
-  f.closeBtn:SetLabel("X")
+  f.closeBtn:SetScript("OnClick", function() f:Hide() end)
 
   local drag = CreateFrame("Frame", nil, f)
   drag:SetPoint("TOPLEFT", 90, 0)
@@ -599,11 +620,21 @@ function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
   b.baseY = -54 - (index - 1) * 52
   b:SetPoint("TOPLEFT", win, "TOPRIGHT", -3, b.baseY)
   b:SetFrameLevel(win:GetFrameLevel() + 2)
-  b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
+  b:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 14,
+                  insets = { left = 3, right = 3, top = 3, bottom = 3 } })
   b.icon = b:CreateTexture(nil, "ARTWORK")
-  b.icon:SetSize(34, 34)
-  b.icon:SetPoint("CENTER", 2, 0)
+  b.icon:SetPoint("TOPLEFT", 6, -6)
+  b.icon:SetPoint("BOTTOMRIGHT", -6, 6)
   b.icon:SetTexture(icon)
+  b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)       -- crop the icon's own frame
+  b:SetHighlightTexture(HILITE, "ADD")
+  -- the active tab glows in the guild color
+  b.glow = b:CreateTexture(nil, "OVERLAY")
+  b.glow:SetTexture(HILITE)
+  b.glow:SetBlendMode("ADD")
+  b.glow:SetPoint("TOPLEFT", 4, -4)
+  b.glow:SetPoint("BOTTOMRIGHT", -4, 4)
+  b.glow:Hide()
   function b:SetActive(on)
     self.active = on and true or false
     self:ClearAllPoints()
@@ -611,12 +642,16 @@ function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
       self:SetBackdropColor(unpack(C.tabOn))
       self:SetBackdropBorderColor(unpack(C.tabOnBorder))
       self.icon:SetAlpha(1)
-      self:SetPoint("TOPLEFT", win, "TOPRIGHT", 3, self.baseY)
+      self.glow:SetVertexColor(C.tabOnBorder[1], C.tabOnBorder[2], C.tabOnBorder[3])
+      self.glow:SetAlpha(0.45)
+      self.glow:Show()
+      self:SetPoint("TOPLEFT", win, "TOPRIGHT", -4, self.baseY)
     else
       self:SetBackdropColor(unpack(C.tabOff))
       self:SetBackdropBorderColor(unpack(C.tabOffBorder))
       self.icon:SetAlpha(0.7)
-      self:SetPoint("TOPLEFT", win, "TOPRIGHT", -3, self.baseY)
+      self.glow:Hide()
+      self:SetPoint("TOPLEFT", win, "TOPRIGHT", -10, self.baseY)
     end
   end
   b:SetActive(false)
@@ -639,7 +674,8 @@ local menu
 
 local function buildMenu()
   menu = CreateFrame("Frame", "BlacktideMenu", UIParent, "BackdropTemplate")
-  menu:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
+  menu:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 16,
+                     insets = { left = 4, right = 4, top = 4, bottom = 4 } })
   menu:SetBackdropColor(unpack(C.bg))
   menu:SetBackdropBorderColor(unpack(C.border))
   menu:SetFrameStrata("FULLSCREEN_DIALOG")

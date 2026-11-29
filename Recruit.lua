@@ -46,14 +46,15 @@ end
 
 -- Guilds a player can ask for: every guild of Config.guilds (Blacktide first)
 -- plus the allied guilds known to this client.
+-- Guilds a player can ask for: every guild of the community registry
+-- (replicated from the other addon users, see Registry.lua), Blacktide first.
 function R.Guilds()
   local out, seen = {}, {}
   local function add(n)
     if n and n ~= "" and not seen[n:lower()] then seen[n:lower()] = true; out[#out + 1] = n end
   end
   add(BT.Config.guilds.blacktide and BT.Config.guilds.blacktide.displayName)
-  for _, cfg in pairs(BT.Config.guilds) do add(cfg.displayName) end
-  for _, a in ipairs(BT.db and BT.Network.Data().allies or {}) do add(a.name) end
+  for _, g in ipairs(BT.db and BT.Registry.Members() or {}) do add(g) end
   return out
 end
 
@@ -73,9 +74,18 @@ local function notifyOfficer(name, r, fresh)
   if fresh then BT.PlaySound("welcome") end
 end
 
+-- At most MAX_REQUESTS kept (the oldest go first), so a handful of characters
+-- can't flood the officers' list.
+local MAX_REQUESTS = 50
 local function store(name, r)
   local old = reqs()[name]
   reqs()[name] = r
+  local list = {}
+  for n, x in pairs(reqs()) do list[#list + 1] = { n = n, t = x.t or 0 } end
+  if #list > MAX_REQUESTS then
+    table.sort(list, function(a, b) return a.t < b.t end)
+    for i = 1, #list - MAX_REQUESTS do reqs()[list[i].n] = nil end
+  end
   if not old then notifyOfficer(name, r, true) end
   changed()
 end
@@ -88,6 +98,9 @@ end
 BT.Comms.On("JR", function(sender, dist, gk, guild, class, level, race, msg)
   if dist ~= "CHANNEL" or not BT.InGuild() then return end
   if not sameGuild(guild, BT.GuildName()) or BT.roster[sender] then return end
+  -- the same player asking again within 10 minutes is ignored (no spam, no sound)
+  local prev = reqs()[sender]
+  if prev and BT.Now() - (prev.t or 0) < 600 then return end
   local r = {
     guild = clean(guild, 40), class = clean(class, 12), level = tonumber(level) or 0,
     race = clean(race, 12), msg = clean(msg, 120), t = BT.Now(),
@@ -235,7 +248,8 @@ function R.Send()
 end
 
 BT.Comms.On("JA", function(sender, dist, gk, guild)
-  if dist ~= "WHISPER" then return end
+  -- only right after I sent a request (anyone can whisper an addon message)
+  if dist ~= "WHISPER" or GetTime() - lastSent > 300 then return end
   waitToken = waitToken + 1
   guild = clean(guild, 40)
   local text = BT.Lf("join_received", guild, sender)
@@ -324,6 +338,13 @@ function R.OpenAsk()
   updateAsk()
   ask:Show()
   ask:Raise()
+  -- fetch the newest community guild list from the addon users online
+  if BT.Comms.CommunityId() then BT.Registry.Announce() else BT.Network.Join() end
+end
+
+-- the community guild list changed (Registry.lua): refresh the dropdown
+function R.OnRegistry()
+  if ask and ask:IsShown() then updateAsk() end
 end
 
 -- popup for players without a guild (once per session, not after "never")

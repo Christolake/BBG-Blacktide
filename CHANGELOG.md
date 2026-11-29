@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0
+- **New look**: windows use the game's classic dialog frame (thick carved border, header plaque, red close button), framed tabs with glow, framed panels, buttons and boxes; all tinted with the guild tabard colors.
+- **New banner animation**: lines opening from the middle, title zoom-in with a flash, turning light rays behind the crest, an expanding ring, a burst of sparks, rising embers and a glint running along the edges. Every kind of alert has its own color / size / sound (guild banners use the tabard color).
+- **Level milestones with the guild count**: "25 AT LEVEL 60! We are now 25 Blacktiders at level 60" - also for members WITHOUT the addon (detected from the guild roster). 40 and 50 show "level 50 or higher" counts.
+- **New auto-announcements**: new member joined the guild (with the member count), profession mastered (skill 300). Preview them in Settings.
+- **Security** (contributor report): channel messages claiming your own guild must come from your roster; guild names from the channel are cleaned; whispered addon messages only for the few kinds that need it; bounties can only be closed or rewritten by their poster or your officers; community announcements are chat lines unless your officers show that guild's banners (and at most 1 per sender every 2 minutes); guild names must match exactly; join requests capped and rate-limited; approvals in your guild's name only accepted from your own guildmates; new setting "Accept guilds approved by other guilds".
+
+## 0.6.0
+- **Community Registry** (decentralized): the list of community guilds is replicated on every addon user (members of any guild and players without a guild) over the community channel. Versioned with a digest; out-of-date clients update themselves automatically (newest entry wins). `/bt registry` shows the local list and version.
+- **Approval by any member guild**: a guild asking to join shows as "Wants to join" in every member guild; an officer of ANY member guild approves it and every addon user gets the update at once. The approved guild unlocks immediately (no accept step, no reload needed).
+- **Join window**: the guild dropdown lists every community guild (synced live), not just the two built-in ones.
+- **Community tab**: opening it refreshes the online count of every guild and checks that everyone has the same guild list.
+
 ## 0.5.4
 - Community-wide membership: when a guild accepts an invitation from ANY member guild, it becomes an ally of every member guild at once (chat, banners, bounties). Everyone gets a "BBG COMMUNITY: X has joined" banner.
 - "Remove" is now "Block for my guild": the guild stays in the community for the others. Blocked guilds can be unblocked from the list.

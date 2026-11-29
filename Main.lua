@@ -106,12 +106,8 @@ local function gate()
     return false
   end
   if win and win:IsShown() then win:Hide() end
-  if BT.Network.HasInvite() then
-    BT.Network.ShowInvite()          -- my guild is invited to the BBG Community
-    return false
-  end
   if BT.GuildName() then
-    BT.Network.AskMembership(true)   -- maybe nobody answered yet: ask again
+    BT.Network.AskMembership(true)   -- (re)apply and pull the newest guild list
     BT.Print(BT.Lf("community_not_member", BT.GuildName()))
   end
   BT.Recruit.OpenAsk()
@@ -309,6 +305,9 @@ SlashCmdList["BLACKTIDE"] = function(input)
     end
   elseif cmd == "emblem" then
     BT.Print(BT.Emblem.Process(rest))
+  elseif cmd == "registry" then
+    BT.Registry.Debug()
+    BT.Registry.Announce()
   elseif cmd == "debug" then
     debug()
   else

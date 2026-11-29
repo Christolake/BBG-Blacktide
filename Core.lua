@@ -85,6 +85,7 @@ BT.defaults = {
   communitySeen = {},        -- guilds seen on the community channel
   guildTabards = {},         -- guild -> tabard (emblem + colors) shared on the channel
   plateTags = true,          -- guild tag + emblem on friendly nameplates
+  trustOtherGuilds = true,   -- accept guilds approved by officers of OTHER community guilds
   themeMode = "tabard",      -- "tabard" (guild tabard colors) or "guild" (guild default)
   theme = nil,               -- last colors used, applied at load
 }
@@ -263,7 +264,7 @@ function BT.GuildCfgByName(g)
   local lg = g:lower()
   for _, cfg in pairs(BT.Config.guilds) do
     for _, m in ipairs(cfg.nameMatch) do
-      if lg:find(m, 1, true) then return cfg end
+      if lg == m:lower() then return cfg end      -- whole name: "Blacktide Reborn" is not Blacktide
     end
   end
   return nil
@@ -281,7 +282,7 @@ function BT.MyGuildCfg()
   -- a guild that accepted the BBG Community invitation (see Network.lua)
   if g and BT.Network and BT.Network.IsApproved() then
     if not generic[g] then
-      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false },
+      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false },
         { __index = BT.Config.guilds.blacktide })
     end
     return generic[g]

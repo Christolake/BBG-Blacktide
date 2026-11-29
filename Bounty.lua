@@ -139,6 +139,17 @@ local function canManageName(sender, b)
   return b.by == sender or BT.IsOfficerName(sender)
 end
 
+-- Who may close or rewrite a bounty that already exists: its poster; for my
+-- guild's bounties also an officer on MY roster (server data). Bounties of
+-- other guilds: only their poster. Relays (login sync) may still ADD
+-- bounties and sightings, never close or rewrite one.
+local function mayChange(sender, b)
+  if not b.by or b.by == "" then return true end   -- first we hear of it
+  if b.by == sender then return true end
+  if b.from then return false end
+  return BT.IsOfficerName(sender)
+end
+
 -- Active bounty on that player, if any.
 local wanted = {}   -- short name -> id (active only), rebuilt by B.Reindex
 function B.Reindex()
@@ -347,6 +358,8 @@ local function bannerNew(b)
     chat = BT.Lf("alert_bounty_new", B.Display(b), b.by or "?"),
     icon = B.SKULL,
     sound = "bounty_new",
+    -- another guild's bounty: chat line unless my officers show their banners
+    chatOnly = (b.from ~= nil and not BT.Network.ShowsBanners(b.from)),
   })
 end
 
@@ -359,6 +372,7 @@ local function bannerClaimed(b, force)
     chat = BT.Lf("alert_bounty_claimed", BT.FullName(b.slainBy), B.Display(b)),
     icon = B.SKULL,
     sound = "bounty_claimed",
+    chatOnly = (not force and b.from ~= nil and not BT.Network.ShowsBanners(b.from)),
   })
 end
 
@@ -486,8 +500,10 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
   rev = tonumber(rev) or 0
   local b = getOrCreate(id)
   if not b or rev <= (b.r1 or -1) then return end
+  if not mayChange(sender, b) then return end      -- editing someone else's bounty
   target = BT.Short(clean(target, 40))
   if target == "?" then return end
+  local knownBy = (b.by and b.by ~= "") and b.by or nil
   b.r1 = rev
   b.target = target
   b.race = inList(race, B.RACES) and race or ""
@@ -496,7 +512,7 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
   b.sex = tonumber(sex) or 0
   b.guild = clean(guild, 30)
   b.rank = clean(rank, 24)
-  b.by = BT.Short(clean(by, 40))
+  b.by = knownBy or BT.Short(clean(by, 40))       -- the poster never changes
   b.posted = tonumber(posted) or 0
   b.expires = tonumber(expires) or 0
   b.reward = math.max(0, math.min(tonumber(reward) or 0, 99999999))
@@ -512,6 +528,7 @@ BT.Comms.On("B4", function(sender, dist, gk, id, rev, full, share)
   rev = tonumber(rev) or 0
   local b = getOrCreate(id)
   if not b or rev < (b.r4 or -1) then return end
+  if not mayChange(sender, b) then return end
   b.r4 = rev
   b.full = clean(full, 40)
   b.share = (share ~= "0")
@@ -523,6 +540,7 @@ BT.Comms.On("B2", function(sender, dist, gk, id, rev, reason)
   rev = tonumber(rev) or 0
   local b = getOrCreate(id)
   if not b or rev <= (b.r2 or -1) then return end
+  if not mayChange(sender, b) then return end
   b.r2 = rev
   b.reason = clean(reason, 150)
   changed()
@@ -532,9 +550,13 @@ BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slain
   if not guildOnly(dist) then return end
   local b = getOrCreate(id)
   if not b then return end
-  -- status only moves forward (active -> slain / removed), whoever relays it
+  -- status only moves forward (active -> slain / removed), and only the
+  -- poster, an officer of my guild, or the killer reporting their own kill
+  -- may close it. Sightings below are accepted from anyone.
   local rNew, rOld = STATUS_RANK[status] or 0, STATUS_RANK[b.status] or 0
-  if rNew > rOld then
+  local allowed = mayChange(sender, b)
+    or (status == "slain" and BT.Short(clean(slainBy, 40)) == sender)
+  if rNew > rOld and allowed then
     b.status = status
     if status == "slain" then
       b.slainBy = BT.Short(clean(slainBy, 40))
@@ -564,7 +586,7 @@ BT.Comms.On("BK", function(sender, dist, gk, id, killer, zone)
   killer = BT.Short(clean(killer, 40))
   if not b or b.announced or b.status == "removed" then return end
   -- the killer reports their own kill; posters and officers may confirm one by hand
-  if killer ~= sender and not canManageName(sender, b) then return end
+  if killer ~= sender and not mayChange(sender, b) then return end
   if b.status ~= "slain" then
     b.status, b.slainBy, b.slainAt, b.slainZone = "slain", killer, BT.Now(), clean(zone, 60)
   end

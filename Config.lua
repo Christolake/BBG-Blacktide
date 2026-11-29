@@ -9,7 +9,7 @@ local ADDON, BT = ...
 -- ============================================================================
 
 BT.Config = {
-  version = "0.5.4",
+  version = "0.7.0",
   addonPrefix = "BLKT",
   logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
 
@@ -32,6 +32,9 @@ BT.Config = {
   -- BBG Community: every member of every allied guild joins this hidden chat
   -- channel; guild chat, bounties and community announcements travel on it.
   -- Change the name / password here to start a separate community.
+  -- NOT A SECRET: they ship in every copy of the addon, so anybody can join
+  -- the channel. The addon treats every channel message as written by a
+  -- stranger (see Comms.lua): the password only keeps casual players out.
   community = {
     channel = "BBGCommunity",
     password = "tiderising",
@@ -44,8 +47,8 @@ BT.Config = {
       key = "blacktide",
       displayName = "Blacktide",
 
-      -- Lowercase fragments; if the player's guild name contains one of them,
-      -- the player is considered a member of this guild.
+      -- Full guild names (any letter case). The guild name must be exactly one
+      -- of these: "Blacktide Reborn" is NOT Blacktide.
       nameMatch = { "blacktide" },
 
       logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
@@ -54,6 +57,7 @@ BT.Config = {
       -- "Colors: guild default" option is chosen). main = fill, edge = border.
       theme = { main = { 0.55, 0.10, 0.10 }, edge = { 0.85, 0.16, 0.14 } },
       welcomeTitle = "alert_t_welcome",   -- locale key of the login banner title
+      memberNoun = "Blacktiders",         -- "We are now 25 Blacktiders at level 60!"
 
       -- Chat / bubble logo rules (case-insensitive, whole words).
       --  direct : the logo appears right after any of these words/phrases.
@@ -88,7 +92,7 @@ BT.Config = {
     artissanus = {
       key = "artissanus",
       displayName = "Artissanus Gherræ",
-      nameMatch = { "artissanus" },
+      nameMatch = { "artissanus gherræ" },
       logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
       theme = { main = { 0.70, 0.70, 0.72 }, edge = { 0.95, 0.95, 0.95 } },
       officerMaxRank = 1,

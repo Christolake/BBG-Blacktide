@@ -7,3 +7,6 @@ ignore:
   - .github
   - .gitignore
   - .gitattributes
+  - docs
+  - AGENTS.md
+  - CLAUDE.md

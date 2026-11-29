@@ -549,10 +549,10 @@ BT.Comms.On("Q", function(sender, dist, gk)
     local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
     if link then
       local itemString = link:match("(item:[%-%d:]+)")
-      if itemString then BT.Comms.Whisper(sender, "G", slot, itemString) end
+      if itemString then BT.Comms.Whisper(BT.WhisperTarget(sender), "G", slot, itemString) end
     end
   end
-  BT.Comms.Whisper(sender, "G", 0, "")   -- end marker
+  BT.Comms.Whisper(BT.WhisperTarget(sender), "G", 0, "")   -- end marker
 end)
 
 BT.Comms.On("G", function(sender, dist, gk, slot, itemString)

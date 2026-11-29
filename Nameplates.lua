@@ -3,7 +3,7 @@ local ADDON, BT = ...
 -- ============================================================================
 --  Guild tag on friendly nameplates
 --
---      [emblem] Lakhae Sunblight
+--      [emblem] Aldric Thorne
 --               <Blacktide>
 --
 --  For players of my guild and of every allied guild (and guilds listed in
@@ -54,7 +54,8 @@ end
 function P.StoreTabard(guild, emblem, bg, bd, ec)
   emblem = tonumber(emblem)
   if not guild or not emblem or emblem <= 0 then return end
-  BT.db.guildTabards[guild] = { emblem = emblem, bg = rgb(bg) and bg or nil, bd = rgb(bd) and bd or nil, ec = rgb(ec) and ec or nil }
+  BT.db.guildTabards[guild] = { emblem = emblem, bg = rgb(bg) and bg or nil, bd = rgb(bd) and bd or nil, ec = rgb(ec) and ec or nil, t = BT.Now() }
+  BT.CapTable(BT.db.guildTabards, 100)
 end
 
 local function tabardFor(guild)

@@ -296,7 +296,8 @@ local function renderCard(card, b)
     card.stamp:SetTextColor(red and 0.75 or 0.35, red and 0.08 or 0.32, red and 0.05 or 0.30, 0.9)
     card.stamp:Show()
     card.portrait:SetDesaturated(true)
-    card.sub:SetText(BT.Bounty.State(b) == "slain" and BT.Lf("slain_by", b.slainBy or "?") or "")
+    card.sub:SetText(BT.Bounty.State(b) == "slain"
+      and (BT.Lf("slain_by", b.slainBy or "?") .. " " .. (b.verified and L.verified_short or L.unverified_short)) or "")
   else
     card.stamp:Hide()
     card.portrait:SetDesaturated(false)
@@ -506,17 +507,22 @@ function R.RefreshDetail()
     D.stamp:Hide()
   end
   if st == "slain" then
-    D.status:SetText(BT.Lf("detail_slain", b.slainBy or "?", BT.Bounty.Date(b.slainAt), b.slainZone or ""))
+    D.status:SetText(BT.Lf("detail_slain", b.slainBy or "?", BT.Bounty.Date(b.slainAt), b.slainZone or "") .. "\n" ..
+      (b.verified and ("|cff66dd66" .. BT.Lf("detail_verified", BT.FullName(b.verifiedBy)) .. "|r")
+                  or ("|cffffaa33" .. L.detail_unverified .. "|r")))
   else
     D.status:SetText("")
   end
 
   local manage = BT.Bounty.CanManage(b)
   local open = (st == "active")
+  local confirmable = manage and st == "slain" and not b.verified and not BT.IsMe(b.slainBy)
   D.edit:SetShown(manage and open)
   D.remove:SetShown(manage)
   D.slainBox:SetShown(manage and open)
-  D.slainBtn:SetShown(manage and open)
+  D.slainBtn:SetShown((manage and open) or confirmable)
+  D.slainBtn.label.labelKey = confirmable and "bounty_confirm_kill" or "bounty_mark_slain"   -- survives a language switch
+  D.slainBtn:SetLabel(L[D.slainBtn.label.labelKey])
   D.slainLbl:SetShown(manage and open)
   if manage and open and not D.slainBox:HasFocus() and D.slainBox.forId ~= b.id then
     D.slainBox.forId = b.id
@@ -526,7 +532,13 @@ end
 
 local function markSlain(killer)
   local b = current()
-  if b and BT.Bounty.MarkSlain(b.id, killer) then R.RefreshDetail() end
+  if not b then return end
+  -- an unwitnessed claim: the same button confirms it
+  if b.status == "slain" then
+    if BT.Bounty.Confirm(b.id) then R.RefreshDetail() end
+    return
+  end
+  if BT.Bounty.MarkSlain(b.id, killer) then R.RefreshDetail() end
 end
 
 local function removeCurrent()
@@ -555,6 +567,9 @@ local function detailMenu()
     items[#items + 1] = { text = L.bounty_edit, onClick = function() R.OpenForm(b.id) end }
     items[#items + 1] = { text = L.bounty_slain_me, onClick = function() markSlain(BT.me) end }
     items[#items + 1] = { text = BT.Lf("bounty_slain_name", D.slainBox:GetText() or ""), onClick = function() markSlain(D.slainBox:GetText()) end }
+  end
+  if manage and b.status == "slain" and not b.verified and not BT.IsMe(b.slainBy) then
+    items[#items + 1] = { text = L.bounty_confirm_kill, onClick = function() markSlain() end }
   end
   if manage then items[#items + 1] = { text = L.bounty_remove, onClick = removeCurrent } end
   if b.by and b.by ~= BT.me then

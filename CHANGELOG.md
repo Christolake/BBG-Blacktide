@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0 — security hardening + witnessed bounty kills (developer details: `AGENTS.md`)
+- **Witnessed kills:** an automatic bounty claim shows **(unverified)** until another addon user who saw the target die confirms it. It then shows **(verified)** with the witness's name. The poster or an officer can confirm an unwitnessed kill with **Confirm kill**. In a group, the honor-kill claim waits a moment so groupmates witness each other instead of all claiming. `Config.bounty.strictWitness` requires the witness to be an officer or from another guild.
+- **Community channel password is no longer in the source.** Officers set it in game: `/bt channel new` (random name and password) or `/bt channel set <name> <password>`. It goes to the guild over the guild addon channel. Share it with allied officers in private (`/bt channel show`).
+- Join requests and invitations use a separate public **lobby** channel and are never trusted.
+- Allies come only from your officers' list. Hellos and "we joined" messages no longer make a guild an ally.
+- Every community message's guild is checked: your guild against the server roster, other guilds against your list and what the game shows about the sender.
+- Bounties belong to the guild that posted them. Only the poster (or your officers, for your guild's bounties) can edit them, and other guilds can't overwrite or remove them.
+- **Guild chat is shared only if you turn on "Share my guild chat"** (off by default).
+- The allied-guild online list no longer shows zones.
+- Text from other players is cleaned before display. Community chat keeps only item links.
+- Rate limits and size caps on everything received.
+- Guilds now match by exact name (`names` in `Config.lua`). Officer exceptions are only for your own testing client (`Name-Realm` plus `/bt debug officer`).
+- The update notice no longer repeats the version text from the message.
+- CI actions pinned to commit SHAs.
+
 ## 0.5.4
 - Community-wide membership: when a guild accepts an invitation from ANY member guild, it becomes an ally of every member guild at once (chat, banners, bounties). Everyone gets a "BBG COMMUNITY: X has joined" banner.
 - "Remove" is now "Block for my guild": the guild stays in the community for the others. Blocked guilds can be unblocked from the list.
@@ -12,7 +27,7 @@
 ## 0.5.2
 - **Guilds join the BBG Community from the game**: an officer of a member guild adds the new guild in the Community tab (the invitation). When a player of that guild logs in, the addon asks the community; an officer of the new guild gets "The BBG Community invites your guild. Accept?", everyone else is told an officer must accept. Accepting gives the whole guild the full addon and allies them back automatically. No need to edit `Config.lua` for new guilds.
 - The allied guild list is now kept per guild (characters of one account in different guilds no longer share it).
-- Testing: Lakynn Timesong added to the officer exceptions.
+- Testing: another character added to the officer exceptions.
 
 ## 0.5.1
 - Bounty Board: wanted players keep their look when out of sight. When any member sees them, their race, gender and (when the game allows inspecting) visible gear are saved and shared with the guild and allies; newer sightings replace older ones. Off-screen, the scroll rebuilds the 3D model from it (if the client supports it), otherwise shows a race / gender portrait instead of the class icon.

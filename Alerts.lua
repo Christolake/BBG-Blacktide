@@ -516,18 +516,23 @@ function A.SendAnnouncement(text, community)
 end
 
 -- Announcement from an officer of an allied guild (own guild got "A").
+-- Announcement from an allied guild (authenticated sender, see Comms.lua).
+-- The banner title says it comes from an allied guild, never "officer" of
+-- mine, and at most one banner per guild every 2 minutes.
 BT.Comms.On("AC", function(sender, dist, gk, text)
-  if dist ~= "CHANNEL" or BT.Comms.fromOwn or not text or text == "" then return end
-  if BT.Network and not BT.Network.ShowsBanners(BT.Comms.fromGuild) then return end
-  text = text:gsub("|", "/")
+  if BT.Comms.fromChannel ~= "community" or BT.Comms.fromOwn or not text or text == "" then return end
+  local g = BT.Comms.fromGuild
+  if not BT.Network or not BT.Network.ShowsBanners(g) then return end
+  if not BT.Comms.Allow("AC:" .. g:lower(), 1, 120) then return end
+  text = BT.Clip((text:gsub("[|%c]", "/")), 180)
   A.Push({
-    title = BT.L.alert_t_officer,
-    text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(BT.Comms.fromGuild) .. " |cffbbbbbb(" .. sender .. ")|r",
+    title = BT.L.alert_t_ally,
+    text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(g) .. " |cffbbbbbb(" .. BT.SafeName(sender) .. ")|r",
     sound = "officer",
   })
 end)
 
 BT.Comms.On("A", function(sender, dist, gk, text)
   if dist ~= "GUILD" or not BT.IsOfficerName(sender) or not text or text == "" then return end
-  A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer" })
+  A.Push({ title = BT.L.alert_t_officer, text = BT.Clip((text:gsub("[|%c]", "/")), 180), sound = "officer" })
 end)

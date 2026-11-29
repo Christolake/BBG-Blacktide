@@ -73,6 +73,9 @@ local function buildOptions()
       BT.Print(L.theme_reload)
     end),
     toggle("communityChat", "opt_community_chat"),
+    toggle("shareGuildChat", "opt_share_guild_chat", function()
+      if BT.db.shareGuildChat then BT.Print(L.share_guild_chat_on) end
+    end),
     toggle("plateTags", "opt_plate_tags", function() if BT.Plates then BT.Plates.RefreshAll() end end),
     toggle("bountyAlerts", "opt_bounty_alerts"),
     toggle("bountyWarn", "opt_bounty_warn"),

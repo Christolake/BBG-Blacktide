@@ -19,6 +19,18 @@ Copy the `Blacktide` folder into `World of Warcraft/_classic_beta_/Interface/Add
 ## Commands
 `/bt` toggle window · `/bt bounty` Bounty Board · `/bt test` test alert · `/bt emblem <text>` test logo · `/bt lang en|es` · `/bt gamepad auto|on|off` · `/bt debug` API check.
 
+## BBG Community setup (officers)
+The community channel's name and password are not in the code. Officers set them in game:
+
+| Command | Does |
+|---|---|
+| `/bt channel new` | Create a new random channel and password and send them to your guild. Use it to change the password, for example after someone leaves on bad terms. |
+| `/bt channel set <name> <password>` | Use a channel another guild's officer gave you. |
+| `/bt channel show` | Show the name and password (only you see them). Share them with allied officers in private only. |
+| `/bt channel clear` | Remove it for the guild. |
+
+Both guilds' officers must also add each other in the BBG Community tab. Guild chat is only shared by players who turn on **Share my guild chat** in Settings. Developer notes: [AGENTS.md](AGENTS.md).
+
 ## Gamepad
 D-pad: move · A: accept · B: back · X / Y: extra actions (Y = filters) · LB / RB: switch tab · right stick: page up / down.
 

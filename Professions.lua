@@ -185,14 +185,17 @@ BT.Comms.On("P", function(sender, dist, gk, pid, rank, max, name, idx, ids)
     d = { ids = {} }
     t[pid] = d
   end
-  d.rank, d.max, d.name, d.t = tonumber(rank) or 0, tonumber(max) or 0, name, time()
-  for s in ids:gmatch("%d+") do d.ids[#d.ids + 1] = tonumber(s) end
+  d.rank, d.max, d.name, d.t = tonumber(rank) or 0, tonumber(max) or 0, BT.SafeName(name, 40), time()
+  for s in ids:gmatch("%d+") do
+    if #d.ids >= 2000 then break end
+    d.ids[#d.ids + 1] = tonumber(s)
+  end
   P.Refresh()
 end)
 
 BT.Comms.On("N", function(sender, dist, gk, note)
   if dist ~= "GUILD" and not BT.roster[sender] then return end
-  BT.db.notes[sender] = (note or ""):sub(1, 60)
+  BT.db.notes[sender] = BT.SafeText(note, 60)
   P.Refresh()
 end)
 
@@ -200,8 +203,8 @@ end)
 BT.Comms.On("PS", function(sender, dist, gk)
   if not BT.roster[sender] then return end
   BT.After(1 + math.random() * 6, function()
-    sendMine(sender)
-    sendNote(sender)
+    sendMine(BT.WhisperTarget(sender))
+    sendNote(BT.WhisperTarget(sender))
   end)
 end)
 
@@ -225,12 +228,13 @@ BT.Comms.On("X", function(sender, dist, gk, rid)
   rid = tonumber(rid)
   if not rid or not BT.roster[sender] then return end
   local rec = BT.db.recipes[rid]
-  if rec then BT.Comms.Whisper(sender, "Y", rid, rec.out or 0, rec.r or "") end
+  if rec then BT.Comms.Whisper(BT.WhisperTarget(sender), "Y", rid, rec.out or 0, rec.r or "") end
 end)
 
 BT.Comms.On("Y", function(sender, dist, gk, rid, out, r)
+  if not BT.roster[sender] then return end   -- only guild members answer
   rid, out = tonumber(rid), tonumber(out)
-  if not rid or not out or not r or not r:match("^[%d:,]*$") then return end
+  if not rid or not out or not r or #r > 200 or not r:match("^[%d:,]*$") then return end
   BT.db.recipes[rid] = { out = out, r = r }
   P.RefreshDetail()
 end)

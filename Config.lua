@@ -9,16 +9,16 @@ local ADDON, BT = ...
 -- ============================================================================
 
 BT.Config = {
-  version = "0.5.4",
+  version = "0.6.0",
   addonPrefix = "BLKT",
   logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
 
-  -- Characters that get the officer options whatever their guild rank
-  -- (for testing). Character name only, without the realm.
+  -- Testing only: "Name-Realm" ids (as printed by /bt debug) that get the
+  -- officer options on THEIR OWN client while "/bt debug officer" is on.
+  -- Other players never honor these: officer actions they receive are always
+  -- checked against the real guild roster.
   officerExceptions = {
-    ["Lakhae Sunblight"] = true,
-    ["Lakhae"] = true,       -- in case the client only gives the first name
-    ["Lakynn Timesong"] = true,   -- testing: officer of the third guild
+    -- ["Firstname Lastname-Realm"] = true,
   },
 
   -- Bounty board
@@ -27,14 +27,22 @@ BT.Config = {
     sightingEvery = 120,     -- seconds between "last seen" updates for the same target
     warnEvery = 300,         -- seconds between "wanted player nearby" chat warnings
     attackerWindow = 15,     -- the hostile player who hit you within this many seconds before you died gets the kill
+    -- A claimed kill is "verified" once another player saw the target die.
+    -- strictWitness = true: that witness must also be an officer of your
+    -- guild or from another guild than the claim (stops two alts vouching).
+    strictWitness = false,
   },
 
-  -- BBG Community: every member of every allied guild joins this hidden chat
-  -- channel; guild chat, bounties and community announcements travel on it.
-  -- Change the name / password here to start a separate community.
+  -- BBG Community. Two hidden chat channels:
+  --  * the community channel (allied chat, banners, bounties). Its name and
+  --    password are NOT here: officers set them in game (/bt channel) and the
+  --    addon shares them with the guild. Anything written in this file is
+  --    public, so it must never hold a secret.
+  --  * the lobby: public, no password. Only join requests and community
+  --    invitations travel on it, and nothing on it is trusted.
   community = {
-    channel = "BBGCommunity",
-    password = "tiderising",
+    lobby = "BBGLobby",
+    legacyChannels = { "BBGCommunity" },  -- old public channel: left on login
     chatColor = { 0.55, 0.92, 0.62 },    -- shade of green for allied guilds' chat lines
     defaultAllyColor = "ffffff",
   },
@@ -44,9 +52,9 @@ BT.Config = {
       key = "blacktide",
       displayName = "Blacktide",
 
-      -- Lowercase fragments; if the player's guild name contains one of them,
-      -- the player is considered a member of this guild.
-      nameMatch = { "blacktide" },
+      -- Exact in-game guild names (case-insensitive). Only a guild with one
+      -- of these names counts as this guild.
+      names = { "Blacktide" },
 
       logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
 
@@ -88,7 +96,7 @@ BT.Config = {
     artissanus = {
       key = "artissanus",
       displayName = "Artissanus Gherræ",
-      nameMatch = { "artissanus" },
+      names = { "Artissanus Gherræ" },
       logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
       theme = { main = { 0.70, 0.70, 0.72 }, edge = { 0.95, 0.95, 0.95 } },
       officerMaxRank = 1,
@@ -100,8 +108,8 @@ BT.Config = {
     },
 
     -- FUTURE (not active yet): copy the block above and edit it.
-    -- alts = { key = "alts", displayName = "Blacktide Alts", nameMatch = { "alts" }, ... },
-    -- latinos = { key = "latinos", displayName = "...", nameMatch = { "..." }, ... },
+    -- alts = { key = "alts", displayName = "Blacktide Alts", names = { "Blacktide Alts" }, ... },
+    -- latinos = { key = "latinos", displayName = "...", names = { "..." }, ... },
     -- Sister guilds to link in the Network tab: Artissanus Gherræ, ...
   },
 }

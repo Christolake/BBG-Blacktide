@@ -215,10 +215,22 @@ local function has(path)
   return true
 end
 
-local function debug()
+local function debug(arg)
+  if arg == "officer" then
+    -- testing bypass for this client only (Config.officerExceptions, "Name-Realm")
+    if not (BT.Config.officerExceptions or {})[BT.SelfId()] then
+      BT.Print(BT.Lf("debug_officer_unlisted", BT.SelfId()))
+      return
+    end
+    BT.db.debugOfficer = not BT.db.debugOfficer
+    BT.Print("debug officer: " .. (BT.db.debugOfficer and L.on or L.off))
+    return
+  end
   BT.Print("Blacktide v" .. BT.Config.version .. " / interface " .. tostring(select(4, GetBuildInfo())))
   BT.Print("Guild: " .. tostring(BT.GuildName()) .. "  | roster: " .. tostring(BT.rosterCount) ..
            "  | officer: " .. tostring(BT.IsOfficerSelf()) .. "  | gamepad UI: " .. tostring(BT.GamePad.UIActive()))
+  BT.Print("Id: " .. BT.SelfId() .. "  | community channel: " .. (BT.Network.ChannelName() and "set" or "not set") ..
+           (BT.Comms.CommunityId() and " (joined)" or "") .. "  | lobby: " .. (BT.Comms.LobbyId() and "joined" or "no"))
   local checks = {
     "C_ChatInfo.SendAddonMessage", "C_ChatInfo.RegisterAddonMessagePrefix", "ChatFrame_AddMessageEventFilter",
     "C_ChatBubbles.GetAllChatBubbles", "C_TradeSkillUI.GetBaseProfessionInfo", "C_TradeSkillUI.GetAllRecipeIDs",
@@ -309,12 +321,27 @@ SlashCmdList["BLACKTIDE"] = function(input)
     end
   elseif cmd == "emblem" then
     BT.Print(BT.Emblem.Process(rest))
+  elseif cmd == "channel" then
+    -- officers: community channel name + password (never in the source)
+    local sub, a, b = rest:match("^(%S*)%s*(%S*)%s*(%S*)")
+    sub = (sub or ""):lower()
+    if sub == "set" then
+      BT.Network.SetChannel(a, b)
+    elseif sub == "new" then
+      BT.Network.NewChannel()
+    elseif sub == "show" then
+      BT.Network.ShowChannel()
+    elseif sub == "clear" then
+      BT.Network.ClearChannel()
+    else
+      BT.Print(L.help_channel)
+    end
   elseif cmd == "debug" then
-    debug()
+    debug(rest:lower())
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_join", "help_requests", "help_guild", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_join", "help_requests", "help_guild", "help_channel", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

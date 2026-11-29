@@ -82,7 +82,10 @@ BT.defaults = {
   -- BBG Community
   community = { rev = 0, by = "", allies = {} },   -- set by officers, synced to the guild
   communityChat = true,      -- personal: show allied guilds' chat
+  shareGuildChat = false,    -- personal: also send my /g lines to allied guilds (opt-in)
   communitySeen = {},        -- guilds seen on the community channel
+  senderGuild = {},          -- community sender -> { g = guild, v = verified in game, t }
+  debugOfficer = false,      -- testing: Config.officerExceptions apply to me
   guildTabards = {},         -- guild -> tabard (emblem + colors) shared on the channel
   plateTags = true,          -- guild tag + emblem on friendly nameplates
   themeMode = "tabard",      -- "tabard" (guild tabard colors) or "guild" (guild default)
@@ -107,6 +110,7 @@ BT.On("ADDON_LOADED", function(_, name)
   BlacktideDB = BlacktideDB or {}
   merge(BlacktideDB, BT.defaults)
   BT.db = BlacktideDB
+  BT.db.debugOfficer = false   -- the testing bypass never survives a reload
   BT.MigrateNames()
   if BT.UI and BT.UI.ApplyTheme and BT.db.theme then BT.UI.ApplyTheme(BT.db.theme.main, BT.db.theme.edge) end
   BT.SetLanguage(BT.db.lang)
@@ -125,7 +129,7 @@ end
 -- Character names never contain "-" or spaces, so everything after them is a
 -- realm. The guild lives on one realm, so the realm is always dropped: this
 -- keeps "Name" and "Name-Realm" from showing up as two different players.
--- WoW Forever characters have two names ("Lakhae Sunblight"): keep every
+-- WoW Forever characters have two names ("Aldric Thorne"): keep every
 -- word, only drop a "-Realm" suffix.
 function BT.Short(name)
   if type(name) ~= "string" or name == "" then return "?" end
@@ -258,15 +262,21 @@ function BT.GuildName()
   return g
 end
 
+-- Exact name match (case-insensitive): "Not Blacktide" is not Blacktide.
 function BT.GuildCfgByName(g)
-  if not g then return nil end
-  local lg = g:lower()
+  if type(g) ~= "string" then return nil end
+  local lg = BT.Trim(g):lower()
+  if lg == "" then return nil end
   for _, cfg in pairs(BT.Config.guilds) do
-    for _, m in ipairs(cfg.nameMatch) do
-      if lg:find(m, 1, true) then return cfg end
+    for _, m in ipairs(cfg.names or {}) do
+      if lg == m:lower() then return cfg end
     end
   end
   return nil
+end
+
+function BT.SameGuild(a, b)
+  return type(a) == "string" and type(b) == "string" and BT.Trim(a):lower() == BT.Trim(b):lower()
 end
 
 -- Only the guilds listed in Config.guilds (Blacktide and its allied guilds)
@@ -295,7 +305,7 @@ function BT.GuildLoading()
 end
 
 -- ---------------------------------------------------------------------------
---  Full names ("Lakhae Sunblight"): what the member set in the addon, else
+--  Full names ("Aldric Thorne"): what the member set in the addon, else
 --  their roleplay name (Total RP 3 / MRP / XRP), else the character name.
 -- ---------------------------------------------------------------------------
 local function stripCodes(s)
@@ -410,9 +420,20 @@ function BT.InGuild()
   return BT.MyGuildCfg() ~= nil
 end
 
-local function isOfficerException(name)
+-- "Name-Realm" of this character, as used by Config.officerExceptions.
+function BT.SelfId()
+  local n = UnitName and UnitName("player") or "?"
+  local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or ""
+  if (not realm or realm == "") and GetRealmName then realm = (GetRealmName() or ""):gsub("[%s%-]", "") end
+  return tostring(n) .. "-" .. tostring(realm or "")
+end
+
+-- Testing bypass: only for THIS client, only while "/bt debug officer" is on,
+-- only for a full "Name-Realm" listed in Config. Never used for other players.
+local function selfException()
   local list = BT.Config.officerExceptions
-  return list ~= nil and name ~= nil and list[BT.Short(name)] == true
+  if not list or not BT.db or not BT.db.debugOfficer then return false end
+  return list[BT.SelfId()] == true
 end
 
 -- Officer rank limit of my guild (also for guilds not approved yet, so their
@@ -423,19 +444,65 @@ local function maxRank()
 end
 
 function BT.IsOfficerSelf()
-  if isOfficerException(BT.me or UnitName("player")) then return true end
+  if selfException() then return true end
   if not BT.GuildName() then return false end
   local _, _, rankIndex = GetGuildInfo("player")
   return rankIndex ~= nil and rankIndex <= maxRank()
 end
 
 -- Officer status of another player is taken from the server-provided roster,
--- so it cannot be faked through addon messages.
+-- so it cannot be faked through addon messages (no exceptions here).
 function BT.IsOfficerName(name)
-  if not BT.GuildName() then return false end
+  if not BT.GuildName() or type(name) ~= "string" then return false end
   local r = BT.roster[BT.Short(name)]
-  if r and isOfficerException(name) then return true end
   return r ~= nil and r.rankIndex ~= nil and r.rankIndex <= maxRank()
+end
+
+-- ---------------------------------------------------------------------------
+--  Text from other players
+--  SafeText: every "|" is escaped, so links, colors and textures show as
+--  plain text. SafeName: "|" removed (names never need it), trimmed, clipped.
+-- ---------------------------------------------------------------------------
+function BT.SafeText(s, max)
+  s = tostring(s or ""):gsub("%c", " ")
+  if max then s = BT.Clip(s, max) end
+  return (s:gsub("|", "||"))
+end
+
+function BT.SafeName(s, max)
+  s = BT.Trim((tostring(s or ""):gsub("[|%c]", "")))
+  return BT.Clip(s, max or 40)
+end
+
+-- Key for a player from another realm: "Name-Realm" (realm without spaces
+-- or dashes, as chat senders give it). Used by Comms and Network so a
+-- cross-realm "Bob-Other" never shares a key with a same-realm "Bob".
+function BT.SenderKey(name, realm)
+  if realm and realm ~= "" then
+    name = tostring(name) .. "-" .. tostring(realm):gsub("[%s%-]", "")
+  end
+  return BT.SafeName(name, 60)
+end
+
+-- Where to whisper a guildmate: their full roster name, so a guildmate on a
+-- connected realm is not confused with a same-named player on mine.
+function BT.WhisperTarget(name)
+  local r = name and BT.roster[name]
+  return (r and r.full) or name
+end
+
+-- Keeps a table to at most `max` entries, dropping the ones with the lowest
+-- `ageKey` (oldest first). `keep(k, v)` may protect entries.
+function BT.CapTable(t, max, ageKey, keep)
+  local n = 0
+  for _ in pairs(t) do n = n + 1 end
+  if n <= max then return end
+  local all = {}
+  for k, v in pairs(t) do
+    if not (keep and keep(k, v)) then all[#all + 1] = { k = k, t = (type(v) == "table" and tonumber(v[ageKey or "t"])) or 0 } end
+  end
+  table.sort(all, function(a, b) return a.t < b.t end)
+  for i = 1, math.min(#all, n - max) do t[all[i].k] = nil end
 end
 
 -- ---------------------------------------------------------------------------
@@ -455,7 +522,7 @@ end
 
 function BT.RebuildRoster()
   local n = GetNumGuildMembers and GetNumGuildMembers() or 0
-  local r = {}
+  local r, full = {}, {}
   local myGuid = UnitGUID and UnitGUID("player")
   for i = 1, n do
     local name, rank, rankIndex, level, classLoc, zone, _, _, online, status, classFile, _, _, _, _, _, guid = GetGuildRosterInfo(i)
@@ -466,10 +533,15 @@ function BT.RebuildRoster()
         name = short, rank = rank, rankIndex = rankIndex, level = level or 0,
         classLoc = classLoc, class = classFile, zone = zone,
         online = online and true or false, status = status,
+        full = name,   -- as the server gives it ("Name" or "Name-Realm"): whisper target
       }
+      -- "Name-Realm" as the server gives it: lets Comms recognise guildmates
+      -- from a connected realm (their realm is kept in the sender name)
+      if name:find("-", 1, true) then full[name:lower()] = short end
     end
   end
   BT.roster = r
+  BT.rosterFull = full
   BT.rosterCount = n
 end
 

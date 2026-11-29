@@ -5,8 +5,9 @@ local ADDON, BT = ...
 --
 --  A player with the addon who is not in the guild gets a popup (or /bt join):
 --  pick a guild (Blacktide or an allied guild) and write a few words. The
---  request travels on the BBG Community channel, so EVERY online member of
---  that guild with the addon receives it, not only officers:
+--  request travels on the public lobby channel, so EVERY online member of
+--  that guild with the addon receives it, not only officers (it is treated
+--  as untrusted: rate-limited and capped):
 --    * one member answers the player ("your request was received") and passes
 --      the request to the whole guild, where every member keeps a copy;
 --    * officers get a chat notice and see the list in the Announce tab
@@ -73,10 +74,13 @@ local function notifyOfficer(name, r, fresh)
   if fresh then BT.PlaySound("welcome") end
 end
 
+local MAX_REQUESTS = 50
+
 local function store(name, r)
   local old = reqs()[name]
   reqs()[name] = r
-  if not old then notifyOfficer(name, r, true) end
+  BT.CapTable(reqs(), MAX_REQUESTS)
+  if not old and reqs()[name] then notifyOfficer(name, r, true) end
   changed()
 end
 
@@ -85,9 +89,12 @@ local function relay(name, r)
   BT.Comms.Broadcast("JQ", name, r.guild, r.class or "", r.level or 0, r.race or "", r.t or 0, r.msg or "", r.via or "")
 end
 
+-- From the public lobby: anyone can send it, so it only adds an entry to a
+-- capped list for officers to look at (one request per player per minute).
 BT.Comms.On("JR", function(sender, dist, gk, guild, class, level, race, msg)
-  if dist ~= "CHANNEL" or not BT.InGuild() then return end
+  if BT.Comms.fromChannel ~= "lobby" or not BT.InGuild() then return end
   if not sameGuild(guild, BT.GuildName()) or BT.roster[sender] then return end
+  if not BT.Comms.Allow("JR:" .. sender, 1, 60) then return end
   local r = {
     guild = clean(guild, 40), class = clean(class, 12), level = tonumber(level) or 0,
     race = clean(race, 12), msg = clean(msg, 120), t = BT.Now(),
@@ -107,6 +114,7 @@ BT.Comms.On("JQ", function(sender, dist, gk, name, guild, class, level, race, t,
   if dist ~= "GUILD" then return end
   name = BT.Short(clean(name, 40))
   if name == "?" or BT.roster[name] then return end
+  if not BT.Comms.Allow("JQ:" .. sender, 60, 60) then return end
   relayedAt[name] = GetTime()
   local cur = reqs()[name]
   t = tonumber(t) or 0
@@ -219,7 +227,7 @@ function R.Send()
   if GetTime() - lastSent < 60 then ask.status:SetText("|cffff6655" .. L.join_wait .. "|r") return end
   local _, class = UnitClass("player")
   local _, race = UnitRace("player")
-  if not BT.Comms.CommunityAny("JR", guild, class or "", UnitLevel("player") or 0, race or "", clean(ask.msg:GetText(), 120)) then
+  if not BT.Comms.Lobby("JR", guild, class or "", UnitLevel("player") or 0, race or "", clean(ask.msg:GetText(), 120)) then
     BT.Network.Join()
     ask.status:SetText("|cffff6655" .. L.join_connecting .. "|r")
     return
@@ -235,7 +243,7 @@ function R.Send()
 end
 
 BT.Comms.On("JA", function(sender, dist, gk, guild)
-  if dist ~= "WHISPER" then return end
+  if dist ~= "WHISPER" or GetTime() - lastSent > 120 then return end   -- only right after my request
   waitToken = waitToken + 1
   guild = clean(guild, 40)
   local text = BT.Lf("join_received", guild, sender)

@@ -42,6 +42,7 @@ local function profName(pid, fallback)
   return name
 end
 
+local cacheRecipe       -- (defined below: what a recipe makes, from the game)
 local nameCache = {}
 local function recipeName(rid)
   if nameCache[rid] then return nameCache[rid] end
@@ -57,7 +58,16 @@ local function recipeName(rid)
   return "#" .. rid
 end
 
+-- The icon of the item the recipe makes (the crafting spell's own icon is the
+-- same generic swirl for most recipes); the spell's icon for enchants and
+-- anything that makes no item.
 local function recipeIcon(rid)
+  if not BT.db.recipes[rid] and cacheRecipe then pcall(cacheRecipe, rid) end
+  local rec = BT.db.recipes[rid]
+  if rec and (rec.out or 0) > 0 and C_Item and C_Item.GetItemIconByID then
+    local ok, ic = pcall(C_Item.GetItemIconByID, rec.out)
+    if ok and ic then return ic end
+  end
   if C_Spell and C_Spell.GetSpellTexture then return C_Spell.GetSpellTexture(rid) end
 end
 
@@ -76,7 +86,7 @@ end
 -- ---------------------------------------------------------------------------
 --  Scanning my own professions
 -- ---------------------------------------------------------------------------
-local function cacheRecipe(rid)
+function cacheRecipe(rid)
   if BT.db.recipes[rid] then return end
   local TS = C_TradeSkillUI
   if not TS or not TS.GetRecipeSchematic then return end
@@ -182,6 +192,9 @@ BT.Comms.On("P", function(sender, dist, gk, pid, rank, max, name, idx, ids)
   if dist ~= "GUILD" and not BT.roster[sender] then return end
   pid, idx = tonumber(pid), tonumber(idx)
   if not pid or not idx or not ids then return end
+  -- sane values only (a modified addon could send anything)
+  if pid < 1 or pid > 100000 or idx < 1 or idx > 60 then return end
+  name = BT.Security.CleanText(name, 40)
   local t = BT.db.prof[sender]
   if not t then t = {}; BT.db.prof[sender] = t end
   local d = t[pid]
@@ -190,12 +203,17 @@ BT.Comms.On("P", function(sender, dist, gk, pid, rank, max, name, idx, ids)
     d = { ids = {} }
     t[pid] = d
   end
-  d.rank, d.max, d.name, d.t = tonumber(rank) or 0, tonumber(max) or 0, name, time()
+  d.rank = math.max(0, math.min(tonumber(rank) or 0, 1000))
+  d.max = math.max(0, math.min(tonumber(max) or 0, 1000))
+  d.name, d.t = name, time()
   -- reached the skill cap since we last heard: celebrate it
   if oldRank and oldRank < BT.Alerts.PROF_MASTER and d.rank >= BT.Alerts.PROF_MASTER then
     BT.Alerts.AnnounceProfession(sender, profName(pid, name), d.rank)
   end
-  for s in ids:gmatch("%d+") do d.ids[#d.ids + 1] = tonumber(s) end
+  for s in ids:gmatch("%d+") do
+    if #d.ids >= 1000 then break end             -- (no profession has that many recipes)
+    d.ids[#d.ids + 1] = tonumber(s)
+  end
   P.Refresh()
 end)
 
@@ -229,7 +247,8 @@ BT.On("GUILD_ROSTER_UPDATE", function()
   end
 end)
 
--- materials on demand
+-- materials on demand (only answers to recipes I asked about are kept)
+P.requested = P.requested or {}
 BT.Comms.On("X", function(sender, dist, gk, rid)
   rid = tonumber(rid)
   if not rid or not BT.roster[sender] then return end
@@ -240,8 +259,10 @@ end)
 BT.Comms.On("Y", function(sender, dist, gk, rid, out, r)
   if not BT.roster[sender] then return end      -- answers only from guild members
   rid, out = tonumber(rid), tonumber(out)
-  if not rid or not out or not r or not r:match("^[%d:,]*$") then return end
-  BT.db.recipes[rid] = { out = out, r = r }
+  if not rid or not out or not r or #r > 400 or not r:match("^[%d:,]*$") then return end
+  if not P.requested[rid] then return end        -- nobody asked: ignored
+  P.requested[rid] = nil
+  BT.db.recipes[rid] = { out = math.max(0, out), r = r }
   P.RefreshDetail()
 end)
 
@@ -362,7 +383,7 @@ UI.OnRefresh(function() P.Refresh() end)
 --  Recipe detail window (materials + crafters of one recipe)
 -- ---------------------------------------------------------------------------
 local detail, detailList, detailRecipe
-local requested = {}
+local requested = P.requested
 
 local function itemName(id)
   if C_Item and C_Item.GetItemInfo then
@@ -374,7 +395,7 @@ local function itemName(id)
 end
 
 local function detailData()
-  local out = {}
+  local out = { { kind = "link" } }        -- (first row: Send link)
   if not detailRecipe then return out end
   local rid = detailRecipe.rid
   out[#out + 1] = { kind = "head", text = L.prof_materials }
@@ -433,9 +454,15 @@ local function buildDetail()
     cols = { { x = 32, w = 270 }, { x = 304, w = 120, justify = "RIGHT" } },
   })
   detailList.frame:SetPoint("TOPLEFT", 0, -42)
+  detailList.canSelect = function(e) return e.kind == "reagent" or e.kind == "crafter" or e.kind == "link" end
   detailList.render = function(row, e)
     row.cols[1]:ClearAllPoints()
-    if e.kind == "head" then
+    if e.kind == "link" then                  -- "Send link" (also X), reachable with the controller
+      row.cols[1]:SetPoint("LEFT", 6, 0)
+      row.cols[1]:SetWidth(400)
+      row.cols[1]:SetText("> " .. L.prof_link)
+      row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+    elseif e.kind == "head" then
       row.cols[1]:SetPoint("LEFT", 6, 0)
       row.cols[1]:SetText(e.text)
       row.cols[1]:SetTextColor(1, 0.82, 0)
@@ -463,7 +490,9 @@ local function buildDetail()
     end
   end
   local function activate(e)
-    if e.kind == "crafter" then
+    if e.kind == "link" then
+      linkRecipe()
+    elseif e.kind == "crafter" then
       BT.Players.OpenMenu(e.name)
     elseif e.kind == "reagent" then
       local _, link = itemName(e.id)
@@ -625,30 +654,50 @@ function P.Build()
     rows = 14, rowH = 24, width = 730,
     cols = { { x = 44, w = 212 }, { x = 262, w = 104, justify = "CENTER" }, { x = 380, w = 330 } },
     buildRow = function(r)
+      -- online dot (the game's round green / grey indicators)
       r.dot = r:CreateTexture(nil, "ARTWORK")
-      r.dot:SetSize(8, 8)
-      r.dot:SetPoint("LEFT", 28, 0)
+      r.dot:SetSize(12, 12)
+      r.dot:SetPoint("LEFT", 26, 0)
+      -- skill bar: the game's status bar texture in gold, the number on it
       r.barBG = r:CreateTexture(nil, "ARTWORK")
-      r.barBG:SetSize(104, 14)
+      r.barBG:SetSize(104, 16)
       r.barBG:SetPoint("LEFT", 262, 0)
-      r.barBG:SetColorTexture(0.1, 0.06, 0.04, 0.9)
+      r.barBG:SetColorTexture(0.06, 0.04, 0.02, 0.85)
       r.barFill = r:CreateTexture(nil, "ARTWORK", nil, 1)
       r.barFill:SetHeight(14)
-      r.barFill:SetPoint("LEFT", 262, 0)
-      r.barFill:SetColorTexture(0.78, 0.58, 0.08, 0.95)
+      r.barFill:SetPoint("LEFT", r.barBG, "LEFT", 1, 0)
+      r.barFill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+      r.barFill:SetVertexColor(0.86, 0.66, 0.12, 1)
+      r.barShine = r:CreateTexture(nil, "ARTWORK", nil, 2)
+      r.barShine:SetPoint("TOPLEFT", r.barFill, "TOPLEFT", 0, 0)
+      r.barShine:SetPoint("BOTTOMRIGHT", r.barFill, "RIGHT", 0, 0)
+      r.barShine:SetColorTexture(1, 0.95, 0.6, 0.18)
       r.cols[2]:SetDrawLayer("OVERLAY", 3)
+      r.cols[2]:SetFontObject("GameFontHighlightSmall")
+      r.cols[2]:SetShadowOffset(1, -1)
+      -- profession header: fold button + the profession's icon
+      r.fold = r:CreateTexture(nil, "ARTWORK", nil, 2)
+      r.fold:SetSize(14, 14)
+      r.fold:SetPoint("LEFT", 4, 0)
     end,
   })
   list.frame:SetPoint("TOPLEFT", 0, -60)
   list.render = function(row, e)
     if e.kind == "head" then
       row.headBg:Show()
+      row.headBg:SetColorTexture(0.42, 0.30, 0.08, 0.45)       -- a gold band, as the game's headers
       row.dot:Hide()
       row.barBG:Hide()
       row.barFill:Hide()
+      row.barShine:Hide()
+      row.fold:SetTexture(e.collapsed and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
+      row.fold:Show()
       row.icon:SetTexture(PROF_ICON[e.pid] or DEFAULT_PROF_ICON)
+      row.icon:ClearAllPoints()
+      row.icon:SetPoint("LEFT", 22, 0)
+      row.icon:SetSize(18, 18)
       row.icon:Show()
-      row.cols[1]:SetText((e.collapsed and "[+] " or "[-] ") .. e.name)
+      row.cols[1]:SetText(e.name)
       row.cols[1]:SetTextColor(1, 0.82, 0)
       row.cols[3]:SetJustifyH("RIGHT")
       row.cols[3]:SetText(BT.Lf("prof_crafters_count", e.count))
@@ -656,20 +705,23 @@ function P.Build()
     else
       local m = BT.roster[e.who]
       local online = (m and m.online) or (e.who == BT.me)
+      row.fold:Hide()
       row.dot:Show()
-      row.dot:SetColorTexture(online and 0.2 or 0.4, online and 0.9 or 0.4, online and 0.25 or 0.4, 1)
+      row.dot:SetTexture(online and "Interface\\COMMON\\Indicator-Green" or "Interface\\COMMON\\Indicator-Gray")
       row.barBG:Show()
       row.barFill:Show()
+      row.barShine:Show()
       local star = BT.db.favoriteCrafters[e.who] and "|cffffd100*|r " or ""
-      row.cols[1]:SetText(star .. BT.ClassHex(m and m.class) .. BT.FullName(e.who) .. "|r")
+      -- online: class color; offline: grey (as the game's guild list)
+      row.cols[1]:SetText(star .. (online and BT.ClassHex(m and m.class) or "|cff8c8c8c") .. BT.FullName(e.who) .. "|r")
       local rank, max = e.d.rank or 0, e.d.max or 0
       row.cols[2]:SetText(rank)
       local frac = (max > 0) and math.min(1, rank / max) or 0
-      row.barFill:SetWidth(math.max(1, 104 * frac))
+      row.barFill:SetWidth(math.max(1, 102 * frac))
       row.cols[3]:SetJustifyH("LEFT")
       row.cols[3]:SetText(BT.db.notes[e.who] or "")
       row.cols[3]:SetTextColor(C.text[1], C.text[2], C.text[3])
-      row.cols[1]:SetAlpha(online and 1 or 0.55)
+      row.cols[1]:SetAlpha(1)
     end
   end
   local function activate(e)

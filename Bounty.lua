@@ -35,6 +35,9 @@ B.CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE
 B.DURATIONS = { 0, 1, 3, 7, 14, 30 }    -- days; 0 = until slain
 B.GUILDBANK = "@guildbank"
 B.SKULL = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
+-- banner art: the wanted poster (new bounty), the same with a skull (claimed)
+B.BANNER_NEW = "Interface\\AddOns\\Blacktide\\Media\\bountyNew"
+B.BANNER_DEAD = "Interface\\AddOns\\Blacktide\\Media\\bountyDead"
 B.RACE_ID = { Human = 1, Orc = 2, Dwarf = 3, NightElf = 4, Scourge = 5, Tauren = 6, Gnome = 7, Troll = 8 }
 
 local STATUS_RANK = { active = 1, slain = 3, removed = 3 }
@@ -73,7 +76,12 @@ function B.Money(copper)
   return g .. "g"
 end
 
+-- "Let an officer decide": posted without an amount; an officer sets who pays
+-- (the poster, the guild bank, someone else) and how much, by editing it.
+B.DECIDE = "@decide"
+
 function B.PayerText(b)
+  if b.payer == B.DECIDE then return L.payer_decide end
   if b.payer == B.GUILDBANK then return L.payer_guildbank end
   if not b.payer or b.payer == "" then return b.by or "?" end
   return b.payer
@@ -360,7 +368,7 @@ local function bannerNew(b)
     text = BT.Lf("alert_bounty_new", GOLD_NAME .. B.Display(b) .. "|r", b.by or "?") .. "\n" ..
            BT.Lf("alert_bounty_reward", B.Money(b.reward), B.PayerText(b)),
     chat = BT.Lf("alert_bounty_new", B.Display(b), b.by or "?"),
-    icon = B.SKULL,
+    icon = B.BANNER_NEW,
     sound = "bounty_new",
     -- another guild's bounty: chat line unless my officers show their banners
     chatOnly = (b.from ~= nil and not BT.Network.ShowsBanners(b.from)),
@@ -375,7 +383,7 @@ local function bannerClaimed(b, force)
            BT.Lf("alert_bounty_reward", B.Money(b.reward), B.PayerText(b)) ..
            (b.verified and "" or ("\n|cffbbbbbb" .. L.bounty_unverified .. "|r")),
     chat = BT.Lf("alert_bounty_claimed", BT.FullName(b.slainBy), B.Display(b)),
-    icon = B.SKULL,
+    icon = B.BANNER_DEAD,
     sound = "bounty_claimed",
     chatOnly = (not force and b.from ~= nil and not BT.Network.ShowsBanners(b.from)),
   })
@@ -394,6 +402,8 @@ function B.Save(f, id)
   local reason = BT.Trim(f.reason)
   if reason == "" then return nil, "bounty_err_reason" end
   if f.payer == B.GUILDBANK and not BT.IsOfficerSelf() then return nil, "bounty_err_bank" end
+  -- a reward, or "Let an officer decide"
+  if f.payer ~= B.DECIDE and (tonumber(f.reward) or 0) <= 0 then return nil, "bounty_err_reward" end
 
   local now = BT.Now()
   local b = id and db()[id]
@@ -426,7 +436,11 @@ function B.Save(f, id)
   end
   b.days = days
   b.reward = math.max(0, math.min(tonumber(f.reward) or 0, 99999999))
-  b.payer = (f.payer == B.GUILDBANK) and B.GUILDBANK or BT.Clip(BT.Short(BT.Trim(f.payer ~= "" and f.payer or BT.me)), 40)
+  if f.payer == B.DECIDE then
+    b.payer, b.reward = B.DECIDE, 0
+  else
+    b.payer = (f.payer == B.GUILDBANK) and B.GUILDBANK or BT.Clip(BT.Short(BT.Trim(f.payer ~= "" and f.payer or BT.me)), 40)
+  end
   local seen = BT.Trim(f.seen)
   if seen ~= "" and seen ~= b.seen then
     b.seen, b.seenAt, b.seenBy = BT.Clip(seen, 60), now, BT.me
@@ -575,7 +589,8 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
       and (BT.IsOfficerName(sender) or wasBank)) then
     payer = b.by
   end
-  b.payer = (payer == B.GUILDBANK) and B.GUILDBANK or BT.Short(payer)
+  b.payer = (payer == B.GUILDBANK or payer == B.DECIDE) and payer or BT.Short(payer)
+  if b.payer == B.DECIDE then b.reward = 0 end
   b.days = (b.expires > 0) and math.floor((b.expires - b.posted) / DAY + 0.5) or 0
   if from == "guild" then b.from = nil elseif not b.from then b.from = BT.Comms.fromGuild end
   changed()
@@ -919,8 +934,17 @@ local function noteDeath(name)
   local b = recentFor(name)
   if not b then return end
   local now, old = BT.Now(), deathSeen[b.target]
-  if not old or now - old > WITNESS_WINDOW * 2 then deathSeen[b.target] = now end
+  local fresh = not old or now - old > WITNESS_WINDOW * 2
+  if fresh then deathSeen[b.target] = now end
   B.CheckWitness(b)
+  -- a wanted player died in front of me: a screenshot (Settings), a moment
+  -- later so the BOUNTY CLAIMED banner is in it too. Saved in the game's
+  -- Screenshots folder (addons can't send pictures to other players).
+  if fresh and BT.db.bountyShot ~= false and Screenshot then
+    BT.After(0.8, function()
+      if pcall(Screenshot) then BT.Print(BT.Lf("bounty_shot_taken", b.target)) end
+    end)
+  end
 end
 B.NoteDeath = noteDeath
 
@@ -1075,24 +1099,19 @@ BT.On("UNIT_TARGET", function(_, unit)
   if unit == "target" or unit == "mouseover" or unit:find("^nameplate") then watchUnit(unit) end
 end)
 
--- Auto bounty: the same player killed you N times.
+-- Auto bounty: the same player killed you N times (Settings) within a short
+-- while (Config.bounty.autoWindow): a WANTED poster ready to post.
 local function offerAutoBounty(name, n)
   local function go()
-    if not BT.Roleplay or not BT.UI then return end
+    if not BT.Roleplay or not BT.Roleplay.OfferAutoBounty then return end
     local info = B.Lookup(name) or {}
-    BT.UI.Menu(BT.Lf("autobounty_q", name, n), {
-      { text = L.autobounty_yes, onClick = function()
-          BT.db.deathsBy[name].n = 0
-          BT.Roleplay.OpenForm(nil, {
-            target = name, race = info.race, class = info.class, level = info.level, sex = info.sex,
-            guild = info.guild, rank = info.rank, seen = zoneText(),
-            reason = BT.Lf("autobounty_reason", n),
-          })
-        end },
-      { text = L.autobounty_no, onClick = function() BT.db.deathsBy[name].n = 0 end },
+    BT.Roleplay.OfferAutoBounty({
+      target = name, race = info.race, class = info.class, level = info.level, sex = info.sex,
+      guild = info.guild, rank = info.rank, seen = zoneText(),
+      reason = BT.Lf("autobounty_reason_window", n, math.floor((cfg().autoWindow or 900) / 60)),
     })
   end
-  BT.After(1.5, go)
+  BT.After(2, go)     -- (a moment after the death screen)
 end
 
 BT.On("PLAYER_DEAD", function()
@@ -1108,10 +1127,17 @@ BT.On("PLAYER_DEAD", function()
   local d = BT.db.deathsBy[a.name] or { n = 0, total = 0 }
   d.n, d.total, d.last = (d.n or 0) + 1, (d.total or 0) + 1, BT.Now()
   d.zone = zoneText()
+  -- the deaths within the window (default 15 minutes)
+  local now, window = BT.Now(), cfg().autoWindow or 900
+  local recent = {}
+  for _, t in ipairs(d.times or {}) do if now - t <= window then recent[#recent + 1] = t end end
+  recent[#recent + 1] = now
+  d.times = recent
   BT.db.deathsBy[a.name] = d
   local limit = tonumber(BT.db.autoBounty) or 0
-  if limit > 0 and d.n >= limit and not B.ForTarget(a.name) then
-    offerAutoBounty(a.name, d.total)
+  if limit > 0 and #recent >= limit and not B.ForTarget(a.name) then
+    d.times = {}                                   -- (asked once per streak)
+    offerAutoBounty(a.name, #recent)
   end
 end)
 

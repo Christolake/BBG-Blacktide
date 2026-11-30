@@ -19,7 +19,6 @@ local ROLE_ICON = {
   Y = "Interface\\Icons\\Ability_DualWield",   -- Hybrid: Shockadin, Enhancement tank...
 }
 local CLASS_ORDER = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
-local CLASS_SHEET = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
 local LEVEL_PRESETS = {
   { nil, nil, "all" }, { 60, 60, "60" }, { 50, 60, "50+" }, { 40, 60, "40+" }, { 30, 60, "30+" }, { 1, 29, "1-29" },
 }
@@ -36,16 +35,7 @@ local function className(class)
   return (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class]) or class
 end
 
-local function setClassTexture(tex, class)
-  local tc = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
-  if tc then
-    tex:SetTexture(CLASS_SHEET)
-    tex:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
-    return true
-  end
-  tex:SetTexCoord(0, 1, 0, 1)
-  return false
-end
+local function setClassTexture(tex, class) return BT.SetClassIcon(tex, class) end
 
 -- ---------------------------------------------------------------------------
 --  My roles (several allowed) + sharing
@@ -252,6 +242,7 @@ function P.Build()
   label(panel, "my_role_label", 0, -6)
   for i, code in ipairs(ROLE_CODES) do
     local chk = UI.Check(panel, ROLE_KEY[code], ROLE_ICON[code], function(on) setMyRole(code, on); P.Refresh() end, 100)
+    if chk.icon then BT.SetRoleIcon(chk.icon, code) end
     chk:SetPoint("TOPLEFT", 80 + (i - 1) * 104, -3)
     myChecks[code] = chk
   end
@@ -288,6 +279,21 @@ function P.Build()
   end
   minBox:SetScript("OnTextChanged", function(s, user) if user then levelChanged() end end)
   maxBox:SetScript("OnTextChanged", function(s, user) if user then levelChanged() end end)
+  -- the search row, for the controller
+  local searchItems = { searchBox, onlineCheck, minBox, maxBox }
+  UI.AddFocus(searchBox, 2)
+  UI.AddFocus(minBox, 2)
+  UI.AddFocus(maxBox, 2)
+  if not onlineCheck.SetFocused then UI.AddFocus(onlineCheck, 2) end
+  -- a level box being changed with the controller (A starts / ends)
+  local editingLevel
+  local function stepLevel(box, d)
+    local isMin = (box == minBox)
+    local v = tonumber(box:GetText()) or (isMin and 1 or 60)
+    v = math.max(1, math.min(60, v + d))
+    box:SetText(tostring(v))
+    levelChanged()
+  end
 
   -- row 3: role / class icon filters + clear
   label(panel, "role_label", 0, -78)
@@ -297,6 +303,7 @@ function P.Build()
       b:SetOn(F.roles[code])
       P.Refresh()
     end, function() return roleLabel(code) end)
+    BT.SetRoleIcon(t.icon, code)
     t:SetPoint("TOPLEFT", 50 + (i - 1) * 30, -73)
     roleToggles[code] = t
   end
@@ -313,6 +320,12 @@ function P.Build()
   end
   local clear = UI.Button(panel, 90, 24, "clear", clearFilters)
   clear:SetPoint("TOPRIGHT", 0, -73)
+  -- the filter row, in order, for the controller (role icons, class icons, Clear)
+  local filterBtns = {}
+  for _, code in ipairs(ROLE_CODES) do if roleToggles[code] then filterBtns[#filterBtns + 1] = roleToggles[code] end end
+  for _, class in ipairs(CLASS_ORDER) do if classToggles[class] then filterBtns[#filterBtns + 1] = classToggles[class] end end
+  filterBtns[#filterBtns + 1] = clear
+  for _, b in ipairs(filterBtns) do UI.AddFocus(b, 2) end
 
   -- headers
   local heads = { { "col_player", 46 }, { "col_level", 226 }, { "col_role", 290 }, { "col_zone", 380 } }
@@ -353,7 +366,7 @@ function P.Build()
     for _, code in ipairs(ROLE_CODES) do
       if roles:find(code, 1, true) then
         n = n + 1
-        row.rIcons[n]:SetTexture(ROLE_ICON[code])
+        BT.SetRoleIcon(row.rIcons[n], code)
         row.rIcons[n]:Show()
       end
     end
@@ -385,17 +398,21 @@ function P.Build()
   help:SetPoint("BOTTOMLEFT", 0, 4)
   help:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
-  -- Gamepad: two zones. "list" (the members) and "roles" (the My role row).
-  -- Up on the first member jumps to the roles row; Down goes back.
-  local zone, roleIdx = "list", 1
+  -- Gamepad: three zones, top to bottom: "roles" (My role), "filters" (the
+  -- role / class filter icons and Clear) and "list" (the members). Up on the
+  -- first member goes to the filters, Up again to My role; Down comes back.
+  local zone, roleIdx, filterIdx, searchIdx = "list", 1, 1, 1
   local function setZone(z)
     zone = z
     for i, code in ipairs(ROLE_CODES) do
       myChecks[code]:SetFocused(z == "roles" and i == roleIdx)
     end
+    for i, b in ipairs(searchItems) do b:SetFocused(z == "search" and i == searchIdx) end
+    for i, b in ipairs(filterBtns) do b:SetFocused(z == "filters" and i == filterIdx) end
     list.showSel = (z == "list")
     list:Refresh()
-    panel.hintKey = (z == "roles") and "hint_players_roles" or "hint_players"
+    panel.hintKey = (z == "roles") and "hint_players_roles" or (z == "filters") and "hint_players_filters"
+      or (z == "search") and (editingLevel and "hint_players_level" or "hint_players_search") or "hint_players"
     if BT.Main then BT.Main.UpdateHint() end
   end
   panel.onAction = function(action)
@@ -411,6 +428,50 @@ function P.Build()
         toggleMyRole(code)
         P.Refresh()
       elseif action == "DOWN" then
+        setZone("search")
+      elseif action == "ALT2" then
+        openFilterMenu()
+      end
+      return
+    end
+    if zone == "search" then
+      local item = searchItems[searchIdx]
+      if editingLevel then                       -- changing a level box
+        if action == "LEFT" then stepLevel(editingLevel, -1)
+        elseif action == "RIGHT" then stepLevel(editingLevel, 1)
+        elseif action == "UP" then stepLevel(editingLevel, 10)
+        elseif action == "DOWN" then stepLevel(editingLevel, -10)
+        elseif action == "ACCEPT" or action == "BACK" then editingLevel = nil; setZone("search") end
+        return
+      end
+      if action == "LEFT" then
+        searchIdx = math.max(1, searchIdx - 1); setZone("search")
+      elseif action == "RIGHT" then
+        searchIdx = math.min(#searchItems, searchIdx + 1); setZone("search")
+      elseif action == "ACCEPT" then
+        if item == searchBox then searchBox:SetFocus()          -- (an on-screen keyboard addon can type in it)
+        elseif item == onlineCheck then onlineCheck:Click()
+        else editingLevel = item; setZone("search") end
+      elseif action == "UP" then
+        setZone("roles")
+      elseif action == "DOWN" then
+        setZone("filters")
+      elseif action == "ALT2" then
+        openFilterMenu()
+      end
+      return
+    end
+    if zone == "filters" then
+      if action == "LEFT" then
+        filterIdx = math.max(1, filterIdx - 1); setZone("filters")
+      elseif action == "RIGHT" then
+        filterIdx = math.min(#filterBtns, filterIdx + 1); setZone("filters")
+      elseif action == "ACCEPT" then
+        filterBtns[filterIdx]:Click()
+        setZone("filters")
+      elseif action == "UP" then
+        setZone("search")
+      elseif action == "DOWN" then
         setZone("list")
       elseif action == "ALT2" then
         openFilterMenu()
@@ -418,13 +479,15 @@ function P.Build()
       return
     end
     if action == "UP" and list.sel <= 1 then
-      setZone("roles")
+      setZone("filters")
       return
     end
     list:HandleAction(action)
   end
   panel.onBack = function()
-    if zone == "roles" then setZone("list") return true end
+    if searchBox:HasFocus() then searchBox:ClearFocus() return true end
+    if editingLevel then editingLevel = nil; setZone("search") return true end
+    if zone == "roles" or zone == "filters" or zone == "search" then setZone("list") return true end
   end
 
   panel.OnShowTab = function()

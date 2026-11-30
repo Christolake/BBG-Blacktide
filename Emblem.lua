@@ -82,7 +82,7 @@ function Emblem.Process(msg)
   for _, cfg in pairs(BT.Config.guilds) do
     local em = cfg.emblem
     if em then
-      local tag = " |T" .. cfg.logo .. ":" .. px .. "|t"
+      local tag = " |T" .. (cfg.chatLogo or cfg.logo) .. ":" .. px .. "|t"   -- (chatLogo: transparent margin = a gap between lines)
       for _, sp in ipairs(segs) do
         if count >= MAX_LOGOS then break end
         local seg = lower:sub(sp[1], sp[2])

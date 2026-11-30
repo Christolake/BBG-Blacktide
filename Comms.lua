@@ -116,7 +116,7 @@ local WHISPER_KINDS = {
   CK = true,                   -- community channel name + password (from an officer)
 }
 -- per sender, per minute (received)
-local LIMITS = { lobby = 10, community = 300, WHISPER = 200 }
+local LIMITS = { lobby = 10, community = 300, WHISPER = 200, GUILD = 600 }
 
 local function channelId(name)
   if not name or name == "" or not GetChannelName then return nil end
@@ -240,7 +240,11 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   elseif dist == "WHISPER" then
     if not WHISPER_KINDS[kind] then return end
     if not BT.Security.Budget("w:" .. who, LIMITS.WHISPER, 60) then return end
-  elseif dist ~= "GUILD" then
+  elseif dist == "GUILD" then
+    -- guildmates too: an honest addon never sends more than 480 a minute
+    -- (8 a second, see pump), so this only stops a flood from a modified one
+    if not BT.Security.Budget("g:" .. who, LIMITS.GUILD, 60) then return end
+  else
     return
   end
 

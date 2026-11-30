@@ -22,7 +22,6 @@ local INK = { 0.20, 0.11, 0.05 }
 local INK_RED = { 0.58, 0.07, 0.04 }
 local WOOD = { 0.17, 0.10, 0.06, 1 }
 local RACE_SHEET = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Races"
-local CLASS_SHEET = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
 local MORPHEUS = "Fonts\\MORPHEUS.TTF"
 
 local COLS, ROWS = 4, 2
@@ -165,12 +164,7 @@ local function setPortrait(tex, b)
     tex:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
     return nil
   end
-  tc = b.class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[b.class]
-  if tc then
-    tex:SetTexture(CLASS_SHEET)
-    tex:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
-    return nil
-  end
+  if b.class and BT.SetClassIcon(tex, b.class) then return nil end
   tex:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
   tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
   return nil
@@ -200,8 +194,33 @@ local function stampText(b)
   return nil
 end
 
+-- Controller zones: on the board, the scrolls or the top bar (Back / Filter /
+-- Post); on a bounty, the bounty itself or the buttons under it.
+local barBtns, barIdx, boardZone = {}, 1, "cards"
+local detailBtns, detailIdx, detailZone = {}, 1, "bounty"
+
+local function shownOnly(list)
+  local out = {}
+  for _, b in ipairs(list) do if b:IsShown() then out[#out + 1] = b end end
+  return out
+end
+
+local function updateZones()
+  for i, b in ipairs(barBtns) do b:SetFocused(view == "board" and boardZone == "bar" and i == barIdx) end
+  local shown = shownOnly(detailBtns)
+  if detailIdx > #shown then detailIdx = math.max(1, #shown) end
+  for _, b in ipairs(detailBtns) do b:SetFocused(false) end
+  if view == "detail" and detailZone == "buttons" and shown[detailIdx] then shown[detailIdx]:SetFocused(true) end
+  if panel then
+    if view == "board" and boardZone == "bar" then panel.hintKey = "hint_board_bar"
+    elseif view == "detail" and detailZone == "buttons" then panel.hintKey = "hint_bounty_buttons" end
+    if BT.Main then BT.Main.UpdateHint() end
+  end
+end
+
 local function setView(v)
   view = v
+  boardZone, detailZone = "cards", "bounty"
   hub:SetShown(v == "hub")
   board:SetShown(v == "board")
   detail:SetShown(v == "detail")
@@ -213,6 +232,7 @@ local function setView(v)
   end
   if v == "board" then R.RefreshBoard() end
   if v == "detail" then R.RefreshDetail() end
+  updateZones()
 end
 
 -- ============================================================================
@@ -223,8 +243,8 @@ local hubList
 local function hubItems()
   local n = #BT.Bounty.List("active")
   return {
-    { key = "bounty", icon = BT.Bounty.SKULL, title = L.bounty_board, sub = BT.Lf("bounty_hub_sub", n) },
-    { key = "soon", icon = "Interface\\Icons\\INV_Misc_Book_09", title = L.rp_more, sub = L.rp_more_sub, dim = true },
+    { key = "bounty", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bountyBoard", title = L.bounty_board, sub = BT.Lf("bounty_hub_sub", n) },
+    { key = "soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\explore", title = L.rp_more, sub = L.rp_more_sub, dim = true },
   }
 end
 
@@ -289,7 +309,7 @@ local function renderCard(card, b)
   card.name:SetText(BT.Bounty.Display(b))
   card.who:SetText(whoLine(b))
   card.guild:SetText(guildLine(b))
-  card.reward:SetText(BT.Bounty.Money(b.reward))
+  card.reward:SetText(b.payer == BT.Bounty.DECIDE and L.reward_tbd or BT.Bounty.Money(b.reward))
   local stamp, red = stampText(b)
   if stamp then
     card.stamp:SetText(stamp)
@@ -313,7 +333,7 @@ function R.RefreshBoard()
   for i, card in ipairs(cards) do
     local ok, err = pcall(renderCard, card, boardData[first + i])
     if not ok then card:Hide(); BT.Err("bounty card", err) end
-    card:SetFocused(first + i == boardSel and boardData[first + i] ~= nil)
+    card:SetFocused(boardZone == "cards" and first + i == boardSel and boardData[first + i] ~= nil)
   end
   filterBtn:SetLabel(L["filter_" .. FILTERS[filterIdx]])
   countText:SetText(BT.Lf("bounty_count", #boardData))
@@ -348,21 +368,21 @@ end
 
 local function buildCard(parent, i)
   local card = CreateFrame("Button", nil, parent)
-  card:SetSize(166, 190)
+  card:SetSize(166, 158)
   local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
-  card:SetPoint("TOPLEFT", 13 + col * 178, -16 - row * 204)
+  card:SetPoint("TOPLEFT", 13 + col * 178, -6 - row * 166)
   card.scroll = makeScroll(card, 10)
   card.scroll:SetAllPoints()
   card.scroll:EnableMouse(false)
   local s = card.scroll
 
-  card.title = text(s, 20, MORPHEUS, true)
-  card.title:SetPoint("TOP", 0, -8)
+  card.title = text(s, 18, MORPHEUS, true)
+  card.title:SetPoint("TOP", 0, -5)
   card.title:SetText(L.wanted)
 
   card.portrait = s:CreateTexture(nil, "ARTWORK")
-  card.portrait:SetSize(58, 58)
-  card.portrait:SetPoint("TOP", 0, -32)
+  card.portrait:SetSize(44, 44)
+  card.portrait:SetPoint("TOP", 0, -25)
   local frame = s:CreateTexture(nil, "ARTWORK", nil, -1)
   frame:SetPoint("TOPLEFT", card.portrait, -2, 2)
   frame:SetPoint("BOTTOMRIGHT", card.portrait, 2, -2)
@@ -371,24 +391,26 @@ local function buildCard(parent, i)
   card.live:SetPoint("TOP", card.portrait, "BOTTOM", 0, -1)
   card.live:SetText(L.live)
 
-  card.name = text(s, 16, MORPHEUS)
-  card.name:SetPoint("TOP", 0, -102)
+  card.name = text(s, 14, MORPHEUS)
+  card.name:SetPoint("TOP", 0, -80)
   card.name:SetWidth(156)
   card.name:SetWordWrap(false)
   card.who = text(s, 10)
   card.who:SetPoint("TOP", card.name, "BOTTOM", 0, -2)
   card.who:SetWidth(156)
+  card.who:SetWordWrap(false)
   card.guild = text(s, 10)
   card.guild:SetPoint("TOP", card.who, "BOTTOM", 0, -1)
   card.guild:SetWidth(156)
   card.guild:SetWordWrap(false)
-  card.reward = text(s, 12)
-  card.reward:SetPoint("TOP", card.guild, "BOTTOM", 0, -5)
+  card.reward = text(s, 11)
+  card.reward:SetPoint("TOP", card.guild, "BOTTOM", 0, -3)
   card.sub = text(s, 9, nil, true)
-  card.sub:SetPoint("BOTTOM", 0, 9)
+  card.sub:SetPoint("BOTTOM", 0, 6)
   card.sub:SetWidth(156)
+  card.sub:SetWordWrap(false)
 
-  card.stamp = text(s, 30, MORPHEUS, true)
+  card.stamp = text(s, 26, MORPHEUS, true)
   card.stamp:SetPoint("CENTER", card.portrait, "CENTER", 0, -8)
   card.stamp:SetDrawLayer("OVERLAY", 7)
 
@@ -425,13 +447,27 @@ local function buildBoard()
   countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   local post = UI.Button(board, 150, 24, "bounty_post", function() R.OpenForm() end)
   post:SetPoint("TOPRIGHT", 0, 0)
+  barBtns = { back, filterBtn, post }
+  for _, b in ipairs(barBtns) do UI.AddFocus(b, 2) end
   pageText = UI.Text(board, "GameFontHighlightSmall")
   pageText:SetPoint("RIGHT", post, "LEFT", -12, 0)
   pageText:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
+  -- how bounties work (above the board)
+  local info = UI.Box(board, { 0.10, 0.06, 0.03, 0.85 }, { 0.55, 0.40, 0.20, 1 })
+  info:SetPoint("TOPLEFT", 0, -30)
+  info:SetPoint("TOPRIGHT", 0, -30)
+  info:SetHeight(78)
+  local infoText = UI.Text(info, "GameFontHighlightSmall", "bounty_how")
+  infoText:SetPoint("TOPLEFT", 10, -6)
+  infoText:SetPoint("BOTTOMRIGHT", -10, 6)
+  infoText:SetJustifyH("LEFT")
+  infoText:SetJustifyV("MIDDLE")
+  infoText:SetTextColor(PARCH[1], PARCH[2], PARCH[3])
+
   -- cork / wood board
   local wood = UI.Box(board, WOOD, { 0.35, 0.20, 0.10, 1 })
-  wood:SetPoint("TOPLEFT", 0, -32)
+  wood:SetPoint("TOPLEFT", 0, -112)
   wood:SetPoint("BOTTOMRIGHT", 0, 22)
   local grain = wood:CreateTexture(nil, "BORDER")
   grain:SetPoint("TOPLEFT", 1, -1)
@@ -488,7 +524,7 @@ function R.RefreshDetail()
   D.who:SetText(whoLine(b))
   D.guild:SetText(guildLine(b))
   D.reason:SetText(b.reason or "")
-  D.reward:SetText(BT.Lf("detail_reward", BT.Bounty.Money(b.reward), BT.Bounty.PayerText(b)))
+  D.reward:SetText(b.payer == BT.Bounty.DECIDE and L.reward_tbd or BT.Lf("detail_reward", BT.Bounty.Money(b.reward), BT.Bounty.PayerText(b)))
   D.posted:SetText(BT.Lf("detail_posted", BT.FullName(b.by), BT.Bounty.Date(b.posted)) .. (b.from and (" - " .. BT.Network.ColoredGuild(b.from)) or ""))
   D.active:SetText((b.expires or 0) > 0 and BT.Lf("detail_until", BT.Bounty.Date(b.expires)) or (L.detail_active .. " " .. L.until_slain))
   if b.seen and b.seen ~= "" then
@@ -664,6 +700,8 @@ local function buildDetail()
   D.slainLbl = UI.Text(detail, "GameFontNormal", "slain_by_lbl")
   D.slainLbl:SetPoint("RIGHT", D.slainBox, "LEFT", -6, 0)
   D.slainLbl:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+  detailBtns = { back, D.edit, D.remove, D.slainBox, D.slainBtn }
+  for _, b in ipairs(detailBtns) do UI.AddFocus(b, 2) end
 end
 
 -- the model shows up as soon as the wanted player is targeted / moused over
@@ -685,9 +723,18 @@ function R.Build()
   panel.onAction = function(action)
     if view == "hub" then
       hubList:HandleAction(action)
+    elseif view == "board" and boardZone == "bar" then
+      if action == "LEFT" then barIdx = math.max(1, barIdx - 1); updateZones()
+      elseif action == "RIGHT" then barIdx = math.min(#barBtns, barIdx + 1); updateZones()
+      elseif action == "ACCEPT" then barBtns[barIdx]:Click(); updateZones()
+      elseif action == "DOWN" then boardZone = "cards"; setView("board")
+      elseif action == "ALT" then R.OpenForm()
+      elseif action == "ALT2" then cycleFilter() end
     elseif view == "board" then
       if action == "LEFT" then moveSel(-1)
       elseif action == "RIGHT" then moveSel(1)
+      elseif action == "UP" and (#boardData == 0 or (boardSel - 1) % PER_PAGE < COLS) then
+        boardZone = "bar"; R.RefreshBoard(); updateZones()      -- the top row: up to the bar
       elseif action == "UP" then moveSel(-COLS)
       elseif action == "DOWN" then moveSel(COLS)
       elseif action == "PAGEUP" then moveSel(-PER_PAGE)
@@ -695,16 +742,30 @@ function R.Build()
       elseif action == "ACCEPT" then openSelected()
       elseif action == "ALT" then R.OpenForm()
       elseif action == "ALT2" then cycleFilter() end
+    elseif view == "detail" and detailZone == "buttons" then
+      local shown = shownOnly(detailBtns)
+      local b = shown[detailIdx]
+      if action == "LEFT" then detailIdx = math.max(1, detailIdx - 1); updateZones()
+      elseif action == "RIGHT" then detailIdx = math.min(#shown, detailIdx + 1); updateZones()
+      elseif action == "ACCEPT" and b then
+        if b == D.slainBox then b:SetFocus() else b:Click() end
+        updateZones()
+      elseif action == "UP" then detailZone = "bounty"; setView("detail") end
     elseif view == "detail" then
-      if action == "LEFT" or action == "UP" then
+      if action == "LEFT" then
         if boardSel > 1 then boardSel = boardSel - 1; R.RefreshDetail() end
-      elseif action == "RIGHT" or action == "DOWN" then
+      elseif action == "RIGHT" then
         if boardSel < #boardData then boardSel = boardSel + 1; R.RefreshDetail() end
+      elseif action == "DOWN" then
+        detailZone = "buttons"; detailIdx = 1; updateZones()
       elseif action == "ACCEPT" or action == "ALT2" then detailMenu()
       elseif action == "ALT" then local b = current(); if b and b.by ~= BT.me then whisperTo(b.by) end end
     end
   end
   panel.onBack = function()
+    if D.slainBox and D.slainBox:HasFocus() then D.slainBox:ClearFocus() return true end
+    if view == "board" and boardZone == "bar" then setView("board") return true end
+    if view == "detail" and detailZone == "buttons" then setView("detail") return true end
     if view == "detail" then setView("board") return true end
     if view == "board" then setView("hub") return true end
     return false
@@ -739,7 +800,7 @@ end
 -- ============================================================================
 local form, fRows, fSel = nil, {}, 1
 local fState = {}
-local PAYERS = { "me", "bank", "other" }
+local PAYERS = { "me", "bank", "other", "decide" }
 
 local function cycleList(list, cur, dir)
   local idx = 1
@@ -761,6 +822,7 @@ local function durationText(d)
 end
 
 local function payerText(p)
+  if p == "decide" then return L.payer_decide end
   if p == "bank" then return L.payer_guildbank end
   if p == "other" then return L.payer_other end
   return BT.Lf("payer_me", BT.me or "")
@@ -840,6 +902,7 @@ local function submit()
   local silver = tonumber(f.silver:GetText()) or 0
   local payer = BT.me
   if fState.payer == "bank" then payer = BT.Bounty.GUILDBANK
+  elseif fState.payer == "decide" then payer = BT.Bounty.DECIDE
   elseif fState.payer == "other" then payer = BT.Trim(f.payerOther:GetText()) end
   local b, err = BT.Bounty.Save({
     target = f.name:GetText(), race = fState.race, class = fState.class, sex = fState.sex,
@@ -1083,15 +1146,18 @@ function R.OpenForm(id, prefill)
   f.seen:SetText(src.seen or "")
   f.full:SetText(src.full or "")
   f.payerOther:SetText("")
-  local reward = b and b.reward or 0
+  local reward = (b and b.reward) or (prefill and tonumber(prefill.reward)) or 0
   f.gold:SetText(reward > 0 and tostring(math.floor(reward / 10000)) or "")
   f.silver:SetText((reward % 10000 >= 100) and tostring(math.floor(reward / 100) % 100) or "")
   if b then
     if b.payer == BT.Bounty.GUILDBANK then fState.payer = "bank"
+    elseif b.payer == BT.Bounty.DECIDE then fState.payer = "decide"
     elseif b.payer and b.payer ~= "" and b.payer ~= b.by then
       fState.payer = "other"
       f.payerOther:SetText(b.payer)
     end
+  elseif prefill and prefill.payer == BT.Bounty.DECIDE then
+    fState.payer = "decide"
   end
   f.title.labelKey = b and "bounty_form_edit" or "bounty_form_title"
   f.title:SetText(L[f.title.labelKey])
@@ -1109,4 +1175,136 @@ function R.OpenForm(id, prefill)
   setFormSel(1)
   f:Show()
   f:Raise()
+end
+
+-- ============================================================================
+--  Auto bounty: the same player killed you several times in a short while.
+--  A WANTED poster made for you (portrait, name, level, race, class, guild):
+--  Post it as it is, edit it first, or let it go.
+-- ============================================================================
+local ab, abInfo
+-- the reward: "Let an officer decide" or what I pay (copper)
+local AB_REWARDS = { "decide", 10000, 50000, 100000, 250000, 500000, 1000000 }
+local abReward = 1
+local function abRewardText()
+  local r = AB_REWARDS[abReward]
+  if r == "decide" then return L.payer_decide end
+  return BT.Lf("autobounty_i_pay", BT.Bounty.Money(r))
+end
+
+local function postAuto()
+  if not abInfo then return end
+  local r = AB_REWARDS[abReward]
+  local b, err = BT.Bounty.Save({
+    target = abInfo.target, race = abInfo.race, class = abInfo.class, sex = abInfo.sex,
+    level = abInfo.level, guild = abInfo.guild, rank = abInfo.rank, reason = abInfo.reason,
+    days = 7, reward = (r == "decide") and 0 or r, payer = (r == "decide") and BT.Bounty.DECIDE or BT.me,
+    seen = abInfo.seen, share = true,
+  })
+  if not b then
+    ab.msg:SetText("|cffff6655" .. L[err or "bounty_err_name"] .. "|r")
+    return
+  end
+  ab:Hide()
+  BT.Print(BT.Lf("autobounty_posted", abInfo.target))
+end
+
+local function editAuto()
+  if not abInfo then return end
+  ab:Hide()
+  local r = AB_REWARDS[abReward]
+  abInfo.payer = (r == "decide") and BT.Bounty.DECIDE or BT.me
+  abInfo.reward = (r == "decide") and 0 or r
+  R.OpenForm(nil, abInfo)
+end
+
+local function buildAuto()
+  ab = UI.Window("BlacktideAutoBounty", 380, 440, "autobounty_title", { plaqueW = 220 })
+  ab.hintFn = function() return L.hint_autobounty end
+  local c = ab.content
+  local paper = makeScroll(c, 10)
+  paper:SetPoint("TOPLEFT", 20, -4)
+  paper:SetPoint("BOTTOMRIGHT", -20, 92)
+  ab.wanted = text(paper, 24, MORPHEUS, true)
+  ab.wanted:SetPoint("TOP", 0, -10)
+  ab.wanted:SetText(L.wanted)
+  ab.portrait = paper:CreateTexture(nil, "ARTWORK")
+  ab.portrait:SetSize(72, 72)
+  ab.portrait:SetPoint("TOP", 0, -42)
+  local frame = paper:CreateTexture(nil, "ARTWORK", nil, -1)
+  frame:SetPoint("TOPLEFT", ab.portrait, -2, 2)
+  frame:SetPoint("BOTTOMRIGHT", ab.portrait, 2, -2)
+  frame:SetColorTexture(INK[1], INK[2], INK[3], 0.8)
+  ab.name = text(paper, 18, MORPHEUS)
+  ab.name:SetPoint("TOP", ab.portrait, "BOTTOM", 0, -8)
+  ab.name:SetWidth(280)
+  ab.who = text(paper, 11)
+  ab.who:SetPoint("TOP", ab.name, "BOTTOM", 0, -3)
+  ab.who:SetWidth(280)
+  ab.guild = text(paper, 11)
+  ab.guild:SetPoint("TOP", ab.who, "BOTTOM", 0, -2)
+  ab.guild:SetWidth(280)
+  ab.reason = text(paper, 12, nil, true)
+  ab.reason:SetPoint("TOP", ab.guild, "BOTTOM", 0, -10)
+  ab.reason:SetWidth(270)
+  ab.terms = text(paper, 10)
+  ab.terms:SetPoint("BOTTOM", 0, 10)
+  ab.terms:SetWidth(270)
+  ab.terms:SetText(L.autobounty_terms)
+
+  -- the reward (Left / Right, or click)
+  ab.reward = UI.Button(c, 300, 26, nil, function(_, btn)
+    abReward = (abReward - 1 + (btn == "RightButton" and -1 or 1)) % #AB_REWARDS + 1
+    ab.reward:SetLabel("< " .. abRewardText() .. " >")
+  end)
+  ab.reward:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  ab.reward:SetPoint("BOTTOM", 0, 44)
+  local post = UI.Button(c, 120, 28, "autobounty_yes", postAuto)
+  post:SetPoint("BOTTOMLEFT", 20, 8)
+  local edit = UI.Button(c, 90, 28, "autobounty_edit", editAuto)
+  edit:SetPoint("LEFT", post, "RIGHT", 8, 0)
+  local no = UI.Button(c, 90, 28, "autobounty_no", function() ab:Hide() end)
+  no:SetPoint("LEFT", edit, "RIGHT", 8, 0)
+  ab.msg = UI.Text(c, "GameFontHighlightSmall")
+  ab.msg:SetPoint("BOTTOM", 0, 74)
+
+  -- controller: the reward row (Left / Right change it), then the buttons
+  local btns, idx, onReward = { post, edit, no }, 1, true
+  for _, b in ipairs(btns) do UI.AddFocus(b, 2) end
+  UI.AddFocus(ab.reward, 2)
+  local function stepReward(d)
+    abReward = (abReward - 1 + d) % #AB_REWARDS + 1
+    ab.reward:SetLabel("< " .. abRewardText() .. " >")
+  end
+  local function focus()
+    ab.reward:SetFocused(onReward)
+    for i, b in ipairs(btns) do b:SetFocused(not onReward and i == idx) end
+  end
+  ab.focus = function() idx, onReward = 1, true; focus() end
+  ab.ctx.onAction = function(action)
+    if action == "BACK" then ab:Hide()
+    elseif action == "UP" then onReward = true; focus()
+    elseif action == "DOWN" then onReward = false; focus()
+    elseif action == "LEFT" then if onReward then stepReward(-1) else idx = math.max(1, idx - 1); focus() end
+    elseif action == "RIGHT" then if onReward then stepReward(1) else idx = math.min(#btns, idx + 1); focus() end
+    elseif action == "ACCEPT" then if onReward then onReward = false; focus() else btns[idx]:Click() end
+    elseif action == "ALT" then editAuto() end
+  end
+end
+
+-- info = { target, race, class, level, sex, guild, rank, seen, reason }
+function R.OfferAutoBounty(info)
+  if not ab then buildAuto() end
+  abInfo = info
+  setPortrait(ab.portrait, info)
+  ab.name:SetText(BT.FullName and BT.FullName(info.target) or info.target)
+  ab.who:SetText(whoLine(info))
+  ab.guild:SetText(guildLine(info))
+  ab.reason:SetText(info.reason or "")
+  ab.msg:SetText("")
+  abReward = 1                                   -- "Let an officer decide" until changed
+  ab.reward:SetLabel("< " .. abRewardText() .. " >")
+  ab:Show()
+  ab:Raise()
+  ab.focus()
 end

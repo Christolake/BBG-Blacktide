@@ -83,6 +83,7 @@ BT.defaults = {
   bounties = {},
   deathsBy = {},
   seen = {},
+  bountyShot = true,         -- screenshot when a wanted player dies in front of me
   autoBounty = 3,            -- kills by the same player before offering a bounty (0 = off)
   bountyWarn = true,         -- chat warning when a wanted player is nearby
   bountyAlerts = true,       -- banner for new bounties / claimed bounties
@@ -293,6 +294,38 @@ end
 function BT.WhisperTarget(name)
   local r = name and BT.roster[name]
   return (r and r.full) or name
+end
+
+-- ---------------------------------------------------------------------------
+--  Class and role icons
+-- ---------------------------------------------------------------------------
+-- Class icons: ours (Media/classes, no background); the game's class sheet
+-- for anything else.
+local CLASS_FILES = { WARRIOR = "warrior", PALADIN = "paladin", HUNTER = "hunter", ROGUE = "rogue", PRIEST = "priest",
+                      SHAMAN = "shaman", MAGE = "mage", WARLOCK = "warlock", DRUID = "druid" }
+function BT.SetClassIcon(tex, class)
+  local file = class and CLASS_FILES[class]
+  if file then
+    tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\classes\\" .. file)
+    tex:SetTexCoord(0, 1, 0, 1)
+    return true
+  end
+  local tc = class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
+  if tc then
+    tex:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
+    tex:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
+    return true
+  end
+  tex:SetTexCoord(0, 1, 0, 1)
+  return false
+end
+
+-- Role icons: ours (Media/roles: blue shield, red sword, green cross, gold
+-- winged shield for Hybrid), one matching set.
+local ROLE_FILES = { T = "tank", H = "heal", D = "dps", Y = "hybrid" }
+function BT.SetRoleIcon(tex, code)
+  tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\roles\\" .. (ROLE_FILES[code] or "dps"))
+  tex:SetTexCoord(0, 1, 0, 1)
 end
 
 function BT.ClassHex(classFile)

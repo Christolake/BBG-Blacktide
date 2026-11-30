@@ -107,7 +107,9 @@ end
 
 function N.AllyColor(gname)
   local a = findAlly(gname)
-  return (a and a.color) or cc().defaultAllyColor or "ffffff"
+  local def = cc().defaultAllyColor or "d5f5ff"
+  if a and a.color and a.color ~= def and a.color ~= "ffffff" then return a.color end
+  return N.GuildColorOf(gname) or def
 end
 
 function N.ShowsBanners(gname)
@@ -261,6 +263,107 @@ BT.Comms.On("CF", function(sender, dist, gk, rev, by, idx, total, name, color, b
     BT.After(5, function() BT.Bounty.RequestCommunitySync() end)
     changed()
   end
+end)
+
+-- ---------------------------------------------------------------------------
+--  My guild's own color (officers choose it: Quarterdeck). The whole guild
+--  sees announcements and banners in it; other guilds get it in the hello.
+--  Wire (guild channel): GK rev hex  (from real officers only)
+--                        GKQ rev     (login: "I have this one")
+-- ---------------------------------------------------------------------------
+local function inPalette(hex)
+  for _, p in ipairs(N.PALETTE) do if p.hex == hex then return true end end
+  return false
+end
+N.InPalette = inPalette
+-- my guild's choice: a palette color, or "tabard" (the guild tabard's border color)
+local function validOwn(v) return v == "tabard" or inPalette(v) end
+
+local function tabardBorder()
+  local t = BT.Plates and BT.Plates.MyTabard and BT.Plates.MyTabard()
+  local h = t and (t.bd or t.bg)
+  return (type(h) == "string" and h:match("^%x%x%x%x%x%x$")) and h:lower() or nil
+end
+
+-- what my officers chose ("tabard", a hex, or nil = Config.lua default)
+function N.OwnColorChoice()
+  local c = cfgData().myColor
+  return c and c.hex or nil
+end
+
+function N.DefaultGuildColor(gname)
+  local t = cc().guildColors or {}
+  return gname and t[gname:lower()] or nil
+end
+
+-- the color a guild shows itself in: mine (my officers' choice), another
+-- guild's (from its hello), else the one in Config.lua
+function N.GuildColorOf(gname)
+  if not gname then return nil end
+  if gname == BT.GuildName() then
+    local c = cfgData().myColor
+    if c and c.hex == "tabard" then return tabardBorder() or N.DefaultGuildColor(gname) end
+    return (c and c.hex) or N.DefaultGuildColor(gname)
+  end
+  local s = BT.db.communitySeen and BT.db.communitySeen[gname]
+  return (s and s.color) or N.DefaultGuildColor(gname)
+end
+function N.OwnColor() return N.GuildColorOf(BT.GuildName()) end
+
+local gkSeen = 0
+local function sendOwnColor()
+  local c = cfgData().myColor
+  if c and c.hex then BT.Comms.Broadcast("GK", c.rev or 0, c.hex) end
+end
+
+function N.SetOwnColor(hex)
+  if not N.CanEdit() or not validOwn(hex) then return end
+  cfgData().myColor = { hex = hex, rev = BT.Now(), by = BT.me }
+  sendOwnColor()
+  if N.SayHello then N.SayHello() end
+  changed()
+  UI.RefreshTheme()                                          -- the windows take the new color
+end
+
+function N.CycleOwnColor(dir)
+  -- the choices: the guild tabard's border first, then the palette
+  local list = { "tabard" }
+  for _, p in ipairs(N.PALETTE) do list[#list + 1] = p.hex end
+  local cur, idx = N.OwnColorChoice() or N.OwnColor(), 0
+  for i, v in ipairs(list) do if v == cur then idx = i end end
+  if idx == 0 and (dir or 1) < 0 then idx = 1 end
+  idx = (idx - 1 + (dir or 1)) % #list + 1
+  N.SetOwnColor(list[idx])
+end
+
+BT.Comms.On("GK", function(sender, dist, gk, rev, hex)
+  if dist ~= "GUILD" or not BT.IsOfficerName(sender) then return end   -- real officers only
+  rev, hex = tonumber(rev) or 0, tostring(hex or ""):lower()
+  gkSeen = math.max(gkSeen, rev)
+  local c = cfgData().myColor
+  if not validOwn(hex) or rev <= ((c and c.rev) or 0) or rev > BT.Now() + 300 then return end
+  cfgData().myColor = { hex = hex, rev = rev, by = BT.Short(sender) }
+  changed()
+  UI.RefreshTheme()
+end)
+
+BT.Comms.On("GKQ", function(sender, dist, gk, rev)
+  if dist ~= "GUILD" or not BT.IsOfficerSelf() then return end          -- officers answer
+  local c = cfgData().myColor
+  local mine = (c and c.rev) or 0
+  if mine <= (tonumber(rev) or 0) then return end
+  BT.After(2 + math.random() * 8, function()
+    if gkSeen >= mine then return end                                      -- someone already sent it
+    sendOwnColor()
+  end)
+end)
+
+BT.On("PLAYER_LOGIN", function()
+  BT.After(16, function()
+    if not BT.InGuild() then return end
+    local c = cfgData().myColor
+    BT.Comms.Broadcast("GKQ", (c and c.rev) or 0)
+  end)
 end)
 
 BT.Comms.On("CQ", function(sender, dist, gk, rev)
@@ -497,8 +600,9 @@ local function askHello(ask)
   local online = 0
   for _, m in pairs(BT.roster) do if m.online then online = online + 1 end end
   local t = (BT.Plates and BT.Plates.MyTabard()) or {}
-  BT.Comms.Community("CH", online, BT.Config.version, ask and "?" or "", t.emblem or 0, t.bg or "", t.bd or "", t.ec or "")
+  BT.Comms.Community("CH", online, BT.Config.version, ask and "?" or "", t.emblem or 0, t.bg or "", t.bd or "", t.ec or "", N.OwnColor() or "")
 end
+function N.SayHello() if BT.Comms.CommunityId() then askHello(false) end end
 
 local joinedName
 local function leave(name)
@@ -560,7 +664,7 @@ BT.On("PLAYER_GUILD_UPDATE", function() BT.After(3, N.Join) end)
 
 -- hello: remember which guilds are around; one member per guild answers
 local helloPending = {}
-BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, bd, ec)
+BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, bd, ec, color)
   if dist ~= "CHANNEL" then return end
   local g = BT.Comms.fromGuild
   if BT.Comms.fromOwn then
@@ -571,6 +675,9 @@ BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, b
   version = tostring(version or ""):match("^%d+%.%d+%.%d+$") or "?"
   -- only guilds of the community send hellos (the addon is locked for others)
   BT.db.communitySeen[g] = { t = BT.Now(), online = tonumber(online) or 0, version = version, last = sender }   -- (a hello never grants membership: only the signed list does)
+  color = tostring(color or ""):lower()
+  -- the color that guild chose for itself (a palette color, or its tabard's)
+  if color:match("^%x%x%x%x%x%x$") then BT.db.communitySeen[g].color = color end
   if BT.Plates then BT.Plates.StoreTabard(g, emblem, bg, bd, ec) end
   changed()
   if ask == "?" then
@@ -662,7 +769,7 @@ end)
 -- ---------------------------------------------------------------------------
 --  Tests (only on this screen: nothing is sent)
 -- ---------------------------------------------------------------------------
-N.SAMPLE_GUILD = "Artissanus Gherræ"
+N.SAMPLE_GUILD = "Sea Wolves"             -- (a made-up guild for previews)
 local SAMPLES = {
   { "Seraphine", "PRIEST", "Seraphine Valcourt" },
   { "Torvak", "WARRIOR", "Torvak Ironbrow" },
@@ -693,10 +800,21 @@ end
 local panel, list, statusText, myGuildText, addBox, addBtn, editNote, chatCheck, testGuildBtn, testBox
 local testIdx = 1
 
+-- Config.community.officerOnlyGuilds: listed to officers only
+local function hiddenHere(g)
+  local t = cc().officerOnlyGuilds
+  return t and g and t[g:lower()] and not BT.IsOfficerSelf() or false
+end
+
+-- the previews (Test) use the community guilds I can see in the list; with
+-- none, the Test area is hidden
+local testArea
 local function testGuilds()
   local out = {}
-  for _, a in ipairs(cfgData().allies) do out[#out + 1] = a.name end
-  if #out == 0 then out[1] = N.SAMPLE_GUILD end
+  local me = (BT.GuildName() or ""):lower()
+  for _, g in ipairs(BT.Registry.Members()) do
+    if g:lower() ~= me and not hiddenHere(g) then out[#out + 1] = g end
+  end
   return out
 end
 
@@ -708,11 +826,18 @@ end
 
 -- Rows: every guild of the community registry (with my guild's color / block
 -- settings), then guilds asking to join.
+-- community guilds this player sees in the tab (status line count)
+function N.VisibleMemberCount()
+  local n = 0
+  for _, g in ipairs(BT.Registry.Members()) do if not hiddenHere(g) then n = n + 1 end end
+  return n
+end
+
 local function rows()
   local out, others, shown = {}, {}, {}
   local me = (BT.GuildName() or ""):lower()
   for _, g in ipairs(BT.Registry.Members()) do
-    if g:lower() ~= me then
+    if g:lower() ~= me and not hiddenHere(g) then
       shown[g:lower()] = true
       local a = findAlly(g)
       out[#out + 1] = {
@@ -747,7 +872,7 @@ function N.Refresh()
   local conn = id and ("|cff66dd66" .. L.community_connected .. "|r")
     or (N.ChannelName() and ("|cffff6655" .. L.community_offline .. "|r") or ("|cffffaa33" .. L.channel_not_set .. "|r"))
   statusText:SetText(conn ..
-    "  |cffbbbbbb" .. BT.Lf("community_guild_count", #BT.Registry.Members()) .. "  |  " ..
+    "  |cffbbbbbb" .. BT.Lf("community_guild_count", N.VisibleMemberCount()) .. "  |  " ..
     (BT.Registry.IsSigned() and BT.Lf("community_signed_list", BT.Security.AuthorityGuild() or "?") or BT.L.community_unsigned_list) .. "|r")
   local officer = N.CanEdit()
   -- typing a guild name approves it for the whole community: key holders only
@@ -756,7 +881,9 @@ function N.Refresh()
   addBtn:SetShown(ruler)
   editNote:SetText(officer and L.community_officer_help or L.community_officers_only)
   chatCheck:SetChecked(BT.db.communityChat)
-  testGuildBtn:SetLabel("< " .. N.ColoredGuild(testGuild()) .. " >")
+  local canTest = #testGuilds() > 0
+  if testArea then testArea:SetShown(canTest) end
+  if canTest then testGuildBtn:SetLabel("< " .. N.ColoredGuild(testGuild()) .. " >") end
   list:SetData(rows(), true)
   panel.empty:SetShown(#list.data == 0)
 end
@@ -811,6 +938,7 @@ local function rowMenu(it)
 end
 
 local function testMenu()
+  if #testGuilds() == 0 then return end           -- (no guild to preview yet)
   UI.Menu(L.community_test_title, {
     { text = BT.Lf("community_test_chat_as", testGuild()), onClick = function() N.TestChat(testGuild(), testBox:GetText()) end },
     { text = L.community_test_banner_btn, onClick = function() N.TestBanner(testGuild()) end },
@@ -824,13 +952,17 @@ function N.BuildNetwork()
 
   myGuildText = UI.Text(panel, "GameFontNormalLarge")
   myGuildText:SetPoint("TOPLEFT", 0, -4)
+  -- (its own line: it no longer runs into the guild name)
   statusText = UI.Text(panel, "GameFontHighlightSmall")
-  statusText:SetPoint("TOPRIGHT", 0, -8)
+  statusText:SetPoint("TOPLEFT", 0, -38)
+  statusText:SetPoint("RIGHT", panel, "RIGHT", 0, 0)
+  statusText:SetJustifyH("LEFT")
+  statusText:SetWordWrap(false)
 
   chatCheck = UI.Check(panel, "community_show_chat", nil, function(on)
     BT.db.communityChat = on
   end, 330)
-  chatCheck:SetPoint("TOPLEFT", 0, -34)
+  chatCheck:SetPoint("TOPRIGHT", 0, -2)
 
   local head = UI.Text(panel, "GameFontNormal", "community_allies")
   head:SetPoint("TOPLEFT", 0, -68)
@@ -920,6 +1052,7 @@ function N.BuildNetwork()
 
   -- test area
   local tbox = UI.Box(panel)
+  testArea = tbox
   tbox:SetPoint("TOPLEFT", 0, -350)
   tbox:SetPoint("BOTTOMRIGHT", 0, 0)
   local tTitle = UI.Text(tbox, "GameFontNormal", "community_test_title")
@@ -1087,14 +1220,7 @@ function N.OpenAllyRoster(guild)
     })
     arList.frame:SetPoint("TOPLEFT", 0, -32)
     arList.render = function(row, m)
-      local tc = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[m.class]
-      if tc then
-        row.cIcon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
-        row.cIcon:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
-        row.cIcon:Show()
-      else
-        row.cIcon:Hide()
-      end
+      if BT.SetClassIcon(row.cIcon, m.class) then row.cIcon:Show() else row.cIcon:Hide() end
       row.cols[1]:SetText(BT.ClassHex(m.class) .. BT.FullName(m.name) .. "|r")
       row.cols[2]:SetText(m.level > 0 and m.level or "")
       row.cols[3]:SetText(m.zone or "")

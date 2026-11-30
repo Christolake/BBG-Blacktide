@@ -9,7 +9,7 @@ local ADDON, BT = ...
 -- ============================================================================
 
 BT.Config = {
-  version = "0.8.4",
+  version = "1.0.0",
   addonPrefix = "BLKT",
   -- Images (Media folder; game copies, 256x256 or 128x128 - originals in Art/):
   --   logo  : round Blacktide shield with the name (Blacktide banners, chat)
@@ -76,7 +76,8 @@ BT.Config = {
     keepClosedDays = 30,     -- claimed / expired / removed bounties stay listed this long
     sightingEvery = 120,     -- seconds between "last seen" updates for the same target
     warnEvery = 300,         -- seconds between "wanted player nearby" chat warnings
-    attackerWindow = 15,     -- the hostile player who hit you within this many seconds before you died gets the kill
+    attackerWindow = 15,
+    autoWindow = 900,        -- auto bounty: the deaths must happen within this many seconds (15 minutes)     -- the hostile player who hit you within this many seconds before you died gets the kill
   },
 
   -- BBG Community: two hidden chat channels (design credit: CyberM00)
@@ -92,6 +93,19 @@ BT.Config = {
     legacyChannels = { "BBGCommunity" },  -- old public channel (password was in the source): left at login
     chatColor = { 0.55, 0.92, 0.62 },    -- shade of green for allied guilds' chat lines
     defaultAllyColor = "d5f5ff",          -- Argentum (Network.lua PALETTE)
+    -- Each guild's own color (banners, announcements, its name tag) until its
+    -- officers pick another one in game (Quarterdeck). Key: guild name in
+    -- lower case; value: a color of Network.lua PALETTE.
+    -- Community guilds listed in the BBG Community tab to OFFICERS only (they
+    -- stay fully connected: chat, banners, bounties). Key: name in lower case.
+    officerOnlyGuilds = {
+      ["artissanus gherræ"] = true,       -- test guild
+    },
+    guildColors = {
+      ["blacktide"] = "a65c4e",           -- Sanguine
+      ["artissanus gherræ"] = "d5f5ff",   -- Argentum
+      ["the tide rises"] = "48c7ad",      -- Tidesage
+    },
   },
 
   guilds = {
@@ -103,7 +117,8 @@ BT.Config = {
       -- of these: "Blacktide Reborn" is NOT Blacktide.
       nameMatch = { "blacktide" },
 
-      logo = "Interface\\AddOns\\Blacktide\\Media\\logo",        -- banners, chat
+      logo = "Interface\\AddOns\\Blacktide\\Media\\logo",        -- banners
+      chatLogo = "Interface\\AddOns\\Blacktide\\Media\\logo_chat",  -- chat / bubbles: the logo with a transparent margin (a gap between lines)
       crest = "Interface\\AddOns\\Blacktide\\Media\\Blacktide",  -- guild emblem
 
       -- Window / banner colors when the tabard colors can't be read (or the

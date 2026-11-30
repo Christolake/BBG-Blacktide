@@ -50,8 +50,11 @@ end
 -- (replicated from the other addon users, see Registry.lua), Blacktide first.
 function R.Guilds()
   local out, seen = {}, {}
+  local hidden = (BT.Config.community or {}).officerOnlyGuilds or {}
   local function add(n)
-    if n and n ~= "" and not seen[n:lower()] then seen[n:lower()] = true; out[#out + 1] = n end
+    if n and n ~= "" and not seen[n:lower()] and not hidden[n:lower()] then   -- (test guilds: never offered)
+      seen[n:lower()] = true; out[#out + 1] = n
+    end
   end
   add(BT.Config.guilds.blacktide and BT.Config.guilds.blacktide.displayName)
   for _, g in ipairs(BT.db and BT.Registry.Members() or {}) do add(g) end
@@ -213,7 +216,12 @@ end
 
 local function updateAsk()
   ask.guild:SetLabel("< " .. (selectedGuild() or "?") .. " >")
-  for i, r in ipairs(askRows) do r.sel:SetShown(i == askSel) end
+  for i, r in ipairs(askRows) do
+    r.sel:SetShown(i == askSel and not r.buttons)
+    if i == askSel and not r.buttons then UI.PadPoint(r, ask) end
+    -- the buttons row: Left / Right choose one of its buttons
+    for j, b in ipairs(r.buttons or {}) do b:SetFocused(i == askSel and j == r.btnIdx) end
+  end
 end
 
 local function guildDropdown()
@@ -307,7 +315,11 @@ local function buildAsk()
     ask:Hide()
   end)
   never:SetPoint("LEFT", later, "RIGHT", 8, 0)
-  r3.activate = R.Send
+  r3.buttons, r3.btnIdx = { send, later, never }, 1
+  for _, b in ipairs(r3.buttons) do UI.AddFocus(b, 3) end
+  r3.left = function() r3.btnIdx = math.max(1, r3.btnIdx - 1); updateAsk() end
+  r3.right = function() r3.btnIdx = math.min(#r3.buttons, r3.btnIdx + 1); updateAsk() end
+  r3.activate = function() r3.buttons[r3.btnIdx]:Click() end
 
   ask.status = UI.Text(c, "GameFontHighlightSmall")
   ask.status:SetPoint("TOPLEFT", 2, -108)

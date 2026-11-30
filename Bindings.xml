@@ -3,9 +3,9 @@
     BlacktideToggle()
   </Binding>
   <Binding name="BLACKTIDE_PLAYERS" category="ADDONS">
-    BlacktideOpenTab(1)
+    BlacktideOpenTab("players")
   </Binding>
   <Binding name="BLACKTIDE_PROFESSIONS" category="ADDONS">
-    BlacktideOpenTab(2)
+    BlacktideOpenTab("professions")
   </Binding>
 </Bindings>

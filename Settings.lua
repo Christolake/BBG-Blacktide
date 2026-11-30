@@ -45,10 +45,30 @@ local function action(labelKey, fn)
   return { label = function() return L[labelKey] end, value = function() return "" end, change = function() fn() end, isAction = true }
 end
 
+local function header(labelKey)
+  return { label = function() return "|cffffd100" .. L[labelKey] .. "|r" end, value = function() return "" end,
+           change = function() end, isHeader = true }
+end
+
+-- one kind of guild alert: on / off, and an example banner (X / the button)
+local function alertKind(kind)
+  return {
+    label = function() return "   " .. L["alertkind_" .. kind] end,
+    value = function() return BT.Alerts.KindOn(kind) and L.on or L.off end,
+    change = function() BT.Alerts.SetKind(kind, not BT.Alerts.KindOn(kind)) end,
+    preview = function() BT.Alerts.Preview(kind) end,
+  }
+end
+
 local options
 
 local function buildOptions()
   options = {
+    header("opt_sec_alerts"),
+  }
+  for _, kind in ipairs(BT.Alerts.KINDS) do options[#options + 1] = alertKind(kind) end
+  local rest = {
+    header("opt_sec_general"),
     toggle("emblemChat", "opt_emblem_chat"),
     toggle("emblemBubbles", "opt_emblem_bubbles"),
     cycle("emblemSize", "opt_emblem_size", { 1, 2, 3 }, function(v) return L["esize_" .. v] end),
@@ -68,26 +88,23 @@ local function buildOptions()
       if BT.Main then BT.Main.UpdateHint() end
     end),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
-    cycle("themeMode", "opt_theme", { "tabard", "guild" }, function(v) return L["theme_" .. v] end, function()
-      UI.RefreshTheme()
-      BT.Print(L.theme_reload)
-    end),
     toggle("communityChat", "opt_community_chat"),
     toggle("shareGuildChat", "opt_share_chat"),
     toggle("plateTags", "opt_plate_tags", function() if BT.Plates then BT.Plates.RefreshAll() end end),
     toggle("bountyAlerts", "opt_bounty_alerts"),
     toggle("bountyWarn", "opt_bounty_warn"),
+    toggle("bountyShot", "opt_bounty_shot"),
     cycle("autoBounty", "opt_auto_bounty", { 0, 2, 3, 4, 5 }, function(v)
       return (v or 0) == 0 and L.off or BT.Lf("n_deaths", v)
     end),
-    action("opt_test", function() BT.Alerts.Test() end),
-    action("opt_test_announce", function() BT.Alerts.TestAnnouncements() end),
+
     action("opt_test_bounty", function() BT.Bounty.TestBanners() end),
     action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
     action("opt_bug", function() BT.BugReport.Open() end),
     action("opt_move", function() BT.Alerts.SetUnlocked(not BT.Alerts.unlocked) end),
     action("opt_bindings", function() BT.Print(L.gamepad_hint_bindings) end),
   }
+  for _, o in ipairs(rest) do options[#options + 1] = o end
 end
 
 local settingsPanel, settingsList
@@ -101,8 +118,14 @@ function S.BuildSettings()
   buildOptions()
   settingsPanel = CreateFrame("Frame")
   settingsList = UI.VList(settingsPanel, {
-    rows = 16, rowH = 26, width = 730,
-    cols = { { x = 8, w = 520 }, { x = 530, w = 180, justify = "RIGHT" } },
+    rows = 17, rowH = 26, width = 730,
+    cols = { { x = 8, w = 440 }, { x = 450, w = 110, justify = "RIGHT" } },
+    buildRow = function(r)
+      -- "Show example" for the guild alerts (X on the controller)
+      r.example = UI.Button(r, 130, 20, "opt_example", function() if r.item and r.item.preview then r.item.preview() end end)
+      r.example:SetPoint("RIGHT", -8, 0)
+      r.example:Hide()
+    end,
   })
   settingsList.frame:SetPoint("TOPLEFT", 0, 0)
   settingsList.render = function(row, o)
@@ -110,15 +133,18 @@ function S.BuildSettings()
     row.cols[2]:SetText(o.value())
     if o.isAction then row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end
     row.cols[2]:SetTextColor(1, 0.82, 0)
+    row.example:SetShown(o.preview ~= nil)
   end
   local function change(o, dir)
     o.change(dir)
     settingsList:Refresh()
   end
+  settingsList.canSelect = function(o) return not o.isHeader end   -- (the cursor skips the headings)
   settingsList.onActivate = function(o) change(o, 1) end
+  settingsList.onAlt = function(o) if o and o.preview then o.preview() end end
   settingsList.onClick = function(o, idx, btn) change(o, btn == "RightButton" and -1 or 1) end
-  settingsList.onLeft = function(o) if o and not o.isAction then change(o, -1) end end
-  settingsList.onRight = function(o) if o and not o.isAction then change(o, 1) end end
+  settingsList.onLeft = function(o) if o and not o.isAction and not o.isHeader then change(o, -1) end end
+  settingsList.onRight = function(o) if o and not o.isAction and not o.isHeader then change(o, 1) end end
   settingsPanel.OnShowTab = refreshSettings
   settingsPanel.onAction = function(a) settingsList:HandleAction(a) end
   settingsPanel.hintKey = "hint_settings"
@@ -146,6 +172,7 @@ local function annItems()
     items[#items + 1] = { text = text, kind = "preset" }
   end
   items[#items + 1] = { kind = "header", text = L.off_sec_guild }
+  items[#items + 1] = { kind = "gcolor" }
   items[#items + 1] = { kind = "requests" }
   items[#items + 1] = { kind = "guild", text = L.gm_item }
   items[#items + 1] = { kind = "header", text = L.off_sec_bank }
@@ -217,6 +244,7 @@ local function refreshAnnounce()
   annList.frame:SetShown(officer)
   annBox:SetShown(officer)
   annTitle:SetShown(officer)
+  annInfo:SetShown(officer)              -- linking guilds: officers only
   if officer then annList:SetData(annItems(), true) end
 end
 
@@ -264,6 +292,12 @@ function S.BuildAnnounce()
     elseif it.kind == "bankinfo" then
       t:SetText("   |cffbbbbbb" .. BT.Bank.Summary() .. "|r")
       return
+    elseif it.kind == "gcolor" then
+      local hex = BT.Network.OwnColor()
+      local name = (BT.Network.OwnColorChoice() == "tabard") and L.off_gcolor_tabard
+        or (hex and BT.Network.ColorName(hex)) or L.off_gcolor_none
+      t:SetText("   " .. L.off_gcolor .. "  |cffffd100<|r " .. (hex and ("|cff" .. hex .. name .. "|r") or name) .. " |cffffd100>|r")
+      return
     elseif it.kind == "preset" then
       t:SetText("      " .. it.text)
       return
@@ -280,6 +314,16 @@ function S.BuildAnnounce()
     elseif it.kind == "guild" then BT.Guild.Open()
     elseif it.kind == "channel" then channelMenu()
     elseif it.kind == "howto" then printHowTo()
+    elseif it.kind == "gcolor" then
+      local items = {
+        { text = L.off_gcolor_tabard, onClick = function() BT.Network.SetOwnColor("tabard"); annList:Refresh() end },
+      }
+      for _, p in ipairs(BT.Network.PALETTE) do
+        items[#items + 1] = { text = "|cff" .. p.hex .. p.name .. "|r", onClick = function()
+          BT.Network.SetOwnColor(p.hex); annList:Refresh()
+        end }
+      end
+      UI.Menu(L.off_gcolor_menu, items)
     elseif it.kind == "bankinfo" then BT.Print(L.bank_how)
     elseif it.kind == "bankboard" then BT.Bank.OpenBoard()
     elseif it.kind == "banklog" then BT.Bank.OpenLog()
@@ -289,11 +333,23 @@ function S.BuildAnnounce()
     end
   end
   annList.onActivate = pick
-  annList.onLeft = function(it) if it and it.kind == "target" then pick(it) end end
-  annList.onRight = annList.onLeft
+  annList.onLeft = function(it)
+    if it and it.kind == "target" then pick(it) end
+    if it and it.kind == "gcolor" then BT.Network.CycleOwnColor(-1); annList:Refresh() end
+  end
+  annList.onRight = function(it)
+    if it and it.kind == "target" then pick(it) end
+    if it and it.kind == "gcolor" then BT.Network.CycleOwnColor(1); annList:Refresh() end
+  end
   annList.onClick = function(it) pick(it) end
   annList.onEnter = function(row, it)
     if it and it.kind == "howto" then showHowTo(row) end
+    if it and it.kind == "gcolor" then
+      GameTooltip:SetOwner(row, "ANCHOR_LEFT")
+      GameTooltip:SetText(L.off_gcolor, 1, 0.82, 0)
+      GameTooltip:AddLine(L.off_gcolor_tip, 0.95, 0.9, 0.8, true)
+      GameTooltip:Show()
+    end
     if it and it.kind == "bankinfo" then
       GameTooltip:SetOwner(row, "ANCHOR_LEFT")
       GameTooltip:SetText(L.off_sec_bank, 1, 0.82, 0)

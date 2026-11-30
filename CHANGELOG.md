@@ -1,6 +1,7 @@
 # Changelog
 
-## 0.8.4
+## 1.0.0
+First release.
 - Fixed: only the first community announcement reached other guilds (the limit was 1 every 2 minutes per sender). Now up to 5 every 10 minutes.
 - Another guild's announcement banner uses **that guild's color** (its tabard color when it was shared, else the color your officers chose for it), along with its emblem.
 - **Officer tab overhaul**: sections (Announcements / My guild / BBG Community), a text box with a hint, and an **(i) How to link guilds** guide (mouse over the button or its row; click or gamepad A prints it in chat).
@@ -11,12 +12,47 @@
 - **New guild colors** for the community: Duskstone, Sanguine, Scarlet, Ember, Aurum, Fel, Tidesage, Azure, Cobalt, Amethyst, Crimson, Argentum. Guilds with no color chosen use Argentum.
 - The main window's content sits lower, so the big crest no longer crowds the top rows.
 - **Gamepad, native style** (WoW Forever's gamepad interface):
-  - Blacktide windows join the game's window list: the focused one glows gold and the **View** button moves between them and the game's windows (bags, character...). The controller is the game's while another window has the focus and ours again when View comes back.
-  - The button help is a strip under the window with the controller's own button icons (Xbox / PlayStation / Switch art, as the game shows them).
-  - LB / RB icons above and below the side tabs; scrollable lists show the right-stick (R) icon.
+  - The window that has the controller shows the game's own gold focus glow, and the game's yellow arrow points at the selected row / button (it follows the selection; touch and mouse no longer move it).
+  - **View** hands the controller to the game's windows (bags, character...) and back. Opening one of the game's windows with the controller hands it over by itself; closing them gives it back.
+  - The **right stick scrolls** lists (hold to keep scrolling); scrollable lists show the right-stick icon on their bar.
+  - The button help is a strip under the window with the controller's own button icons (centred under small windows). LB / RB icons above and below the side tabs.
+  - Fixed: `ADDON_ACTION_FORBIDDEN ... SetPreferredGamepadInteractTarget()` when closing windows (our windows are no longer put in the game's window list).
+  - Join window: Left / Right move between Ask to join / Not now / Don't ask again.
   - `/bt gamepad status` shows what the controller support sees (for bug reports).
+  - **LT / RT** switch between our window and the game's windows (the trigger towards the other window), as the game's own windows do; View still works. While the game's windows have the controller, our window shows the button that brings it back (LT / RT / View) on its bottom edge.
+  - Bigger yellow arrow (the game's own size); the focus glow sits on the window's outer edge, behind the crest and the tabs; the selected side tab has the game's gold inner glow.
+  - Players tab: everything can be reached with the controller (Up from the list: filter icons and Clear, then Search / Online only / Level, then My role). Level boxes: A, then Left / Right (1) or Up / Down (10).
+  - Bounty Board: Up from the top row of scrolls reaches Back / Filter / Post a bounty; on a bounty, Down reaches its buttons (Back, Edit, Remove, Slain by).
+  - While our window has the controller, the game's own focus (its cursor, the other window's glow and button legend) is hidden, so only ours shows.
+  - The "come back here" button (LT / RT / View) on an unfocused window looks like the game's.
+- The window background is a little more see-through.
+- **The windows take our guild's color** (frame, background, title plate), and change at once when an officer picks another one in the Quarterdeck. Blacktide's default is now **Sanguine**. (The "Colors: tabard / guild default" setting is gone.)
+- Gamepad: the **right stick scrolls** our lists (and no longer scrolls the game's windows behind ours); the left stick moves like the D-pad. Both are only taken while our window has the controller, and let go the moment combat starts.
+- Gamepad: the cursor skips headings and notes (Materials, Settings sections); the recipe window's **Send link** is the first row.
+- Artissanus Gherræ (test guild) is listed in the BBG Community tab to officers only (`Config.community.officerOnlyGuilds`); it stays connected.
+- New class icons (no background, `Media/classes`) everywhere: Players list and filters, allied online lists, bounty scrolls. New role icons, one matching set (`Media/roles`): blue shield (tank), red sword (DPS), green cross (healer), gold winged shield (Hybrid).
+- Fixed: most recipes showed the same blue swirl icon; they now show the icon of the item they make.
+- **Quarterdeck is the first tab.** For non-officers it is greyed out and locked ("Locked: officers and the Guild Master only"); they start on Players.
+- **Guild alerts, all automatic, each with its own switch and "Show example"** (Settings > Guild alerts): level 40 / 50 / 60, first epic / legendary item (with the item's link in its color), guild milestones, first mount / epic mount, profession at 300, **Exalted with a faction (new)**, new member, welcome.
+- Fixed: the **profession 300** banner only appeared when that player opened their profession window, and never for gathering professions (Mining, Herbalism, Skinning). It now comes from the game's own skill-up message and is sent to the guild.
+- Professions tab restyled: fold buttons and icons on the profession headers, round online dots, gold skill bars, offline members in grey.
+- **Our guild color** (Quarterdeck, officers only): the color of the guild's announcements and banners, for the whole guild and the other community guilds (also its name tag). Defaults: Blacktide Scarlet, Artissanus Gherræ Argentum, The Tide Rises Tidesage.
+- Bounty Board: a "how bounties work" box on top (the whole text fits: the scrolls are a little smaller); the scrolls' lines no longer overlap.
+- **Auto bounty**: when the same player kills you 3 times (Settings) within 15 minutes, a WANTED poster is made for you (portrait, name, level, race, class, guild): Post it, Edit first, or Not now.
+- **Screenshot of the kill**: when a wanted player dies in front of you (your kill or a guildmate's you witnessed), the addon takes a screenshot with the BOUNTY CLAIMED banner (Settings; saved in the game's Screenshots folder).
+- Bounties need a reward, or **"Let an officer decide"** as who pays: an officer then edits it (the poster pays N gold, the guild bank pays, or someone else). The auto-bounty poster has the reward picker (I pay 1g / 5g / 10g / 25g / 50g / 100g, or let an officer decide).
+- **New names and icons for the tabs** (our own icon set, `Media/tabs`; the Tavern's Bounty Board and "coming soon" entries too): Quarterdeck, Crew Manifest (was Players), Workshop (Professions), BBG Armada (BBG Community), Tavern (Roleplay), Rigging (Settings). The BBG Community is now the **BBG Armada** everywhere.
+- Bounty banners have their own art: the wanted poster for a new bounty, the same with a skull when it is claimed.
+- The window title shows **your guild's name** on the Crew Manifest (each guild sees its own) and the tab's name on the others.
+- BBG Armada: the Test area (chat / banner previews) only appears when there is an allied guild to preview, and never offers guilds you can't see.
+- Our guild color can also be **Guild tabard (border)**: it follows the tabard.
+- Artissanus Gherræ is not offered in the Join window either.
+- BBG Community tab: the status line no longer runs into the guild name.
+- "How to link guilds" is shown to officers only.
+- The logo in chat and speech bubbles has a small transparent margin (a gap between lines).
 
 **Security (fixes from the 0.8.3 security review):**
+- Release check: guild-channel messages are capped per guildmate (600 a minute, more than the addon ever sends); profession data from guildmates is size-capped and cleaned; recipe materials are only taken when this client asked for them.
 - **New 2048-bit authority keys** (RSA): the 1024-bit keys are retired. Lists signed with them no longer count: until a leader approves the guilds again with a new key, the community is the founding guilds of `Config.lua`. Signing still never freezes the game (it is spread over frames).
 - **The authority key is no longer saved.** It stays in memory until logout / reload (import it again each session with `/bt authority`). Copies saved by 0.8.0 - 0.8.3 are wiped from your saved variables at login.
 - Community list: versions more than a day ahead of the server clock are refused, the saved list is re-checked against the current keys at login (a removed key stops counting), and each sender can make you check only a few signatures per minute.

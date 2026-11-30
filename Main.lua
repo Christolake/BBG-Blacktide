@@ -13,22 +13,40 @@ local win
 local tabs = {}
 local current = 1
 
+-- Quarterdeck (officers) is first: locked and greyed for everyone else, who
+-- start on the next tab.
+local function notOfficer() return not BT.IsOfficerSelf() end
+-- Tab icons: our own set (Media/tabs).
 local TAB_DEFS = {
-  { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\Icons\\INV_Misc_GroupLooking" },
-  { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\Icons\\Trade_BlackSmithing" },
-  { key = "network",     build = function() return BT.Network.BuildNetwork() end, icon = "Interface\\Icons\\Achievement_GuildPerk_EverybodysFriend" },
-  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\Icons\\INV_Misc_Book_09" },
-  { key = "announce",    build = function() return BT.Settings.BuildAnnounce() end, icon = "Interface\\Icons\\INV_Misc_Bell_01" },
-  { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\Icons\\INV_Misc_Gear_01" },
+  { key = "announce",    build = function() return BT.Settings.BuildAnnounce() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\quarterdeck", locked = notOfficer },
+  { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\crewManifest" },
+  { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
+  { key = "network",     build = function() return BT.Network.BuildNetwork() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bbgArmada" },
+  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\tavern" },
+  { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\rigging" },
 }
 
 -- ---------------------------------------------------------------------------
 --  Window
 -- ---------------------------------------------------------------------------
-local function selectTab(idx)
+local function isLocked(i)
+  local d = TAB_DEFS[i]
+  return d and d.locked and d.locked() or false
+end
+
+-- dir: which way to skip a locked tab (+1 next, -1 previous)
+local function selectTab(idx, dir)
+  dir = dir or 1
+  for _ = 1, #tabs do
+    if idx < 1 then idx = #tabs end
+    if idx > #tabs then idx = 1 end
+    if not isLocked(idx) then break end
+    idx = idx + dir
+  end
   if idx < 1 then idx = #tabs end
   if idx > #tabs then idx = 1 end
   current = idx
+  for i, t in ipairs(tabs) do t.button:SetLocked(isLocked(i)) end
   for i, t in ipairs(tabs) do
     t.panel:SetShown(i == idx)
     t.button:SetActive(i == idx)
@@ -40,12 +58,21 @@ local function selectTab(idx)
 end
 
 -- A tab can rename the window (panel.titleKey), e.g. the Bounty Board.
+-- The title on the window's plaque: my guild's name on the Crew Manifest
+-- (every guild sees its own), the tab's name on the others; a tab can show
+-- its own (panel.titleKey, e.g. the Bounty Board).
 function M.UpdateTitle()
   if not win then return end
   local t = tabs[current]
-  local key = (t and t.panel.titleKey) or "title"
-  win.title.labelKey = key
-  win.title:SetText(L[key])
+  local d = TAB_DEFS[current]
+  local key = (t and t.panel.titleKey) or (d and d.key ~= "players" and ("tab_" .. d.key)) or nil
+  if key then
+    win.title.labelKey = key
+    win.title:SetText(L[key])
+  else
+    win.title.labelKey = nil                   -- (not a fixed text: the guild's name)
+    win.title:SetText(BT.GuildName() or L.title)
+  end
 end
 
 function M.IsTabShown(key)
@@ -79,7 +106,10 @@ local function build()
     panel:SetParent(win.content)
     panel:SetAllPoints(win.content)
     panel:Hide()
-    local b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, function() selectTab(i) end)
+    local b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, function()
+      if isLocked(i) then return end                 -- (greyed: officers only)
+      selectTab(i)
+    end)
     tabs[i] = { button = b, panel = panel }
   end
 
@@ -104,8 +134,8 @@ local function build()
   win:HookScript("OnShow", updatePadTabs)
 
   win.ctx.onAction = function(action)
-    if action == "PREV" then selectTab(current - 1) return end
-    if action == "NEXT" then selectTab(current + 1) return end
+    if action == "PREV" then selectTab(current - 1, -1) return end
+    if action == "NEXT" then selectTab(current + 1, 1) return end
     local t = tabs[current]
     if action == "BACK" then
       if t.panel.onBack and t.panel.onBack() then return end
@@ -116,6 +146,11 @@ local function build()
   end
 
   win.OnWindowShow = function() selectTab(current) end
+  -- rank changes (promoted / demoted): the lock follows
+  BT.On("GUILD_ROSTER_UPDATE", function()
+    if win:IsShown() and isLocked(current) then selectTab(current + 1) end
+    for i, t in ipairs(tabs) do t.button:SetLocked(isLocked(i)) end
+  end)
 end
 
 -- Not a member of Blacktide or an allied guild: only the join window.
@@ -153,7 +188,7 @@ function M.Toggle()
 end
 
 function _G.BlacktideToggle() M.Toggle() end
-function _G.BlacktideOpenTab(i) M.Open(i) end
+function _G.BlacktideOpenTab(i) if type(i) == "string" then M.OpenTab(i) else M.Open(i) end end
 
 -- ---------------------------------------------------------------------------
 --  Minimap button

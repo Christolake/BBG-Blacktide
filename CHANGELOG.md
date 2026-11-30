@@ -3,6 +3,7 @@
 ## Unreleased
 - Spanish is now Argentine (voseo: "podés", "elegí", "vos"; "mouse" instead of "ratón"). Tab names: Tripulación, Aparejos, Armada BBG; the Bounty Board is "Se Busca".
 - Prepared two new languages: Québécois French and Brazilian Portuguese (`/bt lang fr|pt`, Rigging option, automatic on French / Portuguese clients). Only tab names and basics are translated so far; the rest falls back to English. Localized .toc title and notes added.
+- Bounty Board: wanted posters redrawn as torn, burnt parchment held by a steel pin, like the guild website. On the board, a poster gives a short swing around its pin (left / right) when the mouse is over it or the controller selection lands on it.
 - The language option in Rigging shows a small flag: USA (English), Argentina (Spanish), Canada (French), Brazil (Portuguese).
 
 ## 1.1.1

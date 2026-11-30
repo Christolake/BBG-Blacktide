@@ -61,45 +61,24 @@ local function text(parent, size, path, red, justify)
   return fs
 end
 
--- A parchment scroll with rolled ends at the top and bottom.
-local function makeScroll(parent, rollH)
-  rollH = rollH or 12
-  local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-  f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-  f:SetBackdropColor(PARCH[1], PARCH[2], PARCH[3], 1)
-  f:SetBackdropBorderColor(PARCH_DARK[1] * 0.7, PARCH_DARK[2] * 0.7, PARCH_DARK[3] * 0.7, 1)
-  -- aged edges
-  local l = f:CreateTexture(nil, "BORDER")
-  l:SetPoint("TOPLEFT", 1, -1)
-  l:SetPoint("BOTTOMLEFT", 1, 1)
-  l:SetWidth(18)
-  gradient(l, "HORIZONTAL", { PARCH_DARK[1], PARCH_DARK[2], PARCH_DARK[3], 0.7 }, { PARCH[1], PARCH[2], PARCH[3], 0 })
-  local r = f:CreateTexture(nil, "BORDER")
-  r:SetPoint("TOPRIGHT", -1, -1)
-  r:SetPoint("BOTTOMRIGHT", -1, 1)
-  r:SetWidth(18)
-  gradient(r, "HORIZONTAL", { PARCH[1], PARCH[2], PARCH[3], 0 }, { PARCH_DARK[1], PARCH_DARK[2], PARCH_DARK[3], 0.7 })
-  -- rolls
-  for _, side in ipairs({ "TOP", "BOTTOM" }) do
-    local roll = f:CreateTexture(nil, "ARTWORK")
-    roll:SetHeight(rollH)
-    local dy = (side == "TOP") and rollH / 2 or -rollH / 2
-    roll:SetPoint(side .. "LEFT", f, side .. "LEFT", -7, dy)
-    roll:SetPoint(side .. "RIGHT", f, side .. "RIGHT", 7, dy)
-    gradient(roll, "VERTICAL", { 0.42, 0.29, 0.15 }, { 0.80, 0.68, 0.46 })
-    local edge = f:CreateTexture(nil, "ARTWORK", nil, 1)
-    edge:SetHeight(1)
-    edge:SetPoint("LEFT", roll, "LEFT")
-    edge:SetPoint("RIGHT", roll, "RIGHT")
-    edge:SetPoint(side == "TOP" and "BOTTOM" or "TOP", roll, side == "TOP" and "BOTTOM" or "TOP")
-    edge:SetColorTexture(0.30, 0.19, 0.09, 1)
-    for _, cap in ipairs({ "LEFT", "RIGHT" }) do
-      local c = f:CreateTexture(nil, "ARTWORK", nil, 2)
-      c:SetSize(5, rollH + 4)
-      c:SetPoint(cap, roll, cap, cap == "LEFT" and -3 or 3, 0)
-      c:SetColorTexture(0.28, 0.17, 0.08, 1)
-    end
-  end
+-- A wanted poster: torn, burnt parchment (Media/scrollPaper) held by a steel pin
+-- at the top centre (Media/scrollPin). Same look as the guild website's scrolls.
+local PAPER = "Interface\\AddOns\\Blacktide\\Media\\scrollPaper"
+local PIN = "Interface\\AddOns\\Blacktide\\Media\\scrollPin"
+
+local function makeScroll(parent, big)
+  local f = CreateFrame("Frame", nil, parent)
+  local paper = f:CreateTexture(nil, "BACKGROUND")
+  paper:SetTexture(PAPER)
+  paper:SetPoint("TOPLEFT", f, "TOPLEFT", -6, 6)         -- the burnt edge hangs a little outside
+  paper:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 6, -6)
+  f.paper = paper
+  local pin = f:CreateTexture(nil, "OVERLAY", nil, 7)
+  pin:SetTexture(PIN)
+  local size = (big and big > 10) and 28 or 18
+  pin:SetSize(size, size)
+  pin:SetPoint("CENTER", f, "TOP", 0, 2)
+  f.pin = pin
   return f
 end
 
@@ -333,7 +312,10 @@ function R.RefreshBoard()
   for i, card in ipairs(cards) do
     local ok, err = pcall(renderCard, card, boardData[first + i])
     if not ok then card:Hide(); BT.Err("bounty card", err) end
-    card:SetFocused(boardZone == "cards" and first + i == boardSel and boardData[first + i] ~= nil)
+    local focus = boardZone == "cards" and first + i == boardSel and boardData[first + i] ~= nil
+    card:SetFocused(focus)
+    if focus and not card.wasFocus then R.SwayCard(card) end
+    card.wasFocus = focus
   end
   filterBtn:SetLabel(L["filter_" .. FILTERS[filterIdx]])
   countText:SetText(BT.Lf("bounty_count", #boardData))
@@ -366,6 +348,62 @@ local function openSelected()
   if boardData[boardSel] then setView("detail") end
 end
 
+-- A short swing of the poster around its pin (left / right only), on mouse-over or
+-- when the controller moves the selection onto it. The paper rotates around the pin;
+-- the text and portrait can't rotate, so each slides sideways by (distance from the
+-- pin x sine of the angle): at a few degrees that looks like the whole poster swinging.
+local SWAY = { { 2.6, 0.09 }, { -4.4, 0.11 }, { 1.8, 0.09 } }   -- { degrees (a step), seconds }
+
+local function swayParts(card)
+  return { card.title, card.portrait, card.pframe, card.live, card.name, card.who, card.guild, card.reward, card.sub, card.stamp }
+end
+
+function R.SwayCard(card)
+  if card.swayOff or not card:IsVisible() then return end
+  local ok = pcall(function()
+    if not card.swayRot then
+      local g = card.scroll.paper:CreateAnimationGroup()
+      for i, st in ipairs(SWAY) do
+        local a = g:CreateAnimation("Rotation")
+        a:SetDegrees(st[1])
+        a:SetDuration(st[2])
+        a:SetOrder(i)
+        a:SetSmoothing("IN_OUT")
+        a:SetOrigin("TOP", 0, -4)          -- the pin: 4px under the paper's top edge
+      end
+      card.swayRot = g
+      card.swayParts = {}
+    end
+    if card.swayRot:IsPlaying() then return end
+    if #card.swayParts == 0 then
+      local top = card.scroll:GetTop()
+      if not top then return end
+      local pinY = top + 2
+      for _, r in ipairs(swayParts(card)) do
+        local _, cy = r:GetCenter()
+        if cy then
+          local d = pinY - cy
+          local g = r:CreateAnimationGroup()
+          local prev, cum = 0, 0
+          for i, st in ipairs(SWAY) do
+            cum = cum + st[1]
+            local t = g:CreateAnimation("Translation")
+            t:SetOffset(d * (math.sin(math.rad(cum)) - math.sin(math.rad(prev))), 0)
+            t:SetDuration(st[2])
+            t:SetOrder(i)
+            t:SetSmoothing("IN_OUT")
+            prev = cum
+          end
+          card.swayParts[#card.swayParts + 1] = g
+        end
+      end
+    end
+    card.swayRot:Play()
+    for _, g in ipairs(card.swayParts) do g:Play() end
+  end)
+  if not ok then card.swayOff = true end    -- this client can't animate it: stay still
+end
+
 local function buildCard(parent, i)
   local card = CreateFrame("Button", nil, parent)
   card:SetSize(166, 158)
@@ -387,6 +425,7 @@ local function buildCard(parent, i)
   frame:SetPoint("TOPLEFT", card.portrait, -2, 2)
   frame:SetPoint("BOTTOMRIGHT", card.portrait, 2, -2)
   frame:SetColorTexture(INK[1], INK[2], INK[3], 0.8)
+  card.pframe = frame
   card.live = text(s, 9, nil, true)
   card.live:SetPoint("TOP", card.portrait, "BOTTOM", 0, -1)
   card.live:SetText(L.live)
@@ -418,12 +457,8 @@ local function buildCard(parent, i)
   hl:SetAllPoints()
   hl:SetColorTexture(1, 1, 1, 0.10)
   hl:Hide()
-  card:SetScript("OnEnter", function() hl:Show() end)
+  card:SetScript("OnEnter", function() hl:Show(); R.SwayCard(card) end)
   card:SetScript("OnLeave", function() hl:Hide() end)
-  local nail = s:CreateTexture(nil, "OVERLAY", nil, 7)
-  nail:SetSize(6, 6)
-  nail:SetPoint("TOP", 0, 3)
-  nail:SetColorTexture(0.55, 0.55, 0.58, 1)
   UI.AddFocus(card, 4)
   card:SetScript("OnClick", function(self)
     if not self.bounty then return end
@@ -1222,7 +1257,7 @@ local function buildAuto()
   ab = UI.Window("BlacktideAutoBounty", 380, 440, "autobounty_title", { plaqueW = 220 })
   ab.hintFn = function() return L.hint_autobounty end
   local c = ab.content
-  local paper = makeScroll(c, 10)
+  local paper = makeScroll(c, 16)
   paper:SetPoint("TOPLEFT", 20, -4)
   paper:SetPoint("BOTTOMRIGHT", -20, 92)
   ab.wanted = text(paper, 24, MORPHEUS, true)

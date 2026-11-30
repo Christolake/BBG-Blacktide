@@ -371,6 +371,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else
       BT.Roleplay.OpenBoard()
     end
+  elseif cmd == "voyages" or cmd == "voyage" then
+    BT.Voyages.Slash((rest or ""):lower())
   elseif cmd == "emblem" then
     BT.Print(BT.Emblem.Process(rest))
   elseif cmd == "bug" or cmd == "report" then
@@ -400,7 +402,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_join", "help_requests", "help_guild", "help_channel", "help_bank", "help_authority", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_channel", "help_bank", "help_authority", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

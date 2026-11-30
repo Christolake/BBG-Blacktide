@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (workshop)
+
+- Tavern: new **Voyages** (Travesías): the guild's sailing dates. Officers post them, the whole guild gets them and answers Going / Maybe / Can't. Banner one hour before. A Discord reminder shows under the answers for now. Guilds of WoW import is a placeholder (data names to be confirmed).
+- Rigging: categories, separate logo sizes for chat and bubbles (1-line shield), minimap toggle for guild pins, grouped new-member banner.
+- Developer test mode for officer tools (local only).
+
 ## 1.1.2-beta2 (beta)
 
 - Quarterdeck: new "Officer ranks" setting. The Guild Master and rank 1 choose how far down the guild's own ranks "officer" reaches (shown with the guild's rank names); it syncs to the whole guild and only real rank 0 / 1 are believed. `officerMaxRank` in Config.lua is now just the default.

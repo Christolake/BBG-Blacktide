@@ -28,7 +28,7 @@ local COLS, ROWS = 4, 2
 local PER_PAGE = COLS * ROWS
 local FILTERS = { "active", "closed", "all" }
 
-local panel, hub, board, detail
+local panel, hub, board, detail, voy
 local view = "hub"
 
 -- ---------------------------------------------------------------------------
@@ -203,14 +203,17 @@ local function setView(v)
   hub:SetShown(v == "hub")
   board:SetShown(v == "board")
   detail:SetShown(v == "detail")
-  panel.titleKey = (v == "hub") and "tab_roleplay" or "bounty_board"
-  panel.hintKey = (v == "hub") and "hint_roleplay" or (v == "board" and "hint_board" or "hint_bounty")
+  voy:SetShown(v == "voyages")
+  panel.titleKey = (v == "hub") and "tab_roleplay" or (v == "voyages" and "voy_title" or "bounty_board")
+  panel.hintKey = (v == "hub") and "hint_roleplay"
+    or (v == "voyages" and "hint_voyages" or (v == "board" and "hint_board" or "hint_bounty"))
   if BT.Main then
     BT.Main.UpdateTitle()
     BT.Main.UpdateHint()
   end
   if v == "board" then R.RefreshBoard() end
   if v == "detail" then R.RefreshDetail() end
+  if v == "voyages" then BT.Voyages.Refresh() end
   updateZones()
 end
 
@@ -223,6 +226,7 @@ local function hubItems()
   local n = #BT.Bounty.List("active")
   return {
     { key = "bounty", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bountyBoard", title = L.bounty_board, sub = BT.Lf("bounty_hub_sub", n) },
+    { key = "voyages", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = BT.Lf("voy_hub_sub", BT.Voyages.UpcomingCount()) },
     { key = "soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\explore", title = L.rp_more, sub = L.rp_more_sub, dim = true },
   }
 end
@@ -242,7 +246,7 @@ local function buildHub()
   blurb:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
   hubList = UI.VList(hub, {
-    rows = 2, rowH = 64, width = 520,
+    rows = 3, rowH = 64, width = 520,
     cols = { { x = 76, w = 420, font = "GameFontNormalLarge" } },
     buildRow = function(r)
       r.big = r:CreateTexture(nil, "ARTWORK")
@@ -265,7 +269,10 @@ local function buildHub()
     row.sub:SetText(it.sub)
     row.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
   end
-  local function open(it) if it.key == "bounty" then setView("board") end end
+  local function open(it)
+    if it.key == "bounty" then setView("board")
+    elseif it.key == "voyages" then setView("voyages") end
+  end
   hubList.onActivate = open
   hubList.onClick = function(it) open(it) end
 end
@@ -754,9 +761,12 @@ function R.Build()
   buildHub()
   buildBoard()
   buildDetail()
+  voy = BT.Voyages.Build(panel)
 
   panel.onAction = function(action)
-    if view == "hub" then
+    if view == "voyages" then
+      BT.Voyages.OnAction(action)
+    elseif view == "hub" then
       hubList:HandleAction(action)
     elseif view == "board" and boardZone == "bar" then
       if action == "LEFT" then barIdx = math.max(1, barIdx - 1); updateZones()
@@ -798,6 +808,7 @@ function R.Build()
     end
   end
   panel.onBack = function()
+    if view == "voyages" then setView("hub") return true end
     if D.slainBox and D.slainBox:HasFocus() then D.slainBox:ClearFocus() return true end
     if view == "board" and boardZone == "bar" then setView("board") return true end
     if view == "detail" and detailZone == "buttons" then setView("detail") return true end
@@ -812,6 +823,9 @@ function R.Build()
   panel.titleKey = "tab_roleplay"
   panel.hintKey = "hint_roleplay"
 
+  BT.Voyages.OnChange(function()
+    if panel:IsVisible() and view == "hub" then hubList:SetData(hubItems(), true) end
+  end)
   BT.Bounty.OnChange(function()
     if not panel:IsVisible() then return end
     if view == "hub" then hubList:SetData(hubItems(), true) else liveRefresh() end
@@ -820,6 +834,14 @@ function R.Build()
     if panel:IsVisible() then panel.OnShowTab() end
   end)
   return panel
+end
+
+function R.OpenVoyages()
+  if not panel and BT.Main then BT.Main.OpenTab("roleplay") end
+  if not panel then return end
+  view = "voyages"
+  if BT.Main then BT.Main.OpenTab("roleplay") end
+  setView("voyages")
 end
 
 function R.OpenBoard()

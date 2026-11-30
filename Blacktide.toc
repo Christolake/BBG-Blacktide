@@ -39,6 +39,7 @@ Nameplates.lua
 Bounty.lua
 Recruit.lua
 Guild.lua
+Voyages.lua
 Roleplay.lua
 Bank.lua
 GuildMap.lua

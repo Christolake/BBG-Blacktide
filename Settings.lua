@@ -275,6 +275,8 @@ local function refreshAnnounce()
   if officer then annList:SetData(annItems(), true) end
 end
 
+function S.RefreshAnnounce() refreshAnnounce() end
+
 function S.BuildAnnounce()
   annPanel = CreateFrame("Frame")
 

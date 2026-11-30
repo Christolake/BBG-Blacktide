@@ -392,6 +392,7 @@ end
 -- only the Guild Master and rank 1 may change it
 function N.CanSetOfficerRank()
   if not BT.GuildName() then return false end
+  if BT.DevOfficer() then return true end
   local _, _, idx = GetGuildInfo("player")
   return idx ~= nil and idx <= 1
 end

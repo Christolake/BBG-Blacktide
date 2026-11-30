@@ -532,9 +532,20 @@ local function maxRank()
 end
 BT.OfficerMaxRank = maxRank
 
--- Officers: the real guild rank only (no test bypass in the live addon).
+-- Test mode for the addon's developer: shows MY client the officer tools (Quarterdeck...)
+-- to test them. Two locks, both on my own computer: BlacktideDB.devMode = true must be
+-- edited into the saved-variables file by hand (no command or setting does it), and
+-- /bt dev switches it on for ONE session (a reload turns it off).
+-- It is safe by design: it never reaches anybody else. Other players' addons decide who an
+-- officer is from the game server's roster, so what a test-mode client sends is ignored.
+function BT.DevOfficer()
+  return BT.devOfficer == true and BT.db ~= nil and BT.db.devMode == true
+end
+
+-- Officers: the real guild rank (or my own test mode, see above).
 function BT.IsOfficerSelf()
   if not BT.GuildName() then return false end
+  if BT.DevOfficer() then return true end
   local _, _, rankIndex = GetGuildInfo("player")
   return rankIndex ~= nil and rankIndex <= maxRank()
 end

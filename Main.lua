@@ -147,10 +147,12 @@ local function build()
 
   win.OnWindowShow = function() selectTab(current) end
   -- rank changes (promoted / demoted): the lock follows
-  BT.On("GUILD_ROSTER_UPDATE", function()
+  local function refreshLocks()
     if win:IsShown() and isLocked(current) then selectTab(current + 1) end
     for i, t in ipairs(tabs) do t.button:SetLocked(isLocked(i)) end
-  end)
+  end
+  BT.On("GUILD_ROSTER_UPDATE", refreshLocks)
+  M.RefreshLocks = refreshLocks
 end
 
 -- Not a member of Blacktide or an allied guild: only the join window.
@@ -272,7 +274,7 @@ end
 local function debug()
   BT.Print("Blacktide v" .. BT.Config.version .. " / interface " .. tostring(select(4, GetBuildInfo())))
   BT.Print("Guild: " .. tostring(BT.GuildName()) .. "  | roster: " .. tostring(BT.rosterCount) ..
-           "  | officer: " .. tostring(BT.IsOfficerSelf()) .. "  | gamepad UI: " .. tostring(BT.GamePad.UIActive()))
+           "  | officer: " .. tostring(BT.IsOfficerSelf()) .. (BT.DevOfficer() and " (test mode)" or "") .. "  | gamepad UI: " .. tostring(BT.GamePad.UIActive()))
   local checks = {
     "C_ChatInfo.SendAddonMessage", "C_ChatInfo.RegisterAddonMessagePrefix", "ChatFrame_AddMessageEventFilter",
     "C_ChatBubbles.GetAllChatBubbles", "C_TradeSkillUI.GetBaseProfessionInfo", "C_TradeSkillUI.GetAllRecipeIDs",
@@ -388,6 +390,13 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Registry.Announce()
   elseif cmd == "debug" then
     debug()
+  elseif cmd == "dev" and BT.db and BT.db.devMode == true then
+    -- developer test mode (see BT.DevOfficer in Core.lua); not in /bt help on purpose
+    BT.devOfficer = not BT.devOfficer
+    BT.Print(BT.devOfficer and "|cffff4040[TEST MODE]|r officer tools unlocked on THIS client only. Other players are not affected. A /reload turns it off."
+      or "|cffff4040[TEST MODE]|r off.")
+    if M.RefreshLocks then M.RefreshLocks() end
+    if BT.Settings and BT.Settings.RefreshAnnounce then BT.Settings.RefreshAnnounce() end
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",

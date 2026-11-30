@@ -58,6 +58,7 @@ BT.defaults = {
   emblemChat = true,
   emblemBubbles = true,
   emblemSize = 3,            -- logo size in chat frames: "shield" (1 line), 1 normal, 2 large, 3 huge (about 3 chat lines)
+  joinBatch = 10,            -- group a wave of new members in one banner at this many (0 = off, 5 / 10 / 20 / 25)
   emblemBubbleSize = false,  -- same choices for speech bubbles (false = not chosen yet: starts as the chat size)
   alerts = true,
   alertChat = true,

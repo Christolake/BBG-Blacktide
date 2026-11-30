@@ -86,6 +86,7 @@ local function buildOptions()
     cycle("alertSize", "opt_alert_size", { 1, 2, 3 }, function(v) return L["size_" .. v] end),
     cycle("alertPos", "opt_alert_pos", { 1, 2, 3 }, function(v) return L["pos_" .. v] end, function() BT.Alerts.ResetPosition() end),
     cycle("alertDuration", "opt_alert_duration", { 4, 6, 8, 10 }, function(v) return v .. "s" end),
+    cycle("joinBatch", "opt_join_batch", { 0, 5, 10, 20, 25 }, function(v) return (v or 0) == 0 and L.off or tostring(v) end),
 
     header("opt_sec_chat"),
     toggle("emblemChat", "opt_emblem_chat"),

@@ -936,26 +936,77 @@ local function fmtPattern(fmt)
   return "^" .. p .. "$"
 end
 
+-- A wave of new members (many invites at once) is grouped: the first one shows
+-- its banner right away; the ones that follow within WAVE seconds are collected
+-- and shown in ONE banner when the group reaches the size chosen in Rigging
+-- ("joinBatch": 0 off, 5 / 10 / 20 / 25) or when nobody new joined for WAVE seconds.
+local WAVE = 60
+local BANNER_NAMES = 8                    -- names shown in the banner; the chat line lists all
+local joinQueue, joinGen, waveUntil = {}, 0, 0
+
+local function pushJoined(names)
+  local cfg = BT.MyGuildCfg()
+  if not cfg or #names == 0 then return end
+  BT.RequestRoster(true)
+  BT.After(2, function()
+    local n = math.max(GetNumGuildMembers and GetNumGuildMembers() or 0, BT.rosterCount or 0)
+    if #names == 1 then
+      A.Push({
+        title = BT.L.alert_t_joined,
+        text = BT.Lf("alert_joined", BT.PlayerTag(names[1]), cfg.displayName, n),
+        chat = BT.Lf("alert_joined", BT.FullName(names[1]), cfg.displayName, n),
+        sound = "joined", theme = "JOIN", kind = "joined",
+      })
+      return
+    end
+    local tags = {}
+    for i, name in ipairs(names) do tags[i] = BT.PlayerTag(name, { noLevel = true }) end
+    local shown = {}
+    for i = 1, math.min(#tags, BANNER_NAMES) do shown[i] = tags[i] end
+    local list = table.concat(shown, ", ")
+    if #tags > BANNER_NAMES then list = list .. " " .. BT.Lf("alert_and_more", #tags - BANNER_NAMES) end
+    A.Push({
+      title = BT.L.alert_t_joined_many,
+      text = BT.Lf("alert_joined_many", #names, cfg.displayName, list, n),
+      chat = BT.Lf("alert_joined_many", #names, cfg.displayName, table.concat(tags, ", "), n),
+      sound = "joined", theme = "JOIN", kind = "joined",
+    })
+  end)
+end
+
+local function flushJoins()
+  if #joinQueue == 0 then return end
+  local names = joinQueue
+  joinQueue = {}
+  joinGen = joinGen + 1
+  pushJoined(names)
+end
+A.FlushJoins = flushJoins
+
+local function newMember(name)
+  local limit = tonumber(BT.db and BT.db.joinBatch) or 0
+  local now = GetTime()
+  local inWave = limit > 1 and now < waveUntil
+  waveUntil = now + WAVE
+  if not inWave and #joinQueue == 0 then
+    pushJoined({ name })                           -- a lone join: banner right away
+    return
+  end
+  for _, q in ipairs(joinQueue) do if q == name then return end end
+  joinQueue[#joinQueue + 1] = name
+  joinGen = joinGen + 1
+  local mine = joinGen
+  if #joinQueue >= limit then flushJoins() return end
+  BT.After(WAVE, function() if joinGen == mine then flushJoins() end end)   -- nobody new: send what we have
+end
+
 local joinPattern
 BT.On("CHAT_MSG_SYSTEM", function(_, msg)
   if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
   joinPattern = joinPattern or fmtPattern(ERR_GUILD_JOIN_S)
   local name = joinPattern and msg:match(joinPattern)
-  local cfg = BT.MyGuildCfg()
-  if not name or not cfg then return end
-  name = BT.Short(name)
-  BT.RequestRoster(true)
-  BT.After(2, function()
-    local n = math.max(GetNumGuildMembers and GetNumGuildMembers() or 0, BT.rosterCount or 0)
-    A.Push({
-      title = BT.L.alert_t_joined,
-      text = BT.Lf("alert_joined", BT.PlayerTag(name), cfg.displayName, n),
-      chat = BT.Lf("alert_joined", BT.FullName(name), cfg.displayName, n),
-      sound = "joined",
-      theme = "JOIN",
-      kind = "joined",
-    })
-  end)
+  if not name or not BT.MyGuildCfg() then return end
+  newMember(BT.Short(name))
 end)
 
 -- --- Profession mastered (skill reaches the cap) ----------------------------
@@ -1095,6 +1146,10 @@ function A.Preview(kind)
       sound = "exalted", theme = "EXALTED" })
   elseif kind == "joined" then
     A.Push({ title = BT.L.alert_t_joined, text = BT.Lf("alert_joined", sample, cfg.displayName, math.max(1, BT.rosterCount or 0)),
+      sound = "joined", theme = "JOIN" })
+    local nm = math.max(1, BT.rosterCount or 0)
+    A.Push({ title = BT.L.alert_t_joined_many,
+      text = BT.Lf("alert_joined_many", 10, cfg.displayName, sample .. ", " .. sample .. ", " .. sample .. " " .. BT.Lf("alert_and_more", 7), nm),
       sound = "joined", theme = "JOIN" })
   elseif kind == "welcome" then
     A.Test()

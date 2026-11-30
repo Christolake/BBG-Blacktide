@@ -386,7 +386,12 @@ end
 function N.OfficerRankChoice()
   if not BT.db or not BT.GuildName() then return nil end
   local o = cfgData().officerRank
-  return o and tonumber(o.max) or nil
+  local max = o and tonumber(o.max) or nil
+  if not max then return nil end
+  -- never the lowest rank of the guild, whatever was sent (once the guild's ranks are known)
+  local n = GuildControlGetNumRanks and GuildControlGetNumRanks() or 0
+  if n and n > 0 then max = math.min(max, math.max(1, n - 2)) end
+  return max
 end
 
 -- only the Guild Master and rank 1 may change it

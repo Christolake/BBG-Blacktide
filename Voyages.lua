@@ -37,6 +37,8 @@ local KEEP_PAST = 3 * 86400           -- a finished voyage stays listed this lon
 local MAX_AHEAD = 400 * 86400
 local REMIND = 3600                   -- banner this long before the start
 local TITLE_MAX, DESC_MAX = 36, 90    -- bytes (the wire message must stay under 250)
+local MAX_EVENTS = 60              -- stored voyages per guild (nobody can fill the saved data)
+local MAX_GONE = 200               -- remembered deletions
 
 -- ---------------------------------------------------------------------------
 --  Data
@@ -67,9 +69,17 @@ local function prune()
   for id, e in pairs(s.events) do
     if e.t < now - KEEP_PAST then s.events[id] = nil end
   end
+  local n = 0
   for id, rev in pairs(s.gone) do
-    if rev < now - 120 * 86400 then s.gone[id] = nil end
+    if rev < now - 120 * 86400 then s.gone[id] = nil else n = n + 1 end
   end
+  if n > MAX_GONE then s.gone = {} end           -- (only ever a flood): forget them all
+end
+
+local function count(s)
+  local n = 0
+  for _ in pairs(s.events) do n = n + 1 end
+  return n
 end
 
 function V.Get(id)
@@ -135,6 +145,7 @@ function V.Save(id, t, kind, title, desc, src)
   local vid, vt, vk, vtitle, vdesc = valid(newId, t, kind, title, desc)
   if not vid then return false, "voy_err_invalid" end
   local old = s.events[vid]
+  if not old and count(s) >= MAX_EVENTS then return false, "voy_err_full" end
   local e = old or { rsvp = {} }
   e.id, e.t, e.kind, e.title, e.desc = vid, vt, vk, vtitle, vdesc
   e.src = src or e.src or "bt"
@@ -178,6 +189,7 @@ BT.Comms.On("VE", function(sender, dist, gk, id, rev, t, kind, src, title, desc)
   if dist ~= "GUILD" or not BT.IsOfficerName(sender) then return end      -- real officers only
   local s = store()
   if not s then return end
+  if not BT.Security.Budget("voy_e:" .. BT.Short(sender), 60, 60) then return end
   rev = tonumber(rev) or 0
   local vid, vt, vk, vtitle, vdesc = valid(id, t, kind, title, desc)
   if not vid then return end
@@ -185,6 +197,10 @@ BT.Comms.On("VE", function(sender, dist, gk, id, rev, t, kind, src, title, desc)
   if rev > BT.Now() + 300 then return end
   local old = s.events[vid]
   if (old and rev <= (old.rev or 0)) or (s.gone[vid] and rev <= s.gone[vid]) then return end
+  if not old then
+    prune()
+    if count(s) >= MAX_EVENTS then return end                              -- full: ignore new ones
+  end
   local e = old or { rsvp = {} }
   e.id, e.rev, e.t, e.kind, e.title, e.desc = vid, rev, vt, vk, vtitle, vdesc
   e.src = (src == "gow") and "gow" or "bt"
@@ -199,7 +215,9 @@ BT.Comms.On("VD", function(sender, dist, gk, id, rev)
   local s = store()
   rev = tonumber(rev) or 0
   if not s or rev > BT.Now() + 300 then return end
+  if not BT.Security.Budget("voy_d:" .. BT.Short(sender), 30, 60) then return end
   id = tostring(id or "")
+  if id == "" or #id > 16 or id:find("[^%w%-_]") then return end
   local old = s.events[id]
   if old and rev < (old.rev or 0) then return end
   s.events[id] = nil
@@ -328,9 +346,12 @@ local function normalizeGoW(e, index)
   if t and t > 1e11 then t = t / 1000 end                       -- milliseconds
   local title = first(e, { "title", "name", "eventName" })
   if not t or type(title) ~= "string" then return nil end
-  local gid = first(e, { "id", "eventId", "uid" }) or index
-  return { id = "g" .. tostring(gid):gsub("[^%w]", ""):sub(1, 12), t = t, title = title,
-           desc = first(e, { "description", "desc", "notes" }) or "" }
+  local gid = first(e, { "id", "eventId", "uid" })
+  if type(gid) ~= "string" and type(gid) ~= "number" then gid = index end    -- (a table has no stable id)
+  if type(gid) ~= "string" and type(gid) ~= "number" then return nil end
+  local desc = first(e, { "description", "desc", "notes" })
+  if type(desc) ~= "string" then desc = "" end
+  return { id = "g" .. tostring(gid):gsub("[^%w]", ""):sub(1, 12), t = t, title = title, desc = desc }
 end
 
 -- officers: pass the GoW events on to the guild. verbose: print what happened.
@@ -347,8 +368,10 @@ function V.ImportGoW(verbose)
     if type(data[k]) == "table" then list = data[k] break end
   end
   if not list then say(BT.Lf("voy_gow_nolist", name)) return 0 end
-  local s, n = store(), 0
+  local s, n, seen = store(), 0, 0
   for i, raw in pairs(list) do
+    seen = seen + 1
+    if seen > 200 or n >= 25 then break end                  -- a few at a time, never a flood
     local g = normalizeGoW(raw, i)
     if g and s then
       local old = s.events[g.id]

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.1
+- Releases are now uploaded to CurseForge automatically.
+
 ## 1.0.0
 First release.
 - Fixed: only the first community announcement reached other guilds (the limit was 1 every 2 minutes per sender). Now up to 5 every 10 minutes.

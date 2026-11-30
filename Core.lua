@@ -65,7 +65,8 @@ BT.defaults = {
   alertSound = true,
   alertSilent = false,
   alertHideCombat = true,
-  alertSize = 2,
+  alertSize = 2,             -- (old 3-step size: only used once to start alertScale)
+  alertScale = false,        -- banner size in percent (50 .. 150); false = not chosen yet: starts from alertSize
   alertPos = 1,
   alertDuration = 6,
   minimap = true,

@@ -11,7 +11,6 @@ local ADDON, BT = ...
 local A = {}
 BT.Alerts = A
 
-local SIZES = { 0.8, 1.0, 1.25 }
 local POS = { { "TOP", 0, -120 }, { "CENTER", 0, 180 }, { "BOTTOM", 0, 240 } }
 local GOLD_NAME = "|cffffb21a"         -- highlighted player name
 local W, H = 780, 150                  -- banner size (height grows with the text)
@@ -391,7 +390,7 @@ local function place()
     local p = POS[BT.db.alertPos] or POS[1]
     f:SetPoint(p[1], UIParent, p[1], p[2], p[3])
   end
-  f:SetScale(SIZES[BT.db.alertSize] or 1)
+  f:SetScale((tonumber(BT.db.alertScale) or 100) / 100)
 end
 
 local function themeFor(a)
@@ -1226,3 +1225,15 @@ end
 A.Test = A.AsTest(A.Test)
 A.Preview = A.AsTest(A.Preview)
 A.TestAnnouncements = A.AsTest(A.TestAnnouncements)
+
+-- banner size: the old Small / Medium / Large choice becomes 80 / 100 / 125 %, once
+BT.On("PLAYER_LOGIN", function()
+  if BT.db and not BT.db.alertScale then
+    BT.db.alertScale = ({ 80, 100, 125 })[BT.db.alertSize or 2] or 100
+  end
+end)
+
+-- a size change shows on the banner that is on screen now
+function A.ApplyScale()
+  if f then f:SetScale((tonumber(BT.db.alertScale) or 100) / 100) end
+end

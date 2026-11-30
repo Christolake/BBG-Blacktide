@@ -144,6 +144,11 @@ function B.Display(b)
   return BT.RPName(b.target) or b.target or "?"
 end
 
+-- the wanted player in a banner: class colour + (level) from the bounty's own data
+function B.Tag(b)
+  return BT.PlayerTag(b.target, { class = b.class, level = b.level, display = B.Display(b) })
+end
+
 local function canManageName(sender, b)
   return b.by == sender or BT.IsOfficerName(sender)
 end
@@ -365,7 +370,7 @@ local function bannerNew(b)
   if not BT.db.bountyAlerts then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_new,
-    text = BT.Lf("alert_bounty_new", GOLD_NAME .. B.Display(b) .. "|r", b.by or "?") .. "\n" ..
+    text = BT.Lf("alert_bounty_new", B.Tag(b), b.by or "?") .. "\n" ..
            BT.Lf("alert_bounty_reward", B.Money(b.reward), B.PayerText(b)),
     chat = BT.Lf("alert_bounty_new", B.Display(b), b.by or "?"),
     icon = B.BANNER_NEW,
@@ -379,7 +384,7 @@ local function bannerClaimed(b, force)
   if not BT.db.bountyAlerts and not force then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_claimed,
-    text = BT.Lf("alert_bounty_claimed", GOLD_NAME .. BT.FullName(b.slainBy) .. "|r", B.Display(b)) .. "\n" ..
+    text = BT.Lf("alert_bounty_claimed", BT.PlayerTag(b.slainBy), B.Tag(b)) .. "\n" ..
            BT.Lf("alert_bounty_reward", B.Money(b.reward), B.PayerText(b)) ..
            (b.verified and "" or ("\n|cffbbbbbb" .. L.bounty_unverified .. "|r")),
     chat = BT.Lf("alert_bounty_claimed", BT.FullName(b.slainBy), B.Display(b)),

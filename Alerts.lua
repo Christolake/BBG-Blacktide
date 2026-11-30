@@ -622,7 +622,7 @@ function A.AnnounceLevel(name, level)
   local isMax = level >= maxLvl
   -- "Jaina Proudmoore reached level 60!" + "We are now 25 Blacktiders at level 60!"
   local line1 = BT.IsMe(name) and BT.Lf("alert_level_self", level)
-    or BT.Lf("alert_level", GOLD_NAME .. BT.FullName(name) .. "|r", level)
+    or BT.Lf("alert_level", BT.PlayerTag(name, { noLevel = true }), level)
   local line2 = BT.Lf(isMax and "alert_count_max" or "alert_count_n", n, memberNoun(cfg), level, cfg.displayName)
   A.Push({
     title = BT.Lf(isMax and "alert_t_level_max" or "alert_t_level_n", n, level),
@@ -707,8 +707,8 @@ end
 local function gearText(who, leg, id)
   local link = itemLink(id)
   if who then
-    if link then return BT.Lf("alert_gear_item", GOLD_NAME .. BT.FullName(who) .. "|r", link) end
-    return BT.Lf(leg and "alert_legendary" or "alert_epic", GOLD_NAME .. BT.FullName(who) .. "|r")
+    if link then return BT.Lf("alert_gear_item", BT.PlayerTag(who), link) end
+    return BT.Lf(leg and "alert_legendary" or "alert_epic", BT.PlayerTag(who))
   end
   if link then return BT.Lf("alert_gear_item_self", link) end
   return leg and BT.L.alert_legendary_self or BT.L.alert_epic_self
@@ -807,7 +807,7 @@ BT.Comms.On("M", function(sender, dist, gk, kind)
   if dist ~= "GUILD" then return end
   local key = (kind == "epic") and "alert_epicmount" or "alert_mount"
   if not BT.Security.Allow("mount", sender, 60) then return end
-  A.Push({ title = BT.L.alert_t_mount, text = BT.Lf(key, GOLD_NAME .. BT.FullName(sender) .. "|r"), sound = "mount", kind = "mount" })
+  A.Push({ title = BT.L.alert_t_mount, text = BT.Lf(key, BT.PlayerTag(sender)), sound = "mount", kind = "mount" })
 end)
 
 -- --- Seeding (existing epics / mounts / levels are not announced on first run)
@@ -937,7 +937,7 @@ BT.On("CHAT_MSG_SYSTEM", function(_, msg)
     local n = math.max(GetNumGuildMembers and GetNumGuildMembers() or 0, BT.rosterCount or 0)
     A.Push({
       title = BT.L.alert_t_joined,
-      text = BT.Lf("alert_joined", GOLD_NAME .. BT.FullName(name) .. "|r", cfg.displayName, n),
+      text = BT.Lf("alert_joined", BT.PlayerTag(name), cfg.displayName, n),
       chat = BT.Lf("alert_joined", BT.FullName(name), cfg.displayName, n),
       sound = "joined",
       theme = "JOIN",
@@ -962,7 +962,7 @@ function A.AnnounceProfession(who, profName, rank)
   A.Push({
     title = BT.L.alert_t_profession,
     text = BT.Lf(self and "alert_profession_self" or "alert_profession",
-      self and "" or (GOLD_NAME .. BT.FullName(who) .. "|r"), rank, profName),
+      self and "" or BT.PlayerTag(who), rank, profName),
     sound = "profession",
     theme = "PROFESSION",
     kind = "profession",
@@ -1030,7 +1030,7 @@ function A.AnnounceExalted(who, faction)
   A.Push({
     title = BT.L.alert_t_exalted,
     text = self and BT.Lf("alert_exalted_self", faction)
-      or BT.Lf("alert_exalted", GOLD_NAME .. BT.FullName(who) .. "|r", faction),
+      or BT.Lf("alert_exalted", BT.PlayerTag(who), faction),
     sound = "exalted",
     theme = "EXALTED",
     kind = "exalted",
@@ -1060,12 +1060,13 @@ end)
 -- --- Examples of each kind (Settings > Guild alerts > Show example) ----------
 function A.Preview(kind)
   local cfg = BT.MyGuildCfg() or BT.Config.guilds.blacktide
-  local sample = GOLD_NAME .. "Krauss Elmheim|r"
+  local sample = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", level = 52 })
+  local sampleNoLvl = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", noLevel = true })
   local maxLvl = cfg.milestones.levels[#cfg.milestones.levels]
   if kind == "level" then
     local n = math.max(1, countAtLeast(maxLvl))
     A.Push({ title = BT.Lf("alert_t_level_max", n, maxLvl),
-      text = BT.Lf("alert_level", sample, maxLvl) .. "\n" .. BT.Lf("alert_count_max", n, memberNoun(cfg), maxLvl, cfg.displayName),
+      text = BT.Lf("alert_level", sampleNoLvl, maxLvl) .. "\n" .. BT.Lf("alert_count_max", n, memberNoun(cfg), maxLvl, cfg.displayName),
       sound = "level_max", theme = "MAX" })
   elseif kind == "gear" then
     A.Push({ title = BT.L.alert_t_legendary, text = BT.Lf("alert_gear_item", sample, "|cffff8000[" .. BT.L.sample_item .. "]|r"),
@@ -1092,22 +1093,23 @@ end
 function A.TestAnnouncements()
   local cfg = BT.MyGuildCfg() or BT.Config.guilds.blacktide
   local maxLvl = cfg.milestones.levels[#cfg.milestones.levels]
-  local sample = "Krauss Elmheim"
+  local tag = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", level = 52 })
+  local tagNoLvl = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", noLevel = true })
   local n = math.max(1, countAtLeast(maxLvl))
   A.Push({
     title = BT.Lf("alert_t_level_max", n, maxLvl),
-    text = BT.Lf("alert_level", GOLD_NAME .. sample .. "|r", maxLvl) .. "\n" ..
+    text = BT.Lf("alert_level", tagNoLvl, maxLvl) .. "\n" ..
            BT.Lf("alert_count_max", n, memberNoun(cfg), maxLvl, cfg.displayName),
     sound = "level_max", theme = "MAX",
   })
   A.Push({
     title = BT.L.alert_t_joined,
-    text = BT.Lf("alert_joined", GOLD_NAME .. sample .. "|r", cfg.displayName, math.max(1, BT.rosterCount or 0)),
+    text = BT.Lf("alert_joined", tag, cfg.displayName, math.max(1, BT.rosterCount or 0)),
     sound = "joined", theme = "JOIN",
   })
   A.Push({
     title = BT.L.alert_t_profession,
-    text = BT.Lf("alert_profession", GOLD_NAME .. sample .. "|r", A.PROF_MASTER, BT.L.prof_164),
+    text = BT.Lf("alert_profession", tag, A.PROF_MASTER, BT.L.prof_164),
     sound = "profession", theme = "PROFESSION",
   })
 end

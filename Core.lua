@@ -337,6 +337,22 @@ function BT.ClassHex(classFile)
   return string.format("|cff%02x%02x%02x", math.floor(c.r * 255 + 0.5), math.floor(c.g * 255 + 0.5), math.floor(c.b * 255 + 0.5))
 end
 
+-- A player named in a banner: the name in the class colour followed by "(level)".
+-- Class and level come from the guild roster; `info` supplies them for players
+-- outside the guild: { class = "MAGE", level = 52, display = "name to show",
+-- noLevel = true to leave the level out }. Gold when the class is not known.
+function BT.PlayerTag(name, info)
+  if not name then return "?" end
+  info = info or {}
+  local r = BT.roster and BT.roster[BT.Short(name)]
+  local class = info.class or (r and r.class)
+  local level = tonumber(info.level or (r and r.level))
+  local known = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+  local s = (known and BT.ClassHex(class) or "|cffffb21a") .. (info.display or BT.FullName(name)) .. "|r"
+  if not info.noLevel and level and level > 0 then s = s .. " (" .. level .. ")" end
+  return s
+end
+
 function BT.After(sec, fn)
   C_Timer.After(sec, function()
     local ok, err = pcall(fn)

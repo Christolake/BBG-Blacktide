@@ -1210,8 +1210,13 @@ end)
 -- Used by the "Test" entry of the board (shows both banners locally).
 function B.TestBanners()
   local fake = { target = "Grimgor", by = BT.me or "?", reward = 500000, payer = B.GUILDBANK, slainBy = BT.me or "?" }
-  bannerNew(fake)
-  bannerClaimed(fake, true)
+  BT.Alerts.testing = BT.Alerts.testing + 1               -- (capped test banners, see Alerts.lua A.Push)
+  local ok, err = pcall(function()
+    bannerNew(fake)
+    bannerClaimed(fake, true)
+  end)
+  BT.Alerts.testing = BT.Alerts.testing - 1
+  if not ok then BT.Err("bounty", err) end
 end
 
 -- ---------------------------------------------------------------------------

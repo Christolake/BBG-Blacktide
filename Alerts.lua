@@ -445,16 +445,23 @@ local function layout(a)
   return theme
 end
 
+-- An alert that waited too long (held back by combat, a long queue) is stale: it was
+-- already in the chat line, so it is dropped instead of flashing minutes later.
+local MAX_AGE = 90
+
 function A.Next()
   if current or A.unlocked or not BT.db then return end
   if BT.db.alertHideCombat and InCombatLockdown() then return end
-  local a = table.remove(queue, 1)
+  local a
+  repeat
+    a = table.remove(queue, 1)
+  until not a or not a.at or GetTime() - a.at <= MAX_AGE
   if not a then return end
   if not f then build() end
   place()
   local theme = layout(a)
   local len = #(a.text or "")
-  current = { t = 0, big = theme.big, dur = (BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0) }
+  current = { t = 0, test = a.test, big = theme.big, dur = (BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0) }
   f:SetAlpha(0)
   f:Show()
   if BT.db.alertSound then BT.PlaySound(a.sound) end
@@ -475,14 +482,48 @@ function A.SetKind(kind, on)
   BT.db.alertKinds[kind] = (not on) and false or nil
 end
 
+-- Limits against spam:
+--  * the same alert (same title and text) again within DEDUPE seconds is dropped, chat
+--    line included (one event can reach us over several channels);
+--  * banners made by the test buttons: never more than TEST_CAP waiting or showing, and
+--    none while combat holds alerts back (they would all come out after the fight).
+local DEDUPE, TEST_CAP = 30, 2
+local recent, nRecent = {}, 0
+A.testing = 0                                   -- > 0 while a test / preview function runs
+
 function A.Push(a)
   if not BT.db then return end
+  if A.testing > 0 then a.test = true end
   if a.kind and not A.KindOn(a.kind) then return end
+  if a.test then
+    if BT.db.alertHideCombat and InCombatLockdown() then return end
+    local n = (current and current.test) and 1 or 0
+    for _, q in ipairs(queue) do if q.test then n = n + 1 end end
+    if n >= TEST_CAP then return end
+  else
+    local key = (a.title or "") .. "\n" .. (a.text or "")
+    local now = GetTime()
+    if recent[key] and now - recent[key] < DEDUPE then return end
+    if nRecent > 60 then recent, nRecent = {}, 0 end
+    if not recent[key] then nRecent = nRecent + 1 end
+    recent[key] = now
+  end
   if BT.db.alertChat or a.chatOnly then chatEcho(a) end
   if not BT.db.alerts or a.chatOnly then return end
   if #queue >= 6 then table.remove(queue, 1) end
+  a.at = GetTime()
   queue[#queue + 1] = a
   A.Next()
+end
+
+-- runs fn with the alerts it pushes marked as tests
+function A.AsTest(fn)
+  return function(...)
+    A.testing = A.testing + 1
+    local ok, err = pcall(fn, ...)
+    A.testing = A.testing - 1
+    if not ok then BT.Err("alerts", err) end
+  end
 end
 
 BT.On("PLAYER_REGEN_ENABLED", function() A.Next() end)
@@ -1180,3 +1221,8 @@ function A.TestAnnouncements()
     sound = "profession", theme = "PROFESSION",
   })
 end
+
+-- the buttons / commands that show example banners (see A.Push: capped)
+A.Test = A.AsTest(A.Test)
+A.Preview = A.AsTest(A.Preview)
+A.TestAnnouncements = A.AsTest(A.TestAnnouncements)

@@ -3,6 +3,7 @@
 ## Unreleased
 - Spanish is now Argentine (voseo: "podés", "elegí", "vos"; "mouse" instead of "ratón"). Tab names: Tripulación, Aparejos, Armada BBG; the Bounty Board is "Se Busca".
 - Prepared two new languages: Québécois French and Brazilian Portuguese (`/bt lang fr|pt`, Rigging option, automatic on French / Portuguese clients). Only tab names and basics are translated so far; the rest falls back to English. Localized .toc title and notes added.
+- The language option in Rigging shows a small flag: USA (English), Argentina (Spanish), Canada (French), Brazil (Portuguese).
 
 ## 1.1.1
 - Fixed: the minimap icon sat inside the minimap instead of on its rim (its distance from the center was fixed). It now follows the real minimap size.

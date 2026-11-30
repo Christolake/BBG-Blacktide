@@ -60,6 +60,14 @@ local function alertKind(kind)
   }
 end
 
+-- Small flag in front of the language name (for "auto": the language it resolves to)
+local FLAGS = { en = "us", es = "ar", fr = "ca", pt = "br" }
+local function langFlag(v)
+  local code = FLAGS[v == "auto" and BT.ResolveLang("auto") or v]
+  if not code then return "" end
+  return "|TInterface\\AddOns\\Blacktide\\Media\\flags\\" .. code .. ":12:18|t "
+end
+
 local options
 
 local function buildOptions()
@@ -80,7 +88,7 @@ local function buildOptions()
     cycle("alertSize", "opt_alert_size", { 1, 2, 3 }, function(v) return L["size_" .. v] end),
     cycle("alertPos", "opt_alert_pos", { 1, 2, 3 }, function(v) return L["pos_" .. v] end, function() BT.Alerts.ResetPosition() end),
     cycle("alertDuration", "opt_alert_duration", { 4, 6, 8, 10 }, function(v) return v .. "s" end),
-    cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return L["lang_" .. v] end, function()
+    cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
       BT.SetLanguage(BT.db.lang)
     end),
     cycle("gamepad", "opt_gamepad", { "auto", "on", "off" }, function(v) return L[v] end, function()

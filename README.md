@@ -12,7 +12,7 @@ Official addon of the **Blacktide** guild (Big Billy Games community) for WoW *F
 - **Players** tab: role filters (Tank / Healer / DPS / Hybrid), class filters, level range, online only, whisper / invite / view gear.
 - **Professions** tab: skill bars, notes, favorites, recipes and materials shared between members.
 - **Roleplay** tab with the **Bounty Board**: wanted scrolls with the target's model, auto-filled race / class / guild, rewards paid by a member or the guild bank, automatic kill detection with a guild-wide "BOUNTY CLAIMED" banner, last-seen tracking and auto bounties on players who keep killing you.
-- **BBG Community** tab: coming soon.
+- **Armada BBG** (BBG Community) tab: sister guilds linked from the game through a private channel: allied chat, shared bounties, a signed list of guilds and announcements. An officer approves a guild in the tab; no code change needed.
 - **English / Spanish** and **full gamepad support**.
 
 ## Install
@@ -25,14 +25,14 @@ Copy the `Blacktide` folder into `World of Warcraft/_classic_beta_/Interface/Add
 D-pad: move · A: accept · B: back · X / Y: extra actions (Y = filters) · LB / RB: switch tab · right stick: page up / down.
 
 ## Release
-`git tag v0.3.0 && git push --tags` — GitHub Actions builds the zip.
+Change `## Version` in `Blacktide.toc` (the only place the version is written) and push to `main`: GitHub Actions creates the tag `vX.Y.Z` and the release with the zip. You can also push the tag yourself (`git tag v1.2.0 && git push --tags`) or run Actions > Release > Run workflow.
 
 ---
 
 ## Español
 Addon oficial de la hermandad **Blacktide** (comunidad Big Billy Games) para WoW *Forever* (RPPVP).
 
-**Funciones:** logo en chat y globos al escribir `Blacktide` / `Black Tide` o `Tide` + `Rise/Rises/Rising/Risen` en la misma oración; banner de inicio "THE TIDE IS RISING" con "Welcome back, Nombre" y el mensaje del día; pestaña Jugadores (roles Tank/Healer/DPS/Híbrido, clases, nivel); pestaña Profesiones; pestaña Roleplay con el Tablón de recompensas (carteles de SE BUSCA, detección de muertes y banner de recompensa cobrada); pestaña BBG Community (próximamente); inglés/español y soporte completo de mando.
+**Funciones:** logo en chat y globos al escribir `Blacktide` / `Black Tide` o `Tide` + `Rise/Rises/Rising/Risen` en la misma oración; banner de inicio "THE TIDE IS RISING" con "Welcome back, Nombre" y el mensaje del día; pestaña Jugadores (roles Tank/Healer/DPS/Híbrido, clases, nivel); pestaña Profesiones; pestaña Roleplay con el Tablón de recompensas (carteles de SE BUSCA, detección de muertes y banner de recompensa cobrada); pestaña Armada BBG / BBG Community (hermandades hermanas enlazadas desde el juego: chat aliado, recompensas compartidas, lista firmada y avisos); inglés/español y soporte completo de mando.
 
 **Instalación:** copia la carpeta `Blacktide` en `World of Warcraft/_classic_beta_/Interface/AddOns/`.
 

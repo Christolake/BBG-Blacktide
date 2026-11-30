@@ -771,6 +771,18 @@ local function anyKnown(list)
   return false
 end
 
+-- /bt debug: are the riding-skill spell ids of Config known on this character?
+function A.RidingDebug()
+  local cfg = BT.MyGuildCfg()
+  local r = cfg and cfg.ridingSpells
+  if not r then BT.Print("Riding: no spell ids configured.") return end
+  for _, kind in ipairs({ "mount", "epicmount" }) do
+    for _, id in ipairs(r[kind] or {}) do
+      BT.Print(string.format("Riding %s: spell %d known = %s", kind, id, tostring(knowsSpell(id))))
+    end
+  end
+end
+
 local function checkMount(silent)
   local cfg = BT.MyGuildCfg()
   if not cfg or not cfg.ridingSpells then return end

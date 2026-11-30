@@ -556,6 +556,7 @@ strings.en = {
   silver_s = "s",
   race_Human = "Human", race_Dwarf = "Dwarf", race_NightElf = "Night Elf", race_Gnome = "Gnome",
   race_Orc = "Orc", race_Scourge = "Undead", race_Tauren = "Tauren", race_Troll = "Troll",
+  race_SkyborneAlliance = "High Order Skyborne", race_SkyborneHorde = "Windshaper Skyborne",
 
   -- bounty form
   bounty_form_title = "New bounty",
@@ -1159,6 +1160,7 @@ strings.es = {
   silver_s = "p",
   race_Human = "Humano", race_Dwarf = "Enano", race_NightElf = "Elfo de la noche", race_Gnome = "Gnomo",
   race_Orc = "Orco", race_Scourge = "No-muerto", race_Tauren = "Tauren", race_Troll = "Trol",
+  race_SkyborneAlliance = "High Order Skyborne", race_SkyborneHorde = "Windshaper Skyborne",
 
   bounty_form_title = "Nueva recompensa",
   bounty_form_edit = "Editar recompensa",

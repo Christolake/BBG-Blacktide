@@ -363,10 +363,9 @@ function BT.GuildCfgByName(g)
   return nil
 end
 
--- Only the guilds listed in Config.guilds (Blacktide and its allied guilds)
--- get the addon. Anyone else (no guild, or another guild) only sees the
--- "ask to join" window. To bring a new allied guild in, add its block to
--- Config.guilds.
+-- Only Blacktide, the guilds in Config.guilds and the guilds approved into the
+-- BBG Armada (from the game, see Network.lua) get the addon. Anyone else (no
+-- guild, or another guild) only sees the "ask to join" window.
 local generic = {}
 function BT.MyGuildCfg()
   local g = BT.GuildName()
@@ -375,7 +374,7 @@ function BT.MyGuildCfg()
   -- a guild that accepted the BBG Community invitation (see Network.lua)
   if g and BT.Network and BT.Network.IsApproved() then
     if not generic[g] then
-      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false, logo = false, crest = false },
+      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false, logo = false, crest = false, officerMaxRank = 1 },
         { __index = BT.Config.guilds.blacktide })
     end
     return generic[g]

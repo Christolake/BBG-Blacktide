@@ -27,6 +27,7 @@ on:
 
 permissions:
   contents: write
+  actions: write     # to start the tag run below
 
 jobs:
   package:
@@ -40,6 +41,7 @@ jobs:
         if: github.ref_type != 'tag'
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="$INPUT_VERSION"
           if [ -z "$VERSION" ]; then
@@ -56,7 +58,10 @@ jobs:
           git tag "$VERSION"
           git push origin "refs/tags/$VERSION"
           echo "created=true" >> "$GITHUB_OUTPUT"
-      - if: github.ref_type == 'tag' || steps.tag.outputs.created == 'true'
+          # The packager only publishes a release when it runs ON the tag, so start
+          # this same workflow on the new tag (a run on a branch only builds).
+          gh workflow run release.yml --ref "$VERSION"
+      - if: github.ref_type == 'tag'
         uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0 (pinned)
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}

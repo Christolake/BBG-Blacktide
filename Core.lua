@@ -57,7 +57,8 @@ BT.defaults = {
   gamepad = "auto",          -- auto / on / off
   emblemChat = true,
   emblemBubbles = true,
-  emblemSize = 3,            -- 1 normal, 2 large, 3 huge (about 3 chat lines)
+  emblemSize = 3,            -- logo size in chat frames: "shield" (1 line), 1 normal, 2 large, 3 huge (about 3 chat lines)
+  emblemBubbleSize = false,  -- same choices for speech bubbles (false = not chosen yet: starts as the chat size)
   alerts = true,
   alertChat = true,
   alertSound = true,
@@ -85,6 +86,7 @@ BT.defaults = {
   seen = {},
   bountyShot = true,
   guildMap = true,
+  guildMapMini = true,       -- guild pins on the minimap (needs guildMap on)
   gmapStyle = "emblem",      -- guild map pins: "emblem" (guild tabard in class color) or "dot"
   plateGuilds = "allies",    -- guild names on friendly nameplates: "all", "allies" (mine + allied), "own"           -- guild members on my map / minimap (and share my position with my guild)         -- screenshot when a wanted player dies in front of me
   autoBounty = 3,            -- kills by the same player before offering a bounty (0 = off)

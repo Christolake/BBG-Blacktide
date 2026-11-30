@@ -8,7 +8,8 @@ local ADDON, BT = ...
 --    * "Tide" + "Rise/Rising/Rises" in the
 --      same sentence                         -> logo at the end of the sentence
 --  Item links, textures and colored text are never touched.
---  Logo size follows the "emblemSize" option (1 normal, 2 large, 3 huge).
+--  Logo size: "emblemSize" for chat frames (guild chat too), "emblemBubbleSize" for speech
+--  bubbles ("shield" = the small shield icon at text height, one line; 1 normal, 2 large, 3 huge).
 -- ============================================================================
 local Emblem = {}
 BT.Emblem = Emblem
@@ -66,23 +67,27 @@ local function quickReject(lower)
 end
 
 -- Returns the processed text (same text when nothing matched).
-function Emblem.Process(msg)
+function Emblem.Process(msg, bubble)
   if type(msg) ~= "string" or msg == "" then return msg end
   if issecretvalue and issecretvalue(msg) then return msg end
   local lower0 = msg:lower()
   if quickReject(lower0) then return msg end
-  if msg:find("Media\\logo", 1, true) then return msg end
+  if msg:find("Media\\logo", 1, true) or msg:find("Media\\BlacktideIcon", 1, true) then return msg end
 
   local prot, saved = protect(msg)
   local lower = prot:lower()
   local segs = sentences(lower)
   local ins, count = {}, 0
-  local px = SIZES[(BT.db and BT.db.emblemSize) or 3] or 44
+  local size = BT.db and BT.db.emblemSize
+  if bubble and BT.db and BT.db.emblemBubbleSize then size = BT.db.emblemBubbleSize end
+  local shield = (size == "shield")
+  local px = shield and 0 or (SIZES[size or 3] or 44)
 
   for _, cfg in pairs(BT.Config.guilds) do
     local em = cfg.emblem
     if em then
-      local tag = " |T" .. (cfg.chatLogo or cfg.logo) .. ":" .. px .. "|t"   -- (chatLogo: transparent margin = a gap between lines)
+      local art = shield and (cfg.icon or BT.Config.icon) or (cfg.chatLogo or cfg.logo)   -- shield: one line, like the minimap button
+      local tag = " |T" .. art .. ":" .. px .. "|t"   -- (chatLogo: transparent margin = a gap between lines)
       for _, sp in ipairs(segs) do
         if count >= MAX_LOGOS then break end
         local seg = lower:sub(sp[1], sp[2])
@@ -144,6 +149,8 @@ local function chatFilter(_, _, msg, ...)
 end
 
 BT.On("PLAYER_LOGIN", function()
+  -- first time with separate sizes: bubbles start at the size chosen for chat
+  if BT.db and not BT.db.emblemBubbleSize then BT.db.emblemBubbleSize = BT.db.emblemSize or 3 end
   if not ChatFrame_AddMessageEventFilter then return end
   for _, ev in ipairs(CHAT_EVENTS) do
     pcall(ChatFrame_AddMessageEventFilter, ev, chatFilter)
@@ -176,7 +183,7 @@ local function scanBubbles()
     if fs then
       local text = fs:GetText()
       if type(text) == "string" and not (issecretvalue and issecretvalue(text)) and processed[b] ~= text then
-        local newText = Emblem.Process(text)
+        local newText = Emblem.Process(text, true)
         if newText ~= text then
           fs:SetText(newText)
           processed[b] = fs:GetText()

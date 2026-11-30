@@ -40,6 +40,10 @@ local function on()
   return BT.db and BT.db.guildMap ~= false and BT.InGuild and BT.InGuild() or false
 end
 
+local function onMini()
+  return on() and BT.db.guildMapMini ~= false
+end
+
 local function secret(v) return issecretvalue and issecretvalue(v) end
 
 -- ---------------------------------------------------------------------------
@@ -299,7 +303,7 @@ end
 
 -- Minimap pins follow the player: placed a few times a second while visible.
 function GMP.RefreshMinimap()
-  if not (on() and Minimap and Minimap:IsVisible()) then hideMiniPins() return end
+  if not (onMini() and Minimap and Minimap:IsVisible()) then hideMiniPins() return end
   local myMap, px, py = myPosition()
   if not myMap then hideMiniPins() return end
   local ok, wYards, hYards = pcall(C_Map.GetMapWorldSize, myMap)

@@ -69,6 +69,7 @@ local function langFlag(v)
 end
 
 local options
+local EMBLEM_SIZES = { "shield", 1, 2, 3 }
 
 local function buildOptions()
   options = {
@@ -76,10 +77,7 @@ local function buildOptions()
   }
   for _, kind in ipairs(BT.Alerts.KINDS) do options[#options + 1] = alertKind(kind) end
   local rest = {
-    header("opt_sec_general"),
-    toggle("emblemChat", "opt_emblem_chat"),
-    toggle("emblemBubbles", "opt_emblem_bubbles"),
-    cycle("emblemSize", "opt_emblem_size", { 1, 2, 3 }, function(v) return L["esize_" .. v] end),
+    header("opt_sec_alertdisp"),
     toggle("alerts", "opt_alerts"),
     toggle("alertChat", "opt_alert_chat"),
     toggle("alertSound", "opt_alert_sound"),
@@ -88,6 +86,38 @@ local function buildOptions()
     cycle("alertSize", "opt_alert_size", { 1, 2, 3 }, function(v) return L["size_" .. v] end),
     cycle("alertPos", "opt_alert_pos", { 1, 2, 3 }, function(v) return L["pos_" .. v] end, function() BT.Alerts.ResetPosition() end),
     cycle("alertDuration", "opt_alert_duration", { 4, 6, 8, 10 }, function(v) return v .. "s" end),
+
+    header("opt_sec_chat"),
+    toggle("emblemChat", "opt_emblem_chat"),
+    cycle("emblemSize", "opt_emblem_size", EMBLEM_SIZES, function(v) return L["esize_" .. v] end),
+    toggle("emblemBubbles", "opt_emblem_bubbles"),
+    cycle("emblemBubbleSize", "opt_emblem_bubble_size", EMBLEM_SIZES, function(v) return L["esize_" .. tostring(v or BT.db.emblemSize)] end),
+    toggle("communityChat", "opt_community_chat"),
+    toggle("shareGuildChat", "opt_share_chat"),
+
+    header("opt_sec_map"),
+    toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
+    toggle("guildMap", "opt_guild_map", function() if BT.GuildMap then BT.GuildMap.Apply() end end),
+    toggle("guildMapMini", "opt_guild_minimap", function() if BT.GuildMap then BT.GuildMap.RefreshMinimap() end end),
+    cycle("gmapStyle", "opt_gmap_style", { "emblem", "dot" }, function(v) return L["gmap_style_" .. (v or "emblem")] end,
+      function() if BT.GuildMap then BT.GuildMap.RefreshMap() end end),
+
+    header("opt_sec_plates"),
+    toggle("plateTags", "opt_plate_tags", function() if BT.Plates then BT.Plates.RefreshAll() end end),
+    cycle("plateGuilds", "opt_plate_guilds", { "all", "allies", "own" }, function(v) return L["plate_guilds_" .. (v or "allies")] end,
+      function() if BT.Plates then BT.Plates.RefreshAll() end end),
+
+    header("opt_sec_bounty"),
+    toggle("bountyAlerts", "opt_bounty_alerts"),
+    toggle("bountyWarn", "opt_bounty_warn"),
+    toggle("bountyShot", "opt_bounty_shot"),
+    cycle("autoBounty", "opt_auto_bounty", { 0, 2, 3, 4, 5 }, function(v)
+      return (v or 0) == 0 and L.off or BT.Lf("n_deaths", v)
+    end),
+    action("opt_test_bounty", function() BT.Bounty.TestBanners() end),
+    action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
+
+    header("opt_sec_general"),
     cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
       BT.SetLanguage(BT.db.lang)
     end),
@@ -95,24 +125,6 @@ local function buildOptions()
       BT.GamePad.Reapply()
       if BT.Main then BT.Main.UpdateHint() end
     end),
-    toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
-    toggle("communityChat", "opt_community_chat"),
-    toggle("shareGuildChat", "opt_share_chat"),
-    toggle("plateTags", "opt_plate_tags", function() if BT.Plates then BT.Plates.RefreshAll() end end),
-    toggle("guildMap", "opt_guild_map", function() if BT.GuildMap then BT.GuildMap.Apply() end end),
-    cycle("gmapStyle", "opt_gmap_style", { "emblem", "dot" }, function(v) return L["gmap_style_" .. (v or "emblem")] end,
-      function() if BT.GuildMap then BT.GuildMap.RefreshMap() end end),
-    cycle("plateGuilds", "opt_plate_guilds", { "all", "allies", "own" }, function(v) return L["plate_guilds_" .. (v or "allies")] end,
-      function() if BT.Plates then BT.Plates.RefreshAll() end end),
-    toggle("bountyAlerts", "opt_bounty_alerts"),
-    toggle("bountyWarn", "opt_bounty_warn"),
-    toggle("bountyShot", "opt_bounty_shot"),
-    cycle("autoBounty", "opt_auto_bounty", { 0, 2, 3, 4, 5 }, function(v)
-      return (v or 0) == 0 and L.off or BT.Lf("n_deaths", v)
-    end),
-
-    action("opt_test_bounty", function() BT.Bounty.TestBanners() end),
-    action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
     action("opt_bug", function() BT.BugReport.Open() end),
     action("opt_move", function() BT.Alerts.SetUnlocked(not BT.Alerts.unlocked) end),
     action("opt_bindings", function() BT.Print(L.gamepad_hint_bindings) end),

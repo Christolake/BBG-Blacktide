@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.2-beta2 (beta)
 
 - Quarterdeck: new "Officer ranks" setting. The Guild Master and rank 1 choose how far down the guild's own ranks "officer" reaches (shown with the guild's rank names); it syncs to the whole guild and only real rank 0 / 1 are believed. `officerMaxRank` in Config.lua is now just the default.
 

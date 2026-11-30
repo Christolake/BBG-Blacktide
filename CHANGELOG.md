@@ -1,11 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.1.2-beta1 (beta)
 - Spanish is now Argentine (voseo: "podés", "elegí", "vos"; "mouse" instead of "ratón"). Tab names: Tripulación, Aparejos, Armada BBG; the Bounty Board is "Se Busca".
 - Prepared two new languages: Québécois French and Brazilian Portuguese (`/bt lang fr|pt`, Rigging option, automatic on French / Portuguese clients). Only tab names and basics are translated so far; the rest falls back to English. Localized .toc title and notes added.
 - Bounty Board: wanted posters redrawn as torn, burnt parchment held by a steel pin, like the guild website. On the board, a poster gives a short swing around its pin (left / right) when the mouse is over it or the controller selection lands on it.
 - Banners: a player named in a banner (new member, level, gear, mount, profession, Exalted, bounty) now shows in their class color followed by their level in parentheses. The level banner leaves the level out of the name, since the banner already states it.
 - The language option in Rigging shows a small flag: USA (English), Argentina (Spanish), Canada (French), Brazil (Portuguese).
+- Fixed: officer options now reach Blood Guards too (ranks 0 to 3 for Blacktide; other community guilds stay 0 to 1).
+- Fixed: a kill is matched to a bounty by the victim's whole name taken from the honor line, so a bounty on "Al" is no longer claimed by a kill on "Alara".
+- Fixed: addon messages over 250 bytes are no longer cut blindly: the longest text fields are shortened (no half characters, no lost last fields) and the cut is logged.
+- Bounty Board: the two Skyborne races (High Order, Windshaper) can be chosen and are recognized by their race ids (95, 96).
+- `/bt debug` also tells whether the riding-skill spell ids are known on your character (to confirm them for Forever).
+- The version is written once, in `Blacktide.toc`. README and code comments brought up to date. The release workflow now starts itself on the new tag, so a push to `main` that changes the version also publishes the release.
 
 ## 1.1.1
 - Fixed: the minimap icon sat inside the minimap instead of on its rim (its distance from the center was fixed). It now follows the real minimap size.

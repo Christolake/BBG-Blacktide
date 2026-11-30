@@ -672,7 +672,7 @@ BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, b
     return
   end
   if not BT.Security.Allow("hello", sender, 20) then return end   -- one hello per player every 20 s
-  version = tostring(version or ""):match("^%d+%.%d+%.%d+$") or "?"
+  version = tostring(version or ""):match("^%d+%.%d+%.%d+%-?%a*%d*$") or "?"
   -- only guilds of the community send hellos (the addon is locked for others)
   BT.db.communitySeen[g] = { t = BT.Now(), online = tonumber(online) or 0, version = version, last = sender }   -- (a hello never grants membership: only the signed list does)
   color = tostring(color or ""):lower()

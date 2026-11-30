@@ -30,7 +30,7 @@ local Sec = BT.Security
 local B = {}
 BT.Bounty = B
 
-B.RACES = { "Human", "Dwarf", "NightElf", "Gnome", "Orc", "Scourge", "Tauren", "Troll" }
+B.RACES = { "Human", "Dwarf", "NightElf", "Gnome", "Orc", "Scourge", "Tauren", "Troll", "SkyborneAlliance", "SkyborneHorde" }
 B.CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
 B.DURATIONS = { 0, 1, 3, 7, 14, 30 }    -- days; 0 = until slain
 B.GUILDBANK = "@guildbank"
@@ -38,7 +38,16 @@ B.SKULL = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
 -- banner art: the wanted poster (new bounty), the same with a skull (claimed)
 B.BANNER_NEW = "Interface\\AddOns\\Blacktide\\Media\\bountyNew"
 B.BANNER_DEAD = "Interface\\AddOns\\Blacktide\\Media\\bountyDead"
-B.RACE_ID = { Human = 1, Orc = 2, Dwarf = 3, NightElf = 4, Scourge = 5, Tauren = 6, Gnome = 7, Troll = 8 }
+B.RACE_ID = { Human = 1, Orc = 2, Dwarf = 3, NightElf = 4, Scourge = 5, Tauren = 6, Gnome = 7, Troll = 8,
+              SkyborneAlliance = 95, SkyborneHorde = 96 }
+
+-- Race token of a unit. WoW: Forever's Skyborne come with a race id (95 High Order
+-- Skyborne, Alliance; 96 Windshaper Skyborne, Horde) whose file token we do not
+-- know, so they are recognized by that id; every other race keeps its file token.
+local SKYBORNE = { [95] = "SkyborneAlliance", [96] = "SkyborneHorde" }
+function B.RaceKey(raceFile, raceID)
+  return SKYBORNE[tonumber(raceID) or 0] or raceFile
+end
 
 local STATUS_RANK = { active = 1, slain = 3, removed = 3 }
 local GOLD_NAME = "|cffffb21a"
@@ -273,7 +282,8 @@ function B.FindUnit(name)
 end
 
 local function infoFromUnit(unit)
-  local _, raceFile = UnitRace(unit)
+  local _, raceFile, raceID = UnitRace(unit)
+  raceFile = B.RaceKey(raceFile, raceID)
   local _, classFile = UnitClass(unit)
   local guild, rank = nil, nil
   if GetGuildInfo then guild, rank = GetGuildInfo(unit) end
@@ -1062,14 +1072,65 @@ if B.combatLog then BT.On("COMBAT_LOG_EVENT_UNFILTERED", onCombatLog) end
 -- Everyone in the group gets that line and it does not say who landed the
 -- blow, so in a group the claim waits a moment: if a groupmate's claim
 -- arrives first, this client becomes its witness instead (credit: CyberM00).
-local function honorName(msg)
-  for name in pairs(wanted) do
-    if msg:find(name, 1, true) then return name end
+-- The victim is read from the line with the game's own text (COMBATLOG_HONORGAIN)
+-- and compared as a whole name, so a bounty on "Al" is not claimed by a kill on
+-- "Alara". The first %s of that text is the victim.
+local honorPattern
+local function honorVictim(msg)
+  if honorPattern == nil then
+    honorPattern = false
+    local fmt = _G.COMBATLOG_HONORGAIN
+    if type(fmt) == "string" then
+      local pat, pos, first = "^", 1, true
+      while true do
+        local s, e = fmt:find("%%%d*%$?[sd]", pos)
+        pat = pat .. (fmt:sub(pos, (s or #fmt + 1) - 1):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+        if not s then break end
+        pat = pat .. (first and "(.-)" or ".-")
+        first = false
+        pos = e + 1
+      end
+      honorPattern = pat .. "$"
+    end
   end
+  return honorPattern and msg:match(honorPattern) or nil
+end
+
+-- `name` appears in `msg` as a whole word (no letter or number right before or after it)
+local function hasWholeName(msg, name)
+  local from = 1
+  while true do
+    local s, e = msg:find(name, from, true)
+    if not s then return false end
+    local before, after = msg:sub(s - 1, s - 1), msg:sub(e + 1, e + 1)
+    local function inside(c) return c ~= "" and (c:match("[%w\128-\255]") ~= nil) end
+    if not inside(before) and not inside(after) then return true end
+    from = s + 1
+  end
+end
+
+local function honorName(msg)
+  local victim = honorVictim(msg)
+  victim = victim and BT.Short(victim)
   local now = BT.Now()
+  local function recentlyClosed(b)
+    return b.target and (b.status == "slain" or b.claim) and now - (b.slainAt or (b.claim and b.claim.at) or 0) <= 300
+  end
+  if victim then
+    for name in pairs(wanted) do
+      if name == victim then return name end
+    end
+    for _, b in pairs(db()) do
+      if recentlyClosed(b) and b.target == victim then return b.target end
+    end
+    return nil
+  end
+  -- the game's line could not be read: whole-name match instead of a plain search
+  for name in pairs(wanted) do
+    if hasWholeName(msg, name) then return name end
+  end
   for _, b in pairs(db()) do
-    if b.target and (b.status == "slain" or b.claim) and now - (b.slainAt or (b.claim and b.claim.at) or 0) <= 300
-       and msg:find(b.target, 1, true) then return b.target end
+    if recentlyClosed(b) and hasWholeName(msg, b.target) then return b.target end
   end
   return nil
 end
@@ -1224,6 +1285,7 @@ function B.Capture(b, unit, force)
   local _, raceFile, raceID = UnitRace(unit)
   raceID = tonumber(raceID) or (raceFile and B.RACE_ID[raceFile]) or 0
   if raceID == 0 then return end
+  raceFile = B.RaceKey(raceFile, raceID)
   local old = b.look
   b.look = { t = now, race = raceID, sex = UnitSex(unit) or 0, items = old and old.items or "", by = BT.me }
   if (not b.race or b.race == "") and raceFile then b.race = raceFile end

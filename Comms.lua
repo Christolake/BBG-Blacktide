@@ -5,10 +5,9 @@ local ADDON, BT = ...
 --
 --  Wire format:  KIND ^ GUILDKEY ^ field ^ field ...
 --
---  Channels(): the list of places a broadcast is sent to. Today it is only
---  the guild channel. For the future multi-guild link (Alts guild, Latino
---  guild, sister guilds...) add a shared hidden chat channel here and every
---  module will start talking across guilds without further changes.
+--  Channels(): the list of places a guild broadcast is sent to (the guild channel).
+--  Traffic between guilds (the BBG Armada) uses the shared hidden community channel
+--  and the public lobby: Comms.Community / Comms.Lobby, further down.
 -- ============================================================================
 local Comms = {}
 BT.Comms = Comms
@@ -30,7 +29,6 @@ function Comms.Init()
 end
 
 function Comms.Channels()
-  -- FUTURE: also return { dist = "CHANNEL", target = <shared channel number> }
   return { { dist = "GUILD" } }
 end
 
@@ -53,8 +51,43 @@ local function pump()
   end
 end
 
-local function enqueue(dist, target, msg)
-  if #msg > 250 then msg = msg:sub(1, 250) end
+-- The game accepts at most 250 bytes here. Never cut blindly (that lost the last
+-- fields and could split a UTF-8 character): shrink the longest text fields,
+-- skipping the first `protected` parts (kind, guild key, and the guild name on
+-- channels) and the numeric ones. Warn once per kind when something is cut.
+local MAX_MSG = 250
+local function fit(msg, protected)
+  if #msg <= MAX_MSG then return msg end
+  local kind = msg:match("^([^%^]*)") or "?"
+  local parts = {}
+  for p in (msg .. SEP):gmatch("(.-)%^") do parts[#parts + 1] = p end
+  local guard = 0
+  while #msg > MAX_MSG and guard < 200 do
+    guard = guard + 1
+    local idx, longest = nil, 1
+    for i = protected + 1, #parts do
+      local p = parts[i]
+      if #p > longest and not p:match("^%-?[%d%.]+$") then idx, longest = i, #p end
+    end
+    if not idx then break end
+    local over = #msg - MAX_MSG
+    local keep = math.max(1, longest - over)
+    local shorter = BT.Clip(parts[idx], keep)
+    if #shorter >= longest then shorter = BT.Clip(parts[idx], longest - 1) end
+    parts[idx] = shorter
+    msg = table.concat(parts, SEP)
+  end
+  if #msg > MAX_MSG then            -- still too long: drop whole fields from the end
+    local cut = msg:sub(1, MAX_MSG)
+    local pos = cut:match("^.*()%^")
+    msg = pos and cut:sub(1, pos - 1) or BT.Clip(msg, MAX_MSG)
+  end
+  BT.Err("comms", "message " .. kind .. " was over " .. MAX_MSG .. " bytes and its longest fields were shortened")
+  return msg
+end
+
+local function enqueue(dist, target, msg, protected)
+  msg = fit(msg, protected or 2)
   queue[#queue + 1] = { dist = dist, target = target, msg = msg }
   if not ticker then
     ticker = C_Timer.NewTicker(0.25, pump)
@@ -133,7 +166,7 @@ local function sendOn(id, kind, ...)
   if g == "" then g = "-" end
   local msg = build(kind, ...)
   local k, rest = msg:match("^([^%^]*%^[^%^]*)(.*)$")
-  enqueue("CHANNEL", id, k .. SEP .. g .. rest)
+  enqueue("CHANNEL", id, k .. SEP .. g .. rest, 3)
 end
 
 -- private community channel (members of community guilds only)
@@ -270,25 +303,28 @@ end)
 -- ---------------------------------------------------------------------------
 --  Hello / version
 -- ---------------------------------------------------------------------------
+-- "1.1.2" or "1.1.2-beta1". A beta is older than the final release with the same numbers.
 local function versionNewer(a, b)
   local function parts(v)
+    local core, suffix = tostring(v):match("^([%d%.]+)(.*)$")
     local t = {}
-    for n in tostring(v):gmatch("%d+") do t[#t + 1] = tonumber(n) end
-    return t
+    for n in (core or ""):gmatch("%d+") do t[#t + 1] = tonumber(n) end
+    return t, (suffix or "") ~= ""
   end
-  local pa, pb = parts(a), parts(b)
+  local pa, betaA = parts(a)
+  local pb, betaB = parts(b)
   for i = 1, math.max(#pa, #pb) do
     local x, y = pa[i] or 0, pb[i] or 0
     if x ~= y then return x > y end
   end
-  return false
+  return betaB and not betaA
 end
 
 local warned = false
 Comms.On("H", function(sender, dist, gk, version)
   if dist ~= "GUILD" then return end
   version = tostring(version or "")
-  if #version > 12 or not version:match("^%d+%.%d+%.%d+$") then return end   -- "1.2.3" only
+  if #version > 16 or not version:match("^%d+%.%d+%.%d+%-?%a*%d*$") then return end   -- "1.2.3" or "1.2.3-beta1"
   BT.db.versions[sender] = version
   if not warned and version and versionNewer(version, BT.Config.version) then
     warned = true

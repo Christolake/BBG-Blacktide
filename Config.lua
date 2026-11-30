@@ -2,14 +2,22 @@ local ADDON, BT = ...
 
 -- ============================================================================
 --  Blacktide configuration
---  Everything guild-specific lives in BT.Config.guilds. To add another guild
---  later (Alts guild, Latino guild, sister guilds...) copy the "blacktide"
---  block, change the key, the name match, the logo and the trigger phrases.
---  The rest of the addon already reads from this table (multi-guild ready).
+--  Everything guild-specific lives in BT.Config.guilds (Blacktide and Artissanus
+--  Gherrae). A guild that joins the BBG Armada from the game (an officer approves
+--  it in the Armada BBG tab) needs no block here: it gets the generic settings.
+--  Add a block only for a guild with its own emblem, colors, trigger phrases and
+--  milestones: copy the "blacktide" one and change the key, name match and logo.
 -- ============================================================================
 
+-- The version is written once, in Blacktide.toc (## Version).
+local function tocVersion()
+  local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  local v = get and get(ADDON, "Version")
+  return (type(v) == "string" and v ~= "") and v or "?"
+end
+
 BT.Config = {
-  version = "1.1.1",
+  version = tocVersion(),
   addonPrefix = "BLKT",
   -- Images (Media folder; game copies, 256x256 or 128x128 - originals in Art/):
   --   logo  : round Blacktide shield with the name (Blacktide banners, chat)
@@ -131,16 +139,18 @@ BT.Config = {
         },
       },
 
-      -- Ranks 0..officerMaxRank can send announcements (0 = Guild Master).
-      officerMaxRank = 1,
+      -- Ranks 0..officerMaxRank are officers (0 = Guild Master, 1 Warchief, 2 Warlord, 3 Blood Guard).
+      -- Other community guilds keep 0..1 until their own setting is added (Core.lua, BT.MyGuildCfg).
+      officerMaxRank = 3,
 
       milestones = {
         levels = { 40, 50, 60 },
         members = { 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000 },
       },
 
-      -- Spell IDs used to detect "learned to ride". Verify them in game
-      -- (/dump IsPlayerSpell(33388)) and edit here if Forever uses others.
+      -- Spell IDs used to detect "learned to ride". NOT confirmed for WoW: Forever yet:
+      -- "/bt debug" shows whether each one is known on this character, or use
+      -- /dump IsPlayerSpell(33388). Edit the ids here if Forever uses others.
       ridingSpells = {
         mount = { 33388 },      -- Apprentice Riding
         epicmount = { 33391 },  -- Journeyman Riding
@@ -165,9 +175,6 @@ BT.Config = {
       ridingSpells = { mount = { 33388 }, epicmount = { 33391 } },
     },
 
-    -- FUTURE (not active yet): copy the block above and edit it.
-    -- alts = { key = "alts", displayName = "Blacktide Alts", nameMatch = { "alts" }, ... },
-    -- latinos = { key = "latinos", displayName = "...", nameMatch = { "..." }, ... },
-    -- Sister guilds to link in the Network tab: Artissanus Gherræ, ...
+    -- Sister guilds (Alts, Latinos...) join from the game, no block needed (see the header).
   },
 }

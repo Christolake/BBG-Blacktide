@@ -292,6 +292,7 @@ local function debug()
   else
     BT.Print("|cffff8844Missing:|r " .. table.concat(missing, ", "))
   end
+  if BT.Alerts and BT.Alerts.RidingDebug then BT.Alerts.RidingDebug() end
 end
 
 local FLIP_LABELS = {

@@ -6,7 +6,7 @@ local ADDON, BT = ...
 --  * Every member (of every guild running the addon) joins one hidden chat
 --    channel (Config.community). Nothing of it shows in the chat windows.
 --  * Each guild keeps its own list of allied guilds, with a color per guild.
---    Only officers (and Config.officerExceptions) can change it; the list is
+--    Only officers can change it; the list is
 --    synced to every member of the guild. A guild's messages only show up in
 --    guilds that have added it, so an alliance is two guilds adding each other.
 --  * Guild chat: what you write in /g is also sent to the channel. Members of

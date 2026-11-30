@@ -620,7 +620,7 @@ function A.AnnounceLevel(name, level)
   local maxLvl = cfg.milestones.levels[#cfg.milestones.levels]
   local n = countAtLeast(level, name)
   local isMax = level >= maxLvl
-  -- "Lakhae Sunblight reached level 60!" + "We are now 25 Blacktiders at level 60!"
+  -- "Jaina Proudmoore reached level 60!" + "We are now 25 Blacktiders at level 60!"
   local line1 = BT.IsMe(name) and BT.Lf("alert_level_self", level)
     or BT.Lf("alert_level", GOLD_NAME .. BT.FullName(name) .. "|r", level)
   local line2 = BT.Lf(isMax and "alert_count_max" or "alert_count_n", n, memberNoun(cfg), level, cfg.displayName)

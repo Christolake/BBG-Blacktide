@@ -62,15 +62,6 @@ BT.Config = {
     },
   },
 
-  -- Officer TEST bypass: these characters may type /bt debug officer to get
-  -- the officer options on their OWN client (until a reload). Nobody else
-  -- treats them as officers: everything other players check uses real ranks.
-  officerExceptions = {
-    ["Lakhae Sunblight"] = true,
-    ["Lakhae"] = true,       -- in case the client only gives the first name
-    ["Lakynn Timesong"] = true,   -- testing: officer of the third guild
-  },
-
   -- Bounty board
   bounty = {
     keepClosedDays = 30,     -- claimed / expired / removed bounties stay listed this long
@@ -119,6 +110,7 @@ BT.Config = {
 
       logo = "Interface\\AddOns\\Blacktide\\Media\\logo",        -- banners
       chatLogo = "Interface\\AddOns\\Blacktide\\Media\\logo_chat",  -- chat / bubbles: the logo with a transparent margin (a gap between lines)
+      pin = "Interface\\AddOns\\Blacktide\\Media\\pins\\kraken",   -- guild map pin (the Kraken), painted in class colors
       crest = "Interface\\AddOns\\Blacktide\\Media\\Blacktide",  -- guild emblem
 
       -- Window / banner colors when the tabard colors can't be read (or the
@@ -163,6 +155,7 @@ BT.Config = {
       nameMatch = { "artissanus gherræ" },
       logo = "Interface\\AddOns\\Blacktide\\Media\\ArtissanusGherrae",    -- their emblem
       crest = "Interface\\AddOns\\Blacktide\\Media\\ArtissanusGherrae",
+      pin = "Interface\\AddOns\\Blacktide\\Media\\pins\\inti",      -- guild map pin (Inti, the sun)
       theme = { main = { 0.70, 0.70, 0.72 }, edge = { 0.95, 0.95, 0.95 } },
       officerMaxRank = 1,
       milestones = {

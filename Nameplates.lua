@@ -3,7 +3,7 @@ local ADDON, BT = ...
 -- ============================================================================
 --  Guild tag on friendly nameplates
 --
---      [emblem] Lakhae Sunblight
+--      [emblem] Jaina Proudmoore
 --               <Blacktide>
 --
 --  For players of my guild and of every allied guild (and guilds listed in
@@ -21,7 +21,10 @@ local ADDON, BT = ...
 local P = {}
 BT.Plates = P
 
-local SIZE = 16
+-- the crest over the name: the top of the guild's tabard, this wide, and this
+-- much of its height (0.6: a bit more than half, so the tentacles show)
+local CREST = 76
+local CREST_SHOWN = 0.6
 
 local function hex(c)
   if not c then return nil end
@@ -76,11 +79,21 @@ local function tagColor(guild)
   return BT.Network.AllyColor(guild)
 end
 
-local function wanted(guild)
+-- mine and allied guilds: their color and the crest
+local function ours(guild)
   if not guild or guild == "" then return false end
   if guild == BT.GuildName() then return true end
   if BT.Network.IsAlly(guild) then return true end
   return BT.GuildCfgByName(guild) ~= nil
+end
+
+-- which guild names show (Rigging: every guild / mine and allied / only mine)
+local function wanted(guild)
+  if not guild or guild == "" then return false end
+  local mode = BT.db.plateGuilds or "allies"
+  if mode == "own" then return guild == BT.GuildName() end
+  if mode == "all" then return true end
+  return ours(guild)
 end
 
 -- ---------------------------------------------------------------------------
@@ -99,17 +112,26 @@ local function build(plate)
   local d = CreateFrame("Frame", nil, host)
   d:SetAllPoints(host)
   d:SetFrameLevel(host:GetFrameLevel() + 5)
+  -- the crest: a window showing only the top half of the tabard (the window
+  -- clips; the tabard's own textures stay untouched), just behind the name
   d.icon = CreateFrame("Frame", nil, d)
-  d.icon:SetSize(SIZE, SIZE)
-  d.bg = d.icon:CreateTexture(nil, "BACKGROUND")
+  d.icon:SetSize(CREST, CREST * CREST_SHOWN)
+  if d.icon.SetClipsChildren then d.icon:SetClipsChildren(true) end
+  local behind = math.max(0, host:GetFrameLevel() - 1)              -- (under the name's text)
+  d.icon:SetFrameLevel(behind)
+  d.icon:SetAlpha(0.9)
+  local full = CreateFrame("Frame", nil, d.icon)
+  full:SetSize(CREST, CREST)
+  full:SetPoint("TOP", d.icon, "TOP", 0, 0)
+  full:SetFrameLevel(behind)
+  d.bg = full:CreateTexture(nil, "BACKGROUND")
   d.bg:SetAllPoints()
-  d.emblem = d.icon:CreateTexture(nil, "ARTWORK")
+  d.emblem = full:CreateTexture(nil, "ARTWORK")
   d.emblem:SetAllPoints()
-  d.border = d.icon:CreateTexture(nil, "OVERLAY")
+  d.border = full:CreateTexture(nil, "OVERLAY")
   d.border:SetAllPoints()
-  d.edge = d.icon:CreateTexture(nil, "BORDER")
-  d.edge:SetPoint("TOPLEFT", -1, 1)
-  d.edge:SetPoint("BOTTOMRIGHT", 1, -1)
+  d.edge = full:CreateTexture(nil, "BORDER")         -- (not used for the crest)
+  d.edge:Hide()
   d.tag = d:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   d.tag:SetShadowColor(0, 0, 0, 1)
   d.tag:SetShadowOffset(1, -1)
@@ -122,23 +144,30 @@ local function anchor(d, plate)
   local name = host.name or host.Name
   d.tag:ClearAllPoints()
   d.icon:ClearAllPoints()
+  -- the crest sits on top of the name (its bottom edge just above the letters)
   if name and name.IsShown and name:IsShown() then
     d.tag:SetPoint("TOP", name, "BOTTOM", 0, -1)
-    d.icon:SetPoint("RIGHT", name, "LEFT", -3, 0)
+    d.icon:SetPoint("BOTTOM", name, "TOP", 0, 2)
   else
     d.tag:SetPoint("BOTTOM", host, "TOP", 0, 2)
-    d.icon:SetPoint("RIGHT", d.tag, "LEFT", -3, 0)
+    d.icon:SetPoint("BOTTOM", d.tag, "TOP", 0, 2)
   end
 end
 
--- emblem: the game's own tabard for that unit, else the shared one, else the logo
+-- The crest is the guild's tabard, drawn large, so the sharpest version first:
+--   1. the game's LARGE tabard of that unit (the guild window's)
+--   2. the game's small tabard (made for ~16 px: blurry when big)
+--   3. the tabard that guild shared on the channel
 local function setEmblem(d, unit, guild)
   d.bg:SetTexture(nil)
   d.border:SetTexture(nil)
   d.emblem:SetTexture(nil)
   d.emblem:SetVertexColor(1, 1, 1)
   d.emblem:SetTexCoord(0, 1, 0, 1)
-  d.edge:SetColorTexture(0, 0, 0, 0.8)
+  if SetLargeGuildTabardTextures then
+    local ok = pcall(SetLargeGuildTabardTextures, unit, d.emblem, d.bg, d.border)
+    if ok and d.emblem:GetTexture() then return true end
+  end
   if SetSmallGuildTabardTextures then
     local ok = pcall(SetSmallGuildTabardTextures, unit, d.emblem, d.bg, d.border)
     if ok and d.emblem:GetTexture() then return true end
@@ -150,16 +179,9 @@ local function setEmblem(d, unit, guild)
     d.emblem:SetTexture(t.emblem)
     local er, eg, eb = rgb(t.ec)
     if er then d.emblem:SetVertexColor(er, eg, eb) end
-    local dr, dg, db = rgb(t.bd)
-    if dr then d.edge:SetColorTexture(dr, dg, db, 1) end
     return true
   end
-  local cfg = BT.GuildCfgByName(guild)
-  do
-    d.emblem:SetTexture(BT.GuildEmblem(guild))      -- its emblem, or Blacktide's
-    return true
-  end
-  return false
+  return false                                       -- no tabard to show: no crest
 end
 
 local function decorate(unit, retry)
@@ -183,8 +205,22 @@ local function decorate(unit, retry)
   end
   d = d or build(plate)
   anchor(d, plate)
-  d.tag:SetText("|cff" .. tagColor(guild) .. "<" .. guild .. ">|r")
-  d.icon:SetShown(setEmblem(d, unit, guild))
+  if ours(guild) then
+    d.tag:SetText("|cff" .. tagColor(guild) .. "<" .. guild .. ">|r")
+    d.icon:SetShown(setEmblem(d, unit, guild))
+  else
+    -- any other guild: in the color the game gives that player's name, no crest
+    local host = plate.UnitFrame or plate
+    local name = host.name or host.Name
+    local r, g, b = 1, 1, 1
+    if name and name.GetTextColor then
+      local ok, nr, ng, nb = pcall(name.GetTextColor, name)
+      if ok and type(nr) == "number" and not (issecretvalue and issecretvalue(nr)) then r, g, b = nr, ng, nb end
+    end
+    d.tag:SetText("<" .. BT.Security.CleanText(guild, 40) .. ">")
+    d.tag:SetTextColor(r, g, b)
+    d.icon:Hide()
+  end
   d.unit = unit
   d:Show()
 end

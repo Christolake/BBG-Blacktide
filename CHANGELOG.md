@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (branch guild-map)
+- The officer test bypass (`/bt debug officer`, `Config.officerExceptions`) is removed: officer options follow the real guild rank only.
+- **Guild members on the world map and minimap**, each as the guild's tabard emblem painted in their class color (hover: name, level, class, zone). Guild only, never shared with allied guilds; one switch in Rigging for sharing and seeing. Positions are also sent in OpenMap's format, so Blacktide, OneForAll and OpenMap users in the guild all see each other. Pins: the guild's own icon (the Kraken for Blacktide, Inti for Artissanus Gherræ) painted in the member's class color, or a plain dot (Rigging). You never see yourself (the game's arrow shows you).
+- **Nameplates**: the guild's tabard now rises as a crest from behind the player's name (the top 60% of the game's large tabard, sitting on top of the name), instead of a small icon beside it.
+- Nameplates: guild names for every friendly player, mine and allied, or only mine (Rigging). Other guilds show in the color the game gives that player's name, without a crest.
+
 ## 1.0.1
 - Releases are now uploaded to CurseForge automatically.
 
@@ -116,7 +122,7 @@ Security work from CyberM00's `cyberm00-security-feature-changes` branch, ported
 ## 0.5.2
 - **Guilds join the BBG Community from the game**: an officer of a member guild adds the new guild in the Community tab (the invitation). When a player of that guild logs in, the addon asks the community; an officer of the new guild gets "The BBG Community invites your guild. Accept?", everyone else is told an officer must accept. Accepting gives the whole guild the full addon and allies them back automatically. No need to edit `Config.lua` for new guilds.
 - The allied guild list is now kept per guild (characters of one account in different guilds no longer share it).
-- Testing: Lakynn Timesong added to the officer exceptions.
+- Testing: a third test officer added to the officer exceptions.
 
 ## 0.5.1
 - Bounty Board: wanted players keep their look when out of sight. When any member sees them, their race, gender and (when the game allows inspecting) visible gear are saved and shared with the guild and allies; newer sightings replace older ones. Off-screen, the scroll rebuilds the 3D model from it (if the client supports it), otherwise shows a race / gender portrait instead of the class icon.

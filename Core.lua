@@ -83,7 +83,10 @@ BT.defaults = {
   bounties = {},
   deathsBy = {},
   seen = {},
-  bountyShot = true,         -- screenshot when a wanted player dies in front of me
+  bountyShot = true,
+  guildMap = true,
+  gmapStyle = "emblem",      -- guild map pins: "emblem" (guild tabard in class color) or "dot"
+  plateGuilds = "allies",    -- guild names on friendly nameplates: "all", "allies" (mine + allied), "own"           -- guild members on my map / minimap (and share my position with my guild)         -- screenshot when a wanted player dies in front of me
   autoBounty = 3,            -- kills by the same player before offering a bounty (0 = off)
   bountyWarn = true,         -- chat warning when a wanted player is nearby
   bountyAlerts = true,       -- banner for new bounties / claimed bounties
@@ -139,7 +142,7 @@ end
 -- Character names never contain "-" or spaces, so everything after them is a
 -- realm. The guild lives on one realm, so the realm is always dropped: this
 -- keeps "Name" and "Name-Realm" from showing up as two different players.
--- WoW Forever characters have two names ("Lakhae Sunblight"): keep every
+-- WoW Forever characters have two names ("Jaina Proudmoore"): keep every
 -- word, only drop a "-Realm" suffix.
 function BT.Short(name)
   if type(name) ~= "string" or name == "" then return "?" end
@@ -386,7 +389,7 @@ function BT.GuildLoading()
 end
 
 -- ---------------------------------------------------------------------------
---  Full names ("Lakhae Sunblight"): what the member set in the addon, else
+--  Full names ("Jaina Proudmoore"): what the member set in the addon, else
 --  their roleplay name (Total RP 3 / MRP / XRP), else the character name.
 -- ---------------------------------------------------------------------------
 local function stripCodes(s)
@@ -501,21 +504,6 @@ function BT.InGuild()
   return BT.MyGuildCfg() ~= nil
 end
 
--- Officer TEST bypass (credit: CyberM00): a character listed in
--- Config.officerExceptions gets the officer options on ITS OWN client only,
--- after typing /bt debug officer (off again after a reload). Other players
--- never treat it as an officer: their checks use the real guild rank.
-BT.officerTest = false
-local function isOfficerException(name)
-  if not BT.officerTest then return false end
-  local list = BT.Config.officerExceptions
-  return list ~= nil and name ~= nil and list[BT.Short(name)] == true
-end
-function BT.CanTestOfficer()
-  local list = BT.Config.officerExceptions
-  return list ~= nil and list[BT.Short(BT.me or UnitName("player") or "")] == true
-end
-
 -- Officer rank limit of my guild (also for guilds not approved yet, so their
 -- officers can accept the community invitation).
 local function maxRank()
@@ -523,8 +511,8 @@ local function maxRank()
   return (cfg and cfg.officerMaxRank) or 1
 end
 
+-- Officers: the real guild rank only (no test bypass in the live addon).
 function BT.IsOfficerSelf()
-  if isOfficerException(BT.me or UnitName("player")) then return true end
   if not BT.GuildName() then return false end
   local _, _, rankIndex = GetGuildInfo("player")
   return rankIndex ~= nil and rankIndex <= maxRank()

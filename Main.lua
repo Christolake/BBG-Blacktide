@@ -383,16 +383,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Registry.Debug()
     BT.Registry.Announce()
   elseif cmd == "debug" then
-    if rest:lower() == "officer" then
-      if not BT.CanTestOfficer() then BT.Print(L.officer_test_denied)
-      else
-        BT.officerTest = not BT.officerTest
-        BT.Print(BT.officerTest and L.officer_test_on or L.officer_test_off)
-        if BT.Main and BT.Main.UpdateHint then BT.Main.UpdateHint() end
-      end
-    else
-      debug()
-    end
+    debug()
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",

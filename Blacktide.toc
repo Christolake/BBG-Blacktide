@@ -30,6 +30,7 @@ Recruit.lua
 Guild.lua
 Roleplay.lua
 Bank.lua
+GuildMap.lua
 Settings.lua
 BugReport.lua
 Main.lua

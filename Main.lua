@@ -323,7 +323,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Alerts.Test()
   elseif cmd == "lang" then
     local v = rest:lower()
-    if v == "auto" or v == "en" or v == "es" then
+    if v == "auto" or v == "en" or v == "es" or v == "fr" or v == "pt" then
       BT.db.lang = v
       BT.SetLanguage(v)
       BT.Print(L.opt_lang .. ": " .. L["lang_" .. v])

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1
+- Fixed: the minimap icon sat inside the minimap instead of on its rim (its distance from the center was fixed). It now follows the real minimap size.
+
 ## 1.1.0
 - The officer test bypass (`/bt debug officer`, `Config.officerExceptions`) is removed: officer options follow the real guild rank only.
 - **Guild members on the world map and minimap** (hover: name, level, class, zone). Guild only, never shared with allied guilds; one switch in Rigging for sharing and seeing. Positions are also sent in OpenMap's format, so Blacktide, OneForAll and OpenMap users in the guild all see each other. Pins: the guild's own icon (the Kraken for Blacktide, Inti for Artissanus Gherræ) painted in the member's class color, or a plain dot (Rigging). You never see yourself (the game's arrow shows you).

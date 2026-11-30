@@ -201,7 +201,10 @@ function M.UpdateMinimap()
   if BT.db.minimap then btn:Show() else btn:Hide() end
   local a = math.rad(BT.db.minimapAngle or 215)
   btn:ClearAllPoints()
-  btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * 80, math.sin(a) * 80)
+  -- sit on the minimap's rim: radius follows the real minimap size (it differs on Forever)
+  local w = Minimap:GetWidth()
+  local r = ((w and w > 0) and w or 140) / 2 + 5
+  btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
 end
 
 local function buildMinimap()

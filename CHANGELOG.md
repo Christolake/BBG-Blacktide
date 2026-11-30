@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (workshop)
+## 1.1.2-beta3 (beta)
 
 - Tavern: new **Voyages** (Travesías): the guild's sailing dates. Officers post them, the whole guild gets them and answers Going / Maybe / Can't. Banner one hour before. A Discord reminder shows under the answers for now. Guilds of WoW import is a placeholder (data names to be confirmed).
 - Rigging: categories, separate logo sizes for chat and bubbles (1-line shield), minimap toggle for guild pins, grouped new-member banner.

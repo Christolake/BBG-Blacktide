@@ -9,6 +9,13 @@ on:
   push:
     tags:
       - "v*"
+  # Manual run from the Actions tab (works from a phone): creates the tag, then packages.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Tag to create and release, e.g. v1.1.1"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -20,6 +27,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (pinned: credit CyberM00)
         with:
           fetch-depth: 0
+      - name: Create tag (manual run only)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          case "$VERSION" in v[0-9]*) ;; *) echo "Version must look like v1.2.3"; exit 1;; esac
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "$VERSION"
+          git push origin "refs/tags/$VERSION"
       - uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0 (pinned)
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}

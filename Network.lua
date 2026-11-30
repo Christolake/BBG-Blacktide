@@ -363,6 +363,94 @@ BT.On("PLAYER_LOGIN", function()
     if not BT.InGuild() then return end
     local c = cfgData().myColor
     BT.Comms.Broadcast("GKQ", (c and c.rev) or 0)
+    local o = cfgData().officerRank
+    BT.Comms.Broadcast("ORQ", (o and o.rev) or 0)
+  end)
+end)
+
+-- ---------------------------------------------------------------------------
+--  Officer ranks of my guild: only the Guild Master and rank 1 choose how far
+--  down the guild's ranks "officer" reaches (their own rank names). Everyone
+--  else gets it over the guild channel; only real rank 0 / 1 are believed
+--  (checked on the server's roster, so it cannot be faked).
+--  Stored per guild in cfgData().officerRank = { max, rev, by }.
+--    OR  rev max   (guild; from rank 0 / 1)
+--    ORQ rev       (login: "I have this one")
+-- ---------------------------------------------------------------------------
+local function rankIndexOf(name)
+  local r = name and BT.roster[BT.Short(name)]
+  return r and r.rankIndex or nil
+end
+
+-- the choice of my guild (nil = none yet: Config.lua default applies)
+function N.OfficerRankChoice()
+  if not BT.db or not BT.GuildName() then return nil end
+  local o = cfgData().officerRank
+  return o and tonumber(o.max) or nil
+end
+
+-- only the Guild Master and rank 1 may change it
+function N.CanSetOfficerRank()
+  if not BT.GuildName() then return false end
+  local _, _, idx = GetGuildInfo("player")
+  return idx ~= nil and idx <= 1
+end
+
+-- highest rank that can be an officer: never the lowest rank of the guild
+function N.OfficerRankCap()
+  local n = GuildControlGetNumRanks and GuildControlGetNumRanks() or 0
+  return math.max(1, n - 2)
+end
+
+function N.RankName(index)
+  local name = GuildControlGetRankName and GuildControlGetRankName((index or 0) + 1)
+  if name and name ~= "" then return name end
+  for _, m in pairs(BT.roster) do if m.rankIndex == index and m.rank then return m.rank end end
+  return "#" .. tostring(index)
+end
+
+local orSeen = 0
+local function sendOfficerRank()
+  local o = cfgData().officerRank
+  if o and o.max then BT.Comms.Broadcast("OR", o.rev or 0, o.max) end
+end
+
+function N.SetOfficerRank(max)
+  max = tonumber(max)
+  if not N.CanSetOfficerRank() or not max then return end
+  max = math.max(1, math.min(N.OfficerRankCap(), math.floor(max)))
+  cfgData().officerRank = { max = max, rev = BT.Now(), by = BT.me }
+  sendOfficerRank()
+  changed()
+end
+
+function N.CycleOfficerRank(dir)
+  local cur = BT.OfficerMaxRank()
+  local cap = N.OfficerRankCap()
+  N.SetOfficerRank(math.max(1, math.min(cap, cur + (dir or 1))))
+end
+
+BT.Comms.On("OR", function(sender, dist, tag, rev, max)
+  if dist ~= "GUILD" then return end
+  local idx = rankIndexOf(sender)
+  if idx == nil or idx > 1 then return end                    -- real rank 0 / 1 only
+  rev, max = tonumber(rev) or 0, tonumber(max)
+  orSeen = math.max(orSeen, rev)
+  local o = cfgData().officerRank
+  if not max or max < 1 or max > 9 or max ~= math.floor(max) then return end
+  if rev <= ((o and o.rev) or 0) or rev > BT.Now() + 300 then return end
+  cfgData().officerRank = { max = max, rev = rev, by = BT.Short(sender) }
+  changed()
+end)
+
+BT.Comms.On("ORQ", function(sender, dist, tag, rev)
+  if dist ~= "GUILD" or not N.CanSetOfficerRank() then return end   -- rank 0 / 1 answer
+  local o = cfgData().officerRank
+  local mine = (o and o.rev) or 0
+  if mine <= (tonumber(rev) or 0) then return end
+  BT.After(2 + math.random() * 8, function()
+    if orSeen >= mine then return end                                  -- someone already sent it
+    sendOfficerRank()
   end)
 end)
 

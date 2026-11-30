@@ -186,6 +186,7 @@ local function annItems()
   end
   items[#items + 1] = { kind = "header", text = L.off_sec_guild }
   items[#items + 1] = { kind = "gcolor" }
+  items[#items + 1] = { kind = "orank" }
   items[#items + 1] = { kind = "requests" }
   items[#items + 1] = { kind = "guild", text = L.gm_item }
   items[#items + 1] = { kind = "header", text = L.off_sec_bank }
@@ -311,6 +312,16 @@ function S.BuildAnnounce()
         or (hex and BT.Network.ColorName(hex)) or L.off_gcolor_none
       t:SetText("   " .. L.off_gcolor .. "  |cffffd100<|r " .. (hex and ("|cff" .. hex .. name .. "|r") or name) .. " |cffffd100>|r")
       return
+    elseif it.kind == "orank" then
+      local N = BT.Network
+      local max = BT.OfficerMaxRank()
+      local txt = N.RankName(0) .. " - " .. N.RankName(max)
+      if N.CanSetOfficerRank() then
+        t:SetText("   " .. L.off_orank .. "  |cffffd100<|r " .. txt .. " |cffffd100>|r")
+      else
+        t:SetText("   " .. L.off_orank .. "  |cffbbbbbb" .. txt .. "|r")
+      end
+      return
     elseif it.kind == "preset" then
       t:SetText("      " .. it.text)
       return
@@ -337,6 +348,16 @@ function S.BuildAnnounce()
         end }
       end
       UI.Menu(L.off_gcolor_menu, items)
+    elseif it.kind == "orank" then
+      if not BT.Network.CanSetOfficerRank() then BT.Print(L.off_orank_locked) return end
+      local N = BT.Network
+      local items = {}
+      for i = 1, N.OfficerRankCap() do
+        items[#items + 1] = { text = N.RankName(0) .. " - " .. N.RankName(i), onClick = function()
+          N.SetOfficerRank(i); annList:Refresh()
+        end }
+      end
+      UI.Menu(L.off_orank_menu, items)
     elseif it.kind == "bankinfo" then BT.Print(L.bank_how)
     elseif it.kind == "bankboard" then BT.Bank.OpenBoard()
     elseif it.kind == "banklog" then BT.Bank.OpenLog()
@@ -349,10 +370,12 @@ function S.BuildAnnounce()
   annList.onLeft = function(it)
     if it and it.kind == "target" then pick(it) end
     if it and it.kind == "gcolor" then BT.Network.CycleOwnColor(-1); annList:Refresh() end
+    if it and it.kind == "orank" then BT.Network.CycleOfficerRank(-1); annList:Refresh() end
   end
   annList.onRight = function(it)
     if it and it.kind == "target" then pick(it) end
     if it and it.kind == "gcolor" then BT.Network.CycleOwnColor(1); annList:Refresh() end
+    if it and it.kind == "orank" then BT.Network.CycleOfficerRank(1); annList:Refresh() end
   end
   annList.onClick = function(it) pick(it) end
   annList.onEnter = function(row, it)
@@ -361,6 +384,12 @@ function S.BuildAnnounce()
       GameTooltip:SetOwner(row, "ANCHOR_LEFT")
       GameTooltip:SetText(L.off_gcolor, 1, 0.82, 0)
       GameTooltip:AddLine(L.off_gcolor_tip, 0.95, 0.9, 0.8, true)
+      GameTooltip:Show()
+    end
+    if it and it.kind == "orank" then
+      GameTooltip:SetOwner(row, "ANCHOR_LEFT")
+      GameTooltip:SetText(L.off_orank, 1, 0.82, 0)
+      GameTooltip:AddLine(L.off_orank_tip, 0.95, 0.9, 0.8, true)
       GameTooltip:Show()
     end
     if it and it.kind == "bankinfo" then

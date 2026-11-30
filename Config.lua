@@ -139,6 +139,7 @@ BT.Config = {
         },
       },
 
+      -- Default only: the guild's rank 0 / 1 choose their own limit in game (Quarterdeck > Officer ranks).
       -- Ranks 0..officerMaxRank are officers (0 = Guild Master, 1 Warchief, 2 Warlord, 3 Blood Guard).
       -- Other community guilds keep 0..1 until their own setting is added (Core.lua, BT.MyGuildCfg).
       officerMaxRank = 3,

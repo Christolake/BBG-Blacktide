@@ -522,9 +522,12 @@ end
 -- Officer rank limit of my guild (also for guilds not approved yet, so their
 -- officers can accept the community invitation).
 local function maxRank()
+  local own = BT.Network and BT.Network.OfficerRankChoice and BT.Network.OfficerRankChoice()
+  if own then return own end                       -- what the guild's rank 0/1 chose (Quarterdeck)
   local cfg = BT.GuildCfgByName(BT.GuildName())
-  return (cfg and cfg.officerMaxRank) or 1
+  return (cfg and cfg.officerMaxRank) or 1         -- Config.lua default until then
 end
+BT.OfficerMaxRank = maxRank
 
 -- Officers: the real guild rank only (no test bypass in the live addon).
 function BT.IsOfficerSelf()

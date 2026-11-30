@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Quarterdeck: new "Officer ranks" setting. The Guild Master and rank 1 choose how far down the guild's own ranks "officer" reaches (shown with the guild's rank names); it syncs to the whole guild and only real rank 0 / 1 are believed. `officerMaxRank` in Config.lua is now just the default.
+
 ## 1.1.2-beta1 (beta)
 - Spanish is now Argentine (voseo: "podés", "elegí", "vos"; "mouse" instead of "ratón"). Tab names: Tripulación, Aparejos, Armada BBG; the Bounty Board is "Se Busca".
 - Prepared two new languages: Québécois French and Brazilian Portuguese (`/bt lang fr|pt`, Rigging option, automatic on French / Portuguese clients). Only tab names and basics are translated so far; the rest falls back to English. Localized .toc title and notes added.

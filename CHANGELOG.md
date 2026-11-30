@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased (branch guild-map)
+## 1.1.0
 - The officer test bypass (`/bt debug officer`, `Config.officerExceptions`) is removed: officer options follow the real guild rank only.
-- **Guild members on the world map and minimap**, each as the guild's tabard emblem painted in their class color (hover: name, level, class, zone). Guild only, never shared with allied guilds; one switch in Rigging for sharing and seeing. Positions are also sent in OpenMap's format, so Blacktide, OneForAll and OpenMap users in the guild all see each other. Pins: the guild's own icon (the Kraken for Blacktide, Inti for Artissanus Gherræ) painted in the member's class color, or a plain dot (Rigging). You never see yourself (the game's arrow shows you).
+- **Guild members on the world map and minimap** (hover: name, level, class, zone). Guild only, never shared with allied guilds; one switch in Rigging for sharing and seeing. Positions are also sent in OpenMap's format, so Blacktide, OneForAll and OpenMap users in the guild all see each other. Pins: the guild's own icon (the Kraken for Blacktide, Inti for Artissanus Gherræ) painted in the member's class color, or a plain dot (Rigging). You never see yourself (the game's arrow shows you).
 - **Nameplates**: the guild's tabard now rises as a crest from behind the player's name (the top 60% of the game's large tabard, sitting on top of the name), instead of a small icon beside it.
 - Nameplates: guild names for every friendly player, mine and allied, or only mine (Rigging). Other guilds show in the color the game gives that player's name, without a crest.
 

@@ -272,8 +272,11 @@ function UI.ApplyTheme(main, edge)
   local e = normalize(edge, 0.35, 0.85)
   local mr, mg, mb = m[1], m[2], m[3]
   local er, eg, eb = e[1], e[2], e[3]
-  set(C.bg, mr * 0.07 + 0.01, mg * 0.07 + 0.01, mb * 0.07 + 0.01, 0.97)
-  set(C.panel, mr * 0.14 + 0.01, mg * 0.14 + 0.01, mb * 0.14 + 0.01, 0.92)
+  -- background opacity (Rigging): 78 % is the original look; the panels behind the lists follow it
+  local op = tonumber(BT.db and BT.db.bgOpacity) or 78
+  local k = math.max(0.1, math.min(100, op)) / 78
+  set(C.bg, mr * 0.07 + 0.01, mg * 0.07 + 0.01, mb * 0.07 + 0.01, math.min(1, 0.97 * k))
+  set(C.panel, mr * 0.14 + 0.01, mg * 0.14 + 0.01, mb * 0.14 + 0.01, math.min(1, 0.92 * k))
   set(C.border, er, eg, eb, 1)
   set(C.borderDim, er * 0.5, eg * 0.5, eb * 0.5, 1)
   set(C.sel, mr * 1.2, mg * 1.2, mb * 1.2, 0.38)
@@ -281,7 +284,7 @@ function UI.ApplyTheme(main, edge)
   set(C.btnHover, mr * 0.75, mg * 0.75, mb * 0.75, 1)
   set(C.btnActive, mr, mg, mb, 1)
   set(C.plaque, mr * 0.24, mg * 0.24, mb * 0.24, 1)
-  set(C.tint, 0.55 + mr * 0.45, 0.55 + mg * 0.45, 0.55 + mb * 0.45, 0.78)
+  set(C.tint, 0.55 + mr * 0.45, 0.55 + mg * 0.45, 0.55 + mb * 0.45, math.min(1, op / 100))
   set(C.head, mr * 0.8, mg * 0.8, mb * 0.8, 0.55)
   set(C.thumb, er, eg, eb, 0.85)
   set(C.tabOn, mr * 0.65, mg * 0.65, mb * 0.65, 1)

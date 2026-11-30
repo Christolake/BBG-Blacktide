@@ -66,6 +66,7 @@ BT.defaults = {
   alertSilent = false,
   alertHideCombat = true,
   alertSize = 2,             -- (old 3-step size: only used once to start alertScale)
+  bgOpacity = 78,            -- window background opacity in percent (Rigging); 78 = the original look
   alertScale = false,        -- banner size in percent (50 .. 150); false = not chosen yet: starts from alertSize
   alertPos = 1,
   alertDuration = 6,

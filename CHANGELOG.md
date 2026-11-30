@@ -6,6 +6,7 @@
 - Rigging: categories, separate logo sizes for chat and bubbles (1-line shield), minimap toggle for guild pins, grouped new-member banner.
 - Alerts: an identical alert within 30 s is dropped (chat line included); alerts held back by combat for more than 90 s are dropped instead of flashing later; the test / preview banners are capped at 2 waiting and never held for combat (tester report: repeated test clicks flooded banners after the next kill).
 - Rigging: banner size in steps of 50 / 65 / 80 / 100 / 125 / 150 % (the old Small / Medium / Large start at 80 / 100 / 125 %).
+- Rigging: window background opacity (30 - 100 %, 78 % is the original look).
 - Developer test mode for officer tools (local only).
 
 ## 1.1.2-beta2 (beta)

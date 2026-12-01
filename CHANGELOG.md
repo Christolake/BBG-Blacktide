@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.2-beta1 (beta)
+- Fixed: windows opened from the main window (a player's profile, a crafter's recipes, join requests...) stayed open after closing it or changing tabs. They now close with the main window and when you leave the tab they belong to; windows opened with a /bt command stay open (#20, reported by joshreeves).
+
 ## 1.2.1
 - Workshop: gathering professions (Mining, Herbalism, Skinning, Fishing) are no longer scanned, shared or shown - only what someone can craft for you.
 - Fixed: guild members' pins on the minimap sat at half their real distance and crawled along as you walked (the zoom table holds diameters, not radii); zone sizes now come from the map's world corners.

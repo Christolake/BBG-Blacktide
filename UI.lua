@@ -1193,9 +1193,11 @@ function UI.Window(name, w, h, titleKey, opts)
     BT.GamePad.Push(s.ctx)
     s:UpdateHint()
     if s.OnWindowShow then s:OnWindowShow() end
+    if BT.Main and BT.Main.ChildShown then BT.Main.ChildShown(s) end      -- (opened from the main window?)
   end)
   f:SetScript("OnHide", function(s)
     BT.GamePad.Pop(s.ctx)
+    if BT.Main and BT.Main.ChildHidden then BT.Main.ChildHidden(s) end
   end)
 
   tinsert(UISpecialFrames, name)

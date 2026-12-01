@@ -34,6 +34,34 @@ local function isLocked(i)
   return d and d.locked and d.locked() or false
 end
 
+-- ---------------------------------------------------------------------------
+--  Child windows (issue #20): a window opened while the main window is open
+--  (a player's profile, a crafter's recipes, the join requests...) belongs to
+--  the tab it was opened from. It closes with the main window, and when you
+--  leave that tab. Windows opened by a /bt command stay open on their own.
+-- ---------------------------------------------------------------------------
+local children = {}
+function M.ChildShown(w)
+  if not win or w == win or not win:IsShown() or M.fromSlash then return end
+  local d = TAB_DEFS[current]
+  w.btOwnerTab = d and d.key
+  children[w] = true
+end
+function M.ChildHidden(w)
+  children[w] = nil
+  w.btOwnerTab = nil
+end
+-- close them all, or (keepTab) all but those of that tab
+local function closeChildren(keepTab)
+  for w in pairs(children) do
+    if not keepTab or w.btOwnerTab ~= keepTab then
+      children[w] = nil
+      w.btOwnerTab = nil
+      if w:IsShown() then w:Hide() end
+    end
+  end
+end
+
 -- dir: which way to skip a locked tab (+1 next, -1 previous)
 local function selectTab(idx, dir)
   dir = dir or 1
@@ -46,6 +74,7 @@ local function selectTab(idx, dir)
   if idx < 1 then idx = #tabs end
   if idx > #tabs then idx = 1 end
   current = idx
+  closeChildren(TAB_DEFS[idx] and TAB_DEFS[idx].key)      -- (the windows of the tab being left)
   for i, t in ipairs(tabs) do t.button:SetLocked(isLocked(i)) end
   for i, t in ipairs(tabs) do
     t.panel:SetShown(i == idx)
@@ -242,6 +271,7 @@ local function build()
   end
 
   win.OnWindowShow = function() selectTab(current) end
+  win:HookScript("OnHide", function() closeChildren(nil) end)   -- (closing the main window closes its children)
   -- rank changes (promoted / demoted): the lock follows
   local function refreshLocks()
     if win:IsShown() and isLocked(current) then selectTab(current + 1) end
@@ -537,5 +567,16 @@ SlashCmdList["BLACKTIDE"] = function(input)
                          "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_channel", "help_bank", "help_authority", "help_bug", "help_ctest", "help_test", "help_emblem", "help_armada", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
+  end
+end
+
+-- (a window opened by a /bt command is not a child of the main window)
+do
+  local run = SlashCmdList["BLACKTIDE"]
+  SlashCmdList["BLACKTIDE"] = function(input)
+    M.fromSlash = true
+    local ok, err = pcall(run, input)
+    M.fromSlash = false
+    if not ok then BT.Err("slash", err) end
   end
 end

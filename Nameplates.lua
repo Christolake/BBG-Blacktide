@@ -48,16 +48,32 @@ function P.MyTabard()
   if C_GuildInfo and C_GuildInfo.GetGuildTabardInfo then
     local ok, t = pcall(C_GuildInfo.GetGuildTabardInfo, "player")
     if ok and type(t) == "table" and t.emblemFileID then
-      return { emblem = t.emblemFileID, bg = hex(t.backgroundColor), bd = hex(t.borderColor), ec = hex(t.emblemColor) }
+      return { emblem = t.emblemFileID, style = tonumber(t.emblemStyle), bg = hex(t.backgroundColor), bd = hex(t.borderColor), ec = hex(t.emblemColor) }
     end
   end
   return nil
 end
 
-function P.StoreTabard(guild, emblem, bg, bd, ec)
-  emblem = tonumber(emblem)
+-- style: the emblem's number on the game's emblem sheet (GetGuildTabardInfo
+-- emblemStyle); sent by 1.2.2+ (older hellos only carry the file)
+function P.StoreTabard(guild, emblem, bg, bd, ec, style)
+  emblem, style = tonumber(emblem), tonumber(style)
   if not guild or not emblem or emblem <= 0 then return end
-  BT.db.guildTabards[guild] = { emblem = emblem, bg = rgb(bg) and bg or nil, bd = rgb(bd) and bd or nil, ec = rgb(ec) and ec or nil }
+  if style and (style < 0 or style > 255 or style ~= math.floor(style)) then style = nil end
+  BT.db.guildTabards[guild] = { emblem = emblem, style = style, bg = rgb(bg) and bg or nil, bd = rgb(bd) and bd or nil, ec = rgb(ec) and ec or nil }
+end
+
+-- The guild emblem drawn the way the guild window draws it (GuildUtil.lua,
+-- SetLargeGuildTabardTextures): the sheet GuildEmblemsLG_01, 16 x 16 emblems
+-- of 64 px, picked by the emblem's number, 7 : 8 wide. (The tabard's
+-- "emblemFileID" is only one PIECE of the emblem the tabard is drawn with -
+-- shown alone it looked cut.)
+local SHEET, CELL, COLS = "Interface\\GuildFrame\\GuildEmblemsLG_01", 64 / 1024, 16
+local function setSheetEmblem(tex, style)
+  local x = (style % COLS) * CELL
+  local y = math.floor(style / COLS) * CELL
+  tex:SetTexture(SHEET)
+  tex:SetTexCoord(x, x + CELL, y, y + CELL)
 end
 
 local function tabardFor(guild)
@@ -169,14 +185,28 @@ local function setEmblem(d, unit, guild)
   --    or the one that guild shared on the channel. The emblem alone (no
   --    square background), so it reads as a crest above the name.
   local t = tabardFor(guild)
-  if t and t.emblem then
-    d.emblem:SetTexture(t.emblem)
-    local er, eg, eb = rgb(t.ec)
+  -- the emblem's number: mine / shared on the channel, or read from the unit
+  local style = t and t.style
+  if not style and unit and C_GuildInfo and C_GuildInfo.GetGuildTabardInfo then
+    local ok, ti = pcall(C_GuildInfo.GetGuildTabardInfo, unit)
+    if ok and type(ti) == "table" then
+      style = tonumber(ti.emblemStyle)
+      if not (t and t.ec) and ti.emblemColor then t = { ec = hex(ti.emblemColor) } end
+    end
+  end
+  d.emblem:ClearAllPoints()
+  if style then
+    -- the emblem alone, whole (never cut), 7 : 8 like the game draws it
+    setSheetEmblem(d.emblem, style)
+    d.emblem:SetSize(CREST * 7 / 8, CREST)
+    d.emblem:SetPoint("CENTER")
+    local er, eg, eb = rgb(t and t.ec)
     if er then d.emblem:SetVertexColor(er, eg, eb) end
-    d.icon:SetHeight(CREST)                          -- the emblem alone: shown whole, never cut
+    d.icon:SetHeight(CREST)
     return true
   end
   -- (a whole tabard, background and border: only its top part shows, as a crest)
+  d.emblem:SetAllPoints()
   d.icon:SetHeight(CREST * CREST_SHOWN)
   -- 2. the game's large tabard textures (where the client has them)
   if SetLargeGuildTabardTextures then

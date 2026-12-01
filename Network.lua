@@ -696,7 +696,7 @@ local function askHello(ask)
   local t = (BT.Plates and BT.Plates.MyTabard()) or {}
   local users, total = BT.AddonUsers()
   BT.Comms.Community("CH", online, BT.Config.version, ask and "?" or "", t.emblem or 0, t.bg or "", t.bd or "", t.ec or "", N.OwnColor() or "",
-                     users, total, BT.Ruleset() or "", BT.Faction() or "")
+                     users, total, BT.Ruleset() or "", BT.Faction() or "", t.style or "")
 end
 function N.SayHello() if BT.Comms.CommunityId() then askHello(false) end end
 
@@ -760,7 +760,7 @@ BT.On("PLAYER_GUILD_UPDATE", function() BT.After(3, N.Join) end)
 
 -- hello: remember which guilds are around; one member per guild answers
 local helloPending = {}
-BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, bd, ec, color, users, total, ruleset, faction)
+BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, bd, ec, color, users, total, ruleset, faction, style)
   if dist ~= "CHANNEL" then return end
   local g = BT.Comms.fromGuild
   if BT.Comms.fromOwn then
@@ -782,7 +782,7 @@ BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, b
   -- what that guild says it is (shown by /bt armada; a hello proves nothing)
   BT.db.communitySeen[g].ruleset = ({ PVE = 1, PVP = 1, RP = 1, RPPVP = 1, HC = 1 })[ruleset or ""] and ruleset or nil
   BT.db.communitySeen[g].faction = (faction == "Horde" or faction == "Alliance") and faction or nil
-  if BT.Plates then BT.Plates.StoreTabard(g, emblem, bg, bd, ec) end
+  if BT.Plates then BT.Plates.StoreTabard(g, emblem, bg, bd, ec, style) end
   changed()
   if ask == "?" then
     helloPending.cancel = false

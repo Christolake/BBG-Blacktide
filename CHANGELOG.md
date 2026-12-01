@@ -2,7 +2,7 @@
 
 ## 1.2.2-beta1 (beta)
 - Fixed: windows opened from the main window (a player's profile, a crafter's recipes, join requests...) stayed open after closing it or changing tabs. They now close with the main window and when you leave the tab they belong to; windows opened with a /bt command stay open (#20, reported by joshreeves).
-- Fixed: the guild emblem above names was cut in half (the crop meant for the whole tabard was applied to the emblem alone).
+- Fixed: the guild emblem above names showed only a piece of the emblem. It is now drawn the way the guild window draws it (the game's large emblem sheet, by the emblem's number), whole and sharp. Armada hellos now carry that number for the other guilds' emblems.
 - **Guild log** (Quarterdeck > Captain's Cabin, or `/bt guildlog`, officers): who promoted, demoted, invited or removed whom, with the rank before and after - name and number, kept as they were, so a rank renamed later still shows which one it was - and the date. Read from the game's own guild log at login and every 10 minutes and kept on your PC, so the history grows beyond what the game keeps. Filter by kind, search by name.
 - **French (Québec) and Brazilian Portuguese are complete**: every text of the addon is translated (`/bt lang fr` / `/bt lang pt`, or automatic on French / Portuguese clients).
 - Rigging: the **Bounty Board** and **Voyages** can each be switched off. Off means no tracking, detection, calendar reading or banners; the Tavern shows them greyed.

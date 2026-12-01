@@ -59,7 +59,7 @@ function GP.UIActive()
   local mode = BT.db and BT.db.gamepad or "auto"
   if mode == "on" then return true end
   if mode == "off" then return false end
-  if GP.NativeOn() then return true end
+  if nativeAvailable() then return GP.NativeOn() end
   if C_GamePad and C_GamePad.IsEnabled then
     local ok, enabled = pcall(C_GamePad.IsEnabled)
     if ok and enabled then return true end

@@ -1,49 +1,52 @@
 # Changelog
 
 ## 1.2.0
-- **Officers are guild ranks 0 - 3** by default for everything officers do in the addon (channel, linking guilds, announcements, guild bank...). Removing a guild from the whole BBG Armada is ranks 0 - 1 only.
-- Windows are **90 % opaque** by default (who had the old 78 % default moves to 90 % once; Rigging still changes it).
-- Fixed: alerts could not be switched off in Rigging, with mouse or controller (#11, reported by CrAzYxOG).
-- Gamepad: button hints, glow and icons only show with WoW Forever's Gamepad UI on (#17, fixed by joshreeves in #18), and follow that option at once when it is switched.
-- New `/bt armada`: what the BBG Armada link sees - channels joined, messages received from each, why any were dropped, which guilds were heard (to diagnose #19, reported by CrAzYxOG).
-- Signed community list: a release now refuses lists older than its minimum version, so a fresh install can't be handed an old list (#15, reported by HackHellfury).
-- Developer test mode never sends to allied guilds as an officer, and is left out of packaged builds (#14, reported by HackHellfury).
-- A guild named like Blacktide on the other faction is no longer treated as Blacktide (#13, reported by HackHellfury).
-- Mount banners also read the Riding skill, whatever spell ids the client uses; `/bt debug` shows both (#3).
-- Automated tests (tests/run.lua: SHA-256, signatures, the signed community list) run with every GitHub check (#16, suggested by HackHellfury).
-- BBG Armada: each guild shows how many of its members have the addon ("5 / 70 with the addon"), your own guild too; an allied guild's online list marks who has it.
-- Banners: separate **width** and **height** sliders (Rigging), also under the banner while it is unlocked and with the game's Edit Mode.
-- Window opacity is a slider from 50 to 100 %, applies to the main window only (pop-ups are always opaque), and 100 % is now fully opaque.
-- Gamepad: the focus glow looks like the game's, but follows the rounded shape of our windows and menus.
-- Nameplates: the guild crest uses the sharp tabard emblem again.
-- Fixed: "Link to chat" in a profession's recipe did nothing with the mouse.
-- Texts say "Armada" instead of "community" everywhere.
-- Fixed: with the mouse, moving a Rigging slider no longer jumps the list back to the top; the slider no longer covers its "%" value.
-- Gamepad: the controller's arrow is drawn above everything (menus and tooltips included).
-- Gamepad: the focus glow is now the game's own (the dialog frame's "diamond metal" glow, the same shape as our windows), in the color and opacity chosen in the game's options. Our drawn glow stays as a fallback.
-- Gamepad: the right stick now scrolls the list itself (its scroll bar, like the mouse wheel) instead of moving the selection, at a speed that follows the tilt; the D-pad moves the selection and picks up from what is on screen. The left stick is left to the game: your character walks with it. `/bt gamepad debug` prints what the right stick does; `/bt gamepad glow` switches between the game's glow and ours.
-- Gamepad: the focus glow is drawn above the window border, where the game draws it (it was hidden behind our border).
-- Gamepad: buttons show their controller button inside them (Filters = Y, Apply next = X, the rank picker = Left / Right, New voyage = X...).
-- Voyages: officers find "New voyage" / "Import from GoW" in the A menu too (with no voyage listed, A opens it).
-- Quarterdeck and Tavern hubs are grids of cards. Announcements and the Armada channel are one card: Armada Announcements.
-- BBG Armada: online and "x / y with the addon" on their own lines; an older online count says how old it is. The allied guild's online list asks again once, and says so when nobody answers.
-- Guild stats: class bars in the class's color.
-- Quarterdeck cards renamed, each with a short description under its name: Fleet Dispatch, Officer's Muster, Rank Regulations, Crew Ledger, Captain's Cabin, Ship's Treasury.  Each has its own painted icon (Media/quarterdeck).
-- Join requests: the Quarterdeck tab and the Captain's Cabin card glow with the number waiting (officers); a banner at login and when a new request arrives.
-- Tabs in a new order: Quarterdeck, Crew Manifest, Tavern, Workshop, BBG Armada, Rigging.
-- Officer's Muster with the controller: Y queues the selected members at the chosen rank, X applies the next change, R3 (right stick click) opens filters and the rest (queue rule changes first); the buttons are also reachable going Down past the last row.
-- Gamepad: the focus glow is ours by default again (it follows our window); `/bt gamepad glow` switches to the game's.
-- Voyages: wider buttons; button texts never break into two lines.
-- Notifications: the glow is stronger and faster; the count is a white bold number on a black, gold-rimmed badge. The minimap button glows too when join requests are waiting (officers).
-- Join requests window: Invite and "Invite next pending" are reachable with the controller (X, or Down to the buttons and A). WoW Forever only accepts a typed /ginvite (macros and addon-filled chat are blocked), so Invite gives the command to paste and prints the player's name as a link to right-click > Guild Invite. "Invite all pending" queues every pending request; the helper selects each command and moves on when the game confirms the invite. (The game's CopyToClipboard does nothing from an addon on Forever, so there is no Copy button: Ctrl+C on the selected command.)
-- Join requests waiting: a golden swirl turns behind whatever shows the minimap button - the button itself, a button collector that put it away (OneForAll, MinimapButtonBag...), or the minimap.
+
+### Quarterdeck (officers)
+- **The Quarterdeck is now a hub** of six cards, each with its own painted icon and a short description:
+  - **Fleet Dispatch** (Cross-Guild Communication): banners for the guild or the whole Armada, and the Armada channel.
+  - **Officer's Muster** (Member & Rank Management): the whole roster with search, filters (rank, level, class, online, "to change"), last online, days in the guild and notes. Select many, pick a rank, queue; **Apply next** changes one rank step per press through the game's own /gpromote and /gdemote (mouse, X on the controller, or a key binding), and checks the roster afterwards.
+  - **Rank Regulations** (Rank rules & Requirements): up to 8 rules (level, class, current rank, days in the guild, days offline, note text, has the addon) to a rank. Protected ranks, demotions only if allowed, a reminder at login.
+  - **Crew Ledger** (Guild Statistics): members by class (in class colors), level band and rank; a line opens those members.
+  - **Captain's Cabin** (Guild administration): message of the day, guild color, officer ranks, join requests.
+  - **Ship's Treasury** (Guild bank management).
+  - (Ideas from the Free Guild addon by DecardCain.)
+- **Officers are guild ranks 0 - 3** by default for everything officers do in the addon. Removing a guild from the whole BBG Armada is ranks 0 - 1 only.
+- **Join requests**: the Quarterdeck tab, the Captain's Cabin card and the minimap button glow with a count badge; a golden swirl turns behind whatever shows the minimap button (the button itself, a button collector such as OneForAll's, or the minimap); a banner at login and when a request arrives.
+- **Inviting**: WoW Forever only accepts a typed /ginvite (macros, addon buttons and addon-filled chat are blocked). "Invite" and "Invite all pending" queue the commands in the helper, already selected (Ctrl+C, chat, Ctrl+V, Enter), and move on when the game confirms; each name is also printed as a link to right-click > Guild Invite.
+
+### Tavern
+- **Voyages is open.** It reads the game's calendar, so Guilds of WoW events show for every member, with or without GoW; Going / Maybe / No answer in the calendar, which GoW passes on to its website and Discord when an organizer syncs. Officers: New voyage / Import from GoW (also in the A menu).
+- The Tavern hub is a grid of cards.
+
+### BBG Armada
+- Each guild shows how many of its members have the addon ("5 / 70 with the addon"), your own guild too; an allied guild's online list marks who has it, asks again once, and says so when nobody answers. An older online count says how old it is.
+- Guild identity is region + ruleset + faction + name (WoW Forever hides realms; the ruleset comes from the game's rules). A same-named guild on another faction or ruleset is not Blacktide (#13, reported by HackHellfury).
+- Texts say "Armada" instead of "community".
+- New `/bt armada`: channels joined, messages received, why any were dropped, which guilds were heard, and your identity (to diagnose #19, reported by CrAzYxOG).
+
+### Gamepad
+- The right stick scrolls the list itself (its scroll bar, like the mouse wheel) at a speed that follows the tilt; the D-pad moves the selection. The left stick is left to the game: your character walks with it.
+- Focus glow in our windows' own shape (`/bt gamepad glow` switches to the game's); the controller's arrow is drawn above everything.
+- Buttons show their controller button inside them; Officer's Muster: Y queues, X applies, R3 opens filters; the button rows are reachable with the D-pad.
+- Hints, glow and icons only with WoW Forever's Gamepad UI on, following that option at once (#17, fixed by joshreeves in #18).
 - The known WoW Forever gamepad error (SetPreferredGamepadInteractTarget, WoWUIBugs #896) is explained once in chat when the game blames us, with the fix (/reload).
-- `/bt bounty probe` (test): shows which of the game's functions could save more of a wanted player's looks, on your current target.
-- **Quarterdeck is now a hub**, like the Tavern: Announcements, Crew & ranks, Rank rules, Guild stats, The guild (message of the day, color, officer ranks, join requests), Guild bank, BBG Armada. Game icons for now.
-- **Crew & ranks**: the whole roster with search, filters (rank, level, class, online, "to change"), last online, days in the guild, notes; select many, pick a rank, queue; **Apply next** sends one rank step per press (mouse, X on the controller, or a key binding) and checks the roster afterwards. If this client refuses it, it switches to the chat command helper by itself.
-- **Rank rules**: up to 8 rules (level, class, current rank, days in the guild, days offline, note text, has the addon) to a rank; protected ranks, demotions only if allowed, a login reminder. **Guild stats**: by class, level band and rank; a line opens those members. (Ideas from the Free Guild addon by DecardCain.)
-- Guild identity is region + ruleset + faction + name (WoW Forever hides realms): the ruleset comes from the game's rules (C_GameRules). Blacktide is RP-PvP Horde; a same-named guild on another ruleset or faction is not Blacktide (#13, reported by HackHellfury). Armada hellos carry ruleset and faction; `/bt armada` shows them.
-- **Voyages is open** (no longer "coming soon"). It reads the game's calendar, so Guilds of WoW events show for every member, with or without GoW. Going / Maybe / No on them answers in the calendar, which GoW takes to its website and Discord when an organizer syncs. Who answered what is read from the event. The GoW import for officers now reads GoW's real list (`GuildsOfWow.AttendanceManager`).
+
+### Rigging and windows
+- Tabs in a new order: Quarterdeck, Crew Manifest, Tavern, Workshop, BBG Armada, Rigging.
+- Window opacity is a slider (50 - 100 %, 90 % by default), for the main window only; pop-ups are always opaque and 100 % is fully opaque.
+- Banners: separate width and height sliders, also under the banner while it is unlocked and with the game's Edit Mode.
+
+### Fixes
+- Alerts could not be switched off in Rigging (#11, reported by CrAzYxOG).
+- "Link to chat" in a profession's recipe did nothing with the mouse.
+- Nameplates: the guild crest uses the sharp tabard emblem again.
+- Moving a Rigging slider with the mouse no longer jumps the list to the top.
+- Mount banners also read the Riding skill (#3).
+- Signed Armada list: a release refuses lists older than its minimum version (#15, reported by HackHellfury).
+- Developer test mode never sends to allied guilds and is left out of packaged builds (#14, reported by HackHellfury).
+- Automated tests (SHA-256, signatures, the signed list) run with every GitHub check (#16, suggested by HackHellfury).
+- `/bt bounty probe` (test): what the game lets us save of a wanted player's looks.
 
 ## 1.1.2-beta4 (beta)
 

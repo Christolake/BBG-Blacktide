@@ -173,8 +173,11 @@ local function setEmblem(d, unit, guild)
     d.emblem:SetTexture(t.emblem)
     local er, eg, eb = rgb(t.ec)
     if er then d.emblem:SetVertexColor(er, eg, eb) end
+    d.icon:SetHeight(CREST)                          -- the emblem alone: shown whole, never cut
     return true
   end
+  -- (a whole tabard, background and border: only its top part shows, as a crest)
+  d.icon:SetHeight(CREST * CREST_SHOWN)
   -- 2. the game's large tabard textures (where the client has them)
   if SetLargeGuildTabardTextures then
     local ok = pcall(SetLargeGuildTabardTextures, unit, d.emblem, d.bg, d.border)

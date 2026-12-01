@@ -32,6 +32,11 @@ local PROF_ICON = {
 }
 local DEFAULT_PROF_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
+-- Gathering professions: nothing to ask a crafter for, so they are never
+-- scanned, sent, accepted or shown (Mining's smelting included).
+local GATHERING = { [186] = true, [182] = true, [393] = true, [356] = true }   -- Mining, Herbalism, Skinning, Fishing
+function P.IsGathering(pid) return GATHERING[tonumber(pid) or 0] == true end
+
 -- ---------------------------------------------------------------------------
 --  Names / icons
 -- ---------------------------------------------------------------------------
@@ -117,6 +122,7 @@ local function sendMine(target)
     if target then BT.Comms.Whisper(target, ...) else BT.Comms.Broadcast(...) end
   end
   for pid, d in pairs(mine) do
+    if GATHERING[pid] then mine[pid] = nil else
     local chunk, len, idx = {}, 0, 1
     local function flush()
       if #chunk > 0 then
@@ -132,6 +138,7 @@ local function sendMine(target)
       len = len + #s + 1
     end
     flush()
+    end
   end
 end
 
@@ -150,7 +157,7 @@ local function scan()
   local ok, info = pcall(TS.GetBaseProfessionInfo)
   if not ok or type(info) ~= "table" then return end
   local pid = info.professionID
-  if not pid or pid == 0 then return end
+  if not pid or pid == 0 or GATHERING[pid] then return end
   local ok2, ids = pcall(TS.GetAllRecipeIDs)
   if not ok2 or type(ids) ~= "table" or #ids == 0 then return end
   local known = {}
@@ -202,6 +209,7 @@ BT.Comms.On("P", function(sender, dist, gk, pid, rank, max, name, idx, ids)
   if not pid or not idx or not ids then return end
   -- sane values only (a modified addon could send anything)
   if pid < 1 or pid > 100000 or idx < 1 or idx > 60 then return end
+  if GATHERING[pid] then return end                           -- (an older version sending a gathering one)
   name = BT.Security.CleanText(name, 40)
   local t = BT.db.prof[sender]
   if not t then t = {}; BT.db.prof[sender] = t end
@@ -289,6 +297,7 @@ function P.BuildIndex()
   for who, t in pairs(BT.db.prof) do
     if memberKnown(who) then
       for pid, d in pairs(t) do
+        if not GATHERING[pid] then
         local p = profs[pid]
         if not p then
           p = { pid = pid, name = profName(pid, d.name), recipes = {} }
@@ -301,6 +310,7 @@ function P.BuildIndex()
             p.recipes[rid] = r
           end
           r.crafters[#r.crafters + 1] = { name = who, rank = d.rank }
+        end
         end
       end
     end
@@ -339,8 +349,10 @@ local function buildRows()
         if m and m.online then nOnline = nOnline + 1 end
       end
       for pid, d in pairs(t) do
-        byProf[pid] = byProf[pid] or {}
-        table.insert(byProf[pid], { who = who, d = d })
+        if not GATHERING[pid] then
+          byProf[pid] = byProf[pid] or {}
+          table.insert(byProf[pid], { who = who, d = d })
+        end
       end
     end
   end

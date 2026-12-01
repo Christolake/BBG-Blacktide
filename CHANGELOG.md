@@ -1,6 +1,7 @@
 # Changelog
 
-## 1.2.1-beta1 (beta)
+## 1.2.1
+- Workshop: gathering professions (Mining, Herbalism, Skinning, Fishing) are no longer scanned, shared or shown - only what someone can craft for you.
 - Fixed: guild members' pins on the minimap sat at half their real distance and crawled along as you walked (the zoom table holds diameters, not radii); zone sizes now come from the map's world corners.
 
 ## 1.2.0

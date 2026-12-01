@@ -29,6 +29,10 @@ local C = UI.colors
 local V = {}
 BT.Voyages = V
 
+-- Switched off for now: the Tavern shows it greyed out ("coming soon") and nothing opens it.
+-- Set to true to open it again.
+V.ENABLED = false
+
 local SHOW_DISCORD_NOTE = true        -- remove when answers can reach Discord / GoW
 local KINDS = { "raid", "pvp", "rp", "meeting", "other" }     -- wire: 1..5
 local STATE_KEYS = { "yes", "maybe", "no" }                   -- wire: 1..3

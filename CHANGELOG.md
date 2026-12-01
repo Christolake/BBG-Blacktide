@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2-beta4 (beta)
+
+- Bounty Board: the pin swing animation is switched off for now.
+- Tavern: Voyages is greyed out with "Coming soon" until it is ready (nothing opens it, `/bt voyages` says so).
+
 ## 1.1.2-beta3 (beta)
 
 - Tavern: new **Voyages** (Travesías): the guild's sailing dates. Officers post them, the whole guild gets them and answers Going / Maybe / Can't. Banner one hour before. A Discord reminder shows under the answers for now. Guilds of WoW import is a placeholder (data names to be confirmed).

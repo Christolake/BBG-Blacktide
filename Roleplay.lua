@@ -226,7 +226,9 @@ local function hubItems()
   local n = #BT.Bounty.List("active")
   return {
     { key = "bounty", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bountyBoard", title = L.bounty_board, sub = BT.Lf("bounty_hub_sub", n) },
-    { key = "voyages", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = BT.Lf("voy_hub_sub", BT.Voyages.UpcomingCount()) },
+    BT.Voyages.ENABLED
+      and { key = "voyages", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = BT.Lf("voy_hub_sub", BT.Voyages.UpcomingCount()) }
+      or { key = "voyages_soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = L.voy_soon, dim = true },
     { key = "soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\explore", title = L.rp_more, sub = L.rp_more_sub, dim = true },
   }
 end
@@ -271,7 +273,7 @@ local function buildHub()
   end
   local function open(it)
     if it.key == "bounty" then setView("board")
-    elseif it.key == "voyages" then setView("voyages") end
+    elseif it.key == "voyages" and BT.Voyages.ENABLED then setView("voyages") end
   end
   hubList.onActivate = open
   hubList.onClick = function(it) open(it) end
@@ -365,8 +367,11 @@ local function swayParts(card)
   return { card.title, card.portrait, card.pframe, card.live, card.name, card.who, card.guild, card.reward, card.sub, card.stamp }
 end
 
+-- the pin swing is switched off for now (set to true to bring it back)
+local SWAY_ENABLED = false
+
 function R.SwayCard(card)
-  if card.swayOff or not card:IsVisible() then return end
+  if not SWAY_ENABLED or card.swayOff or not card:IsVisible() then return end
   local ok = pcall(function()
     if not card.swayRot then
       local g = card.scroll.paper:CreateAnimationGroup()
@@ -837,6 +842,7 @@ function R.Build()
 end
 
 function R.OpenVoyages()
+  if not BT.Voyages.ENABLED then BT.Print(L.voy_soon_msg) return end
   if not panel and BT.Main then BT.Main.OpenTab("roleplay") end
   if not panel then return end
   view = "voyages"

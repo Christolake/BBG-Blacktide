@@ -96,9 +96,10 @@ local function updateBack()
   if not win or not win.backBtn then return end
   local t = tabs[current]
   local can = t and t.panel.canBack and t.panel.canBack() or false
-  win.backBtn:SetShown(can)
-  local pad = can and BT.GamePad and BT.GamePad.UIActive() and UI.PadAtlas("PAD2")
-  if pad then win.backBtn.pad:SetAtlas(pad); win.backBtn.pad:Show() else win.backBtn.pad:Hide() end
+  if win.backBtn:IsShown() ~= can then
+    win.backBtn:SetShown(can)
+    win:UpdateHint()                                 -- (the legend drops / gets back its [B])
+  end
 end
 M.UpdateBack = updateBack
 
@@ -229,7 +230,10 @@ function M.UpdateHint()
   if not win then return end
   win.hintFn = function()
     local t = tabs[current]
-    return t and L[t.panel.hintKey or "hint_list"] or ""
+    local s = t and L[t.panel.hintKey or "hint_list"] or ""
+    -- the Back button shows its (B) itself: no "[B] ..." in the legend then
+    if win.backBtn and win.backBtn:IsShown() then s = s:gsub("%s*%[B%][^%[]*", "") end
+    return s
   end
   win:UpdateHint()
 end
@@ -294,23 +298,16 @@ local function build()
     M.explicitOpen = nil
     selectTab(current)
   end
-  win.backBtn = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
-  win.backBtn:SetSize(110, 24)
-  win.backBtn:SetPoint("TOPRIGHT", win, "TOPRIGHT", -40, -10)
-  win.backBtn:SetFrameLevel(win:GetFrameLevel() + 8)
-  win.backBtn:SetText(L.back)
-  win.backBtn.pad = win.backBtn:CreateTexture(nil, "OVERLAY")
-  win.backBtn.pad:SetSize(18, 18)
-  win.backBtn.pad:SetPoint("LEFT", 6, 0)
-  win.backBtn.pad:Hide()
-  win.backBtn:SetScript("OnClick", function()
+  -- Back: our own button, bottom right of the window (every section's), (B)
+  win.backBtn = UI.Button(win.content, 100, 24, "back", function()
     local t = tabs[current]
     if t and t.panel.onBack then t.panel.onBack() end
     updateBack()
   end)
+  win.backBtn:SetPoint("BOTTOMRIGHT", win.content, "BOTTOMRIGHT", 0, 0)
+  win.backBtn:SetFrameLevel(win.content:GetFrameLevel() + 20)
+  win.backBtn:SetPadKey("PAD2")
   win.backBtn:Hide()
-  UI.padWatchers[#UI.padWatchers + 1] = updateBack
-  UI.OnRefresh(function() if win.backBtn then win.backBtn:SetText(L.back) end end)
   win:HookScript("OnHide", function() closeChildren(nil) end)   -- (closing the main window closes its children)
   -- rank changes (promoted / demoted): the lock follows
   local function refreshLocks()

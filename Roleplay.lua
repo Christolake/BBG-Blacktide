@@ -466,16 +466,15 @@ local function buildBoard()
   board:SetAllPoints()
   board:Hide()
 
-  local back = UI.Button(board, 90, 24, "back", function() setView("hub") end)
-  back:SetPoint("TOPLEFT", 0, 0)
+  -- (Back: the window's own button, bottom right)
   filterBtn = UI.Button(board, 130, 24, nil, cycleFilter)
-  filterBtn:SetPoint("LEFT", back, "RIGHT", 8, 0)
+  filterBtn:SetPoint("TOPLEFT", 0, 0)
   countText = UI.Text(board, "GameFontHighlightSmall")
   countText:SetPoint("LEFT", filterBtn, "RIGHT", 12, 0)
   countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   local post = UI.Button(board, 150, 24, "bounty_post", function() R.OpenForm() end)
   post:SetPoint("TOPRIGHT", 0, 0)
-  barBtns = { back, filterBtn, post }
+  barBtns = { filterBtn, post }
   for _, b in ipairs(barBtns) do UI.AddFocus(b, 2) end
   pageText = UI.Text(board, "GameFontHighlightSmall")
   pageText:SetPoint("RIGHT", post, "LEFT", -12, 0)
@@ -496,7 +495,7 @@ local function buildBoard()
   -- cork / wood board
   local wood = UI.Box(board, WOOD, { 0.35, 0.20, 0.10, 1 })
   wood:SetPoint("TOPLEFT", 0, -112)
-  wood:SetPoint("BOTTOMRIGHT", 0, 22)
+  wood:SetPoint("BOTTOMRIGHT", 0, 28)
   local grain = wood:CreateTexture(nil, "BORDER")
   grain:SetPoint("TOPLEFT", 1, -1)
   grain:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -511,7 +510,10 @@ local function buildBoard()
   board.empty:SetTextColor(PARCH[1], PARCH[2], PARCH[3])
 
   huntersText = UI.Text(board, "GameFontHighlightSmall")
-  huntersText:SetPoint("BOTTOMLEFT", 0, 4)
+  huntersText:SetPoint("BOTTOMLEFT", 0, 6)
+  huntersText:SetPoint("RIGHT", board, "RIGHT", -110, 0)          -- (room for Back)
+  huntersText:SetJustifyH("LEFT")
+  huntersText:SetWordWrap(false)
   huntersText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 end
 
@@ -714,21 +716,20 @@ local function buildDetail()
   D.status = line(s, 13, nil, true, D.seen, -8)
 
   -- buttons under the scroll
-  local back = UI.Button(detail, 90, 26, "back", function() setView("board") end)
-  back:SetPoint("BOTTOMLEFT", 0, 6)
+  -- (Back: the window's own button, bottom right; these go left to right)
   D.edit = UI.Button(detail, 90, 26, "bounty_edit", function() local b = current(); if b then R.OpenForm(b.id) end end)
-  D.edit:SetPoint("LEFT", back, "RIGHT", 8, 0)
+  D.edit:SetPoint("BOTTOMLEFT", 0, 6)
   D.remove = UI.Button(detail, 90, 26, "bounty_remove", removeCurrent)
   D.remove:SetPoint("LEFT", D.edit, "RIGHT", 8, 0)
-  D.slainBtn = UI.Button(detail, 120, 26, "bounty_mark_slain", function() markSlain(D.slainBox:GetText()) end)
-  D.slainBtn:SetPoint("BOTTOMRIGHT", 0, 6)
-  D.slainBox = UI.EditBox(detail, 140, 26)
-  D.slainBox:SetPoint("RIGHT", D.slainBtn, "LEFT", -6, 0)
-  D.slainBox:SetMaxLetters(40)
   D.slainLbl = UI.Text(detail, "GameFontNormal", "slain_by_lbl")
-  D.slainLbl:SetPoint("RIGHT", D.slainBox, "LEFT", -6, 0)
+  D.slainLbl:SetPoint("LEFT", D.remove, "RIGHT", 14, 0)
+  D.slainBox = UI.EditBox(detail, 140, 26)
+  D.slainBox:SetPoint("LEFT", D.slainLbl, "RIGHT", 6, 0)
+  D.slainBox:SetMaxLetters(40)
+  D.slainBtn = UI.Button(detail, 120, 26, "bounty_mark_slain", function() markSlain(D.slainBox:GetText()) end)
+  D.slainBtn:SetPoint("LEFT", D.slainBox, "RIGHT", 6, 0)
   D.slainLbl:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  detailBtns = { back, D.edit, D.remove, D.slainBox, D.slainBtn }
+  detailBtns = { D.edit, D.remove, D.slainBox, D.slainBtn }
   for _, b in ipairs(detailBtns) do UI.AddFocus(b, 2) end
 end
 

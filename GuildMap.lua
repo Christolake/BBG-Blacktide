@@ -283,8 +283,11 @@ refreshMap = function()
 end
 
 -- Minimap --------------------------------------------------------------------
--- How far the minimap sees, in yards (the game's zoom steps), when it can't tell us.
-local OUTDOOR = { [0] = 466.67, 400, 333.33, 266.67, 200, 133.33 }
+-- How much the minimap shows, in yards, at each zoom step: these are the
+-- DIAMETERS (the values HereBeDragons-Pins uses); the radius is half. (Using
+-- them as the radius put every pin at half its real distance, so the pins
+-- crawled along with you as you walked.)
+local OUTDOOR = { [0] = 466 + 2 / 3, 400, 333 + 1 / 3, 266 + 2 / 3, 200, 133 + 1 / 3 }
 local INDOOR = { [0] = 300, 240, 180, 120, 80, 50 }
 local function viewRadius()
   if Minimap.GetViewRadius then
@@ -293,7 +296,7 @@ local function viewRadius()
   end
   local zoom = Minimap:GetZoom() or 0
   local indoors = IsIndoors and IsIndoors()
-  return (indoors and INDOOR[zoom] or OUTDOOR[zoom]) or 300
+  return ((indoors and INDOOR[zoom] or OUTDOOR[zoom]) or 300) / 2
 end
 
 local miniPool = {}
@@ -301,13 +304,40 @@ local function hideMiniPins()
   for _, p in ipairs(miniPool) do p:Hide() end
 end
 
+-- A zone's size in yards: from its corners in world coordinates (as
+-- HereBeDragons does), else C_Map.GetMapWorldSize. Cached per map.
+local sizeCache = {}
+local function mapYards(map)
+  local c = sizeCache[map]
+  if c then return c[1], c[2] end
+  local w, h
+  if C_Map.GetWorldPosFromMapPos and CreateVector2D then
+    local ok1, _, tl = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(0, 0))
+    local ok2, _, br = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(1, 1))
+    if ok1 and ok2 and tl and br and tl.GetXY and br.GetXY then
+      local top, left = tl:GetXY()
+      local bottom, right = br:GetXY()
+      if top and left and bottom and right and not secret(top) and not secret(left) then
+        w, h = math.abs(left - right), math.abs(top - bottom)
+      end
+    end
+  end
+  if not (w and w > 0 and h and h > 0) and C_Map.GetMapWorldSize then
+    local ok, a, b = pcall(C_Map.GetMapWorldSize, map)
+    if ok then w, h = a, b end
+  end
+  if not (type(w) == "number" and w > 0 and type(h) == "number" and h > 0) then return nil end
+  sizeCache[map] = { w, h }
+  return w, h
+end
+
 -- Minimap pins follow the player: placed a few times a second while visible.
 function GMP.RefreshMinimap()
   if not (onMini() and Minimap and Minimap:IsVisible()) then hideMiniPins() return end
   local myMap, px, py = myPosition()
   if not myMap then hideMiniPins() return end
-  local ok, wYards, hYards = pcall(C_Map.GetMapWorldSize, myMap)
-  if not ok or not wYards or wYards <= 0 or not hYards or hYards <= 0 then hideMiniPins() return end
+  local wYards, hYards = mapYards(myMap)
+  if not wYards then hideMiniPins() return end
   local radius = viewRadius()
   local half = Minimap:GetWidth() / 2
   local perYard = half / radius

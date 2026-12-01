@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.1-beta1 (beta)
+- Fixed: guild members' pins on the minimap sat at half their real distance and crawled along as you walked (the zoom table holds diameters, not radii); zone sizes now come from the map's world corners.
+
 ## 1.2.0
 
 ### Quarterdeck (officers)

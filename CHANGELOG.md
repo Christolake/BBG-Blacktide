@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.2-beta1 (beta)
+## 1.2.2
 - Officer's Muster: **the queue** in its own window (R3 menu > "See the queue", or click the "Next:" line): who is waiting, their rank now and the new one, why. Remove one (A), clear them all (Y), or apply the next from there (X).
 - Fixed: with the game's focus glow on (`/bt gamepad glow`), menus were covered by a light wash of the focus color: that glow belongs behind the menu.
 - The main window now opens from the start (first tab, each tab at its beginning). Rigging > General: "Open the window where I left it" (off by default) keeps the old behaviour.

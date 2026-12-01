@@ -109,6 +109,7 @@ local PAD_TOKENS = {
   ["Left/Right"] = { "PADDLEFT", "PADDRIGHT" }, ["Izq/Der"] = { "PADDLEFT", "PADDRIGHT" },
   ["Down"] = { "PADDDOWN" }, ["Abajo"] = { "PADDDOWN" }, ["Up"] = { "PADDUP" }, ["Arriba"] = { "PADDUP" },
   ["D-pad"] = { "DPAD" }, ["Cruceta"] = { "DPAD" },
+  ["R3"] = { "PADRSTICK" },
 }
 function UI.PadText(text, size)
   return (tostring(text or ""):gsub("%[([^%]]+)%]", function(key)
@@ -123,6 +124,44 @@ end
 -- things that change when the controller comes or goes, or the game's
 -- focus moves to / from our windows (hint bars, R icons)
 UI.padWatchers = {}
+
+-- buttons that show their controller button (b:SetPadKey)
+UI.padButtons = {}
+function UI.UpdatePadKey(b)
+  local on = BT.GamePad and BT.GamePad.UIActive()
+  local size = math.min(22, (b:GetHeight() or 24) - 4)
+  local n = 0
+  for i, t in ipairs(b.padTokens or {}) do
+    local tex = b.padIcons[i]
+    if not tex then
+      tex = b:CreateTexture(nil, "OVERLAY")
+      b.padIcons[i] = tex
+    end
+    local a = on and UI.PadAtlas(t)
+    if a then
+      tex:SetAtlas(a)
+      tex:SetSize(size, size)
+      tex:ClearAllPoints()
+      tex:SetPoint("LEFT", 5 + n * (size - 2), 0)
+      tex:Show()
+      n = n + 1
+    else
+      tex:Hide()
+    end
+  end
+  for i = #(b.padTokens or {}) + 1, #b.padIcons do b.padIcons[i]:Hide() end
+  b.label:ClearAllPoints()
+  b.label:SetWordWrap(false)                     -- (one line: a long label is cut, never broken in two)
+  if n > 0 then
+    b.label:SetPoint("LEFT", 8 + n * (size - 2), 0)
+    b.label:SetPoint("RIGHT", -6, 0)
+  else
+    b.label:SetPoint("CENTER")
+  end
+end
+UI.padWatchers[#UI.padWatchers + 1] = function()
+  for _, b in ipairs(UI.padButtons) do UI.UpdatePadKey(b) end
+end
 function UI.PadChanged()
   for _, fn in ipairs(UI.padWatchers) do pcall(fn) end
 end
@@ -136,6 +175,38 @@ end
 local function topWindow(f)
   while f and f.GetParent and f:GetParent() and f:GetParent() ~= UIParent do f = f:GetParent() end
   return f
+end
+
+-- ---------------------------------------------------------------------------
+--  Things the right stick scrolls: every list (UI.VList) and any other
+--  scrolling area that registers itself. UI.PadScroll(window, rows) scrolls
+--  the biggest one in sight in that window - its scroll bar moves, the
+--  selection stays where it is (the D-pad moves the selection).
+-- ---------------------------------------------------------------------------
+UI.scrollers = {}
+function UI.RegisterScroller(frame, scrollFn, canFn)
+  UI.scrollers[#UI.scrollers + 1] = { frame = frame, scroll = scrollFn, can = canFn }
+end
+local function inside(f, root)
+  while f do
+    if f == root then return true end
+    f = f.GetParent and f:GetParent()
+  end
+  return false
+end
+function UI.PadScroll(root, rows)
+  if not root or rows == 0 then return false end
+  local best, area = nil, 0
+  for _, s in ipairs(UI.scrollers) do
+    local f = s.frame
+    if f:IsVisible() and inside(f, root) and (not s.can or s.can()) then
+      local a = (f:GetWidth() or 0) * (f:GetHeight() or 0)
+      if a > area then best, area = s, a end
+    end
+  end
+  if not best then return false end
+  best.scroll(rows)
+  return true
 end
 
 function UI.PadPoint(target, win)
@@ -153,8 +224,8 @@ local function cursorAtlas()
 end
 local function buildCursor()
   cursor = CreateFrame("Frame", nil, UIParent)
-  cursor:SetFrameStrata("FULLSCREEN_DIALOG")
-  cursor:SetFrameLevel(200)
+  cursor:SetFrameStrata("TOOLTIP")          -- above everything: windows, menus, tooltips
+  cursor:SetFrameLevel(9000)
   do
     local nav = _G.SmartNavigation
     local native = nav and nav.Pointer and nav.Pointer.Icon and nav.Pointer.Icon.Cursor
@@ -203,38 +274,130 @@ local function buildCursor()
   end)
 end
 
--- The game's own window focus glow (the FrameGlow of its panel template),
--- shown around a window of ours while it has the controller.
+-- The controller's focus glow around a window of ours, the way the game's
+-- gamepad interface glows its focused window (gold rim, soft halo, slow
+-- pulse) but drawn in OUR shape: a rounded rim that follows the window's
+-- carved border (or the menu's thin one), curves included. Built from two
+-- pieces of art (Media\glowCorner / glowEdgeV / glowEdgeH), mirrored for
+-- each corner and side.
+--   inset = where the rim sits, from the frame's edge
+--   k     = size of the art (1 = 22 px corner radius, 34 px halo)
 UI.windows = {}
-local function addGlow(f)
-  local ok, host = pcall(CreateFrame, "Frame", nil, f, "DefaultPanelFlatTemplate")
-  if ok and host and host.FrameGlow then
-    for _, r in ipairs({ host:GetRegions() }) do r:Hide() end
-    for _, ch in ipairs({ host:GetChildren() }) do if ch ~= host.FrameGlow then ch:Hide() end end
-    host:ClearAllPoints()
-    host:SetPoint("TOPLEFT", 0, 0)                       -- (the carved border's outer edge)
-    host:SetPoint("BOTTOMRIGHT", 0, 0)
-    host:EnableMouse(false)
-    local lvl = math.max(0, f:GetFrameLevel() - 1)       -- behind the window, its crest and tabs
-    host:SetFrameLevel(lvl)
-    if host.FrameGlow.SetFrameLevel then host.FrameGlow:SetFrameLevel(lvl) end
-    f.glow = host.FrameGlow
-  else
-    -- (no template on this client: a gold edge of our own)
-    local g = CreateFrame("Frame", nil, f, "BackdropTemplate")
-    g:SetPoint("TOPLEFT", -6, 6)
-    g:SetPoint("BOTTOMRIGHT", 6, -6)
-    g:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 16 })
-    g:SetBackdropBorderColor(1, 0.82, 0.2, 0.9)
-    f.glow = g
+local GLOW = "Interface\\AddOns\\Blacktide\\Media\\"
+local GLOW_S, GLOW_OUT = 64, 34                      -- (the art: size, halo width)
+function UI.ShapeGlow(f, inset, k)
+  local g = CreateFrame("Frame", nil, f)
+  g:SetAllPoints()
+  g:EnableMouse(false)
+  g:SetFrameLevel(math.max(0, f:GetFrameLevel() - 1))   -- behind the window, its crest and tabs
+  local s, off = GLOW_S * k, inset - GLOW_OUT * k        -- piece size, where the pieces start
+  local function piece(file, l, r, t, b)
+    local tex = g:CreateTexture(nil, "BACKGROUND")
+    tex:SetTexture(GLOW .. file)
+    tex:SetTexCoord(l, r, t, b)
+    return tex
   end
-  f.glow:Hide()
+  local tl = piece("glowCorner", 0, 1, 0, 1)
+  local tr = piece("glowCorner", 1, 0, 0, 1)
+  local bl = piece("glowCorner", 0, 1, 1, 0)
+  local br = piece("glowCorner", 1, 0, 1, 0)
+  for _, c in ipairs({ tl, tr, bl, br }) do c:SetSize(s, s) end
+  tl:SetPoint("TOPLEFT", off, -off)
+  tr:SetPoint("TOPRIGHT", -off, -off)
+  bl:SetPoint("BOTTOMLEFT", off, off)
+  br:SetPoint("BOTTOMRIGHT", -off, off)
+  local left = piece("glowEdgeV", 0, 1, 0, 1)
+  left:SetPoint("TOPLEFT", tl, "BOTTOMLEFT"); left:SetPoint("BOTTOMRIGHT", bl, "TOPRIGHT")
+  local right = piece("glowEdgeV", 1, 0, 0, 1)
+  right:SetPoint("TOPLEFT", tr, "BOTTOMLEFT"); right:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT")
+  local top = piece("glowEdgeH", 0, 1, 0, 1)
+  top:SetPoint("TOPLEFT", tl, "TOPRIGHT"); top:SetPoint("BOTTOMRIGHT", tr, "BOTTOMLEFT")
+  local bottom = piece("glowEdgeH", 0, 1, 1, 0)
+  bottom:SetPoint("TOPLEFT", bl, "TOPRIGHT"); bottom:SetPoint("BOTTOMRIGHT", br, "BOTTOMLEFT")
+  -- a slow breath, as the game's
+  local pulse = g:CreateAnimationGroup()
+  pulse:SetLooping("BOUNCE")
+  local a = pulse:CreateAnimation("Alpha")
+  a:SetFromAlpha(1)
+  a:SetToAlpha(0.6)
+  a:SetDuration(1.2)
+  if a.SetSmoothing then a:SetSmoothing("IN_OUT") end
+  g:SetScript("OnShow", function() pulse:Play() end)
+  g:SetScript("OnHide", function() pulse:Stop() end)
+  return g
+end
+
+-- The game's OWN focus glow, as WoW Forever draws it (FocusEffects.lua,
+-- FrameGlowMixin): one atlas texture around the frame, chosen by the frame's
+-- style. Our windows are the game's dialog frame (carved "diamond metal"
+-- border, UI-DialogBox), whose glow is "gamepad-uiframediamondmetal-focus-large"
+-- 6 px outside the frame - so it follows our shape exactly, curves included.
+-- Only a texture: the game's focus manager is never involved (no taint).
+-- Its color and opacity follow the game's options (CVars GamepadFocusStateColor:
+-- 1 gold, 2 black, 3 blue; GamepadFocusStateOpacity), as the game's do.
+local nativeGlows = {}
+local function cvarNum(name)
+  local get = (C_CVar and C_CVar.GetCVar) or GetCVar
+  if not get then return nil end
+  local ok, v = pcall(get, name)
+  return ok and tonumber(v) or nil
+end
+local function styleNative(g)
+  local c = cvarNum("GamepadFocusStateColor")
+  local r, gg, b = 1, 1, 1
+  if c == 1 then r, gg, b = 1, 0.9, 0.4 elseif c == 2 then r, gg, b = 0, 0, 0 elseif c == 3 then r, gg, b = 0.3, 0.5, 1 end
+  g.tex:SetVertexColor(r, gg, b)
+  local a = cvarNum("GamepadFocusStateOpacity")
+  g:SetAlpha(a and math.max(0, math.min(1, a)) or 1)
+end
+local function nativeGlow(f, atlas, out)
+  if not atlasExists(atlas) or not (C_Texture and C_Texture.GetAtlasInfo) then return nil end
+  local g = CreateFrame("Frame", nil, f)
+  g:SetPoint("TOPLEFT", -out, out)
+  g:SetPoint("BOTTOMRIGHT", out, -out)
+  g:EnableMouse(false)
+  -- ABOVE the window, as the game's (FrameGlowTemplate: frameLevel 505): the
+  -- art is the lit rim itself, drawn over the border; its middle is empty
+  g:SetFrameLevel(math.min(9000, f:GetFrameLevel() + 40))
+  g.tex = g:CreateTexture(nil, "OVERLAY")
+  if not pcall(g.tex.SetAtlas, g.tex, atlas) then return nil end
+  g.tex:SetAllPoints()
+  g.native = true
+  styleNative(g)
+  nativeGlows[#nativeGlows + 1] = g
+  return g
+end
+do
+  local ev = CreateFrame("Frame")
+  ev:RegisterEvent("CVAR_UPDATE")
+  ev:SetScript("OnEvent", function(_, _, name)
+    if name == "GamepadFocusStateColor" or name == "GamepadFocusStateOpacity" or name == nil then
+      for _, g in ipairs(nativeGlows) do styleNative(g) end
+    end
+  end)
+end
+
+-- the game's glow when this client has it, else our own shaped one
+-- (/bt gamepad glow switches between them: BT.db.padGlow = "own")
+local function addGlow(f, inset, k, atlas)
+  f.glowNative = nativeGlow(f, atlas or "gamepad-uiframediamondmetal-focus-large", 6)
+  f.glowOwn = UI.ShapeGlow(f, inset or 2, k or 0.5)
+  if f.glowNative then f.glowNative:Hide() end
+  f.glowOwn:Hide()
+  f.glow = f.glowNative or f.glowOwn
   UI.windows[#UI.windows + 1] = f
 end
 function UI.UpdateGlows()
   local pad = BT.GamePad and BT.GamePad.UIActive()
+  -- ours by default (it follows our window's border); the game's with /bt gamepad glow
+  local own = not (BT.db and BT.db.padGlow == "native")
   for _, w in ipairs(UI.windows) do
-    if w.glow then w.glow:SetShown(pad and w:IsShown() and BT.GamePad.HasFocus(w) or false) end
+    if w.glowOwn then
+      local on = pad and w:IsShown() and BT.GamePad.HasFocus(w) or false
+      local useOwn = own or not w.glowNative
+      w.glowOwn:SetShown(on and useOwn)
+      if w.glowNative then w.glowNative:SetShown(on and not useOwn) end
+    end
   end
 end
 UI.padWatchers[#UI.padWatchers + 1] = UI.UpdateGlows
@@ -272,11 +435,9 @@ function UI.ApplyTheme(main, edge)
   local e = normalize(edge, 0.35, 0.85)
   local mr, mg, mb = m[1], m[2], m[3]
   local er, eg, eb = e[1], e[2], e[3]
-  -- background opacity (Rigging): 78 % is the original look; the panels behind the lists follow it
-  local op = tonumber(BT.db and BT.db.bgOpacity) or 78
-  local k = math.max(0.1, math.min(100, op)) / 78
-  set(C.bg, mr * 0.07 + 0.01, mg * 0.07 + 0.01, mb * 0.07 + 0.01, math.min(1, 0.97 * k))
-  set(C.panel, mr * 0.14 + 0.01, mg * 0.14 + 0.01, mb * 0.14 + 0.01, math.min(1, 0.92 * k))
+  -- (window opacity: UI.ApplyWindowOpacity, the main window only)
+  set(C.bg, mr * 0.07 + 0.01, mg * 0.07 + 0.01, mb * 0.07 + 0.01, 0.97)
+  set(C.panel, mr * 0.14 + 0.01, mg * 0.14 + 0.01, mb * 0.14 + 0.01, 0.92)
   set(C.border, er, eg, eb, 1)
   set(C.borderDim, er * 0.5, eg * 0.5, eb * 0.5, 1)
   set(C.sel, mr * 1.2, mg * 1.2, mb * 1.2, 0.38)
@@ -284,7 +445,7 @@ function UI.ApplyTheme(main, edge)
   set(C.btnHover, mr * 0.75, mg * 0.75, mb * 0.75, 1)
   set(C.btnActive, mr, mg, mb, 1)
   set(C.plaque, mr * 0.24, mg * 0.24, mb * 0.24, 1)
-  set(C.tint, 0.55 + mr * 0.45, 0.55 + mg * 0.45, 0.55 + mb * 0.45, math.min(1, op / 100))
+  set(C.tint, 0.55 + mr * 0.45, 0.55 + mg * 0.45, 0.55 + mb * 0.45, 1)
   set(C.head, mr * 0.8, mg * 0.8, mb * 0.8, 0.55)
   set(C.thumb, er, eg, eb, 0.85)
   set(C.tabOn, mr * 0.65, mg * 0.65, mb * 0.65, 1)
@@ -332,7 +493,7 @@ function UI.RefreshTheme()
   -- open windows follow at once (smaller widgets as they redraw)
   for _, w in ipairs(UI.windows or {}) do
     if w.SetBackdropColor and w.backdropInfo then
-      w:SetBackdropColor(unpack(C.tint))
+      UI.ApplyWindowOpacity(w)
       w:SetBackdropBorderColor(unpack(C.border))
     end
     if w.plaque and w.plaque.tex then
@@ -389,8 +550,11 @@ function UI.Box(parent, bg, border)
   return f
 end
 
-function UI.Button(parent, w, h, key, onClick)
-  local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+-- secureName: a SECURE button (SecureActionButtonTemplate) with that global
+-- name and our look; it runs what its attributes say (a macro), so onClick is
+-- not used (the caller sets its PreClick).
+function UI.Button(parent, w, h, key, onClick, secureName)
+  local b = CreateFrame("Button", secureName, parent, secureName and "SecureActionButtonTemplate,BackdropTemplate" or "BackdropTemplate")
   b:SetSize(w, h)
   b:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 10,
                   insets = { left = 2, right = 2, top = 2, bottom = 2 } })
@@ -410,8 +574,20 @@ function UI.Button(parent, w, h, key, onClick)
   b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
   b:SetScript("OnEnter", function(s) s:SetBackdropColor(unpack(C.btnHover)) end)
   b:SetScript("OnLeave", function(s) s:SetBackdropColor(unpack(s.bgColor)) end)
-  b:SetScript("OnClick", function(s, btn) if onClick then onClick(s, btn) end end)
+  if not secureName then
+    b:SetScript("OnClick", function(s, btn) if onClick then onClick(s, btn) end end)
+  end
   function b:SetLabel(t) self.label:SetText(t) end
+  -- the controller button that does the same, shown in the button before its
+  -- text (only with the Gamepad UI on): b:SetPadKey("PAD3") or {"PADDLEFT", "PADDRIGHT"}
+  function b:SetPadKey(tokens)
+    self.padTokens = type(tokens) == "table" and tokens or { tokens }
+    if not self.padIcons then
+      self.padIcons = {}
+      UI.padButtons[#UI.padButtons + 1] = self
+    end
+    UI.UpdatePadKey(self)
+  end
   function b:SetActive(on)
     self.bgColor = on and C.btnActive or C.btn
     self:SetBackdropColor(unpack(self.bgColor))
@@ -630,6 +806,8 @@ function UI.VList(parent, opt)
 
   f:EnableMouseWheel(true)
   f:SetScript("OnMouseWheel", function(_, d) self:Scroll(-d * 3) end)
+  UI.RegisterScroller(f, function(rows) self:Scroll(rows) end,
+    function() return #self.data > self.nRows end)
   return self
 end
 
@@ -658,7 +836,14 @@ function VList:SetData(data, keepPosition)
   if #self.data > 0 and not self:Selectable(math.max(1, math.min(#self.data, self.sel))) then
     self.sel = self:NearestSelectable(self.sel, 1) or self.sel
   end
-  self:EnsureVisible()
+  if keepPosition then
+    -- keep the scroll where the wheel / right stick left it: a refresh never
+    -- jumps back to the selection (the D-pad brings it back into sight)
+    self.sel = math.max(1, math.min(#self.data, self.sel))
+    self:ClampOffset()
+  else
+    self:EnsureVisible()
+  end
   self:Refresh()
 end
 
@@ -694,6 +879,11 @@ function VList:Refresh()
     else
       r:Hide()
     end
+  end
+  -- the selection scrolled out of sight (right stick / wheel): no cursor on another row
+  if self.frame:IsVisible() and (self.sel <= self.offset or self.sel > self.offset + self.nRows) then
+    local w = topWindow(self.frame)
+    if w and w.padTarget and w.padTarget.GetParent and w.padTarget:GetParent() == self.frame then w.padTarget = nil end
   end
   local n = #self.data
   if n > self.nRows then
@@ -749,6 +939,18 @@ end
 
 function VList:Move(delta)
   if #self.data == 0 then return end
+  -- the selection is out of sight (scrolled away with the right stick or the
+  -- wheel): the D-pad picks up from what is on screen, it doesn't jump back
+  if self.sel <= self.offset or self.sel > self.offset + self.nRows then
+    local from = delta > 0 and (self.offset + 1) or math.min(#self.data, self.offset + self.nRows)
+    local j = self:NearestSelectable(from, delta > 0 and 1 or -1)
+    if j then
+      self.sel = j
+      self:Refresh()
+      if self.onSelect then self.onSelect(self.data[self.sel], self.sel) end
+      return
+    end
+  end
   local dir = (delta < 0) and -1 or 1
   local j = self:NearestSelectable(self.sel + delta, dir)
   if j then self.sel = j end
@@ -789,6 +991,55 @@ function VList:HandleAction(action)
 end
 
 -- ---------------------------------------------------------------------------
+--  Window opacity (Rigging, 50 - 100 %): the main window only. 100 % = the
+--  dialog background fully tinted AND the solid layer fully on: opaque.
+--  50 %: half the background, no solid layer.
+-- ---------------------------------------------------------------------------
+function UI.Opacity()
+  local op = tonumber(BT.db and BT.db.bgOpacity) or 90
+  return math.max(50, math.min(100, op)) / 100
+end
+
+function UI.ApplyWindowOpacity(w)
+  local a = w.isMain and UI.Opacity() or 1
+  if w.SetBackdropColor then w:SetBackdropColor(C.tint[1], C.tint[2], C.tint[3], a) end
+  if w.solid then
+    w.solid:SetColorTexture(C.bg[1], C.bg[2], C.bg[3], math.max(0, math.min(1, (a - 0.5) * 2)))
+  end
+end
+
+-- ---------------------------------------------------------------------------
+--  Horizontal slider (Rigging, banner edit mode): drag it, click the track,
+--  or Left / Right on the controller (the list steps it).
+--  UI.Slider(parent, width, min, max, step, onChange(value))
+--  slider:SetQuiet(value): move it without calling onChange
+-- ---------------------------------------------------------------------------
+function UI.Slider(parent, width, min, max, step, onChange)
+  local s = CreateFrame("Slider", nil, parent, "BackdropTemplate")
+  s:SetOrientation("HORIZONTAL")
+  s:SetSize(width, 16)
+  s:SetBackdrop({ bgFile = "Interface\\Buttons\\UI-SliderBar-Background", edgeFile = "Interface\\Buttons\\UI-SliderBar-Border",
+                  tile = true, tileSize = 8, edgeSize = 8, insets = { left = 3, right = 3, top = 6, bottom = 6 } })
+  s:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+  s:SetMinMaxValues(min, max)
+  s:SetValueStep(step or 1)
+  if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
+  s:EnableMouseWheel(true)
+  s:SetScript("OnMouseWheel", function(self, d) self:SetValue(self:GetValue() + d * (step or 1)) end)
+  s:SetScript("OnValueChanged", function(self, v)
+    if self.quiet then return end
+    v = math.floor(v / (step or 1) + 0.5) * (step or 1)
+    if onChange then onChange(v) end
+  end)
+  function s:SetQuiet(v)
+    self.quiet = true
+    self:SetValue(v)
+    self.quiet = false
+  end
+  return s
+end
+
+-- ---------------------------------------------------------------------------
 --  Window
 --  opts: crest = true       big crest at the top-left (main window only)
 --        contentTop = n     distance from the top edge to the content (default 36)
@@ -812,8 +1063,15 @@ function UI.Window(name, w, h, titleKey, opts)
     tile = true, tileSize = 32, edgeSize = 32,
     insets = { left = 11, right = 12, top = 12, bottom = 11 },
   })
-  f:SetBackdropColor(unpack(C.tint))
   f:SetBackdropBorderColor(unpack(C.border))
+  -- a solid layer under the game's (half see-through) dialog background, so
+  -- 100 % really is opaque. Only the main window follows the opacity option;
+  -- every other window (menus, recipes, forms...) is always opaque.
+  f.isMain = opts.main and true or false
+  f.solid = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+  f.solid:SetPoint("TOPLEFT", 11, -12)
+  f.solid:SetPoint("BOTTOMRIGHT", -12, 11)
+  UI.ApplyWindowOpacity(f)
   f:Hide()
 
   -- title on the game's header plaque (overlaps the top edge)
@@ -946,6 +1204,79 @@ end
 
 -- Vertical block tab attached to the RIGHT edge of a window.
 -- tipTitleKey / tipTextKey are locale keys (looked up on hover).
+-- "Something is waiting here" (join requests...): a pulsing gold glow round
+-- an icon and a count in its corner. UI.AddAlert(frame, iconRegion) ->
+-- frame:SetAlert(n) (0 / nil hides it).
+function UI.AddAlert(f, around, pad)
+  pad = pad or 14                                  -- how far the glow reaches out of the icon (px)
+  -- the glow: two layers (a bright gold border and an inner shine), pulsing fast
+  local gf = CreateFrame("Frame", nil, f)
+  gf:SetPoint("TOPLEFT", around, "TOPLEFT", -pad, pad)
+  gf:SetPoint("BOTTOMRIGHT", around, "BOTTOMRIGHT", pad, -pad)
+  gf:SetFrameLevel(f:GetFrameLevel() + 4)
+  gf:EnableMouse(false)
+  local border = gf:CreateTexture(nil, "OVERLAY")
+  border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+  border:SetBlendMode("ADD")
+  border:SetVertexColor(1, 0.85, 0.3)
+  border:SetAllPoints()
+  local border2 = gf:CreateTexture(nil, "OVERLAY")          -- (twice: stronger)
+  border2:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+  border2:SetBlendMode("ADD")
+  border2:SetVertexColor(1, 0.6, 0.1)
+  border2:SetAllPoints()
+  local shine = gf:CreateTexture(nil, "OVERLAY")
+  shine:SetTexture("Interface\\Buttons\\CheckButtonHilight")
+  shine:SetBlendMode("ADD")
+  shine:SetVertexColor(1, 0.85, 0.4)
+  shine:SetPoint("TOPLEFT", around, "TOPLEFT", -2, 2)
+  shine:SetPoint("BOTTOMRIGHT", around, "BOTTOMRIGHT", 2, -2)
+  gf:Hide()
+  local ag = gf:CreateAnimationGroup()
+  ag:SetLooping("BOUNCE")
+  local a = ag:CreateAnimation("Alpha")
+  a:SetFromAlpha(1)
+  a:SetToAlpha(0.3)
+  a:SetDuration(0.45)
+  if a.SetSmoothing then a:SetSmoothing("IN_OUT") end
+  -- the count: white bold number on a black disc with a gold rim (a notification badge)
+  local bf = CreateFrame("Frame", nil, f)
+  bf:SetSize(22, 22)
+  bf:SetPoint("CENTER", around, "TOPRIGHT", -1, -1)
+  bf:SetFrameLevel(f:GetFrameLevel() + 8)
+  bf:EnableMouse(false)
+  local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+  local rim = bf:CreateTexture(nil, "ARTWORK", nil, 1)
+  rim:SetTexture(DISC)
+  rim:SetAllPoints()
+  rim:SetVertexColor(0.95, 0.75, 0.25)
+  local disc = bf:CreateTexture(nil, "ARTWORK", nil, 2)
+  disc:SetTexture(DISC)
+  disc:SetPoint("TOPLEFT", 2, -2)
+  disc:SetPoint("BOTTOMRIGHT", -2, 2)
+  disc:SetVertexColor(0.04, 0.03, 0.03)
+  local gloss = bf:CreateTexture(nil, "ARTWORK", nil, 3)     -- (a soft light on the top half)
+  gloss:SetTexture(DISC)
+  gloss:SetPoint("TOPLEFT", 4, -3)
+  gloss:SetPoint("BOTTOMRIGHT", -4, 10)
+  gloss:SetVertexColor(1, 1, 1, 0.12)
+  local n = bf:CreateFontString(nil, "OVERLAY")
+  n:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+  n:SetPoint("CENTER", 0, 0)
+  n:SetTextColor(1, 1, 1)
+  bf:Hide()
+  function f:SetAlert(count)
+    count = tonumber(count) or 0
+    if count > 0 then
+      gf:Show(); ag:Play()
+      n:SetText(count > 9 and "9+" or tostring(count))
+      bf:Show()
+    else
+      ag:Stop(); gf:Hide(); bf:Hide()
+    end
+  end
+end
+
 function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
   local b = CreateFrame("Button", nil, win, "BackdropTemplate")
   b:SetSize(48, 48)
@@ -992,6 +1323,7 @@ function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
     end
   end
   b:SetActive(false)
+  UI.AddAlert(b, b.icon, 12)
   b:SetScript("OnClick", function() if onClick then onClick() end end)
   b:SetScript("OnEnter", function(s)
     GameTooltip:SetOwner(s, "ANCHOR_LEFT")
@@ -1065,9 +1397,139 @@ local function buildMenu()
   end)
   menu:SetScript("OnHide", function(s) BT.GamePad.Pop(s.ctx) end)
   menu.ctx.frame = menu
-  addGlow(menu)
+  addGlow(menu, 2, 0.4, "gamepad-uiframediamondmetal-focus-small")   -- (the thin menu border: the small glow)
   if not cursor then buildCursor() end
   tinsert(UISpecialFrames, "BlacktideMenu")
+end
+
+-- A painting behind a whole tab (Quarterdeck: the ship's deck; Tavern), faint
+-- so the text on it stays readable. file: under Media; alpha 0..1.
+function UI.PanelBackground(panel, file, alpha)
+  local t = panel:CreateTexture(nil, "BACKGROUND", nil, -7)
+  t:SetTexture("Interface\\AddOns\\Blacktide\\Media\\" .. file)
+  t:SetPoint("TOPLEFT", -6, 6)
+  t:SetPoint("BOTTOMRIGHT", 6, -6)
+  t:SetAlpha(alpha or 0.3)
+  return t
+end
+
+-- ---------------------------------------------------------------------------
+--  Grid of cards (the Quarterdeck and Tavern hubs): a big icon, a title and a
+--  line or two under it. Mouse: click a card. Controller: the D-pad moves
+--  between cards, A opens.
+--  g = UI.Grid(parent, { cols = 3, cardW = 230, cardH = 150, gap = 12 })
+--  g:SetData(items)   item = { icon, title, sub, dim }
+--  g.onActivate(item) ; g:HandleAction(action) -> true when handled
+-- ---------------------------------------------------------------------------
+local Grid = {}
+Grid.__index = Grid
+
+function UI.Grid(parent, opt)
+  local self = setmetatable({ cols = opt.cols or 3, sel = 1, data = {}, cards = {} }, Grid)
+  self.cardW, self.cardH, self.gap = opt.cardW or 230, opt.cardH or 150, opt.gap or 12
+  self.maxCards = opt.max or 9
+  local rows = math.ceil(self.maxCards / self.cols)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(self.cols * self.cardW + (self.cols - 1) * self.gap, rows * self.cardH + (rows - 1) * self.gap)
+  self.frame = f
+  for i = 1, self.maxCards do
+    local c = CreateFrame("Button", nil, f, "BackdropTemplate")
+    c:SetSize(self.cardW, self.cardH)
+    local col, row = (i - 1) % self.cols, math.floor((i - 1) / self.cols)
+    c:SetPoint("TOPLEFT", col * (self.cardW + self.gap), -row * (self.cardH + self.gap))
+    c:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 12,
+                    insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    -- (our own painted icons: they bring their own frame, no ring around them)
+    c.icon = c:CreateTexture(nil, "ARTWORK")
+    c.icon:SetSize(64, 64)
+    c.icon:SetPoint("TOP", 0, -10)
+    c.title = c:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    c.title:SetPoint("TOP", c.icon, "BOTTOM", 0, -8)
+    c.title:SetWidth(self.cardW - 16)
+    c.title:SetWordWrap(false)
+    -- what the place is for (a smaller line under the name)
+    c.desc = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    c.desc:SetPoint("TOP", c.title, "BOTTOM", 0, -2)
+    c.desc:SetWidth(self.cardW - 16)
+    c.desc:SetWordWrap(false)
+    -- the live line (counts, state)
+    c.sub = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    c.sub:SetPoint("TOP", c.desc, "BOTTOM", 0, -6)
+    c.sub:SetWidth(self.cardW - 20)
+    c.sub:SetJustifyV("TOP")
+    c.sub:SetHeight(self.cardH - 122)
+    UI.AddAlert(c, c.icon, 18)
+    c.hl = c:CreateTexture(nil, "HIGHLIGHT")
+    c.hl:SetPoint("TOPLEFT", 3, -3)
+    c.hl:SetPoint("BOTTOMRIGHT", -3, 3)
+    c.hl:SetColorTexture(unpack(C.hover))
+    c:SetScript("OnClick", function()
+      if not c.item then return end
+      self.sel = c.index
+      self:Refresh()
+      if self.onActivate then self.onActivate(c.item) end
+    end)
+    c:SetScript("OnEnter", function() if self.onEnter and c.item then self.onEnter(c, c.item) end end)
+    c:SetScript("OnLeave", function() if self.onLeave then self.onLeave(c) end end)
+    self.cards[i] = c
+  end
+  return self
+end
+
+function Grid:SetData(items)
+  self.data = items or {}
+  self.sel = math.max(1, math.min(#self.data, self.sel))
+  self:Refresh()
+end
+
+function Grid:Refresh()
+  for i, c in ipairs(self.cards) do
+    local it = self.data[i]
+    c.item, c.index = it, i
+    if not it then
+      c:Hide()
+    else
+      c:Show()
+      local selected = i == self.sel
+      c:SetBackdropColor(unpack(selected and C.sel or C.panel))
+      c:SetBackdropBorderColor(unpack(selected and C.border or C.borderDim))
+      c.icon:SetTexture(it.icon)
+      c.icon:SetDesaturated(it.dim and true or false)
+      c.title:SetText(it.title or "")
+      local tc = it.dim and C.dim or C.accent
+      c.title:SetTextColor(tc[1], tc[2], tc[3])
+      c.desc:SetText(it.desc or "")
+      c.desc:SetTextColor(0.85, 0.78, 0.62)
+      c.sub:SetText(it.sub or "")
+      c.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+      c:SetAlert(it.alert)
+      if selected and self.frame:IsVisible() then UI.PadPoint(c) end
+    end
+  end
+end
+
+function Grid:Move(dx, dy)
+  local n = #self.data
+  if n == 0 then return end
+  local i = self.sel + dx + dy * self.cols
+  if dx ~= 0 and math.floor((i - 1) / self.cols) ~= math.floor((self.sel - 1) / self.cols) then return end   -- (row ends)
+  if i < 1 or i > n then
+    if dy > 0 and i > n and math.floor((n - 1) / self.cols) > math.floor((self.sel - 1) / self.cols) then i = n else return end
+  end
+  self.sel = i
+  self:Refresh()
+end
+
+function Grid:HandleAction(action)
+  if action == "LEFT" then self:Move(-1, 0)
+  elseif action == "RIGHT" then self:Move(1, 0)
+  elseif action == "UP" then self:Move(0, -1)
+  elseif action == "DOWN" then self:Move(0, 1)
+  elseif action == "ACCEPT" then
+    local it = self.data[self.sel]
+    if it and self.onActivate then self.onActivate(it) end
+  else return false end
+  return true
 end
 
 function UI.Menu(titleText, items)

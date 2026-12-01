@@ -74,7 +74,13 @@ local function notifyOfficer(name, r, fresh)
   if not BT.IsOfficerSelf() then return end
   BT.Print(BT.Lf(fresh and "join_new" or "join_pending", BT.ClassHex(r.class) .. name .. "|r",
     (r.level or 0) > 0 and r.level or "?", r.msg ~= "" and ('"' .. r.msg .. '"') or ""))
-  if fresh then BT.PlaySound("welcome") end
+  if fresh then
+    BT.PlaySound("welcome")
+    -- a banner too, so it isn't lost in chat
+    if BT.Alerts and BT.Alerts.Push then
+      BT.Alerts.Push({ title = L.join_alert_title, text = BT.Lf("join_alert_one", name), sound = "officer" })
+    end
+  end
 end
 
 -- At most MAX_REQUESTS kept (the oldest go first), so a handful of characters
@@ -167,7 +173,14 @@ BT.On("PLAYER_LOGIN", function()
     if not BT.InGuild() then return end
     if BT.IsOfficerSelf() then BT.Comms.Broadcast("JS") end
     BT.After(10, function()
-      if BT.IsOfficerSelf() and count() > 0 then BT.Print(BT.Lf("join_count", count())) end
+      if BT.IsOfficerSelf() and count() > 0 then
+        BT.Print(BT.Lf("join_count", count()))
+        -- at login: a banner (Quarterdeck > Captain's Cabin)
+        if BT.Alerts and BT.Alerts.Push then
+          BT.Alerts.Push({ title = L.join_alert_title, text = BT.Lf("join_alert_login", count()), sound = "officer" })
+        end
+      end
+      if BT.Quarterdeck and BT.Quarterdeck.UpdateAlert then BT.Quarterdeck.UpdateAlert() end
     end)
   end)
 end)
@@ -407,7 +420,7 @@ local function buildRequests()
     fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   end
   rwList = UI.VList(c, {
-    rows = 9, rowH = 34, width = 620,
+    rows = 8, rowH = 34, width = 620,
     cols = { { x = 8, w = 205 }, { x = 220, w = 155 }, { x = 380, w = 85 }, { x = 470, w = 140 } },
     buildRow = function(r)
       r.msg = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -461,27 +474,134 @@ local function buildRequests()
   rw.empty:SetPoint("TOP", 0, -60)
   rw.empty:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
-  -- Invite: guild commands only run from the chat box in this client, so the
-  -- helper puts "/ginvite <name>" there and the officer presses Enter.
-  local function inviteSelected()
-    local e = rwList:GetSelected()
-    if not e then return end
-    BT.Guild.RunCommands({ { cmd = "/ginvite " .. e.name, name = e.name } }, function(it) R.MarkInvited(it.name) end)
+  -- Invite: SECURE buttons that run the game's own /ginvite (one invite per
+  -- press: mouse, X on the controller, or A on the button), the way the
+  -- Officer's Muster changes ranks. If this client refuses it ("only available
+  -- to the Blizzard UI"), the chat command helper (copy / paste) takes over.
+  local function nextPending()
+    for _, e in ipairs(reqData()) do
+      if not e.r.invited then return e.name end
+    end
   end
-  local inv = UI.Button(c, 220, 28, nil, inviteSelected)
-  inv:SetPoint("BOTTOMLEFT", 0, 0)
-  rw.inviteBtn = inv
-  local note = UI.Text(c, "GameFontHighlightSmall", "join_invite_note")
-  note:SetPoint("LEFT", inv, "RIGHT", 10, 0)
-  note:SetWidth(380)
+  local function selectedName()
+    local e = rwList:GetSelected()
+    return e and e.name
+  end
+  local inviteAt, lastInvited = 0, nil
+  local function makeInvite(w, name, pick, all)
+    local b = UI.Button(c, w, 30, nil, nil, name)
+    b:SetAttribute("type", "macro")
+    b:SetAttribute("macrotext", "")
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    b:SetScript("PreClick", function(self, _, down)
+      if InCombatLockdown() then return end
+      self:SetAttribute("macrotext", "")
+      local useDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") or false
+      if (down and true or false) ~= useDown then return end      -- (one press = one invite)
+      local target = pick()
+      if not target then BT.Print(L.join_none_to_invite) return end
+      -- WoW Forever blocks /ginvite from macros and from text an addon puts in
+      -- the chat box (forum reports, Nov 2026); only a command the player
+      -- types / pastes, or the game's own right-click menu, invites. So by
+      -- default: the copy box, plus the player's name as a link in chat
+      -- (right-click it > Guild Invite). (BT.db.inviteHelper = false tries
+      -- the secure button again, in case a patch allows it.)
+      if BT.db.inviteHelper ~= false then
+        -- one, or (all) every pending request in a row: the helper selects
+        -- each command and moves on by itself when the game confirms the invite
+        local items = {}
+        if all then
+          for _, e in ipairs(reqData()) do
+            if not e.r.invited then items[#items + 1] = { cmd = "/ginvite " .. e.name, name = e.name } end
+          end
+        else
+          items[1] = { cmd = "/ginvite " .. target, name = target }
+        end
+        for _, it in ipairs(items) do
+          BT.Print(BT.Lf("join_invite_link", "|Hplayer:" .. it.name .. "|h[" .. BT.FullName(it.name) .. "]|h"))
+        end
+        BT.Guild.RunCommands(items, function(it) R.MarkInvited(it.name) end)
+        return
+      end
+      self:SetAttribute("macrotext", "/ginvite " .. target)
+      inviteAt, lastInvited = GetTime(), target
+      R.MarkInvited(target)
+    end)
+    b:HookScript("PostClick", function(self)
+      if not InCombatLockdown() then self:SetAttribute("macrotext", "") end
+      refreshReq()
+    end)
+    return b
+  end
+  -- refused by this client: the helper from now on (and that invite again, through it)
+  local function refused(msg)
+    if GetTime() - inviteAt > 3 or type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
+    if not (msg:find("Blizzard UI", 1, true) or msg:find("interfaz de Blizzard", 1, true)) then return end
+    if BT.db.inviteHelper ~= false then return end
+    BT.db.inviteHelper = true
+    BT.Print(L.join_invite_blocked)
+    local who = lastInvited
+    if who and reqs()[who] then reqs()[who].invited = nil; changed() end
+    if who then BT.Guild.RunCommands({ { cmd = "/ginvite " .. who, name = who } }, function(it) R.MarkInvited(it.name) end) end
+  end
+  BT.On("CHAT_MSG_SYSTEM", function(_, msg) refused(msg) end)
+  BT.On("UI_ERROR_MESSAGE", function(_, _, msg) refused(msg) end)
+  BT.On("MACRO_ACTION_FORBIDDEN", function() refused("Blizzard UI") end)   -- (the popup "A macro script has been blocked")
+
+  local inv = makeInvite(250, "BlacktideInviteSelected", selectedName)
+  inv:SetPoint("BOTTOMLEFT", 0, 22)
+  inv:SetPadKey("PAD3")                                  -- X
+  local nxt = makeInvite(250, "BlacktideInviteNext", nextPending, true)
+  nxt:SetPoint("LEFT", inv, "RIGHT", 8, 0)
+  rw.inviteBtn, rw.nextBtn = inv, nxt
+  rw.bar = { inv, nxt }
+  local note = UI.Text(c, "GameFontHighlightSmall", "join_invite_note2")
+  note:SetPoint("BOTTOMLEFT", 0, 2)
+  note:SetWidth(620)
   note:SetJustifyH("LEFT")
   note:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
   rwList.onRefresh = function(l)
     local e = l:GetSelected()
     inv:SetLabel(e and BT.Lf("join_invite_name", BT.FullName(e.name)) or L.join_invite)
     inv:SetAlpha(e and 1 or 0.5)
+    local n = 0
+    for _, x in ipairs(reqData()) do if not x.r.invited then n = n + 1 end end
+    nxt:SetLabel(BT.Lf("join_invite_next", n))
+    nxt:SetAlpha(n > 0 and 1 or 0.5)
   end
-  rwList.onAlt = function() inviteSelected() end
+
+  -- controller: the list, or (Down past the last row) the two buttons
+  local zone, barIdx = "list", 1
+  local function secureMap()
+    local m = { ALT = "BlacktideInviteSelected" }
+    if zone == "bar" then m.ACCEPT = (barIdx == 1) and "BlacktideInviteSelected" or "BlacktideInviteNext" end
+    return m
+  end
+  local function setZone(z, idx)
+    zone = z
+    if idx then barIdx = math.max(1, math.min(#rw.bar, idx)) end
+    for i, b in ipairs(rw.bar) do if z == "bar" and i == barIdx then b:LockHighlight() else b:UnlockHighlight() end end
+    rwList.showSel = (z == "list")
+    rwList:Refresh()
+    if z == "bar" then UI.PadPoint(rw.bar[barIdx]) end
+    rw.ctx.secure = secureMap()
+    rw.hintFn = function() return z == "bar" and L.hint_requests_bar or L.hint_requests end
+    if rw.UpdateHint then rw:UpdateHint() end
+    if BT.GamePad.Reapply then BT.GamePad.Reapply() end
+  end
+  rw.ctx.secure = secureMap()
+  rw.ctx.onAction = function(action)
+    if action == "BACK" then rw:Hide() return end
+    if zone == "bar" then
+      if action == "LEFT" then setZone("bar", barIdx - 1)
+      elseif action == "RIGHT" then setZone("bar", barIdx + 1)
+      elseif action == "UP" then setZone("list") end
+      return
+    end
+    if action == "DOWN" and rwList.sel >= #rwList.data then setZone("bar", barIdx) return end
+    rwList:HandleAction(action)
+  end
+  rw:HookScript("OnShow", function() setZone("list") end)
 end
 
 function R.OpenRequests()

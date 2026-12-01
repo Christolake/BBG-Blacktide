@@ -71,11 +71,19 @@ local function recipeIcon(rid)
   if C_Spell and C_Spell.GetSpellTexture then return C_Spell.GetSpellTexture(rid) end
 end
 
+-- the item the recipe makes (its link), else the recipe / spell link. nil
+-- while the item is not loaded yet (it is asked for: try again a moment later)
 local function recipeLink(rid)
   local rec = BT.db.recipes[rid]
   if rec and rec.out and rec.out > 0 and C_Item and C_Item.GetItemInfo then
     local _, link = C_Item.GetItemInfo(rec.out)
     if link then return link end
+    if C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, rec.out) end
+  end
+  local TS = C_TradeSkillUI
+  if TS and TS.GetRecipeLink then
+    local ok, link = pcall(TS.GetRecipeLink, rid)
+    if ok and type(link) == "string" and link ~= "" then return link end
   end
   if C_Spell and C_Spell.GetSpellLink then
     local ok, link = pcall(C_Spell.GetSpellLink, rid)
@@ -435,7 +443,12 @@ local function linkRecipe(rid)
   rid = rid or (detailRecipe and detailRecipe.rid)
   if not rid then return end
   local link = recipeLink(rid)
-  if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+  if link then BT.LinkToChat(link) return end
+  -- the item was not loaded yet: once more in a moment
+  BT.After(0.4, function()
+    local l = recipeLink(rid)
+    if l then BT.LinkToChat(l) end
+  end)
 end
 
 local function buildDetail()
@@ -496,7 +509,7 @@ local function buildDetail()
       BT.Players.OpenMenu(e.name)
     elseif e.kind == "reagent" then
       local _, link = itemName(e.id)
-      if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+      if link then BT.LinkToChat(link) end
     end
   end
   detailList.onActivate = activate

@@ -18,11 +18,11 @@ local current = 1
 local function notOfficer() return not BT.IsOfficerSelf() end
 -- Tab icons: our own set (Media/tabs).
 local TAB_DEFS = {
-  { key = "announce",    build = function() return BT.Settings.BuildAnnounce() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\quarterdeck", locked = notOfficer },
+  { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\quarterdeck", locked = notOfficer },
   { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\crewManifest" },
+  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\tavern" },
   { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
   { key = "network",     build = function() return BT.Network.BuildNetwork() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bbgArmada" },
-  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\tavern" },
   { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\rigging" },
 }
 
@@ -75,6 +75,102 @@ function M.UpdateTitle()
   end
 end
 
+-- A view may send a controller button straight to a SECURE button of its own
+-- (the Quarterdeck's "Apply next" rank change): map = { ALT = "ButtonName" } or nil.
+function M.SetSecure(map)
+  if not win then return end
+  win.ctx.secure = map
+  if BT.GamePad.Reapply then BT.GamePad.Reapply() end
+end
+
+-- ---------------------------------------------------------------------------
+--  The swirl: a slowly turning golden whirl BEHIND whatever shows our minimap
+--  button - our button itself, or, when a button collector has put it away
+--  (OneForAll, MinimapButtonBag...), that collector's button; with neither in
+--  sight, round the minimap. It says "something is waiting inside".
+-- ---------------------------------------------------------------------------
+local COLLECTORS = { "OneForAllMinimapCollector", "MBB_MinimapButtonFrame", "MinimapButtonFrame", "MinimapButtonButton",
+                     "BugSackMinimapButtonCollector" }
+local swirl
+local function buildSwirl()
+  swirl = CreateFrame("Frame", nil, UIParent)
+  swirl:EnableMouse(false)
+  swirl.tex = swirl:CreateTexture(nil, "BACKGROUND")
+  swirl.tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\swirl")
+  swirl.tex:SetBlendMode("ADD")
+  swirl.tex:SetAllPoints()
+  swirl.tex2 = swirl:CreateTexture(nil, "BACKGROUND")       -- (a second one, turning the other way)
+  swirl.tex2:SetTexture("Interface\\AddOns\\Blacktide\\Media\\swirl")
+  swirl.tex2:SetBlendMode("ADD")
+  swirl.tex2:SetVertexColor(1, 0.6, 0.2, 0.7)
+  swirl.tex2:SetAllPoints()
+  for i, t in ipairs({ swirl.tex, swirl.tex2 }) do
+    local ag = t:CreateAnimationGroup()
+    ag:SetLooping("REPEAT")
+    local r = ag:CreateAnimation("Rotation")
+    r:SetDegrees(i == 1 and -360 or 360)
+    r:SetDuration(i == 1 and 3 or 5)
+    ag:Play()
+    t.ag = ag
+  end
+  local pulse = swirl:CreateAnimationGroup()
+  pulse:SetLooping("BOUNCE")
+  local a = pulse:CreateAnimation("Alpha")
+  a:SetFromAlpha(1)
+  a:SetToAlpha(0.45)
+  a:SetDuration(0.6)
+  pulse:Play()
+  swirl:Hide()
+end
+
+-- what shows us now: our button, a collector's button, or the minimap
+local function swirlTarget()
+  local b = M.minimapBtn
+  if b and b:IsVisible() then return b, 2.2 end
+  for _, name in ipairs(COLLECTORS) do
+    local c = _G[name]
+    if type(c) == "table" and c.IsVisible and c:IsVisible() then return c, 2.4 end
+  end
+  if Minimap and Minimap:IsVisible() and BT.db and BT.db.minimap ~= false then return Minimap, 1.25 end
+end
+
+local swirlWatch = CreateFrame("Frame")
+local swirlElapsed = 0
+swirlWatch:SetScript("OnUpdate", function(_, e)
+  swirlElapsed = swirlElapsed + e
+  if swirlElapsed < 0.5 then return end
+  swirlElapsed = 0
+  local on = (M.minimapAlert or 0) > 0
+  if not on then if swirl then swirl:Hide() end return end
+  if not swirl then buildSwirl() end
+  local t, k = swirlTarget()
+  if not t then swirl:Hide() return end
+  if swirl.target ~= t then
+    swirl.target = t
+    local s = math.max(t:GetWidth() or 30, t:GetHeight() or 30) * k
+    swirl:ClearAllPoints()
+    swirl:SetPoint("CENTER", t, "CENTER")
+    swirl:SetSize(s, s)
+    swirl:SetFrameStrata(t:GetFrameStrata())
+    swirl:SetFrameLevel(math.max(0, t:GetFrameLevel() - 1))   -- behind it
+  end
+  swirl:Show()
+end)
+
+-- a tab's "something is waiting" glow and count (0 hides it); the minimap
+-- button shows the Quarterdeck's too
+function M.SetTabAlert(key, n)
+  if key == "announce" then
+    M.minimapAlert = n
+    if M.minimapBtn and M.minimapBtn.SetAlert then M.minimapBtn:SetAlert(n) end
+    if (n or 0) <= 0 and swirl then swirl:Hide(); swirl.target = nil end
+  end
+  if not win then return end
+  for i, d in ipairs(TAB_DEFS) do
+    if d.key == key and tabs[i] then tabs[i].button:SetAlert(n) end
+  end
+end
+
 function M.IsTabShown(key)
   if not win or not win:IsShown() then return false end
   local d = TAB_DEFS[current]
@@ -99,7 +195,7 @@ UI.OnRefresh(function() M.UpdateHint() end)
 
 local function build()
   -- contentTop 84: room under the big crest (the top rows no longer touch it)
-  win = UI.Window("BlacktideMainFrame", 780, 600, "title", { crest = true, contentTop = 84, plaqueW = 300 })
+  win = UI.Window("BlacktideMainFrame", 780, 600, "title", { crest = true, contentTop = 84, plaqueW = 300, main = true })
 
   for i, d in ipairs(TAB_DEFS) do
     local panel = d.build()
@@ -221,6 +317,10 @@ local function buildMinimap()
   local icon = btn:CreateTexture(nil, "ARTWORK")
   icon:SetTexture(BT.Config.icon)
   icon:SetAllPoints()
+  -- join requests waiting (officers): the minimap button glows too
+  UI.AddAlert(btn, icon, 10)
+  btn:SetAlert(M.minimapAlert or 0)
+  M.minimapBtn = btn
   local glow = btn:CreateTexture(nil, "HIGHLIGHT")
   glow:SetTexture(BT.Config.icon)
   glow:SetAllPoints()
@@ -342,6 +442,13 @@ SlashCmdList["BLACKTIDE"] = function(input)
       BT.Print(L.opt_gamepad .. ": " .. L[v])
     elseif v == "status" then
       BT.Print(BT.GamePad.Status())
+    elseif v == "glow" then               -- the game's focus glow / our own drawn one
+      BT.db.padGlow = (BT.db.padGlow == "native") and "own" or "native"
+      UI.UpdateGlows()
+      BT.Print("gamepad glow: " .. (BT.db.padGlow == "native" and "game (native)" or "Blacktide"))
+    elseif v == "debug" then              -- (temporary) what the right stick does
+      BT.GamePad.debug = not BT.GamePad.debug
+      BT.Print("gamepad debug: " .. tostring(BT.GamePad.debug))
     else
       BT.Print(L.help_gamepad)
     end
@@ -368,6 +475,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
       BT.UI.Menu(L.bounty_clear_q, items)
     elseif sub == "debug" then
       BT.Bounty.Debug()
+    elseif sub == "probe" then
+      BT.Bounty.LookProbe()          -- (test) what the game lets us save of the target's looks
     else
       BT.Roleplay.OpenBoard()
     end
@@ -390,6 +499,29 @@ SlashCmdList["BLACKTIDE"] = function(input)
   elseif cmd == "registry" then
     BT.Registry.Debug()
     BT.Registry.Announce()
+  elseif cmd == "armada" then
+    -- what the BBG Armada link sees (issue #19): channels, traffic, drops
+    local C, N = BT.Comms, BT.Network
+    local name = N.ChannelName()
+    BT.Print("BBG Armada - Armada channel: " .. (name and ((C.CommunityId() and "joined" or "|cffff6655set but NOT joined|r") .. " (" .. name .. ")") or "|cffff6655not set|r") ..
+             "  | lobby: " .. (C.LobbyId() and "joined" or "|cffff6655not joined|r") .. "  | my guild in the Armada: " .. tostring(BT.InGuild()))
+    for _, w in ipairs({ "community", "lobby" }) do
+      local s = C.stats[w]
+      local parts = {}
+      for r, n in pairs(s.drop) do parts[#parts + 1] = r .. " x" .. n end
+      BT.Print(string.format("  %s: %d received%s", w, s.ok, #parts > 0 and ("  | dropped: " .. table.concat(parts, ", ")) or ""))
+    end
+    local heard = {}
+    for g, t in pairs(C.stats.heard) do heard[#heard + 1] = string.format("%s (%ds ago)", g, math.floor(GetTime() - t)) end
+    BT.Print("  heard from: " .. (#heard > 0 and table.concat(heard, ", ") or "|cffff6655nobody yet|r (other guilds must use the same channel name and password)"))
+    -- who I am (region : ruleset : faction : guild), and what the other guilds said they are
+    BT.Print("  my identity: " .. BT.Identity())
+    for g, s in pairs(BT.db.communitySeen or {}) do
+      if s.ruleset or s.faction then
+        local other = (s.ruleset and s.ruleset ~= BT.Ruleset()) or (s.faction and s.faction ~= BT.Faction())
+        BT.Print(string.format("    %s: %s %s%s", g, s.ruleset or "?", s.faction or "?", other and "  |cffffaa33(not mine)|r" or ""))
+      end
+    end
   elseif cmd == "debug" then
     debug()
   elseif cmd == "dev" and BT.db and BT.db.devMode == true then
@@ -402,7 +534,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_channel", "help_bank", "help_authority", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_channel", "help_bank", "help_authority", "help_bug", "help_ctest", "help_test", "help_emblem", "help_armada", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

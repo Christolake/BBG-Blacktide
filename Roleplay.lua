@@ -226,7 +226,7 @@ local function hubItems()
   local n = #BT.Bounty.List("active")
   return {
     { key = "bounty", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bountyBoard", title = L.bounty_board, sub = BT.Lf("bounty_hub_sub", n) },
-    BT.Voyages.ENABLED
+    BT.Voyages.On()
       and { key = "voyages", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = BT.Lf("voy_hub_sub", BT.Voyages.UpcomingCount()) }
       or { key = "voyages_soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = L.voy_soon, dim = true },
     { key = "soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\explore", title = L.rp_more, sub = L.rp_more_sub, dim = true },
@@ -247,36 +247,13 @@ local function buildHub()
   blurb:SetPoint("TOP", crest, "BOTTOM", 0, -6)
   blurb:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
-  hubList = UI.VList(hub, {
-    rows = 3, rowH = 64, width = 520,
-    cols = { { x = 76, w = 420, font = "GameFontNormalLarge" } },
-    buildRow = function(r)
-      r.big = r:CreateTexture(nil, "ARTWORK")
-      r.big:SetSize(52, 52)
-      r.big:SetPoint("LEFT", 10, 0)
-      r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-      r.sub:SetPoint("LEFT", 76, -12)
-      r.sub:SetWidth(420)
-      r.sub:SetJustifyH("LEFT")
-      r.cols[1]:ClearAllPoints()
-      r.cols[1]:SetPoint("LEFT", 76, 10)
-    end,
-  })
+  -- a grid of cards (one row of 3)
+  hubList = UI.Grid(hub, { cols = 3, cardW = 232, cardH = 176, gap = 12, max = 3 })
   hubList.frame:SetPoint("TOP", 0, -160)
-  hubList.render = function(row, it)
-    row.big:SetTexture(it.icon)
-    row.big:SetDesaturated(it.dim and true or false)
-    row.cols[1]:SetText(it.title)
-    row.cols[1]:SetTextColor(it.dim and C.dim[1] or C.accent[1], it.dim and C.dim[2] or C.accent[2], it.dim and C.dim[3] or C.accent[3])
-    row.sub:SetText(it.sub)
-    row.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-  end
-  local function open(it)
+  hubList.onActivate = function(it)
     if it.key == "bounty" then setView("board")
-    elseif it.key == "voyages" and BT.Voyages.ENABLED then setView("voyages") end
+    elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages") end
   end
-  hubList.onActivate = open
-  hubList.onClick = function(it) open(it) end
 end
 
 -- ============================================================================
@@ -842,7 +819,7 @@ function R.Build()
 end
 
 function R.OpenVoyages()
-  if not BT.Voyages.ENABLED then BT.Print(L.voy_soon_msg) return end
+  if not BT.Voyages.On() then BT.Print(L.voy_soon_msg) return end
   if not panel and BT.Main then BT.Main.OpenTab("roleplay") end
   if not panel then return end
   view = "voyages"

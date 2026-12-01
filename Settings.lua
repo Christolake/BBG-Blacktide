@@ -45,6 +45,24 @@ local function action(labelKey, fn)
   return { label = function() return L[labelKey] end, value = function() return "" end, change = function() fn() end, isAction = true }
 end
 
+-- a number on a horizontal slider (mouse: drag / click / wheel; controller:
+-- Left / Right step it)
+local function slider(key, labelKey, min, max, step, default, after)
+  local function get() return tonumber(BT.db[key]) or default end
+  local function set(v)
+    v = math.max(min, math.min(max, v))
+    if v == get() then return end
+    BT.db[key] = v
+    if after then after() end
+  end
+  return {
+    label = function() return L[labelKey] end,
+    value = function() return tostring(get()) .. "%" end,
+    change = function(dir) set(get() + (dir or 1) * step) end,
+    slider = { min = min, max = max, step = step, get = get, set = set },
+  }
+end
+
 local function header(labelKey)
   return { label = function() return "|cffffd100" .. L[labelKey] .. "|r" end, value = function() return "" end,
            change = function() end, isHeader = true }
@@ -83,8 +101,8 @@ local function buildOptions()
     toggle("alertSound", "opt_alert_sound"),
     toggle("alertSilent", "opt_alert_silent"),
     toggle("alertHideCombat", "opt_alert_combat"),
-    cycle("alertScale", "opt_alert_size", { 50, 65, 80, 100, 125, 150 }, function(v) return tostring(v or 100) .. "%" end,
-      function() if BT.Alerts.ApplyScale then BT.Alerts.ApplyScale() end end),
+    slider("alertScale", "opt_alert_height", 50, 150, 5, 100, function() if BT.Alerts.ApplySize then BT.Alerts.ApplySize() end end),
+    slider("alertWidth", "opt_alert_width", 50, 200, 5, 100, function() if BT.Alerts.ApplySize then BT.Alerts.ApplySize() end end),
     cycle("alertPos", "opt_alert_pos", { 1, 2, 3 }, function(v) return L["pos_" .. v] end, function() BT.Alerts.ResetPosition() end),
     cycle("alertDuration", "opt_alert_duration", { 4, 6, 8, 10 }, function(v) return v .. "s" end),
     cycle("joinBatch", "opt_join_batch", { 0, 5, 10, 20, 25 }, function(v) return (v or 0) == 0 and L.off or tostring(v) end),
@@ -120,8 +138,7 @@ local function buildOptions()
     action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
 
     header("opt_sec_general"),
-    cycle("bgOpacity", "opt_bg_opacity", { 30, 45, 60, 78, 90, 100 }, function(v) return tostring(v or 78) .. "%" end,
-      function() UI.RefreshTheme() end),
+    slider("bgOpacity", "opt_bg_opacity", 50, 100, 5, 90, function() UI.RefreshTheme() end),
     cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
       BT.SetLanguage(BT.db.lang)
     end),
@@ -154,6 +171,16 @@ function S.BuildSettings()
       r.example = UI.Button(r, 130, 20, "opt_example", function() if r.item and r.item.preview then r.item.preview() end end)
       r.example:SetPoint("RIGHT", -8, 0)
       r.example:Hide()
+      -- the slider of number options (opacity, banner width / height)
+      r.slider = UI.Slider(r, 180, 0, 100, 1, function(v)
+        local o = r.item
+        if o and o.slider then
+          o.slider.set(v)
+          r.cols[2]:SetText(o.value())
+        end
+      end)
+      r.slider:SetPoint("RIGHT", r, "LEFT", 500, 0)      -- (ends left of the "90%" value, x 450 - 560)
+      r.slider:Hide()
     end,
   })
   settingsList.frame:SetPoint("TOPLEFT", 0, 0)
@@ -163,6 +190,14 @@ function S.BuildSettings()
     if o.isAction then row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end
     row.cols[2]:SetTextColor(1, 0.82, 0)
     row.example:SetShown(o.preview ~= nil)
+    if o.slider then
+      row.slider:SetMinMaxValues(o.slider.min, o.slider.max)
+      row.slider:SetValueStep(o.slider.step)
+      row.slider:SetQuiet(o.slider.get())
+      row.slider:Show()
+    else
+      row.slider:Hide()
+    end
   end
   local function change(o, dir)
     o.change(dir)
@@ -171,7 +206,7 @@ function S.BuildSettings()
   settingsList.canSelect = function(o) return not o.isHeader end   -- (the cursor skips the headings)
   settingsList.onActivate = function(o) change(o, 1) end
   settingsList.onAlt = function(o) if o and o.preview then o.preview() end end
-  settingsList.onClick = function(o, idx, btn) change(o, btn == "RightButton" and -1 or 1) end
+  settingsList.onClick = function(o, idx, btn) if not o.slider then change(o, btn == "RightButton" and -1 or 1) end end
   settingsList.onLeft = function(o) if o and not o.isAction and not o.isHeader then change(o, -1) end end
   settingsList.onRight = function(o) if o and not o.isAction and not o.isHeader then change(o, 1) end end
   settingsPanel.OnShowTab = refreshSettings
@@ -191,27 +226,34 @@ end
 local annPanel, annList, annBox, annNote, annInfo, annTitle
 
 local annCommunity = false   -- chosen at send time: guild only / whole BBG Community
+-- The Quarterdeck hub (Quarterdeck.lua) shows one section of this list at a time.
+local annSection = "announce"
 
 local function annItems()
   local items = {}
-  items[#items + 1] = { kind = "header", text = L.off_sec_announce }
-  items[#items + 1] = { kind = "target" }
-  items[#items + 1] = { text = L.announce_custom, kind = "custom" }
-  for _, text in ipairs(L.presets) do
-    items[#items + 1] = { text = text, kind = "preset" }
+  if annSection == "announce" then
+    items[#items + 1] = { kind = "target" }
+    items[#items + 1] = { text = L.announce_custom, kind = "custom" }
+    for _, text in ipairs(L.presets) do
+      items[#items + 1] = { text = text, kind = "preset" }
+    end
+    -- the Armada channel the announcements travel on (and how to link guilds)
+    items[#items + 1] = { kind = "header", text = L.off_sec_community }
+    items[#items + 1] = { kind = "channel" }
+    items[#items + 1] = { kind = "howto", text = L.off_howto_item }
+  elseif annSection == "guild" then
+    items[#items + 1] = { kind = "motd", text = L.qd_motd_item }
+    items[#items + 1] = { kind = "gcolor" }
+    items[#items + 1] = { kind = "orank" }
+    items[#items + 1] = { kind = "requests" }
+  elseif annSection == "bank" then
+    items[#items + 1] = { kind = "bankinfo" }
+    items[#items + 1] = { kind = "bankboard", text = L.bank_board_item }
+    items[#items + 1] = { kind = "banklog", text = L.bank_log_item }
+  else
+    items[#items + 1] = { kind = "channel" }
+    items[#items + 1] = { kind = "howto", text = L.off_howto_item }
   end
-  items[#items + 1] = { kind = "header", text = L.off_sec_guild }
-  items[#items + 1] = { kind = "gcolor" }
-  items[#items + 1] = { kind = "orank" }
-  items[#items + 1] = { kind = "requests" }
-  items[#items + 1] = { kind = "guild", text = L.gm_item }
-  items[#items + 1] = { kind = "header", text = L.off_sec_bank }
-  items[#items + 1] = { kind = "bankinfo" }
-  items[#items + 1] = { kind = "bankboard", text = L.bank_board_item }
-  items[#items + 1] = { kind = "banklog", text = L.bank_log_item }
-  items[#items + 1] = { kind = "header", text = L.off_sec_community }
-  items[#items + 1] = { kind = "channel" }
-  items[#items + 1] = { kind = "howto", text = L.off_howto_item }
   return items
 end
 
@@ -272,13 +314,22 @@ local function refreshAnnounce()
   local officer = BT.IsOfficerSelf()
   annNote:SetText(officer and "" or L.announce_officers_only)
   annList.frame:SetShown(officer)
-  annBox:SetShown(officer)
+  -- the text box: the announcement, the message of the day, or "channel password"
+  annBox:SetShown(officer and annSection ~= "bank")
+  annTitle.labelKey = nil                -- (the section's name, not a fixed label)
+  annTitle:SetText(L["qd_" .. annSection] or "")
   annTitle:SetShown(officer)
-  annInfo:SetShown(officer)              -- linking guilds: officers only
+  annInfo:SetShown(officer and (annSection == "announce" or annSection == "armada"))   -- linking guilds: officers only
   if officer then annList:SetData(annItems(), true) end
 end
 
 function S.RefreshAnnounce() refreshAnnounce() end
+
+function S.ShowSection(section)
+  annSection = section or "announce"
+  if annList then annList:SetData(annItems(), false) end
+  refreshAnnounce()
+end
 
 function S.BuildAnnounce()
   annPanel = CreateFrame("Frame")
@@ -309,6 +360,7 @@ function S.BuildAnnounce()
     cols = { { x = 8, w = 690 } },
   })
   annList.frame:SetPoint("TOPLEFT", 0, -64)
+  annList.canSelect = function(it) return it.kind ~= "header" end   -- (the cursor skips headings)
   annList.render = function(row, it)
     local t = row.cols[1]
     if it.kind == "header" then
@@ -353,7 +405,15 @@ function S.BuildAnnounce()
     if it.kind == "preset" then confirmSend(it.text)
     elseif it.kind == "custom" then confirmSend(annBox:GetText())
     elseif it.kind == "requests" then BT.Recruit.OpenRequests()
-    elseif it.kind == "guild" then BT.Guild.Open()
+    elseif it.kind == "motd" then
+      local text = BT.Clip(BT.Trim(annBox:GetText() or ""), 128)
+      if text == "" then
+        local motd = GetGuildRosterMOTD and GetGuildRosterMOTD() or ""
+        if type(motd) == "string" and not (issecretvalue and issecretvalue(motd)) then annBox:SetText(motd) end
+        BT.Print(L.qd_motd_help)
+        return
+      end
+      BT.Guild.RunCommands({ { cmd = "/gmotd " .. text } })
     elseif it.kind == "channel" then channelMenu()
     elseif it.kind == "howto" then printHowTo()
     elseif it.kind == "gcolor" then

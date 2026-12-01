@@ -577,7 +577,7 @@ local function buildGearWindow()
   local function linkIt(e)
     if e.item then
       local _, _, link = itemInfo(e.item)
-      if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+      if link then BT.LinkToChat(link) end
     end
   end
   gearList.onActivate = linkIt
@@ -691,6 +691,7 @@ function P.ShowProfile(name)
       sf:SetVerticalScroll(math.max(0, math.min(max, sf:GetVerticalScroll() + d)))
     end
     sf:SetScript("OnMouseWheel", function(_, d) scroll(-d * 40) end)
+    UI.RegisterScroller(sf, function(rows) scroll(rows * 20) end)   -- (the right stick)
     rpWin.scroll = sf
     rpWin.ctx.onAction = function(action)
       if action == "BACK" then rpWin:Hide()

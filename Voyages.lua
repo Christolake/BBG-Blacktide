@@ -9,10 +9,11 @@ local ADDON, BT = ...
 --  * Everybody answers for themselves ("VR"): the answer belongs to the sender's
 --    character name, which the game vouches for.
 --  * Guilds of WoW (GoW): an officer who runs the GoW sync app can pass its events on
---    to the guild (V.ImportGoW). PLACEHOLDER: the names of GoW's saved data are not
---    known yet (see GOW_GLOBALS / normalizeGoW below); nothing here writes to GoW.
---  * Answers stay inside the game. Until we know how to reach Discord / GoW, the
---    detail pane reminds everybody to answer there too (SHOW_DISCORD_NOTE).
+--    to the guild (V.ImportGoW) when they are not in the game's calendar.
+--  * The game's CALENDAR is read too (V.Cal): Guilds of WoW creates its events
+--    there, so they show for everybody; answering one answers in the calendar,
+--    which GoW passes on to its website and Discord. Our own voyages stay in the
+--    game: the detail pane reminds everybody to answer on Discord too.
 --
 --  Stored per guild in BT.db.voyagesByGuild[guild] = { events = { [id] = event }, gone = { [id] = rev } }
 --  event = { id, rev, t (UTC epoch), kind (1..5), src ("bt" | "gow"), title, desc, by, rsvp = { [name] = 1|2|3 } }
@@ -29,9 +30,10 @@ local C = UI.colors
 local V = {}
 BT.Voyages = V
 
--- Switched off for now: the Tavern shows it greyed out ("coming soon") and nothing opens it.
--- Set to true to open it again.
-V.ENABLED = false
+-- false = the Tavern shows it greyed out ("coming soon") and nothing opens it.
+V.ENABLED = true
+-- (testing it before it opens for everybody: /bt dev mode on this client opens it)
+function V.On() return V.ENABLED or (BT.db and BT.db.devMode == true) or false end
 
 local SHOW_DISCORD_NOTE = true        -- remove when answers can reach Discord / GoW
 local KINDS = { "raid", "pvp", "rp", "meeting", "other" }     -- wire: 1..5
@@ -88,7 +90,7 @@ end
 
 function V.Get(id)
   local s = store()
-  return s and s.events[id] or nil
+  return (s and s.events[id]) or (V.Cal and V.Cal.byId[id]) or nil
 end
 
 -- upcoming (and just finished) voyages, soonest first
@@ -97,7 +99,17 @@ function V.List()
   local out = {}
   if not s then return out end
   prune()
-  for _, e in pairs(s.events) do out[#out + 1] = e end
+  local cal = V.Cal and V.Cal.list or {}
+  for _, e in pairs(s.events) do
+    local dup = false
+    if e.src == "gow" then
+      for _, c in ipairs(cal) do
+        if math.abs(c.t - e.t) <= 120 and c.cal.title:find(e.title, 1, true) then dup = true break end
+      end
+    end
+    if not dup then out[#out + 1] = e end
+  end
+  for _, c in ipairs(cal) do out[#out + 1] = c end
   table.sort(out, function(a, b)
     if a.t ~= b.t then return a.t < b.t end
     return a.id < b.id
@@ -112,6 +124,7 @@ function V.UpcomingCount()
 end
 
 function V.MyState(e)
+  if e and e.cal then return e.my or 0 end
   return e and e.rsvp and e.rsvp[me()] or 0
 end
 
@@ -178,6 +191,7 @@ function V.Respond(id, state)
   local e = V.Get(id)
   if not e or not BT.InGuild() then return end
   state = tonumber(state) or 0
+  if e.cal then V.Cal.Respond(e, state) return end           -- the game's calendar answers
   e.rsvp = e.rsvp or {}
   e.rsvp[me()] = (state >= 1 and state <= 3) and state or nil
   BT.Comms.Broadcast("VR", id, state)
@@ -319,69 +333,314 @@ C_Timer.NewTicker(60, function()
 end)
 
 -- ---------------------------------------------------------------------------
---  Guilds of WoW (PLACEHOLDER)
---  The GoW desktop app writes its data next to the GoW addon; an addon can read what
---  another addon loaded. We do not know yet how GoW names it, so these are guesses:
---  fix GOW_GLOBALS / GOW_LISTS / the field names in normalizeGoW once the saved
---  variables file of the GoW addon has been looked at (/bt voyages gow lists what it finds).
+--  The game's calendar, and Guilds of WoW through it
+--
+--  How Guilds of WoW reaches the game (read in its addon, v2.3.11): its desktop
+--  app writes the guild's upcoming events into the GoW addon; an organizer's
+--  GoW addon then creates each one in the game's CALENDAR (title = the event's
+--  title with its key) and invites the members. When a member answers in the
+--  calendar, the organizer's GoW reads the answers and its app uploads them to
+--  the website, and from there to Discord.
+--
+--  So Voyages reads the game's calendar itself: every guild / player event of
+--  the next weeks shows here, for EVERY member, with or without GoW installed.
+--  Going / Maybe / No on such an event is the game calendar's own answer
+--  (C_Calendar), so it reaches GoW (and Discord) the next time an organizer's
+--  GoW syncs. Nothing is written to GoW's data.
+--
+--  Calendar events are local (each client reads its own calendar): they are
+--  never sent on the guild channel. Their answers ("who goes") are read from
+--  the event's invite list when it is opened (selected in Voyages).
 -- ---------------------------------------------------------------------------
-local GOW_GLOBALS = { "GuildsOfWoWDB", "GuildsOfWoW", "GOWDB", "GoWDB", "GuildsOfWoWData" }
-local GOW_LISTS = { "events", "upcomingEvents", "Events", "calendar" }
+local Cal = { list = {}, byId = {}, read = {} }
+V.Cal = Cal
 
-local function gowData()
-  for _, name in ipairs(GOW_GLOBALS) do
-    local t = _G[name]
-    if type(t) == "table" then return t, name end
+local CS = (Enum and Enum.CalendarStatus) or {}
+local ST = {
+  Invited = CS.Invited or 0, Available = CS.Available or 1, Declined = CS.Declined or 2, Confirmed = CS.Confirmed or 3,
+  Out = CS.Out or 4, Standby = CS.Standby or 5, Signedup = CS.Signedup or 6, NotSignedup = CS.NotSignedup or 7,
+  Tentative = CS.Tentative or 8,
+}
+-- calendar answer -> ours (1 going, 2 maybe, 3 no, 0 none)
+local function fromStatus(st)
+  if st == ST.Available or st == ST.Confirmed or st == ST.Signedup then return 1 end
+  if st == ST.Tentative or st == ST.Standby then return 2 end
+  if st == ST.Declined or st == ST.Out then return 3 end
+  return 0
+end
+
+-- the calendar's event types -> our kinds (raid, pvp, rp, meeting, other)
+local CT = (Enum and Enum.CalendarEventType) or {}
+local function kindOf(t)
+  if t == (CT.Raid or 0) or t == (CT.Dungeon or 1) then return 1 end
+  if t == (CT.PvP or 2) then return 2 end
+  if t == (CT.Meeting or 3) then return 4 end
+  return 5
+end
+
+local SHOWN_TYPES = { GUILD_EVENT = true, PLAYER = true, GUILD_ANNOUNCEMENT = true, COMMUNITY_EVENT = true }
+
+-- (the game may hand an addon "secret" values: those are skipped)
+local function readable(v)
+  if type(v) ~= "string" then return false end
+  if issecretvalue and issecretvalue(v) then return false end
+  if canaccessvalue and not canaccessvalue(v) then return false end
+  return true
+end
+
+-- the calendar's times are server times: seconds to add to turn them into ours
+local function serverOffset()
+  local now = C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime and C_DateAndTime.GetCurrentCalendarTime()
+  if type(now) ~= "table" or not now.year then return 0 end
+  local t = time({ year = now.year, month = now.month, day = now.monthDay, hour = now.hour, min = now.minute, sec = 0 })
+  return math.floor((BT.Now() - t) / 60 + 0.5) * 60
+end
+
+local function hashId(s)
+  local h = 5381
+  for i = 1, #s do h = (h * 33 + s:byte(i)) % 4294967296 end
+  return string.format("c%04x%04x", math.floor(h / 65536), math.floor(h % 65536))
+end
+
+-- ---- Guilds of WoW's own list (only on a client where GoW runs with its app) ----
+-- GuildsOfWow (global) .AttendanceManager.upcomingEvents.events[i] =
+--   { id, eventKey, title, titleWithKey, description, eventDate (server time),
+--     guild, guildRegionId, calendarType, isLocked, ... }
+local function gowEvents()
+  local g = rawget(_G, "GuildsOfWow")
+  local am = type(g) == "table" and g.AttendanceManager
+  local up = type(am) == "table" and am.upcomingEvents
+  local ev = type(up) == "table" and up.events
+  return type(ev) == "table" and ev or nil
+end
+
+function V.HasGoW() return type(rawget(_G, "GuildsOfWow")) == "table" end
+
+-- the GoW event a calendar title belongs to (its key is in the title)
+local function gowFor(title)
+  local ev = gowEvents()
+  if not ev then return nil end
+  for _, g in ipairs(ev) do
+    if type(g) == "table" and type(g.eventKey) == "string" and g.eventKey ~= "" and title:find(g.eventKey, 1, true) then
+      return g
+    end
   end
 end
 
-function V.HasGoW() return gowData() ~= nil end
+-- ---- reading the calendar ----
+function Cal.Scan()
+  if not V.On() then return end                          -- (no calendar banners while Voyages is closed)
+  if not (C_Calendar and C_Calendar.GetNumDayEvents and C_Calendar.GetDayEvent and C_Calendar.GetMonthInfo) then return end
+  local off, now = serverOffset(), BT.Now()
+  local list, byId = {}, {}
+  for mo = 0, 2 do                                       -- this month and the next two
+    local ok, info = pcall(C_Calendar.GetMonthInfo, mo)
+    if ok and type(info) == "table" and info.numDays then
+      for day = 1, info.numDays do
+        local okN, n = pcall(C_Calendar.GetNumDayEvents, mo, day)
+        for i = 1, math.min(tonumber(okN and n) or 0, 20) do
+          local okE, e = pcall(C_Calendar.GetDayEvent, mo, day, i)
+          local st = okE and type(e) == "table" and e.startTime
+          -- (an event of several days shows on each: only its first day counts)
+          if st and SHOWN_TYPES[e.calendarType] and readable(e.title) and st.monthDay == day and st.month == info.month then
+            local t = time({ year = st.year, month = st.month, day = st.monthDay, hour = st.hour, min = st.minute, sec = 0 }) + off
+            if t >= now - KEEP_PAST and t <= now + MAX_AHEAD and #list < MAX_EVENTS then
+              local id = hashId(e.title .. "@" .. st.year .. st.month .. st.monthDay .. st.hour .. st.minute)
+              local old = Cal.byId[id]
+              local gow = gowFor(e.title)
+              local ev = {
+                id = id, t = t, kind = kindOf(e.eventType),
+                src = gow and "gow" or "cal",
+                title = BT.SafeName(gow and readable(gow.title) and gow.title or e.title, 60),
+                desc = (gow and readable(gow.description) and BT.SafeName(gow.description, 300)) or (old and old.desc) or "",
+                by = readable(e.invitedBy) and BT.Short(e.invitedBy) or nil,
+                rsvp = old and old.rsvp or {},
+                my = fromStatus(e.inviteStatus),
+                cal = { year = st.year, month = st.month, day = st.monthDay, hour = st.hour, minute = st.minute,
+                        title = e.title, ctype = e.calendarType, status = e.inviteStatus, invType = e.inviteType },
+              }
+              -- my own answer, as the calendar has it
+              ev.rsvp[me()] = ev.my > 0 and ev.my or nil
+              list[#list + 1] = ev
+              byId[id] = ev
+            end
+          end
+        end
+      end
+    end
+  end
+  Cal.list, Cal.byId = list, byId
+  changed()
+end
 
-local function first(t, keys)
-  for _, k in ipairs(keys) do
-    if t[k] ~= nil then return t[k] end
+local scanQueued = false
+local function queueScan()
+  if scanQueued then return end
+  scanQueued = true
+  BT.After(1, function() scanQueued = false; Cal.Scan() end)
+end
+for _, ev in ipairs({ "CALENDAR_UPDATE_EVENT_LIST", "CALENDAR_UPDATE_GUILD_EVENTS", "CALENDAR_NEW_EVENT",
+                      "CALENDAR_UPDATE_EVENT", "CALENDAR_UPDATE_INVITE_LIST" }) do
+  BT.On(ev, queueScan)
+end
+BT.On("PLAYER_LOGIN", function()
+  -- load the calendar's data (it opens nothing on screen), as GoW does at login
+  BT.After(20, function()
+    if not V.On() then return end
+    if C_Calendar and C_Calendar.OpenCalendar and not (CalendarFrame and CalendarFrame:IsShown()) then
+      pcall(C_Calendar.OpenCalendar)
+    end
+    queueScan()
+  end)
+end)
+
+-- ---- opening one event (to read who answers, and to answer) ----
+local pending                -- { id, title, action = "read" | 1 | 2 | 3, t }
+
+local function canOpen()
+  if InCombatLockdown and InCombatLockdown() then return false end
+  if CalendarFrame and CalendarFrame:IsShown() then return false end      -- the player is using the calendar
+  if C_Calendar.IsActionPending and C_Calendar.IsActionPending() then return false end
+  return C_Calendar.OpenEvent ~= nil
+end
+
+-- where that event is now in the calendar (month offset, index)
+local function locate(c)
+  for mo = -1, 3 do
+    local ok, info = pcall(C_Calendar.GetMonthInfo, mo)
+    if ok and type(info) == "table" and info.year == c.year and info.month == c.month then
+      local okN, n = pcall(C_Calendar.GetNumDayEvents, mo, c.day)
+      for i = 1, tonumber(okN and n) or 0 do
+        local okE, e = pcall(C_Calendar.GetDayEvent, mo, c.day, i)
+        if okE and type(e) == "table" and readable(e.title) and e.title == c.title and e.startTime
+          and e.startTime.hour == c.hour and e.startTime.minute == c.minute then
+          return mo, i
+        end
+      end
+    end
   end
 end
 
--- one GoW event -> { id, t, title, desc } (nil when it does not look like one)
-local function normalizeGoW(e, index)
-  if type(e) ~= "table" then return nil end
-  local t = tonumber(first(e, { "start", "startTime", "startTimestamp", "timestamp", "time", "date" }))
-  if t and t > 1e11 then t = t / 1000 end                       -- milliseconds
-  local title = first(e, { "title", "name", "eventName" })
-  if not t or type(title) ~= "string" then return nil end
-  local gid = first(e, { "id", "eventId", "uid" })
-  if type(gid) ~= "string" and type(gid) ~= "number" then gid = index end    -- (a table has no stable id)
-  if type(gid) ~= "string" and type(gid) ~= "number" then return nil end
-  local desc = first(e, { "description", "desc", "notes" })
-  if type(desc) ~= "string" then desc = "" end
-  return { id = "g" .. tostring(gid):gsub("[^%w]", ""):sub(1, 12), t = t, title = title, desc = desc }
+function Cal.Open(e, action)
+  if not (e and e.cal) or not canOpen() then return false end
+  local mo, i = locate(e.cal)
+  if not mo then queueScan() return false end
+  pending = { id = e.id, title = e.cal.title, action = action, t = GetTime() }
+  local ok, res = pcall(C_Calendar.OpenEvent, mo, e.cal.day, i)
+  if not ok or res == false then pending = nil return false end
+  return true
 end
 
--- officers: pass the GoW events on to the guild. verbose: print what happened.
+-- the calendar's own answer buttons
+local function answer(c, state)
+  local cc = C_Calendar
+  local function call(fn) if type(fn) == "function" then return pcall(fn) end return false end
+  if state == 1 then
+    -- a guild event you sign up to (not invited): Sign Up; an invitation: Accept
+    if (c.status == ST.NotSignedup or c.invType == ((Enum and Enum.CalendarInviteType and Enum.CalendarInviteType.Signup) or 1))
+      and cc.EventSignUp and call(cc.EventSignUp) then return true end
+    return call(cc.EventAvailable)
+  elseif state == 2 then
+    return call(cc.EventTentative)
+  elseif state == 3 then
+    return call(cc.EventDecline)
+  end
+  return false
+end
+
+-- who answered what (the event's invite list)
+local function readInvites(e)
+  if not (C_Calendar.GetNumInvites and C_Calendar.EventGetInvite) then return end
+  local n = tonumber(C_Calendar.GetNumInvites()) or 0
+  local rsvp = {}
+  for i = 1, math.min(n, 500) do
+    local ok, inv = pcall(C_Calendar.EventGetInvite, i)
+    if ok and type(inv) == "table" and readable(inv.name) then
+      local s = fromStatus(inv.inviteStatus)
+      if s > 0 then rsvp[BT.Short(inv.name)] = s end
+    end
+  end
+  e.rsvp = rsvp
+  e.my = rsvp[me()] or e.my
+  Cal.read[e.id] = GetTime()
+end
+
+BT.On("CALENDAR_OPEN_EVENT", function()
+  local p = pending
+  if not p then return end
+  if GetTime() - p.t > 10 then pending = nil return end
+  local info = C_Calendar.GetEventInfo and C_Calendar.GetEventInfo()
+  if type(info) ~= "table" or not readable(info.title) or info.title ~= p.title then return end   -- not the one we opened
+  pending = nil
+  local e = Cal.byId[p.id]
+  if not e then return end
+  if readable(info.description) and info.description ~= "" and e.src ~= "gow" then e.desc = BT.SafeName(info.description, 300) end
+  if type(p.action) == "number" then
+    if answer(e.cal, p.action) then
+      e.my = p.action
+      e.rsvp[me()] = p.action
+      BT.Print(BT.Lf("voy_cal_answered", L["voy_" .. STATE_KEYS[p.action]], e.title))
+    else
+      BT.Print(L.voy_cal_failed)
+    end
+  end
+  -- read the answers a moment later (the list updates after an answer), then close it
+  BT.After(type(p.action) == "number" and 1.5 or 0.3, function()
+    local cur = C_Calendar.IsEventOpen and C_Calendar.IsEventOpen() and C_Calendar.GetEventInfo()
+    if type(cur) == "table" and readable(cur.title) and cur.title == p.title then
+      readInvites(Cal.byId[p.id] or e)                   -- (the list may have been read again meanwhile)
+      if not (CalendarFrame and CalendarFrame:IsShown()) and C_Calendar.CloseEvent then pcall(C_Calendar.CloseEvent) end
+    end
+    changed()
+  end)
+end)
+
+-- Going / Maybe / No on a calendar event
+function Cal.Respond(e, state)
+  if state < 1 or state > 3 then return end
+  if e.cal.ctype == "GUILD_ANNOUNCEMENT" then BT.Print(L.voy_cal_announcement) return end
+  if not Cal.Open(e, state) then BT.Print(L.voy_cal_busy) end
+end
+
+-- selecting one reads who goes (at most once a minute per event)
+function Cal.Touch(e)
+  if not (e and e.cal) then return end
+  if Cal.read[e.id] and GetTime() - Cal.read[e.id] < 60 then return end
+  Cal.read[e.id] = GetTime()
+  Cal.Open(e, "read")
+end
+
+-- ---------------------------------------------------------------------------
+--  Officers: GoW events that are not in my calendar (I'm not invited to them,
+--  or GoW hasn't created them yet) passed on to the guild as voyages. Only on
+--  a client where GoW runs with its desktop app (its list is filled once the
+--  calendar has loaded).
+-- ---------------------------------------------------------------------------
 function V.ImportGoW(verbose)
   local function say(msg) if verbose then BT.Print(msg) end end
   if not BT.IsOfficerSelf() then say(L.voy_err_officer) return 0 end
-  local data, name = gowData()
-  if not data then
-    say(L.voy_gow_none)
-    return 0
-  end
-  local list
-  for _, k in ipairs(GOW_LISTS) do
-    if type(data[k]) == "table" then list = data[k] break end
-  end
-  if not list then say(BT.Lf("voy_gow_nolist", name)) return 0 end
-  local s, n, seen = store(), 0, 0
-  for i, raw in pairs(list) do
-    seen = seen + 1
-    if seen > 200 or n >= 25 then break end                  -- a few at a time, never a flood
-    local g = normalizeGoW(raw, i)
-    if g and s then
-      local old = s.events[g.id]
-      local same = old and old.t == math.floor(g.t) and old.title == BT.SafeName(g.title, TITLE_MAX)
-        and (old.desc or "") == BT.SafeName(g.desc, DESC_MAX)
-      if not same and V.Save(g.id, g.t, 5, g.title, g.desc, "gow") then n = n + 1 end
+  if not V.HasGoW() then say(L.voy_gow_none) return 0 end
+  local ev = gowEvents()
+  if not ev then say(L.voy_gow_nolist) return 0 end
+  local s, n = store(), 0
+  local guild = BT.GuildName()
+  local local2real = BT.Now() - ((C_DateAndTime and C_DateAndTime.GetServerTimeLocal and C_DateAndTime.GetServerTimeLocal()) or BT.Now())
+  local now = BT.Now()
+  for i, g in ipairs(ev) do
+    if i > 200 or n >= 25 then break end                 -- a few at a time, never a flood
+    if type(g) == "table" and g.guild == guild and readable(g.title) and tonumber(g.eventDate) and g.id ~= nil then
+      local t = math.floor(tonumber(g.eventDate) + local2real)
+      local inCal = false
+      for _, c in ipairs(Cal.list) do
+        if math.abs(c.t - t) <= 120 and type(g.eventKey) == "string" and c.cal.title:find(g.eventKey, 1, true) then inCal = true end
+      end
+      if t >= now and not inCal and s then
+        local id = "g" .. tostring(g.id):gsub("[^%w]", ""):sub(1, 14)
+        local old = s.events[id]
+        local desc = readable(g.description) and g.description or ""
+        local same = old and old.t == t and old.title == BT.SafeName(g.title, TITLE_MAX) and (old.desc or "") == BT.SafeName(desc, DESC_MAX)
+        if not same and V.Save(id, t, 5, g.title, desc, "gow") then n = n + 1 end
+      end
     end
   end
   say(BT.Lf("voy_gow_done", n))
@@ -391,9 +650,12 @@ end
 -- /bt voyages [gow]
 function V.Slash(sub)
   if sub == "gow" then
-    local data, name = gowData()
-    BT.Print(data and BT.Lf("voy_gow_found", name) or L.voy_gow_none)
-    V.ImportGoW(true)
+    -- what Voyages sees: GoW's own list (organizers) and the game's calendar (everybody)
+    V.Cal.Scan()
+    local ev = gowEvents()
+    BT.Print(V.HasGoW() and BT.Lf("voy_gow_found", ev and (#ev .. " events") or "no events loaded") or L.voy_gow_none)
+    BT.Print(BT.Lf("voy_cal_count", #V.Cal.list))
+    if BT.IsOfficerSelf() then V.ImportGoW(true) end
     return
   end
   if BT.Roleplay and BT.Roleplay.OpenVoyages then BT.Roleplay.OpenVoyages() end
@@ -407,15 +669,29 @@ local sel = nil                        -- id of the selected voyage
 
 local function current() return sel and V.Get(sel) or nil end
 
+-- officers: create / import, from the same menu (A on the controller)
+local function officerItems(items)
+  if not BT.IsOfficerSelf() then return end
+  items[#items + 1] = { text = "|cffffd100" .. L.voy_new .. "|r", onClick = function() V.OpenForm() end }
+  if V.HasGoW() then items[#items + 1] = { text = L.voy_gow, onClick = function() V.ImportGoW(true) end } end
+end
+
 local function respondMenu()
   local e = current()
-  if not e then return end
+  if not e then
+    local items = {}
+    officerItems(items)
+    if #items == 0 then return end
+    items[#items + 1] = { text = L.cancel }
+    UI.Menu(L.voy_title, items)
+    return
+  end
   local items = {}
   for i, key in ipairs(STATE_KEYS) do
     items[#items + 1] = { text = STATE_HEX[i] .. L["voy_" .. key] .. "|r", onClick = function() V.Respond(e.id, i) end }
   end
-  items[#items + 1] = { text = L.voy_clear, onClick = function() V.Respond(e.id, 0) end }
-  if BT.IsOfficerSelf() then
+  if not e.cal then items[#items + 1] = { text = L.voy_clear, onClick = function() V.Respond(e.id, 0) end } end
+  if BT.IsOfficerSelf() and not e.cal then
     items[#items + 1] = { text = L.voy_edit, onClick = function() V.OpenForm(e.id) end }
     items[#items + 1] = { text = L.voy_delete, onClick = function()
         UI.Menu(L.voy_delete_q, {
@@ -424,6 +700,7 @@ local function respondMenu()
         })
       end }
   end
+  officerItems(items)
   items[#items + 1] = { text = L.cancel }
   UI.Menu(e.title, items)
 end
@@ -435,15 +712,23 @@ local function refreshDetail()
   if not e then return end
   D.title:SetText(e.title)
   D.when:SetText(whenText(e.t) .. "   |cffbbbbbb(" .. inText(e.t) .. ")|r")
-  D.kind:SetText(kindName(e.kind) .. (e.src == "gow" and ("  |cffbbbbbb- " .. L.voy_from_gow .. "|r") or ""))
-  D.by:SetText(BT.Lf("voy_by", BT.PlayerTag(e.by or "?", { noLevel = true })))
+  local from = (e.src == "gow" and L.voy_from_gow) or (e.src == "cal" and L.voy_from_cal) or nil
+  D.kind:SetText(kindName(e.kind) .. (from and ("  |cffbbbbbb- " .. from .. "|r") or ""))
+  D.by:SetText(e.by and BT.Lf("voy_by", BT.PlayerTag(e.by, { noLevel = true })) or "")
   D.desc:SetText((e.desc and e.desc ~= "") and e.desc or L.voy_no_desc)
   local y, m, n = V.Counts(e)
   D.counts:SetText(STATE_HEX[1] .. L.voy_yes .. " " .. y .. "|r   " .. STATE_HEX[2] .. L.voy_maybe .. " " .. m .. "|r   " ..
                    STATE_HEX[3] .. L.voy_no .. " " .. n .. "|r")
   local mine = V.MyState(e)
   for i, b in ipairs(D.btns) do b:SetActive(mine == i) end
-  D.note:SetShown(SHOW_DISCORD_NOTE)
+  if e.cal then
+    D.note:SetText(e.src == "gow" and L.voy_cal_note_gow or L.voy_cal_note)
+    D.note:Show()
+    V.Cal.Touch(e)
+  else
+    D.note:SetText(L.voy_discord_note)
+    D.note:SetShown(SHOW_DISCORD_NOTE)
+  end
 end
 
 function V.Refresh()
@@ -476,10 +761,12 @@ function V.Build(parent)
   head:SetPoint("TOPLEFT", 8, -4)
   head:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 
-  D.new = UI.Button(frame, 150, 24, "voy_new", function() V.OpenForm() end)
+  D.new = UI.Button(frame, 170, 28, "voy_new", function() V.OpenForm() end)
   D.new:SetPoint("TOPRIGHT", -4, 0)
-  D.gow = UI.Button(frame, 150, 24, "voy_gow", function() V.ImportGoW(true) end)
+  D.new:SetPadKey("PAD3")
+  D.gow = UI.Button(frame, 190, 28, "voy_gow", function() V.ImportGoW(true) end)
   D.gow:SetPoint("RIGHT", D.new, "LEFT", -6, 0)
+  D.gow:SetPadKey("PAD4")
 
   list = UI.VList(frame, {
     rows = 13, rowH = 28, width = 350,

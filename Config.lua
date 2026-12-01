@@ -51,6 +51,10 @@ BT.Config = {
     -- Key ring: a list signed with ANY of these keys is accepted, so losing
     -- one key never locks the community. Each private key is a separate file
     -- kept by the people below; if one leaks, delete its line here.
+    -- The oldest signed list this release accepts. Raise it to the new list's
+    -- version (/bt registry) whenever a guild is REMOVED, so a fresh install can
+    -- never be handed an older list that still had that guild (issue #15).
+    minVersion = 1796087629,
     keys = {
       { name = "Guild Master",
         n = "c9d62a5bfb4202aa224b41dbebd8eedf4451eae6a9f0db90047282a63fcae4f449787316ca71344959b3221b25186ca04a064203f7a5d7e543d28fd6dc4d89ed"
@@ -115,6 +119,13 @@ BT.Config = {
       -- Full guild names (any letter case). The guild name must be exactly one
       -- of these: "Blacktide Reborn" is NOT Blacktide.
       nameMatch = { "blacktide" },
+      -- Its faction: a guild with the same name on the other faction is NOT
+      -- Blacktide (issue #13). Optional for other guilds; leave it out if unsure.
+      faction = "Horde",
+      -- Its ruleset (WoW Forever has no visible realms): "PVE", "PVP", "RP",
+      -- "RPPVP" or "HC" (see BT.Ruleset in Core.lua; /bt armada shows yours).
+      -- A Blacktide on another ruleset is NOT Blacktide. Optional too.
+      ruleset = "RPPVP",
 
       logo = "Interface\\AddOns\\Blacktide\\Media\\logo",        -- banners
       chatLogo = "Interface\\AddOns\\Blacktide\\Media\\logo_chat",  -- chat / bubbles: the logo with a transparent margin (a gap between lines)
@@ -140,8 +151,9 @@ BT.Config = {
       },
 
       -- Default only: the guild's rank 0 / 1 choose their own limit in game (Quarterdeck > Officer ranks).
-      -- Ranks 0..officerMaxRank are officers (0 = Guild Master, 1 Warchief, 2 Warlord, 3 Blood Guard).
-      -- Other community guilds keep 0..1 until their own setting is added (Core.lua, BT.MyGuildCfg).
+      -- Ranks 0..officerMaxRank are officers (0 = Guild Master, 1 Warchief, 2 Warlord, 3 Blood Guard):
+      -- everything officers do in the addon. Exception: removing a guild from the BBG Armada is
+      -- rank 0 / 1 only (Security.CanRemoveGuild).
       officerMaxRank = 3,
 
       milestones = {
@@ -168,7 +180,7 @@ BT.Config = {
       crest = "Interface\\AddOns\\Blacktide\\Media\\ArtissanusGherrae",
       pin = "Interface\\AddOns\\Blacktide\\Media\\pins\\inti",      -- guild map pin (Inti, the sun)
       theme = { main = { 0.70, 0.70, 0.72 }, edge = { 0.95, 0.95, 0.95 } },
-      officerMaxRank = 1,
+      officerMaxRank = 3,
       milestones = {
         levels = { 40, 50, 60 },
         members = { 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000 },

@@ -1,0 +1,121 @@
+-- ============================================================================
+--  Blacktide tests (issue #16): run outside the game with plain Lua 5.1
+--    lua5.1 tests/run.lua          (from the repository's top folder)
+--  Loads the real Security.lua and Registry.lua with small stand-ins for the
+--  game, and checks SHA-256, signature checking and the signed-list rules.
+--  Uses a throw-away TEST key (tests/fixtures.lua), never the real ones.
+--  Exits with an error (failing the GitHub check) when any case fails.
+-- ============================================================================
+if not bit then                                       -- (WoW has it built in)
+  local ok, bitlib = pcall(require, "bit")            -- LuaBitOp
+  if not ok then error("needs the 'bit' module (LuaBitOp): apt install lua-bitop") end
+  bit = bitlib
+end
+
+local F = dofile("tests/fixtures.lua")
+local failed, passed = 0, 0
+local function check(cond, what)
+  if cond then passed = passed + 1 else failed = failed + 1; print("FAIL  " .. what) end
+end
+
+-- ---------------------------------------------------------------------------
+--  A minimal "game" for the two files
+-- ---------------------------------------------------------------------------
+local clock = 0
+GetTime = function() return clock end
+time = time or os.time
+CreateFrame = function() return { SetScript = function() end, Hide = function() end, Show = function() end } end
+C_Timer = { NewTicker = function() return {} end, After = function() end }
+
+local handlers = {}
+local BT = {
+  db = {}, roster = {},
+  Config = { guilds = { blacktide = { displayName = "Blacktide", nameMatch = { "blacktide" } } },
+             authority = { guild = "Blacktide", e = "010001", minVersion = 0, keys = { { name = "Test", n = F.n } } } },
+  L = setmetatable({}, { __index = function(_, k) return k end }),
+  Lf = function(k) return k end,
+  Print = function() end, Err = function(w, e) print("ERR", w, e) end,
+  Now = function() return F.now end,
+  On = function() end,
+  After = function() end,
+  Clip = function(s, n) s = tostring(s or ""); return s:sub(1, n) end,
+  Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
+  GuildName = function() return "Blacktide" end,
+  IsOfficerSelf = function() return false end,
+  IsOfficerName = function() return false end,
+  UI = {}, Network = {},
+}
+BT.Comms = {
+  On = function(kind, fn) handlers[kind] = fn end,
+  CommunityAny = function() end, LobbyId = function() return 1 end,
+}
+local function load(file)
+  local chunk = assert(loadfile(file))
+  chunk("Blacktide", BT)
+end
+load("Security.lua")
+load("Registry.lua")
+local S, R = BT.Security, BT.Registry
+
+-- ---------------------------------------------------------------------------
+--  SHA-256 (published test vectors)
+-- ---------------------------------------------------------------------------
+check(S.SHA256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256 of the empty string")
+check(S.SHA256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 of abc")
+check(S.SHA256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+  "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "sha256 of the 56-byte vector")
+check(S.SHA256(string.rep("a", 64)) == "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb", "sha256 of 64 x a")
+check(S.SHA256(string.rep("a", 1000)) == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3", "sha256 of 1000 x a")
+
+-- ---------------------------------------------------------------------------
+--  Signature checking (RSA PKCS#1 v1.5 + SHA-256)
+-- ---------------------------------------------------------------------------
+check(S.Verify(F.msg, F.sig, F.n, "010001") == true, "a valid signature passes")
+check(not S.Verify(F.msg .. "!", F.sig, F.n, "010001"), "a changed message fails")
+local flipped = F.sig:sub(1, -2) .. (F.sig:sub(-1) == "0" and "1" or "0")
+check(not S.Verify(F.msg, flipped, F.n, "010001"), "a changed signature fails")
+check(not S.Verify(F.msg, F.otherSig, F.n, "010001"), "a signature from another key fails")
+check(not S.Verify(F.msg, string.rep("0", #F.n), F.n, "010001"), "an all-zero signature fails")
+check(S.VerifyAuthority(F.msg, F.sig) == true, "the key ring accepts a signature from one of its keys")
+
+-- ---------------------------------------------------------------------------
+--  The signed community list (RD messages, Registry.lua)
+-- ---------------------------------------------------------------------------
+local CHUNK = 170
+local function send(list, sender, version, names, sig)
+  local text = table.concat(names or list.names, ";") .. "|" .. (sig or list.sig)
+  local chunks = {}
+  for i = 1, #text, CHUNK do chunks[#chunks + 1] = text:sub(i, i + CHUNK - 1) end
+  clock = clock + 100                                    -- (past the per-sender limits)
+  for i, c in ipairs(chunks) do handlers.RD(sender, "CHANNEL", "x", i, #chunks, version or list.version, c) end
+end
+local function members() return table.concat(R.Members(), ",") end
+
+check(not R.IsSigned(), "a fresh install has no signed list")
+send(F.lists.v1, "Alice", nil, nil, string.rep("0", #F.n))
+check(not R.IsMember("Old Guild"), "an unsigned (wrongly signed) list is refused")
+send(F.lists.v1, "Alice", F.lists.v1.version + 5)
+check(not R.IsMember("Old Guild"), "a real signature on a changed version is refused")
+send(F.lists.future, "Mallory")
+check(not R.IsMember("Evil Guild"), "a list more than a day in the future is refused")
+send(F.lists.unclean, "Mallory")
+check(not R.IsMember("Bad|cffGuild"), "a signed list with unclean names is refused")
+
+BT.Config.authority.minVersion = F.lists.v2.version     -- (this release: v2 or newer)
+send(F.lists.v1, "Bob")
+check(not R.IsMember("Old Guild"), "a list older than the release's minimum is refused (issue #15)")
+BT.Config.authority.minVersion = 0
+
+send(F.lists.v2, "Carol")
+check(R.IsSigned() and R.IsMember("Sea Wolves") and R.Version() == F.lists.v2.version, "a valid newer list is installed")
+send(F.lists.v1, "Dave")
+check(R.Version() == F.lists.v2.version and not R.IsMember("Old Guild"), "an older list never replaces a newer one")
+check(R.IsMember("Blacktide"), "the authority guild is always a member: " .. members())
+
+BT.Config.authority.minVersion = F.lists.v2.version + 1 -- (a new release raised the minimum)
+check(not R.IsMember("Sea Wolves"), "a saved list below the new minimum no longer counts")
+BT.Config.authority.minVersion = 0
+
+-- ---------------------------------------------------------------------------
+print(string.format("%d passed, %d failed", passed, failed))
+if failed > 0 then os.exit(1) end

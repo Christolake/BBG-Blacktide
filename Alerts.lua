@@ -14,6 +14,7 @@ BT.Alerts = A
 local POS = { { "TOP", 0, -120 }, { "CENTER", 0, 180 }, { "BOTTOM", 0, 240 } }
 local GOLD_NAME = "|cffffb21a"         -- highlighted player name
 local W, H = 780, 150                  -- banner size (height grows with the text)
+local curW = W                         -- current width (Rigging: banner width / height, A.ApplySize)
 local RAYS = "Interface\\Cooldown\\star4"
 local BURST = "Interface\\Cooldown\\starburst"
 
@@ -231,7 +232,7 @@ end
 local function bornEmber(e, delay)
   e.life = -(delay or 0)
   e.dur = 0.9 + math.random() * 1.3
-  e.x = (math.random() - 0.5) * (W - 60)
+  e.x = (math.random() - 0.5) * (curW - 60)
   e.y = -f:GetHeight() / 2 + math.random() * 20
   e.vel = 25 + math.random() * 45
   local s = 8 + math.random() * 16
@@ -289,7 +290,7 @@ local function animate(t, el, dur, big)
   if t < T_IN then a = ease(t / T_IN) elseif t > dur - T_OUT then a = math.max(0, (dur - t) / T_OUT) end
   f:SetAlpha(a)
   -- lines open from the middle
-  local half = math.max(1, (W / 2) * ease(t / 0.55))
+  local half = math.max(1, (curW / 2) * ease(t / 0.55))
   for _, l in ipairs(f.lines) do l.l:SetWidth(half); l.r:SetWidth(half) end
   -- texts zoom in
   local z = ease(t / 0.35)
@@ -325,7 +326,7 @@ local function animate(t, el, dur, big)
         p.tex:SetAlpha(0)
       elseif v >= 0 then
         p.tex:ClearAllPoints()
-        p.tex:SetPoint("CENTER", f, "CENTER", -W / 2 + 66 + p.vx * v, p.vy * v - 210 * v * v)
+        p.tex:SetPoint("CENTER", f, "CENTER", -curW / 2 + 66 + p.vx * v, p.vy * v - 210 * v * v)
         p.tex:SetAlpha(1 - v / p.dur)
       end
     end
@@ -390,7 +391,7 @@ local function place()
     local p = POS[BT.db.alertPos] or POS[1]
     f:SetPoint(p[1], UIParent, p[1], p[2], p[3])
   end
-  f:SetScale((tonumber(BT.db.alertScale) or 100) / 100)
+  A.ApplySize()
 end
 
 local function themeFor(a)
@@ -478,7 +479,9 @@ A.KINDS = { "level", "gear", "milestone", "mount", "profession", "exalted", "joi
 function A.KindOn(kind) return not (BT.db and BT.db.alertKinds and BT.db.alertKinds[kind] == false) end
 function A.SetKind(kind, on)
   BT.db.alertKinds = BT.db.alertKinds or {}
-  BT.db.alertKinds[kind] = (not on) and false or nil
+  -- (false = switched off; nil = on. Not "(not on) and false or nil": in Lua
+  -- that is always nil, so an alert could never be switched off - issue #11)
+  if on then BT.db.alertKinds[kind] = nil else BT.db.alertKinds[kind] = false end
 end
 
 -- Limits against spam:
@@ -527,6 +530,8 @@ end
 
 BT.On("PLAYER_REGEN_ENABLED", function() A.Next() end)
 
+local buildEdit                 -- (the banner edit panel, built further down)
+
 function A.SetUnlocked(v)
   if not BT.db then return end
   if not f then build() end
@@ -538,13 +543,28 @@ function A.SetUnlocked(v)
     f:EnableMouse(true)
     f:SetAlpha(1)
     f:Show()
+    local e = A.edit or buildEdit()
+    e:ClearAllPoints()
+    e:SetPoint("TOP", f, "BOTTOM", 0, -6)
+    e.sync()
+    e:Show()
     BT.Print(BT.L.alert_unlocked)
   else
     f:EnableMouse(false)
     f:Hide()
+    if A.edit then A.edit:Hide() end
     current = nil
   end
 end
+
+-- the game's Edit Mode (HUD layout) opens / closes the banner's edit mode too
+BT.On("PLAYER_LOGIN", function()
+  local em = _G.EditModeManagerFrame
+  if em and em.HookScript then
+    em:HookScript("OnShow", function() if not A.unlocked then A.SetUnlocked(true) end end)
+    em:HookScript("OnHide", function() if A.unlocked then A.SetUnlocked(false) end end)
+  end
+end)
 
 function A.ResetPosition()
   BT.db.alertPoint = nil
@@ -811,8 +831,25 @@ local function anyKnown(list)
   return false
 end
 
--- /bt debug: are the riding-skill spell ids of Config known on this character?
+-- The Riding skill from the game's skill list (75 = can ride, 150 = epic
+-- mount): works whatever spell ids this client uses for riding (issue #3).
+-- nil when the skill list can't be read or has no Riding line.
+local RIDING_NAMES = { riding = true, ["equitación"] = true, ["monta"] = true, ["reiten"] = true, ["monte"] = true, ["montaria"] = true }
+local function ridingSkill()
+  if not (GetNumSkillLines and GetSkillLineInfo) then return nil end
+  local ok, n = pcall(GetNumSkillLines)
+  for i = 1, (ok and tonumber(n) or 0) do
+    local ok2, name, isHeader, _, rank = pcall(GetSkillLineInfo, i)
+    if ok2 and not isHeader and type(name) == "string" and RIDING_NAMES[name:lower()] then
+      return tonumber(rank)
+    end
+  end
+  return nil
+end
+
+-- /bt debug: how this client shows riding (skill line and the spell ids of Config)
 function A.RidingDebug()
+  BT.Print("Riding skill: " .. tostring(ridingSkill() or "not found in the skill list"))
   local cfg = BT.MyGuildCfg()
   local r = cfg and cfg.ridingSpells
   if not r then BT.Print("Riding: no spell ids configured.") return end
@@ -827,14 +864,18 @@ local function checkMount(silent)
   local cfg = BT.MyGuildCfg()
   if not cfg or not cfg.ridingSpells then return end
   local an = myAnn()
-  if anyKnown(cfg.ridingSpells.epicmount) and not an.epicmount then
+  -- the Riding skill (if the list shows it), else the spell ids of Config
+  local skill = ridingSkill()
+  local epic = (skill and skill >= 150) or anyKnown(cfg.ridingSpells.epicmount)
+  local basic = (skill and skill >= 75) or anyKnown(cfg.ridingSpells.mount)
+  if epic and not an.epicmount then
     an.epicmount = true
     an.mount = true
     if not silent then
       A.Push({ title = BT.L.alert_t_mount, text = BT.L.alert_epicmount_self, sound = "mount", kind = "mount" })
       if broadcastAllowed() then BT.Comms.Broadcast("M", "epic") end
     end
-  elseif anyKnown(cfg.ridingSpells.mount) and not an.mount then
+  elseif basic and not an.mount then
     an.mount = true
     if not silent then
       A.Push({ title = BT.L.alert_t_mount, text = BT.L.alert_mount_self, sound = "mount", kind = "mount" })
@@ -854,6 +895,7 @@ local function queueMountCheck()
 end
 BT.On("SPELLS_CHANGED", queueMountCheck)
 BT.On("LEARNED_SPELL_IN_SKILL_LINE", queueMountCheck)
+BT.On("SKILL_LINES_CHANGED", queueMountCheck)        -- (the Riding skill line appeared / went up)
 
 BT.Comms.On("M", function(sender, dist, gk, kind)
   if dist ~= "GUILD" then return end
@@ -934,7 +976,8 @@ function A.SendAnnouncement(text, community)
   if text == "" or not BT.IsOfficerSelf() then return false end
   text = BT.Clip(text, 180)
   BT.Comms.Broadcast("A", text)
-  if community then BT.Comms.Community("AC", text) end
+  -- to the BBG Armada only as a REAL officer (allied guilds can't check my rank)
+  if community and BT.RealOfficerSelf() then BT.Comms.Community("AC", text) end
   A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer" })
   return true
 end
@@ -1233,7 +1276,62 @@ BT.On("PLAYER_LOGIN", function()
   end
 end)
 
--- a size change shows on the banner that is on screen now
-function A.ApplyScale()
-  if f then f:SetScale((tonumber(BT.db.alertScale) or 100) / 100) end
+-- Banner size (Rigging, and the edit panel while the banner is unlocked):
+--   height % = the banner's overall size (icon, letters, height) - its scale
+--   width  % = its width alone (the frame is made wider / narrower under that scale)
+-- A change shows on the banner that is on screen now.
+function A.ApplySize()
+  if not f then return end
+  local hp = math.max(50, math.min(150, tonumber(BT.db.alertScale) or 100))
+  local wp = math.max(50, math.min(200, tonumber(BT.db.alertWidth) or 100))
+  f:SetScale(hp / 100)
+  curW = W * wp / hp
+  f:SetWidth(curW)
+  if f.textFrame then f.textFrame:SetWidth(curW - 150) end
+  if f.title then f.title:SetWidth(curW - 170) end
+  if f.text then f.text:SetWidth(curW - 190) end
+  if A.edit and A.edit:IsShown() then A.edit.sync() end
+end
+A.ApplyScale = A.ApplySize          -- (older name)
+
+-- The edit panel under the unlocked banner: width and height sliders and Done.
+function buildEdit()
+  local UI, L = BT.UI, BT.L
+  local e = CreateFrame("Frame", "BlacktideBannerEdit", UIParent, "BackdropTemplate")
+  e:SetSize(300, 96)
+  e:SetFrameStrata("DIALOG")
+  e:SetBackdrop({ bgFile = UI.WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 12,
+                  insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+  e:SetBackdropColor(0.04, 0.03, 0.02, 0.95)
+  e:SetBackdropBorderColor(0.62, 0.56, 0.44, 1)
+  local function row(y, key, min, max)
+    local label = e:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetPoint("TOPLEFT", 12, y)
+    local value = e:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    value:SetPoint("TOPRIGHT", -12, y)
+    local s = UI.Slider(e, 276, min, max, 5, function(v)
+      BT.db[key] = v
+      value:SetText(v .. "%")
+      A.ApplySize()
+    end)
+    s:SetPoint("TOPLEFT", 12, y - 14)
+    return { label = label, value = value, slider = s, key = key, default = 100 }
+  end
+  e.rows = { row(-8, "alertWidth", 50, 200), row(-46, "alertScale", 50, 150) }
+  local done = UI.Button(e, 70, 20, nil, function() A.SetUnlocked(false) end)
+  done:SetPoint("BOTTOMRIGHT", -8, 6)
+  e.done = done
+  function e.sync()
+    e.rows[1].label:SetText(L.opt_alert_width)
+    e.rows[2].label:SetText(L.opt_alert_height)
+    done:SetLabel(L.alert_edit_done)
+    for _, r in ipairs(e.rows) do
+      local v = tonumber(BT.db[r.key]) or r.default
+      r.slider:SetQuiet(v)
+      r.value:SetText(v .. "%")
+    end
+  end
+  e:Hide()
+  A.edit = e
+  return e
 end

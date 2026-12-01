@@ -17,7 +17,7 @@ local ADDON, BT = ...
 --  from addon code taints the game's window closing (ADDON_ACTION_FORBIDDEN
 --  SetPreferredGamepadInteractTarget, as Improved Forever notes too). It is
 --  only READ: when one of the game's windows takes the controller, ours gives
---  it up; View takes it back. Our windows draw the game's own focus glow and
+--  it up; View takes it back. Our windows draw a focus glow like the game's (in our own shape) and
 --  cursor art themselves (UI.lua).
 --
 --  Safety: a secure state driver clears all our bindings the moment combat
@@ -38,6 +38,7 @@ local KEYS = {
   PREV = { "PADLSHOULDER" },
   NEXT = { "PADRSHOULDER" },
   VIEW = { "PADBACK" },
+  MENU = { "PADRSTICK" },     -- right stick click (R3): a view's extra menu (filters...)
 }
 
 local stack = {}
@@ -189,18 +190,20 @@ local function dimGame()
   end
 end
 
--- The sticks, while ours has the controller: a frame of ours takes them
--- (OnGamePadStick), so the game's windows and the camera don't get them.
--- Right stick: scroll (Up / Down); left stick: move like the D-pad.
+-- The right stick, while ours has the controller: a frame of ours takes it
+-- (OnGamePadStick), so the camera doesn't turn while it scrolls our list.
+-- The LEFT stick is never ours: the handler says "not handled" (returns
+-- true, as the game's own InputAxisBinding does), so the character still
+-- walks with it.
 local sticks = { lx = 0, ly = 0, ry = 0, t = 0 }
 local stickFrame = CreateFrame("Frame", "BlacktideGPSticks", UIParent)
 stickFrame:SetScript("OnGamePadStick", function(_, stick, x, y)
-  sticks.t = GetTime()
   if stick == "Right" or stick == "Camera" then
+    sticks.t = GetTime()
     sticks.ry = tonumber(y) or 0
-  elseif stick == "Left" or stick == "Movement" then
-    sticks.lx, sticks.ly = tonumber(x) or 0, tonumber(y) or 0
+    return false                                   -- handled: the camera stays still
   end
+  return true                                      -- the left stick: the character's
 end)
 -- (setting the handler switches the capture on: off until it is wanted)
 if stickFrame.EnableGamePadStick then pcall(stickFrame.EnableGamePadStick, stickFrame, false) end
@@ -306,11 +309,43 @@ end)
 --     ours gives it up; when the game has none any more, ours takes it back
 --   * the right stick: scrolls (UP / DOWN), held = repeats
 -- ---------------------------------------------------------------------------
+-- The sticks are READ every frame from the controller's state
+-- (C_GamePad.GetDeviceMappedState: what the game's own InputAxisBinding uses).
+-- OnGamePadStick only fires when a stick MOVES: a stick held still at the same
+-- tilt sends nothing, so events alone can't tell "held" from "let go". The
+-- event frame above is still on while ours has the controller: that is what
+-- keeps the sticks away from the camera. Stick names: "Movement" / "Camera"
+-- (also "Left" / "Right" on some clients).
+local stickIndex = { left = 1, right = 2 }
+local function findStickIndexes()
+  if not (C_GamePad and C_GamePad.StickIndexToConfigName) then return end
+  for i = 0, 3 do
+    local ok, name = pcall(C_GamePad.StickIndexToConfigName, i)
+    if ok and type(name) == "string" and not (issecretvalue and issecretvalue(name)) then
+      if name == "Movement" or name == "Left" then stickIndex.left = i + 1 end
+      if name == "Camera" or name == "Right" then stickIndex.right = i + 1 end
+    end
+  end
+end
+pcall(findStickIndexes)
+
+local function pollSticks()
+  if not (C_GamePad and C_GamePad.GetDeviceMappedState) then return false end
+  local ok, st = pcall(C_GamePad.GetDeviceMappedState)
+  if not ok or type(st) ~= "table" or type(st.sticks) ~= "table" then return false end
+  local r = st.sticks[stickIndex.right]
+  if type(r) == "table" then sticks.ry = tonumber(r.y) or 0 end
+  sticks.t = GetTime()
+  return true
+end
+
 local function rightStickY() return sticks.ry end
 
 local hadGame = false
+local lastActive = nil
 local lastSide = nil
-local stickDir, stickNext = nil, 0
+local scrollAcc = 0          -- rows the right stick has "earned" but not scrolled yet
+GP.debug = false
 local since = 0
 local watch = CreateFrame("Frame")
 watch:SetScript("OnUpdate", function(_, elapsed)
@@ -318,6 +353,12 @@ watch:SetScript("OnUpdate", function(_, elapsed)
   since = since + elapsed
   if since >= 0.15 then
     since = 0
+    -- the game's "Gamepad UI" option switched on / off: legend, glow and icons follow
+    local active = GP.UIActive()
+    if active ~= lastActive then
+      lastActive = active
+      changed()
+    end
     local game = GP.NativeOn() and gameFocus() ~= nil
     if game and not hadGame and not yielded then        -- a game window just took it
       yielded = true
@@ -343,25 +384,25 @@ watch:SetScript("OnUpdate", function(_, elapsed)
       end
     end
   end
-  -- the sticks (only while ours has the controller): right = scroll, left =
-  -- like the D-pad; held = repeats
-  if yielded or not GP.UIActive() then stickDir = nil return end
+  -- The right stick SCROLLS (the scroll bar moves, like the mouse wheel); it
+  -- never moves the selection - that is the D-pad's job. Analog: 20 % dead
+  -- zone, speed with the square of the tilt, from ~2 to ~30 rows a second,
+  -- times the frame's time. Back to the centre = stops at once.
+  if yielded or not GP.UIActive() then scrollAcc = 0 return end
   local now = GetTime()
-  if now - sticks.t > 0.3 then sticks.lx, sticks.ly, sticks.ry = 0, 0, 0 end   -- (no news: centred)
-  local dir
-  if math.abs(sticks.ry) > 0.45 then
-    dir = sticks.ry > 0 and "UP" or "DOWN"
-  elseif math.max(math.abs(sticks.lx), math.abs(sticks.ly)) > 0.55 then
-    if math.abs(sticks.ly) >= math.abs(sticks.lx) then dir = sticks.ly > 0 and "UP" or "DOWN"
-    else dir = sticks.lx > 0 and "RIGHT" or "LEFT" end
-  end
-  if dir ~= stickDir then
-    stickDir = dir
-    stickNext = now + 0.35
-    if dir then GP.Dispatch(dir) end
-  elseif dir and now >= stickNext then
-    stickNext = now + 0.08
-    GP.Dispatch(dir)
+  if not pollSticks() and now - sticks.t > 0.3 then sticks.ry = 0 end    -- (events only: no news = centred)
+  local DEAD = 0.20
+  local ry = sticks.ry
+  if math.abs(ry) <= DEAD then scrollAcc = 0 return end
+  local s = (math.abs(ry) - DEAD) / (1 - DEAD)
+  local speed = 2 + 28 * s * s                                             -- rows a second
+  scrollAcc = scrollAcc + (ry > 0 and -1 or 1) * speed * elapsed          -- (stick up = scroll up)
+  local rows = scrollAcc > 0 and math.floor(scrollAcc) or -math.floor(-scrollAcc)
+  if rows ~= 0 then
+    scrollAcc = scrollAcc - rows
+    local top = stack[#stack]
+    local done = top and top.frame and BT.UI.PadScroll(top.frame, rows)
+    if GP.debug then BT.Print(string.format("[pad] right stick y=%.2f -> scroll %d row(s) %s", ry, rows, done and "" or "(nothing to scroll)")) end
   end
 end)
 
@@ -383,4 +424,24 @@ function GP.Status()
     g and (g.GetName and g:GetName() or "?") or "none",
     #stack, top and top.frame and top.frame.GetName and (top.frame:GetName() or "?") or "none",
     tostring(applied), yielded and " (given to the game: View takes it back)" or "", rightStickY())
+end
+
+-- ---------------------------------------------------------------------------
+--  WoW Forever's own gamepad bug (Stanzilla/WoWUIBugs #896, open): after an
+--  addon has run anything at all (even a slash command), closing a menu or a
+--  panel with the gamepad UI on can make the game's action bar call a
+--  protected function "from" that addon (SetPreferredGamepadInteractTarget).
+--  The game names whichever addon ran last; it happens with dozens of addons
+--  and the face buttons / D-pad may stop until a /reload. We can't prevent it
+--  from an addon: we say what it is, once per session.
+-- ---------------------------------------------------------------------------
+do
+  local told = false
+  local ev = CreateFrame("Frame")
+  ev:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+  ev:SetScript("OnEvent", function(_, _, addon, fn)
+    if told or addon ~= ADDON or type(fn) ~= "string" or not fn:find("SetPreferredGamepadInteractTarget", 1, true) then return end
+    told = true
+    BT.Print(BT.L.gp_blizzard_bug)
+  end)
 end

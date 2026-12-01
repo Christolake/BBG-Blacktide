@@ -412,6 +412,14 @@ function S.CanRule()
   return S.HasKey() and S.IsAuthorityGuild(BT.GuildName()) and BT.IsOfficerSelf()
 end
 
+-- Removing a guild from the whole BBG Armada: on top of that, only the real
+-- guild ranks 0 and 1 (Guild Master, Warchief) - not every officer rank.
+function S.CanRemoveGuild()
+  if not S.CanRule() then return false end
+  local _, _, rankIndex = GetGuildInfo("player")
+  return rankIndex ~= nil and rankIndex <= 1
+end
+
 -- valid when signed by ANY key of the ring; returns true, key name
 function S.VerifyAuthority(msg, sigHex)
   local e = authority().e

@@ -8,4 +8,5 @@
   <Binding name="BLACKTIDE_PROFESSIONS" category="ADDONS">
     BlacktideOpenTab("professions")
   </Binding>
+  <Binding name="CLICK BlacktideRankApplyKey:LeftButton" category="ADDONS"/>
 </Bindings>

@@ -44,6 +44,12 @@ end
 -- can't publish a list "from the far future" that nothing could replace)
 local MAX_AHEAD = 86400
 
+-- the oldest list this release accepts (Config.authority.minVersion)
+local function minVersion()
+  local a = BT.Config.authority
+  return tonumber(a and a.minVersion) or 0
+end
+
 -- the saved list counts only if it still checks out with the CURRENT key ring
 -- (a key removed from Config.lua stops counting) and its version is sane.
 -- Checked once per session per signature.
@@ -56,7 +62,7 @@ local function doc()
       checkedOk = type(d.version) == "number" and d.version <= BT.Now() + MAX_AHEAD
         and Sec.VerifyAuthority(canonical(d.version, d.names), d.sig) or false
     end
-    if checkedOk then return d end
+    if checkedOk and d.version >= minVersion() then return d end     -- (and not older than this release allows)
   end
   return founding()
 end
@@ -179,6 +185,7 @@ end
 function R.Remove(name, done)
   name = cleanName(name)
   if Sec.IsAuthorityGuild(name) then if done then done(false) end return end
+  if not Sec.CanRemoveGuild() then if done then done(false, "rank") end return end   -- ranks 0 / 1 only
   local names = {}
   for _, n in ipairs(doc().names) do
     if n:lower() ~= name:lower() then names[#names + 1] = n end
@@ -208,7 +215,7 @@ BT.Comms.On("RD", function(sender, dist, gk, idx, total, version, chunk)
     dumpSeen[version] = GetTime()
     return
   end
-  if version > BT.Now() + MAX_AHEAD then return end
+  if version > BT.Now() + MAX_AHEAD or version < minVersion() then return end   -- (too new / older than this release allows)
   if not Sec.Allow("registry_rd", sender .. ":" .. idx .. ":" .. version, 2) then return end
   local inc = incoming[sender]
   if not inc or inc.version ~= version or inc.total ~= total then

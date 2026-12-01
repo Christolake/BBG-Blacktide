@@ -164,22 +164,26 @@ local function setEmblem(d, unit, guild)
   d.emblem:SetTexture(nil)
   d.emblem:SetVertexColor(1, 1, 1)
   d.emblem:SetTexCoord(0, 1, 0, 1)
-  if SetLargeGuildTabardTextures then
-    local ok = pcall(SetLargeGuildTabardTextures, unit, d.emblem, d.bg, d.border)
-    if ok and d.emblem:GetTexture() then return true end
-  end
-  if SetSmallGuildTabardTextures then
-    local ok = pcall(SetSmallGuildTabardTextures, unit, d.emblem, d.bg, d.border)
-    if ok and d.emblem:GetTexture() then return true end
-  end
+  -- 1. the tabard's own emblem file (GetGuildTabardInfo: the large one the guild
+  --    window uses, sharp at this size), in the tabard's emblem color - mine,
+  --    or the one that guild shared on the channel. The emblem alone (no
+  --    square background), so it reads as a crest above the name.
   local t = tabardFor(guild)
   if t and t.emblem then
-    local br, bgc, bb = rgb(t.bg)
-    if br then d.bg:SetColorTexture(br, bgc, bb, 1) else d.bg:SetColorTexture(0.1, 0.1, 0.1, 1) end
     d.emblem:SetTexture(t.emblem)
     local er, eg, eb = rgb(t.ec)
     if er then d.emblem:SetVertexColor(er, eg, eb) end
     return true
+  end
+  -- 2. the game's large tabard textures (where the client has them)
+  if SetLargeGuildTabardTextures then
+    local ok = pcall(SetLargeGuildTabardTextures, unit, d.emblem, d.bg, d.border)
+    if ok and d.emblem:GetTexture() then return true end
+  end
+  -- 3. last resort: the small ones (made for ~16 px: blurry this big)
+  if SetSmallGuildTabardTextures then
+    local ok = pcall(SetSmallGuildTabardTextures, unit, d.emblem, d.bg, d.border)
+    if ok and d.emblem:GetTexture() then return true end
   end
   return false                                       -- no tabard to show: no crest
 end

@@ -76,6 +76,34 @@ BT.On("GUILD_MOTD", function()
   if it and not it.name then BT.After(0.2, function() if current() == it then advance(true) end end) end
 end)
 
+-- "Copy": the game's CopyToClipboard is restricted - from an addon it does
+-- nothing at all on WoW Forever 1.60.1 (no error, the clipboard stays as it
+-- was; tested in game, Dec 2026). So the button is off unless
+-- BlacktideDB.noClipboard = false (to try again after a patch); Ctrl+C on the
+-- selected command is the way.
+local copyTried = 0
+local function canCopy()
+  return CopyToClipboard ~= nil and BT.db ~= nil and BT.db.noClipboard == false
+end
+local function noCopy()
+  if BT.db then BT.db.noClipboard = true end
+  if cw and cw.copy then cw.copy:Hide() end
+  BT.Print(L.cmd_copy_blocked)
+end
+local function copyCmd()
+  local it = current()
+  if not it or not canCopy() then return end
+  copyTried = GetTime()
+  local ok, n = pcall(CopyToClipboard, it.cmd)
+  -- (it says how many characters it copied: 0 = it didn't)
+  if ok and (tonumber(n) or 0) > 0 then BT.Print(BT.Lf("cmd_copied", it.cmd)) else noCopy() end
+end
+for _, e in ipairs({ "ADDON_ACTION_FORBIDDEN", "ADDON_ACTION_BLOCKED" }) do
+  BT.On(e, function(_, addon, fn)
+    if addon == ADDON and type(fn) == "string" and fn:find("CopyToClipboard", 1, true) then noCopy() end
+  end)
+end
+
 local function buildHelper()
   cw = UI.Window("BlacktideCommandFrame", 480, 196, "cmd_title", { plaqueW = 240 })
   cw:SetFrameStrata("DIALOG")
@@ -84,7 +112,7 @@ local function buildHelper()
   cw.step = UI.Text(c, "GameFontNormal")
   cw.step:SetPoint("TOPLEFT", 0, 0)
   cw.step:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  cw.box = UI.EditBox(c, 440, 26)
+  cw.box = UI.EditBox(c, 320, 26)
   cw.box:SetPoint("TOPLEFT", 0, -20)
   cw.box:SetScript("OnEditFocusGained", function(s) s:HighlightText() end)
   cw.box:SetScript("OnTextChanged", function(s, user)
@@ -93,8 +121,14 @@ local function buildHelper()
   cw.box:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
   local put = UI.Button(c, 150, 26, "cmd_put", selectCmd)
   put:SetPoint("TOPLEFT", 0, -54)
+  -- Copy (A on the controller), when the game lets us
+  cw.copy = UI.Button(c, 110, 26, "cmd_copy", copyCmd)
+  cw.copy:SetPoint("TOPRIGHT", 0, -18)
+  cw.copy:SetPadKey("PAD1")
+  cw.copy:SetShown(canCopy())
   local nxt = UI.Button(c, 110, 26, "cmd_next", function() advance(true) end)
   nxt:SetPoint("LEFT", put, "RIGHT", 8, 0)
+  nxt:SetPadKey("PAD3")
   local skip = UI.Button(c, 80, 26, "cmd_skip", function() advance(false) end)
   skip:SetPoint("LEFT", nxt, "RIGHT", 8, 0)
   local stop = UI.Button(c, 80, 26, "cmd_stop", function() queue, qi = {}, 0; cw:Hide() end)
@@ -106,7 +140,7 @@ local function buildHelper()
   help:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
   cw.ctx.onAction = function(action)
     if action == "BACK" then queue, qi = {}, 0; cw:Hide()
-    elseif action == "ACCEPT" then selectCmd()
+    elseif action == "ACCEPT" then if canCopy() then copyCmd() end; selectCmd()
     elseif action == "ALT" then advance(true)
     elseif action == "ALT2" then advance(false) end
   end
@@ -328,9 +362,11 @@ function G.CanUse()
   return BT.InGuild() and (BT.IsOfficerSelf() or can("CanGuildPromote") or can("CanEditMOTD"))
 end
 
+-- (the roster tools now live in the Quarterdeck: Crew & ranks)
 function G.Open()
   if not BT.db then return end
   if not G.CanUse() then BT.Print(L.gm_officers_only) return end
+  if BT.Quarterdeck and BT.IsOfficerSelf() then BT.Quarterdeck.Open("crew") return end
   if not win then build() end
   local motd = GetGuildRosterMOTD and GetGuildRosterMOTD() or ""
   if type(motd) == "string" and not (issecretvalue and issecretvalue(motd)) then motdBox:SetText(motd) end

@@ -10,3 +10,4 @@ ignore:
   - Art
   - .previews
   - docs
+  - tests

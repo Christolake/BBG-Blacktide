@@ -694,7 +694,9 @@ local function askHello(ask)
   local online = 0
   for _, m in pairs(BT.roster) do if m.online then online = online + 1 end end
   local t = (BT.Plates and BT.Plates.MyTabard()) or {}
-  BT.Comms.Community("CH", online, BT.Config.version, ask and "?" or "", t.emblem or 0, t.bg or "", t.bd or "", t.ec or "", N.OwnColor() or "")
+  local users, total = BT.AddonUsers()
+  BT.Comms.Community("CH", online, BT.Config.version, ask and "?" or "", t.emblem or 0, t.bg or "", t.bd or "", t.ec or "", N.OwnColor() or "",
+                     users, total, BT.Ruleset() or "", BT.Faction() or "")
 end
 function N.SayHello() if BT.Comms.CommunityId() then askHello(false) end end
 
@@ -758,7 +760,7 @@ BT.On("PLAYER_GUILD_UPDATE", function() BT.After(3, N.Join) end)
 
 -- hello: remember which guilds are around; one member per guild answers
 local helloPending = {}
-BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, bd, ec, color)
+BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, bd, ec, color, users, total, ruleset, faction)
   if dist ~= "CHANNEL" then return end
   local g = BT.Comms.fromGuild
   if BT.Comms.fromOwn then
@@ -772,6 +774,14 @@ BT.Comms.On("CH", function(sender, dist, gk, online, version, ask, emblem, bg, b
   color = tostring(color or ""):lower()
   -- the color that guild chose for itself (a palette color, or its tabard's)
   if color:match("^%x%x%x%x%x%x$") then BT.db.communitySeen[g].color = color end
+  -- how many of its members have the addon (newer versions send it)
+  users, total = tonumber(users), tonumber(total)
+  if users and total and total >= 1 and total <= 1000 and users >= 0 and users <= total then
+    BT.db.communitySeen[g].users, BT.db.communitySeen[g].total = math.floor(users), math.floor(total)
+  end
+  -- what that guild says it is (shown by /bt armada; a hello proves nothing)
+  BT.db.communitySeen[g].ruleset = ({ PVE = 1, PVP = 1, RP = 1, RPPVP = 1, HC = 1 })[ruleset or ""] and ruleset or nil
+  BT.db.communitySeen[g].faction = (faction == "Horde" or faction == "Alliance") and faction or nil
   if BT.Plates then BT.Plates.StoreTabard(g, emblem, bg, bd, ec) end
   changed()
   if ask == "?" then
@@ -891,7 +901,7 @@ end
 -- ---------------------------------------------------------------------------
 --  Tab
 -- ---------------------------------------------------------------------------
-local panel, list, statusText, myGuildText, addBox, addBtn, editNote, chatCheck, testGuildBtn, testBox
+local panel, list, statusText, myGuildText, myCountText, addBox, addBtn, editNote, chatCheck, testGuildBtn, testBox
 local testIdx = 1
 
 -- Config.community.officerOnlyGuilds: listed to officers only
@@ -961,7 +971,13 @@ function N.Refresh()
     math.floor(C.edge[1] * 255), math.floor(C.edge[2] * 255), math.floor(C.edge[3] * 255)) .. g .. "|r") or L.community_no_guild))
   local online = 0
   for _, m in pairs(BT.roster) do if m.online then online = online + 1 end end
-  if g then myGuildText:SetText(myGuildText:GetText() .. "  |cffbbbbbb" .. BT.Lf("community_online", online) .. "|r") end
+  -- (online and addon users on their own line: room for the guild's name)
+  if g then
+    local users, total = BT.AddonUsers()
+    myCountText:SetText(BT.Lf("community_online", online) .. "   |   " .. BT.Lf("addon_users", users, total))
+  else
+    myCountText:SetText("")
+  end
   local id = BT.Comms.CommunityId()
   local conn = id and ("|cff66dd66" .. L.community_connected .. "|r")
     or (N.ChannelName() and ("|cffff6655" .. L.community_offline .. "|r") or ("|cffffaa33" .. L.channel_not_set .. "|r"))
@@ -1018,7 +1034,8 @@ local function rowMenu(it)
   if BT.Security.CanRule() then
     if it.kind == "seen" then
       items[#items + 1] = { text = L.community_invite_this, onClick = function() N.AddAlly(it.name) end }
-    elseif it.kind == "ally" and not BT.Security.IsAuthorityGuild(it.name) then
+    elseif it.kind == "ally" and not BT.Security.IsAuthorityGuild(it.name) and BT.Security.CanRemoveGuild() then
+      -- (removing a guild from the whole Armada: guild ranks 0 / 1 only)
       items[#items + 1] = { text = L.community_remove_all, onClick = function()
         UI.Menu(BT.Lf("community_remove_all_q", it.name), {
           { text = L.yes, onClick = function() N.RemoveFromCommunity(it.name) end }, { text = L.no } })
@@ -1045,10 +1062,16 @@ function N.BuildNetwork()
   panel = CreateFrame("Frame")
 
   myGuildText = UI.Text(panel, "GameFontNormalLarge")
-  myGuildText:SetPoint("TOPLEFT", 0, -4)
+  myGuildText:SetPoint("TOPLEFT", 0, -2)
+  myGuildText:SetPoint("RIGHT", panel, "RIGHT", -340, 0)      -- (stops before the chat check box)
+  myGuildText:SetJustifyH("LEFT")
+  myGuildText:SetWordWrap(false)
+  myCountText = UI.Text(panel, "GameFontHighlightSmall")
+  myCountText:SetPoint("TOPLEFT", 0, -22)
+  myCountText:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
   -- (its own line: it no longer runs into the guild name)
   statusText = UI.Text(panel, "GameFontHighlightSmall")
-  statusText:SetPoint("TOPLEFT", 0, -38)
+  statusText:SetPoint("TOPLEFT", 0, -40)
   statusText:SetPoint("RIGHT", panel, "RIGHT", 0, 0)
   statusText:SetJustifyH("LEFT")
   statusText:SetWordWrap(false)
@@ -1083,12 +1106,20 @@ function N.BuildNetwork()
   end
 
   list = UI.VList(panel, {
-    rows = 8, rowH = 26, width = 740,
+    rows = 6, rowH = 36, width = 740,
     cols = { { x = 30, w = 262 }, { x = 300, w = 110 }, { x = 420, w = 100 }, { x = 530, w = 190 } },
     buildRow = function(r)
       r.swatch = r:CreateTexture(nil, "ARTWORK")
       r.swatch:SetSize(14, 14)
       r.swatch:SetPoint("LEFT", 8, 0)
+      -- the last column on two lines: online / last seen, then "x / y with the addon"
+      r.cols[4]:ClearAllPoints()
+      r.cols[4]:SetPoint("LEFT", 530, 7)
+      r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      r.sub:SetPoint("LEFT", 530, -8)
+      r.sub:SetWidth(190)
+      r.sub:SetJustifyH("LEFT")
+      r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
     end,
   })
   list.frame:SetPoint("TOPLEFT", 0, -110)
@@ -1108,6 +1139,7 @@ function N.BuildNetwork()
       row.cols[3]:SetText("")
     end
     local s = it.seen
+    row.sub:SetText(s and s.total and it.kind ~= "seen" and BT.Lf("addon_users", s.users or 0, s.total) or "")
     if it.kind == "blocked" then
       row.cols[4]:SetText("|cffff5544" .. L.community_blocked .. "|r")
     elseif it.kind == "seen" and s and s.pending then
@@ -1115,7 +1147,10 @@ function N.BuildNetwork()
     elseif it.kind == "seen" then
       row.cols[4]:SetText(L.community_not_allied)
     elseif s and BT.Now() - (s.t or 0) < 3600 then
-      row.cols[4]:SetText("|cff66dd66" .. BT.Lf("community_online", s.online or 0) .. "|r")
+      -- (an older hello: say when it was, those players may have gone)
+      local old = BT.Now() - (s.t or 0) > 300
+      row.cols[4]:SetText("|cff66dd66" .. BT.Lf("community_online", s.online or 0) .. "|r" ..
+        (old and ("  |cff888888(" .. BT.Bounty.Ago(s.t) .. ")|r") or ""))
     elseif s then
       row.cols[4]:SetText(BT.Lf("community_last_seen", BT.Bounty.Ago(s.t)))
     else
@@ -1189,7 +1224,7 @@ end
 -- ---------------------------------------------------------------------------
 --  Online members of allied guilds
 --    AQ  guild            (channel) "who of <guild> is online?"
---    AR  idx total list   (channel) answer, list = name:class:level:zone;...
+--    AR  idx total list   (channel) answer, list = name:class:level:addon(1 or empty);...
 --  One member of the asked guild answers (the first one; the others see the
 --  answer and stay quiet). The list comes from that member's guild roster,
 --  so members without the addon are included too.
@@ -1200,8 +1235,9 @@ local rosterAnswered = 0
 -- Name, class and level only: zones are NOT shared (anyone on the channel can
 -- ask by naming an allied guild, and on a PvP realm a member's location is
 -- worth protecting).
+-- (the 4th field: "1" = has the addon; older versions read the first three)
 local function packMember(m)
-  return (m.name:gsub("[:;%^|]", " ")) .. ":" .. (m.class or "") .. ":" .. (m.level or 0) .. ":"
+  return (m.name:gsub("[:;%^|]", " ")) .. ":" .. (m.class or "") .. ":" .. (m.level or 0) .. ":" .. (BT.HasAddon(m.name) and "1" or "")
 end
 
 local function sendRoster()
@@ -1235,32 +1271,53 @@ end)
 BT.Comms.On("AR", function(sender, dist, gk, idx, total, list)
   if dist ~= "CHANNEL" then return end
   if BT.Comms.fromOwn then rosterAnswered = GetTime() return end   -- a guildmate answered
-  local g = BT.Comms.fromGuild
+  local key = (BT.Comms.fromGuild or ""):lower()
   idx = tonumber(idx) or 1
-  local r = N.allyRoster[g]
   -- only answers I asked for (in the last minute), and a sane size
-  local asked = N.rosterAsked[(g or ""):lower()]
+  local asked = N.rosterAsked[key]
   if not asked or GetTime() - asked > 60 then return end
+  -- kept under the name I asked with (the window looks it up by that name)
+  local g = N.rosterAskedName[key] or BT.Comms.fromGuild
+  local r = N.allyRoster[g]
   if not r or idx == 1 then r = { t = BT.Now(), members = {}, by = sender }; N.allyRoster[g] = r end
+  r.got = GetTime()
   for entry in (list or ""):gmatch("[^;]+") do
     if #r.members >= 500 then break end
-    local name, class, level = entry:match("^([^:]*):([^:]*):([^:]*):")
+    local name, class, level, addon = entry:match("^([^:]*):([^:]*):([^:]*):?(%d?)")
     if name and name ~= "" then
       r.members[#r.members + 1] = { name = BT.Short(BT.Security.CleanName(name, 40)), class = (class or ""):match("^%u+$") or "",
-                                    level = math.max(0, math.min(tonumber(level) or 0, 100)) }
+                                    level = math.max(0, math.min(tonumber(level) or 0, 100)), addon = addon == "1" }
     end
   end
   if N.RefreshAllyRoster then N.RefreshAllyRoster() end
 end)
 
-N.rosterAsked = {}
-function N.RequestAllyRoster(guild)
+N.rosterAsked, N.rosterAskedName = {}, {}
+-- Ask; no answer after 8 s: ask once more; still none after 16 s: say so
+-- (nobody of that guild with the addon online, or their Armada channel differs).
+function N.RequestAllyRoster(guild, retry)
   if not guild then return end
-  N.rosterAsked[guild:lower()] = GetTime()
-  BT.Comms.Community("AQ", guild)
+  local key = guild:lower()
+  local now = GetTime()
+  N.rosterAsked[key], N.rosterAskedName[key] = now, guild
+  if not BT.Comms.Community("AQ", guild) then
+    if N.SetAllyStatus then N.SetAllyStatus(guild, L.ally_no_channel) end
+    return
+  end
+  BT.After(8, function()
+    local r = N.allyRoster[guild]
+    if r and r.t and (r.got or 0) >= now then return end           -- answered
+    if not retry then N.RequestAllyRoster(guild, true) return end
+    if not r and N.SetAllyStatus then N.SetAllyStatus(guild, BT.Lf("ally_no_answer", guild)) end
+  end)
 end
 
 local arWin, arList, arGuild
+
+-- a line in the ally roster window, when it shows that guild
+function N.SetAllyStatus(guild, text)
+  if arWin and arWin:IsShown() and arGuild == guild then arWin.status:SetText(text) end
+end
 
 function N.RefreshAllyRoster()
   if not arWin or not arWin:IsShown() then return end
@@ -1272,7 +1329,9 @@ function N.RefreshAllyRoster()
   end
   arList:SetData(data, true)
   if r then
-    arWin.status:SetText(BT.Lf("ally_online_status", #data, BT.Bounty.Ago(r.t), r.by or "?"))
+    local n = 0
+    for _, m in ipairs(data) do if m.addon then n = n + 1 end end
+    arWin.status:SetText(BT.Lf("ally_online_status", #data, BT.Bounty.Ago(r.t), r.by or "?") .. "  |  " .. BT.Lf("addon_online_count", n))
   else
     arWin.status:SetText(L.ally_asking)
   end
@@ -1317,7 +1376,7 @@ function N.OpenAllyRoster(guild)
       if BT.SetClassIcon(row.cIcon, m.class) then row.cIcon:Show() else row.cIcon:Hide() end
       row.cols[1]:SetText(BT.ClassHex(m.class) .. BT.FullName(m.name) .. "|r")
       row.cols[2]:SetText(m.level > 0 and m.level or "")
-      row.cols[3]:SetText(m.zone or "")
+      row.cols[3]:SetText(m.addon and ("|cff66dd66" .. L.has_addon .. "|r") or "|cff777777-|r")
     end
     arList.onActivate = memberMenu
     arList.onClick = function(m) memberMenu(m) end

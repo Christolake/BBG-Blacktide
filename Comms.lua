@@ -188,6 +188,22 @@ function Comms.Lobby(kind, ...)
 end
 Comms.CommunityAny = Comms.Lobby      -- (older name)
 
+-- ---------------------------------------------------------------------------
+--  Diagnostics (/bt armada): what arrives on the two channels, and why a
+--  message was dropped. Counters only (this session), nothing is sent.
+-- ---------------------------------------------------------------------------
+Comms.stats = { community = { ok = 0, drop = {} }, lobby = { ok = 0, drop = {} }, other = { ok = 0, drop = {} }, heard = {} }
+function Comms.Note(which, reason, guild)
+  local s = Comms.stats[which]
+  if not s then return end
+  if reason then
+    s.drop[reason] = (s.drop[reason] or 0) + 1
+  else
+    s.ok = s.ok + 1
+    if guild then Comms.stats.heard[guild] = GetTime() end
+  end
+end
+
 -- which of our two channels a CHANNEL message came from (number and / or name)
 local function channelKind(localID, chName)
   local cid, lid = Comms.CommunityId(), Comms.LobbyId()
@@ -252,23 +268,27 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   if dist == "CHANNEL" then
     which = channelKind(localID, chName) or channelKind(nil, target)
     if which == "community" then
-      if not COMMUNITY_KINDS[kind] or not BT.InGuild() then return end
+      if not COMMUNITY_KINDS[kind] then Comms.Note("community", "kind not allowed: " .. kind) return end
+      if not BT.InGuild() then Comms.Note("community", "I am not in a community guild") return end
     elseif which == "lobby" then
-      if not LOBBY_KINDS[kind] then return end
+      if not LOBBY_KINDS[kind] then Comms.Note("lobby", "kind not allowed: " .. kind) return end
     else
+      Comms.Note("other", "a channel that is neither ours: " .. tostring(chName or target))
       return
     end
-    if not BT.Security.Budget(which .. ":" .. who, LIMITS[which], 60) then return end
+    if not BT.Security.Budget(which .. ":" .. who, LIMITS[which], 60) then Comms.Note(which, "too many from one sender") return end
     gname, rest = rest:match("^([^%^]*)%^?(.*)$")
     gname = BT.SafeName(gname)
-    if gname == "" then return end
+    if gname == "" then Comms.Note(which, "no guild name") return end
     if which == "community" then
       -- who is this, really? (my roster / the guild the game showed / pinned)
       local ok, isOwn = BT.Network.Authenticate(who, gname)
-      if not ok then return end
+      if not ok then Comms.Note("community", "sender not confirmed as " .. gname) return end
       own = isOwn
+      Comms.Note("community", nil, gname)
     else
       own = BT.SameGuild(gname, BT.GuildName()) and BT.roster[who] ~= nil
+      Comms.Note("lobby")
     end
   elseif dist == "WHISPER" then
     if not WHISPER_KINDS[kind] then return end
@@ -321,11 +341,28 @@ local function versionNewer(a, b)
 end
 
 local warned = false
+local heardThisSession, answerPending, lastAnswer = {}, false, 0
 Comms.On("H", function(sender, dist, gk, version)
   if dist ~= "GUILD" then return end
   version = tostring(version or "")
   if #version > 16 or not version:match("^%d+%.%d+%.%d+%-?%a*%d*$") then return end   -- "1.2.3" or "1.2.3-beta1"
   BT.db.versions[sender] = version
+  BT.db.versionAt = BT.db.versionAt or {}
+  BT.db.versionAt[sender] = BT.Now()
+  -- a guildmate I had not heard yet this session: answer once with my own
+  -- version (one pending answer, at most every 5 minutes), so players who log
+  -- in later still learn who has the addon
+  if not heardThisSession[sender] then
+    heardThisSession[sender] = true
+    if not answerPending and GetTime() - lastAnswer > 300 then
+      answerPending = true
+      BT.After(3 + math.random() * 7, function()
+        answerPending = false
+        lastAnswer = GetTime()
+        Comms.Broadcast("H", BT.Config.version)
+      end)
+    end
+  end
   if not warned and version and versionNewer(version, BT.Config.version) then
     warned = true
     BT.Print(BT.Lf("update_available", version))
@@ -334,6 +371,7 @@ end)
 
 BT.On("PLAYER_LOGIN", function()
   BT.After(12, function()
+    lastAnswer = GetTime()
     Comms.Broadcast("H", BT.Config.version)
   end)
 end)

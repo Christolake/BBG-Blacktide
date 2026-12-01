@@ -1,6 +1,7 @@
 name: Check
 
-# Compiles every Lua file on each push / pull request to catch syntax errors early.
+# Compiles every Lua file and runs the tests (tests/run.lua: SHA-256, signatures,
+# the signed community list) on each push / pull request. Any failure fails the check.
 on:
   push:
     branches: [main]
@@ -15,10 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (pinned: credit CyberM00)
       - name: Install Lua
-        run: sudo apt-get update && sudo apt-get install -y lua5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1 lua-bitop
       - name: Syntax check (Lua 5.1, the version WoW uses)
         run: |
           for f in *.lua; do
             luac5.1 -p "$f" || exit 1    # any bad file fails the check
             echo "ok $f"
           done
+      - name: Tests
+        run: lua5.1 tests/run.lua

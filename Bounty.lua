@@ -1325,6 +1325,46 @@ BT.On("INSPECT_READY", function(_, guid)
   end
 end)
 
+-- /bt bounty probe (a test, on your current target): which of the game's
+-- functions could give a better offline portrait. Run it on a guildmate, a
+-- player of your faction and an enemy, and compare. Prints only; saves nothing.
+function B.LookProbe()
+  local u = "target"
+  if not UnitExists(u) or not UnitIsPlayer(u) then BT.Print("probe: target a player first.") return end
+  local function say(k, v) BT.Print("  " .. k .. ": " .. tostring(v)) end
+  BT.Print("|cffffd100Likeness probe|r - " .. (UnitName(u) or "?"))
+  local _, raceFile, raceID = UnitRace(u)
+  say("race / sex", tostring(raceFile) .. " (" .. tostring(raceID) .. ") / " .. tostring(UnitSex(u)))
+  say("enemy", UnitIsEnemy and UnitIsEnemy("player", u))
+  local okI, can = pcall(CanInspect or function() return nil end, u)
+  say("CanInspect", okI and can)
+  local m = CreateFrame("DressUpModel", nil, UIParent)
+  m:SetSize(64, 64)
+  m:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -200, 200)
+  local okU = pcall(m.SetUnit, m, u)
+  say("model SetUnit", okU)
+  say("GetDisplayInfo", m.GetDisplayInfo and select(2, pcall(m.GetDisplayInfo, m)) or "no such function")
+  if m.GetItemTransmogInfoList then
+    local okL, list = pcall(m.GetItemTransmogInfoList, m)
+    local n, sample = 0, {}
+    if okL and type(list) == "table" then
+      for slot, info in pairs(list) do
+        if type(info) == "table" and (info.appearanceID or 0) > 0 then
+          n = n + 1
+          if #sample < 4 then sample[#sample + 1] = slot .. "=" .. info.appearanceID end
+        end
+      end
+    end
+    say("GetItemTransmogInfoList", okL and (n .. " appearances  " .. table.concat(sample, " ")) or ("error " .. tostring(list)))
+  else
+    say("GetItemTransmogInfoList", "no such function")
+  end
+  say("SetPortraitTextureFromCreatureDisplayID", SetPortraitTextureFromCreatureDisplayID ~= nil)
+  say("SetKeepModelOnHide", m.SetKeepModelOnHide ~= nil)
+  m:Hide()
+  BT.Print("  (gear by inspect: only when CanInspect is true; the board then saves it on its own)")
+end
+
 BT.Comms.On("B5", function(sender, dist, gk, id, t, race, sex, items, by)
   if not guildOnly(dist) then return end
   local b = db()[clean(id, 40)]

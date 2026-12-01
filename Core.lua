@@ -66,8 +66,9 @@ BT.defaults = {
   alertSilent = false,
   alertHideCombat = true,
   alertSize = 2,             -- (old 3-step size: only used once to start alertScale)
-  bgOpacity = 78,            -- window background opacity in percent (Rigging); 78 = the original look
-  alertScale = false,        -- banner size in percent (50 .. 150); false = not chosen yet: starts from alertSize
+  bgOpacity = 90,            -- window background opacity in percent (Rigging)
+  alertScale = false,        -- banner HEIGHT in percent (50 .. 150): the banner's overall size
+  alertWidth = 100,          -- banner WIDTH in percent (50 .. 200), on its own        -- banner size in percent (50 .. 150); false = not chosen yet: starts from alertSize
   alertPos = 1,
   alertDuration = 6,
   minimap = true,
@@ -129,6 +130,11 @@ BT.On("ADDON_LOADED", function(_, name)
   merge(BlacktideDB, BT.defaults)
   BT.db = BlacktideDB
   BT.db.authorityKey = nil   -- never on disk (0.8.0 - 0.8.3 saved it here): see Security.lua
+  -- 90 % is the new default opacity: who still had the old default (78) moves to it, once
+  if not BT.db.opacity90 then
+    if BT.db.bgOpacity == 78 then BT.db.bgOpacity = 90 end
+    BT.db.opacity90 = true
+  end
   BT.MigrateNames()
   if BT.UI and BT.UI.ApplyTheme and BT.db.theme then BT.UI.ApplyTheme(BT.db.theme.main, BT.db.theme.edge) end
   BT.SetLanguage(BT.db.lang)
@@ -336,6 +342,22 @@ function BT.SetRoleIcon(tex, code)
   tex:SetTexCoord(0, 1, 0, 1)
 end
 
+-- Put a link in chat: into the open chat box, else open one with the link in
+-- it (ChatEdit_InsertLink alone does nothing while no chat box is open - the
+-- usual case with the mouse).
+function BT.LinkToChat(link)
+  if type(link) ~= "string" or link == "" then return false end
+  if ChatEdit_InsertLink then
+    local ok, done = pcall(ChatEdit_InsertLink, link)
+    if ok and done then return true end
+  end
+  if ChatFrame_OpenChat then
+    pcall(ChatFrame_OpenChat, link)
+    return true
+  end
+  return false
+end
+
 function BT.ClassHex(classFile)
   local c = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
   if not c then return "|cffffffff" end
@@ -388,14 +410,75 @@ end
 -- BBG Armada (from the game, see Network.lua) get the addon. Anyone else (no
 -- guild, or another guild) only sees the "ask to join" window.
 local generic = {}
+-- ---------------------------------------------------------------------------
+--  Identity (issue #13). WoW Forever has no realms an addon can see any more
+--  (since 1.60.1 the realm's name and ID are hidden), so a guild is told apart
+--  by: region, ruleset, faction and name. "US:RPPVP:Horde:blacktide"
+--  The ruleset comes from the game's rules (C_GameRules), the way Goldwright
+--  and AceDB read it: RP and PvP both on = Roleplay PvP.
+-- ---------------------------------------------------------------------------
+local REGIONS = { "US", "KR", "EU", "TW", "CN" }
+
+-- "PVE", "PVP", "RP", "RPPVP", "HC", or nil when the client doesn't say
+function BT.Ruleset()
+  local rules = Enum and Enum.GameRule
+  local api = C_GameRules and C_GameRules.IsGameRuleActive
+  if not (rules and api and rules.PvPRuleset and rules.RPRuleset) then return nil end
+  local function on(rule)
+    if rule == nil then return false end
+    local ok, v = pcall(api, rule)
+    return ok and v == true
+  end
+  if on(rules.HardcoreRuleset) then return "HC" end
+  local rp, pvp = on(rules.RPRuleset), on(rules.PvPRuleset)
+  if rp and pvp then return "RPPVP" end
+  if rp then return "RP" end
+  if pvp then return "PVP" end
+  return "PVE"
+end
+
+function BT.Region()
+  if not GetCurrentRegion then return nil end
+  local ok, r = pcall(GetCurrentRegion)
+  return ok and REGIONS[tonumber(r) or 0] or nil
+end
+
+function BT.Faction()
+  local f = UnitFactionGroup and UnitFactionGroup("player")
+  if type(f) ~= "string" or f == "" or f == "Neutral" or (issecretvalue and issecretvalue(f)) then return nil end
+  return f
+end
+
+-- my identity, or a guild's in my region / ruleset / faction: "US:RPPVP:Horde:blacktide"
+function BT.Identity(guild)
+  guild = guild or BT.GuildName() or ""
+  return (BT.Region() or "?") .. ":" .. (BT.Ruleset() or "?") .. ":" .. (BT.Faction() or "?") .. ":" .. guild:lower()
+end
+
+-- my guild's entry also has to match my faction and ruleset when it names
+-- them (a same-named guild on the other faction or another ruleset is
+-- another guild, issue #13). Unknown (not loaded yet) = not refused.
+local function identityMatches(cfg)
+  if cfg.faction then
+    local f = BT.Faction()
+    if f and f ~= cfg.faction then return false end
+  end
+  if cfg.ruleset then
+    local r = BT.Ruleset()
+    if r and r ~= cfg.ruleset then return false end
+  end
+  return true
+end
+
 function BT.MyGuildCfg()
   local g = BT.GuildName()
   local cfg = BT.GuildCfgByName(g)
+  if cfg and not identityMatches(cfg) then return nil end
   if cfg then return cfg end
   -- a guild that accepted the BBG Community invitation (see Network.lua)
   if g and BT.Network and BT.Network.IsApproved() then
     if not generic[g] then
-      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false, logo = false, crest = false, officerMaxRank = 1 },
+      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false, logo = false, crest = false, officerMaxRank = 3 },
         { __index = BT.Config.guilds.blacktide })
     end
     return generic[g]
@@ -530,7 +613,7 @@ local function maxRank()
   local own = BT.Network and BT.Network.OfficerRankChoice and BT.Network.OfficerRankChoice()
   if own then return own end                       -- what the guild's rank 0/1 chose (Quarterdeck)
   local cfg = BT.GuildCfgByName(BT.GuildName())
-  return (cfg and cfg.officerMaxRank) or 1         -- Config.lua default until then
+  return (cfg and cfg.officerMaxRank) or 3         -- Config.lua default until then (ranks 0 - 3)
 end
 BT.OfficerMaxRank = maxRank
 
@@ -538,10 +621,25 @@ BT.OfficerMaxRank = maxRank
 -- to test them. Two locks, both on my own computer: BlacktideDB.devMode = true must be
 -- edited into the saved-variables file by hand (no command or setting does it), and
 -- /bt dev switches it on for ONE session (a reload turns it off).
--- It is safe by design: it never reaches anybody else. Other players' addons decide who an
--- officer is from the game server's roster, so what a test-mode client sends is ignored.
+-- Inside the guild it reaches nobody: other members decide who is an officer from the
+-- game server's roster, so what a test-mode client sends as an officer is ignored.
+-- Allied guilds have no roster of my guild, so test mode never sends to the BBG Armada
+-- as an officer (A.SendAnnouncement checks BT.RealOfficerSelf). And it only exists when
+-- running from a checkout: the packager comments the @debug@ block out of every release,
+-- so packaged builds always answer false (issue #14).
 function BT.DevOfficer()
-  return BT.devOfficer == true and BT.db ~= nil and BT.db.devMode == true
+  local on = false
+  --@debug@
+  on = BT.devOfficer == true and BT.db ~= nil and BT.db.devMode == true
+  --@end-debug@
+  return on
+end
+
+-- Officer by the real guild rank alone (never test mode).
+function BT.RealOfficerSelf()
+  if not BT.GuildName() then return false end
+  local _, _, rankIndex = GetGuildInfo("player")
+  return rankIndex ~= nil and rankIndex <= maxRank()
 end
 
 -- Officers: the real guild rank (or my own test mode, see above).
@@ -575,12 +673,27 @@ function BT.RequestRoster(force)
   end
 end
 
+local trackFirstSeen
+
+local function plainText(s)
+  if type(s) ~= "string" or (issecretvalue and issecretvalue(s)) then return "" end
+  return s
+end
+
+-- hours since a roster member was last online (GetGuildRosterLastOnline)
+local function offlineHours(i)
+  if not GetGuildRosterLastOnline then return nil end
+  local ok, y, mo, d, h = pcall(GetGuildRosterLastOnline, i)
+  if not ok or not y then return nil end
+  return (((tonumber(y) or 0) * 365 + (tonumber(mo) or 0) * 30 + (tonumber(d) or 0)) * 24) + (tonumber(h) or 0)
+end
+
 function BT.RebuildRoster()
   local n = GetNumGuildMembers and GetNumGuildMembers() or 0
   local r, full = {}, {}
   local myGuid = UnitGUID and UnitGUID("player")
   for i = 1, n do
-    local name, rank, rankIndex, level, classLoc, zone, _, _, online, status, classFile, _, _, _, _, _, guid = GetGuildRosterInfo(i)
+    local name, rank, rankIndex, level, classLoc, zone, note, onote, online, status, classFile, _, _, _, _, _, guid = GetGuildRosterInfo(i)
     if name and guid and guid == myGuid then BT.SetMe(BT.Short(name)) end
     if name then
       local short = BT.Short(name)
@@ -589,6 +702,9 @@ function BT.RebuildRoster()
         classLoc = classLoc, class = classFile, zone = zone,
         online = online and true or false, status = status,
         full = name,   -- as the server gives it ("Name" or "Name-Realm"): whisper target
+        index = i, guid = guid,
+        note = plainText(note), onote = plainText(onote),          -- public / officer note ("" when not readable)
+        offHours = (not online) and offlineHours(i) or 0,          -- hours since last online (0 = online)
       }
       -- guildmates from a connected realm (Comms keeps their realm): "Name-Realm" -> roster key
       if name:find("-", 1, true) then full[name:lower()] = short end
@@ -597,6 +713,53 @@ function BT.RebuildRoster()
   BT.roster = r
   BT.rosterFull = full
   BT.rosterCount = n
+  trackFirstSeen(r)
+end
+
+-- "Member since": the game doesn't say when someone joined, so the addon
+-- remembers the first day it saw each member in the roster (per guild).
+-- Members who left are forgotten (a return counts again from that day).
+function trackFirstSeen(r)
+  local g = BT.GuildName()
+  if not g or not BT.db or not next(r) then return end
+  BT.db.firstSeen = BT.db.firstSeen or {}
+  local fs = BT.db.firstSeen[g]
+  local fresh = fs == nil
+  if fresh then fs = {}; BT.db.firstSeen[g] = fs end
+  local now = BT.Now()
+  for name in pairs(r) do
+    -- (the first roster ever seen: those members were already there, we don't know since when)
+    if not fs[name] then fs[name] = fresh and 0 or now end
+  end
+  for name in pairs(fs) do if not r[name] then fs[name] = nil end end
+end
+
+-- days since the addon first saw this member (nil = already there before the addon)
+function BT.MemberDays(name)
+  local g = BT.GuildName()
+  local t = g and BT.db and BT.db.firstSeen and BT.db.firstSeen[g] and BT.db.firstSeen[g][name]
+  if not t or t == 0 then return nil end
+  return math.max(0, math.floor((BT.Now() - t) / 86400))
+end
+
+-- Does this guildmate have the addon? (they sent their version on the guild
+-- channel in the last 60 days). I always do.
+function BT.HasAddon(name)
+  name = BT.Short(name)
+  if BT.IsMe(name) then return true end
+  if not (BT.db.versions or {})[name] then return false end
+  local at = (BT.db.versionAt or {})[name]
+  return not at or BT.Now() - at < 60 * 86400
+end
+
+-- How many of my guild's members have the addon: users, total members
+function BT.AddonUsers()
+  local users, total = 0, 0
+  for name in pairs(BT.roster or {}) do
+    total = total + 1
+    if BT.HasAddon(name) then users = users + 1 end
+  end
+  return users, total
 end
 
 BT.On("GUILD_ROSTER_UPDATE", function()

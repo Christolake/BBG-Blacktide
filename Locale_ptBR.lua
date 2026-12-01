@@ -110,6 +110,7 @@ BT.strings.pt = {
   qd_stats = "Livro da Tripulação", qd_stats_desc = "Estatísticas da guilda",
   qd_guild_desc = "Administração da guilda", qd_bank_desc = "Gestão do banco da guilda",
   join_alert_title = "PEDIDOS DE ENTRADA",
+  opt_reopen_last = "Abrir a janela onde eu a deixei (última aba e tela)",
   glog_item = "> Registro da guilda (quem promoveu, rebaixou, convidou ou removeu quem)",
   glog_title = "Registro da guilda",
   glog_officers_only = "Só os oficiais podem ver o registro da guilda.",

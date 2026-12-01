@@ -140,6 +140,7 @@ local function buildOptions()
     action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
 
     header("opt_sec_general"),
+    toggle("reopenLast", "opt_reopen_last"),
     slider("bgOpacity", "opt_bg_opacity", 50, 100, 5, 90, function() UI.RefreshTheme() end),
     cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
       BT.SetLanguage(BT.db.lang)

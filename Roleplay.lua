@@ -793,6 +793,8 @@ function R.Build()
       elseif action == "ALT" then local b = current(); if b and b.by ~= BT.me then whisperTo(b.by) end end
     end
   end
+  panel.ResetView = function() view = "hub" end
+  panel.canBack = function() return view ~= "hub" end
   panel.onBack = function()
     if view == "voyages" then setView("hub") return true end
     if D.slainBox and D.slainBox:HasFocus() then D.slainBox:ClearFocus() return true end

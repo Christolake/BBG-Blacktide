@@ -69,6 +69,7 @@ BT.defaults = {
   bgOpacity = 90,            -- window background opacity in percent (Rigging)
   alertScale = false,        -- banner HEIGHT in percent (50 .. 150): the banner's overall size
   alertWidth = 100,
+  reopenLast = false,        -- open the main window where it was left (Rigging); off = from the start
   bountyBoard = true,        -- the Bounty Board module (Rigging can switch it off)
   voyagesOn = true,          -- the Voyages module          -- banner WIDTH in percent (50 .. 200), on its own        -- banner size in percent (50 .. 150); false = not chosen yet: starts from alertSize
   alertPos = 1,

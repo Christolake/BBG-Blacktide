@@ -110,6 +110,7 @@ BT.strings.fr = {
   qd_stats = "Registre de l'équipage", qd_stats_desc = "Statistiques de la guilde",
   qd_guild_desc = "Administration de la guilde", qd_bank_desc = "Gestion de la banque de guilde",
   join_alert_title = "DEMANDES D'ADHÉSION",
+  opt_reopen_last = "Ouvrir la fenêtre là où je l'ai laissée (dernier onglet et vue)",
   glog_item = "> Journal de la guilde (qui a promu, rétrogradé, invité ou renvoyé qui)",
   glog_title = "Journal de la guilde",
   glog_officers_only = "Seuls les officiers peuvent voir le journal de la guilde.",

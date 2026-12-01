@@ -138,6 +138,8 @@ function Q.Build()
     elseif view == "stats" then BT.Ranks.StatsAction(action)
     elseif ann.onAction then ann.onAction(action) end
   end
+  panel.ResetView = function() view = "hub" end              -- (the window opens at the hub)
+  panel.canBack = function() return view ~= "hub" end         -- (the Back button shows)
   panel.onBack = function()
     local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
     if focus then focus:ClearFocus() return true end

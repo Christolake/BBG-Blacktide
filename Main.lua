@@ -90,8 +90,21 @@ end
 -- The title on the window's plaque: my guild's name on the Crew Manifest
 -- (every guild sees its own), the tab's name on the others; a tab can show
 -- its own (panel.titleKey, e.g. the Bounty Board).
+-- The Back button (top bar, the game's red button style; (B) on the
+-- controller): shown while the tab is inside one of its sections.
+local function updateBack()
+  if not win or not win.backBtn then return end
+  local t = tabs[current]
+  local can = t and t.panel.canBack and t.panel.canBack() or false
+  win.backBtn:SetShown(can)
+  local pad = can and BT.GamePad and BT.GamePad.UIActive() and UI.PadAtlas("PAD2")
+  if pad then win.backBtn.pad:SetAtlas(pad); win.backBtn.pad:Show() else win.backBtn.pad:Hide() end
+end
+M.UpdateBack = updateBack
+
 function M.UpdateTitle()
   if not win then return end
+  updateBack()
   local t = tabs[current]
   local d = TAB_DEFS[current]
   local key = (t and t.panel.titleKey) or (d and d.key ~= "players" and ("tab_" .. d.key)) or nil
@@ -270,7 +283,34 @@ local function build()
     if t.panel.onAction then t.panel.onAction(action) end
   end
 
-  win.OnWindowShow = function() selectTab(current) end
+  -- Opening the window starts from the beginning (first tab, each tab at its
+  -- start) unless Rigging says "Reopen where I left"; a window opened on a
+  -- given tab (a command, a link) goes there.
+  win.OnWindowShow = function()
+    if not BT.db.reopenLast and not M.explicitOpen then
+      current = 1
+      for _, t in ipairs(tabs) do if t.panel.ResetView then pcall(t.panel.ResetView) end end
+    end
+    M.explicitOpen = nil
+    selectTab(current)
+  end
+  win.backBtn = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+  win.backBtn:SetSize(110, 24)
+  win.backBtn:SetPoint("TOPRIGHT", win, "TOPRIGHT", -40, -10)
+  win.backBtn:SetFrameLevel(win:GetFrameLevel() + 8)
+  win.backBtn:SetText(L.back)
+  win.backBtn.pad = win.backBtn:CreateTexture(nil, "OVERLAY")
+  win.backBtn.pad:SetSize(18, 18)
+  win.backBtn.pad:SetPoint("LEFT", 6, 0)
+  win.backBtn.pad:Hide()
+  win.backBtn:SetScript("OnClick", function()
+    local t = tabs[current]
+    if t and t.panel.onBack then t.panel.onBack() end
+    updateBack()
+  end)
+  win.backBtn:Hide()
+  UI.padWatchers[#UI.padWatchers + 1] = updateBack
+  UI.OnRefresh(function() if win.backBtn then win.backBtn:SetText(L.back) end end)
   win:HookScript("OnHide", function() closeChildren(nil) end)   -- (closing the main window closes its children)
   -- rank changes (promoted / demoted): the lock follows
   local function refreshLocks()
@@ -301,7 +341,7 @@ end
 function M.Open(tabIndex)
   if not BT.db or not gate() then return end
   if not win then build() end
-  if tabIndex then current = tabIndex end
+  if tabIndex then current = tabIndex; M.explicitOpen = true end
   if win:IsShown() then
     selectTab(current)
   else

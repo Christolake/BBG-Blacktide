@@ -33,7 +33,11 @@ BT.Voyages = V
 -- false = the Tavern shows it greyed out ("coming soon") and nothing opens it.
 V.ENABLED = true
 -- (testing it before it opens for everybody: /bt dev mode on this client opens it)
-function V.On() return V.ENABLED or (BT.db and BT.db.devMode == true) or false end
+-- (Rigging can switch Voyages off: no calendar reading, no banners, greyed in the Tavern)
+function V.On()
+  if BT.db and BT.db.voyagesOn == false then return false end
+  return V.ENABLED or (BT.db and BT.db.devMode == true) or false
+end
 
 local SHOW_DISCORD_NOTE = true        -- remove when answers can reach Discord / GoW
 local KINDS = { "raid", "pvp", "rp", "meeting", "other" }     -- wire: 1..5
@@ -316,7 +320,7 @@ local function kindName(k) return L["voy_kind_" .. (KINDS[k] or "other")] end
 -- ---------------------------------------------------------------------------
 local reminded = {}
 C_Timer.NewTicker(60, function()
-  if not BT.db or not BT.InGuild() or not BT.Alerts then return end
+  if not BT.db or not BT.InGuild() or not BT.Alerts or not V.On() then return end
   local now = BT.Now()
   for _, e in ipairs(V.List()) do
     local left = e.t - now

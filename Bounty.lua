@@ -996,7 +996,12 @@ local function deadUnit(unit)
   end
 end
 
+-- Rigging can switch the whole Bounty Board off: no tracking, no detection,
+-- no banners (the shared data keeps arriving, so it's up to date when on again)
+function B.Enabled() return not BT.db or BT.db.bountyBoard ~= false end
+
 BT.On("UNIT_HEALTH", function(_, unit)
+  if not B.Enabled() then return end
   if type(unit) ~= "string" or not watching() then return end
   if unit == "target" or unit == "mouseover" or unit:find("^nameplate") then deadUnit(unit) end
 end)
@@ -1015,9 +1020,9 @@ local function rememberUnit(unit)
   end
 end
 
-BT.On("PLAYER_TARGET_CHANGED", function() rememberUnit("target") end)
-BT.On("UPDATE_MOUSEOVER_UNIT", function() rememberUnit("mouseover") end)
-BT.On("NAME_PLATE_UNIT_ADDED", function(_, unit) rememberUnit(unit) end)
+BT.On("PLAYER_TARGET_CHANGED", function() if B.Enabled() then rememberUnit("target") end end)
+BT.On("UPDATE_MOUSEOVER_UNIT", function() if B.Enabled() then rememberUnit("mouseover") end end)
+BT.On("NAME_PLATE_UNIT_ADDED", function(_, unit) if B.Enabled() then rememberUnit(unit) end end)
 
 -- ---------------------------------------------------------------------------
 --  Combat log: kills, deaths, sightings
@@ -1065,7 +1070,7 @@ end
 -- Some clients (like this one) forbid addons from reading the combat log:
 -- registering it raises ADDON_ACTION_FORBIDDEN. Only use it where allowed.
 B.combatLog = (CombatLogGetCurrentEventInfo ~= nil) and (issecretvalue == nil)
-if B.combatLog then BT.On("COMBAT_LOG_EVENT_UNFILTERED", onCombatLog) end
+if B.combatLog then BT.On("COMBAT_LOG_EVENT_UNFILTERED", function(...) if B.Enabled() then onCombatLog(...) end end) end
 
 -- Without the combat log --------------------------------------------------
 -- Kills: the honor-kill line ("Name dies, honorable kill...") for a wanted player.
@@ -1136,6 +1141,7 @@ local function honorName(msg)
 end
 
 BT.On("CHAT_MSG_COMBAT_HONOR_GAIN", function(_, msg)
+  if not B.Enabled() then return end
   if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
   local name = honorName(msg)
   if not name then return end
@@ -1161,6 +1167,7 @@ end
 B.WatchUnit = watchUnit
 
 BT.On("UNIT_TARGET", function(_, unit)
+  if not B.Enabled() then return end
   if B.combatLog or type(unit) ~= "string" then return end
   if unit == "target" or unit == "mouseover" or unit:find("^nameplate") then watchUnit(unit) end
 end)
@@ -1181,6 +1188,7 @@ local function offerAutoBounty(name, n)
 end
 
 BT.On("PLAYER_DEAD", function()
+  if not B.Enabled() then return end
   if not B.combatLog and not lastAttacker then
     watchUnit("target")
     for i = 1, 40 do watchUnit("nameplate" .. i) end

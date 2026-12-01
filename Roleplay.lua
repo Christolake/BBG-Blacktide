@@ -224,8 +224,12 @@ local hubList
 
 local function hubItems()
   local n = #BT.Bounty.List("active")
+  local bountyOn = BT.Bounty.Enabled()
+  local voyOff = BT.db and BT.db.voyagesOn == false
   return {
-    { key = "bounty", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bountyBoard", title = L.bounty_board, sub = BT.Lf("bounty_hub_sub", n) },
+    bountyOn and { key = "bounty", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bountyBoard", title = L.bounty_board, sub = BT.Lf("bounty_hub_sub", n) }
+      or { key = "off", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bountyBoard", title = L.bounty_board, sub = L.module_off, dim = true },
+    voyOff and { key = "off", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = L.module_off, dim = true } or
     BT.Voyages.On()
       and { key = "voyages", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = BT.Lf("voy_hub_sub", BT.Voyages.UpcomingCount()) }
       or { key = "voyages_soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = L.voy_soon, dim = true },
@@ -827,7 +831,12 @@ function R.OpenVoyages()
   setView("voyages")
 end
 
+function R.RefreshHub()
+  if hubList and panel and panel:IsVisible() and view == "hub" then hubList:SetData(hubItems(), true) end
+end
+
 function R.OpenBoard()
+  if not BT.Bounty.Enabled() then BT.Print(L.module_off) return end
   if not panel and BT.Main then BT.Main.OpenTab("roleplay") end
   if not panel then return end
   view = "board"

@@ -128,6 +128,8 @@ local function buildOptions()
       function() if BT.Plates then BT.Plates.RefreshAll() end end),
 
     header("opt_sec_bounty"),
+    toggle("bountyBoard", "opt_bounty_board", function() if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end end),
+    toggle("voyagesOn", "opt_voyages", function() if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end end),
     toggle("bountyAlerts", "opt_bounty_alerts"),
     toggle("bountyWarn", "opt_bounty_warn"),
     toggle("bountyShot", "opt_bounty_shot"),

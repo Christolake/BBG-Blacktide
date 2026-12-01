@@ -2,6 +2,9 @@
 
 ## 1.2.2-beta1 (beta)
 - Fixed: windows opened from the main window (a player's profile, a crafter's recipes, join requests...) stayed open after closing it or changing tabs. They now close with the main window and when you leave the tab they belong to; windows opened with a /bt command stay open (#20, reported by joshreeves).
+- **French (Québec) and Brazilian Portuguese are complete**: every text of the addon is translated (`/bt lang fr` / `/bt lang pt`, or automatic on French / Portuguese clients).
+- Rigging: the **Bounty Board** and **Voyages** can each be switched off. Off means no tracking, detection, calendar reading or banners; the Tavern shows them greyed.
+- Fixed: the Spanish "you reached 300 in a profession" banner was broken.
 
 ## 1.2.1
 - Workshop: gathering professions (Mining, Herbalism, Skinning, Fishing) are no longer scanned, shared or shown - only what someone can craft for you.

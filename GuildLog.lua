@@ -104,10 +104,16 @@ local function read()
     if kind and KINDS[kind] and not (secret(y) or secret(mo) or secret(dd) or secret(h)) then
       local t, age = whenFrom(y, mo, dd, h)
       local e = { t = t, age = age, k = kind, a = clean(who) or "?", b = clean(whom), r = clean(rank, 30) }
-      -- the rank before: one step from the new one
+      -- the rank before: one step from the new one. Both NUMBERS are kept
+      -- (1 = Guild Master) as they were when read, so a rank renamed later
+      -- still shows which one it was.
       if (kind == "promote" or kind == "demote") and e.r and idx[e.r] then
+        e.rn = idx[e.r] + 1
         local before = idx[e.r] + (kind == "promote" and 1 or -1)
-        if before >= 0 and before < nRanks then e.from = GuildControlGetRankName(before + 1) end
+        if before >= 0 and before < nRanks then
+          e.from = GuildControlGetRankName(before + 1)
+          e.fn = before + 1
+        end
       end
       e.sig = kind .. "|" .. e.a .. "|" .. (e.b or "") .. "|" .. (e.r or "")
       events[#events + 1] = e
@@ -156,7 +162,8 @@ local function lineFor(e)
   local a = BT.FullName(e.a)
   local b = e.b and BT.FullName(e.b) or "?"
   if e.k == "promote" or e.k == "demote" then
-    local change = (e.from and (e.from .. "  ->  ") or "") .. "|cffffd100" .. (e.r or "?") .. "|r"
+    local function rank(name, n) return (name or "?") .. (n and (" |cff999999(" .. n .. ")|r") or "") end
+    local change = (e.from and (rank(e.from, e.fn) .. "  ->  ") or "") .. "|cffffd100" .. rank(e.r, e.rn) .. "|r"
     return BT.Lf(e.k == "promote" and "glog_promote" or "glog_demote", a, b), change
   elseif e.k == "invite" then return BT.Lf("glog_invite", a, b), ""
   elseif e.k == "join" then return BT.Lf("glog_join", a), ""
@@ -228,7 +235,10 @@ local function build()
   list.onEnter = function(row, e)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:SetText(lineFor(e), 1, 1, 1, true)
-    if e.from then GameTooltip:AddLine(BT.Lf("glog_tip_change", e.from, e.r or "?"), 1, 0.82, 0) end
+    if e.from then
+      GameTooltip:AddLine(BT.Lf("glog_tip_change", e.from .. (e.fn and (" (" .. e.fn .. ")") or ""),
+        (e.r or "?") .. (e.rn and (" (" .. e.rn .. ")") or "")), 1, 0.82, 0)
+    end
     GameTooltip:AddLine(date("%d/%m/%Y %H:00", e.t), 0.7, 0.7, 0.7)
     GameTooltip:Show()
   end

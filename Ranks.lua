@@ -503,6 +503,7 @@ function K.CrewMenu()
     -- the queue first (Y queues the selected ones too)
     { text = "|cffffd100" .. BT.Lf("rk_queue_sel", #selectedNames()) .. "|r", onClick = queueSelected },
     { text = "|cffffd100" .. BT.Lf("rk_queue_rules", #K.Plan()) .. "|r", onClick = function() BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end },
+    { text = "|cffffd100" .. BT.Lf("rk_see_queue", #K.queue) .. "|r", onClick = function() K.OpenQueue() end },
     { text = L.rk_m_search, onClick = function() crew.search:SetFocus() end },
     { text = BT.Lf("rk_m_rank", F.rank >= 0 and K.RankName(F.rank) or L.rk_all_ranks), keepOpen = false, onClick = function()
         local menu = { { text = L.rk_all_ranks, onClick = function() F.rank = -1; K.RefreshCrew() end } }
@@ -623,7 +624,111 @@ function K.BuildCrew(parent)
   crew.status:SetWidth(720)
   crew.status:SetJustifyH("LEFT")
   crew.status:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+  -- (a click on the "Next: ..." line opens the queue)
+  local link = CreateFrame("Button", nil, f)
+  link:SetPoint("TOPLEFT", crew.status, "TOPLEFT", 0, 2)
+  link:SetPoint("BOTTOMRIGHT", crew.status, "BOTTOMRIGHT", 0, -2)
+  link:SetScript("OnClick", function() K.OpenQueue() end)
+  link:SetScript("OnEnter", function(s)
+    GameTooltip:SetOwner(s, "ANCHOR_TOP")
+    GameTooltip:SetText(BT.Lf("rk_see_queue", #K.queue), 1, 0.82, 0)
+    GameTooltip:Show()
+  end)
+  link:SetScript("OnLeave", function() GameTooltip:Hide() end)
   return f
+end
+
+-- ============================================================================
+--  The queue: who is waiting for a rank change. Remove one, clear them all,
+--  or apply the next one from here too.
+-- ============================================================================
+local qwin, qlist, qApply
+
+local function queueRows()
+  local out = {}
+  for i, j in ipairs(K.queue) do out[#out + 1] = { i = i, job = j } end
+  return out
+end
+
+function K.RefreshQueue()
+  if not qwin or not qwin:IsShown() then return end
+  qlist:SetData(queueRows(), true)
+  qApply:SetLabel(BT.Lf("rk_apply_next", #K.queue))
+  qwin.empty:SetShown(#K.queue == 0)
+end
+
+local function removeJob(it)
+  for i, j in ipairs(K.queue) do
+    if j == it.job then table.remove(K.queue, i) break end
+  end
+  changed()
+end
+
+local function clearAll()
+  if #K.queue == 0 then return end
+  UI.Menu(L.rk_clear_q, {
+    { text = L.yes, onClick = function() K.ClearQueue() end },
+    { text = L.no },
+  })
+end
+
+local function jobMenu(it)
+  if not it then return end
+  UI.Menu(it.job.name, {
+    { text = L.rk_remove_job, onClick = function() removeJob(it) end },
+    { text = L.rk_clear_queue, onClick = clearAll },
+    { text = L.cancel },
+  })
+end
+
+function K.OpenQueue()
+  if not qwin then
+    qwin = UI.Window("BlacktideRankQueueFrame", 620, 470, "rk_queue_title", { plaqueW = 280 })
+    qwin.hintFn = function() return L.hint_rk_queue end
+    local c = qwin.content
+    local heads = { { "col_player", 8 }, { "rk_col_change", 200 }, { "rk_col_why", 410 } }
+    for _, h in ipairs(heads) do
+      local fs = UI.Text(c, "GameFontNormalSmall", h[1])
+      fs:SetPoint("TOPLEFT", h[2], 0)
+      fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+    end
+    qlist = UI.VList(c, {
+      rows = 12, rowH = 24, width = 580,
+      cols = { { x = 8, w = 188 }, { x = 200, w = 206 }, { x = 410, w = 160 } },
+    })
+    qlist.frame:SetPoint("TOPLEFT", 0, -16)
+    qlist.render = function(row, it)
+      local j, m = it.job, BT.roster[it.job.name]
+      row.cols[1]:SetText(it.i .. ". " .. (m and BT.ClassHex(m.class) or "") .. j.name .. (m and "|r" or ""))
+      local now = m and m.rankIndex
+      row.cols[2]:SetText((now and (K.RankName(now) .. "  ->  ") or "") .. "|cffffd100" .. K.RankName(j.to) .. "|r")
+      row.cols[3]:SetText(j.why or "")
+      row.cols[3]:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    end
+    qlist.onActivate = jobMenu
+    qlist.onClick = function(it) jobMenu(it) end
+    qwin.empty = UI.Text(c, "GameFontHighlight", "rk_queue_empty")
+    qwin.empty:SetPoint("TOP", 0, -80)
+    qwin.empty:SetWidth(540)
+    qwin.empty:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    -- apply from here too (the same secure button kind: one step per press)
+    qApply = makeApply(c, 200, 30, "BlacktideRankApplyQ")
+    qApply:SetPoint("BOTTOMLEFT", 0, 4)
+    qApply:SetActive(true)
+    qApply:SetPadKey("PAD3")
+    local clr = UI.Button(c, 180, 30, "rk_clear_queue", clearAll)
+    clr:SetPoint("LEFT", qApply, "RIGHT", 10, 0)
+    clr:SetPadKey("PAD4")
+    qwin.ctx.secure = { ALT = "BlacktideRankApplyQ" }   -- X: apply the next change
+    qwin.ctx.onAction = function(action)
+      if action == "BACK" then qwin:Hide() return end
+      if action == "ALT2" then clearAll() return end
+      qlist:HandleAction(action)
+    end
+  end
+  qwin:Show()
+  qwin:Raise()
+  K.RefreshQueue()
 end
 
 -- controller zones: the list, or the buttons under it
@@ -1080,4 +1185,4 @@ BT.On("GUILD_ROSTER_UPDATE", function()
   K.RefreshRules()
   K.RefreshStats()
 end)
-K.OnChange(function() K.RefreshCrew() end)
+K.OnChange(function() K.RefreshCrew(); K.RefreshQueue() end)

@@ -350,16 +350,24 @@ local function styleNative(g)
   local a = cvarNum("GamepadFocusStateOpacity")
   g:SetAlpha(a and math.max(0, math.min(1, a)) or 1)
 end
-local function nativeGlow(f, atlas, out)
+-- behind: the "small" dialog glow is a FILLED glow the game draws BEHIND its
+-- popups (DialogFrameGlowTemplate: strata BACKGROUND, sublevel -8); drawn
+-- above, it covered the menu with a wash of the focus color.
+local function nativeGlow(f, atlas, out, behind)
   if not atlasExists(atlas) or not (C_Texture and C_Texture.GetAtlasInfo) then return nil end
   local g = CreateFrame("Frame", nil, f)
   g:SetPoint("TOPLEFT", -out, out)
   g:SetPoint("BOTTOMRIGHT", out, -out)
   g:EnableMouse(false)
-  -- ABOVE the window, as the game's (FrameGlowTemplate: frameLevel 505): the
-  -- art is the lit rim itself, drawn over the border; its middle is empty
-  g:SetFrameLevel(math.min(9000, f:GetFrameLevel() + 40))
-  g.tex = g:CreateTexture(nil, "OVERLAY")
+  if behind then
+    g:SetFrameLevel(math.max(0, f:GetFrameLevel() - 1))
+    g.tex = g:CreateTexture(nil, "BACKGROUND", nil, -8)
+  else
+    -- ABOVE the window, as the game's (FrameGlowTemplate: frameLevel 505):
+    -- the art is the lit rim itself, drawn over the border; its middle is empty
+    g:SetFrameLevel(math.min(9000, f:GetFrameLevel() + 40))
+    g.tex = g:CreateTexture(nil, "OVERLAY")
+  end
   if not pcall(g.tex.SetAtlas, g.tex, atlas) then return nil end
   g.tex:SetAllPoints()
   g.native = true
@@ -380,7 +388,7 @@ end
 -- the game's glow when this client has it, else our own shaped one
 -- (/bt gamepad glow switches between them: BT.db.padGlow = "own")
 local function addGlow(f, inset, k, atlas)
-  f.glowNative = nativeGlow(f, atlas or "gamepad-uiframediamondmetal-focus-large", 6)
+  f.glowNative = nativeGlow(f, atlas or "gamepad-uiframediamondmetal-focus-large", 6, atlas ~= nil and atlas:find("small", 1, true) ~= nil)
   f.glowOwn = UI.ShapeGlow(f, inset or 2, k or 0.5)
   if f.glowNative then f.glowNative:Hide() end
   f.glowOwn:Hide()

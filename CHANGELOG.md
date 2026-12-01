@@ -1,6 +1,8 @@
 # Changelog
 
 ## 1.2.2-beta1 (beta)
+- Officer's Muster: **the queue** in its own window (R3 menu > "See the queue", or click the "Next:" line): who is waiting, their rank now and the new one, why. Remove one (A), clear them all (Y), or apply the next from there (X).
+- Fixed: with the game's focus glow on (`/bt gamepad glow`), menus were covered by a light wash of the focus color: that glow belongs behind the menu.
 - The main window now opens from the start (first tab, each tab at its beginning). Rigging > General: "Open the window where I left it" (off by default) keeps the old behaviour.
 - A **Back** button (the game's red button style, (B) on the controller) in the window's top bar while you are inside a Quarterdeck or Tavern section.
 - Fixed: windows opened from the main window (a player's profile, a crafter's recipes, join requests...) stayed open after closing it or changing tabs. They now close with the main window and when you leave the tab they belong to; windows opened with a /bt command stay open (#20, reported by joshreeves).

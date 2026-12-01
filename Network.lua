@@ -169,8 +169,6 @@ local function entry(gname)
   return a
 end
 
--- Approve a guild for the WHOLE community (officers of any member guild).
--- Written to the registry and broadcast: every addon user updates at once.
 -- Unblock a guild for my guild (officers), and / or approve it for the WHOLE
 -- community: only Blacktide's leaders holding the authority key can do that
 -- (the list is signed, see Registry.lua / Security.lua).
@@ -181,7 +179,11 @@ function N.AddAlly(gname)
   if a and a.blocked and N.CanEdit() then a.blocked = nil; edited() end      -- unblock for my guild
   if not BT.Registry.IsMember(gname) then
     if not BT.Security.CanRule() then
-      BT.Print(BT.Lf("community_only_authority", BT.Security.AuthorityGuild() or "?"))
+      if BT.Security.IsAuthorityGuild(BT.GuildName()) and BT.IsOfficerSelf() and not BT.Security.HasKey() then
+        BT.Print(L.community_need_key)                 -- an officer of the ruling guild, key not loaded this session
+      else
+        BT.Print(BT.Lf("community_only_authority", BT.Security.AuthorityGuild() or "?"))
+      end
       return false
     end
     BT.Print(BT.L.community_signing)
@@ -1025,7 +1027,11 @@ local function rowMenu(it)
       end }
     end
   elseif it.kind == "seen" then
-    items[#items + 1] = { text = BT.Lf("community_ask_authority", BT.Security.AuthorityGuild() or "?") }
+    if BT.Security.IsAuthorityGuild(BT.GuildName()) and BT.IsOfficerSelf() then
+      items[#items + 1] = { text = L.community_import_key, onClick = function() BT.Security.OpenKeyWindow() end }
+    else
+      items[#items + 1] = { text = BT.Lf("community_ask_authority", BT.Security.AuthorityGuild() or "?") }
+    end
   end
   items[#items + 1] = { text = L.back }
   UI.Menu(it.name, items)
@@ -1344,9 +1350,9 @@ end
 --  1. A player of a guild that is not a member logs in: the addon asks the
 --     community (CM) and keeps asking every 2 minutes. Every member guild
 --     shows that guild as "Wants to join" (officers get a chat notice).
---  2. An officer of ANY member guild approves it: the registry
---     (Registry.lua) gets the new entry and broadcasts it to every addon user,
---     members and unguilded players alike.
+--  2. A leader of the ruling guild (Blacktide) who has imported the authority key
+--     (/bt authority) approves it: the signed registry (Registry.lua) gets the new
+--     entry and is broadcast to every addon user, members and unguilded players alike.
 --  3. The approved guild's players unlock the full addon on the spot; every
 --     member guild sees the new guild as an ally (chat, banners, bounties).
 --    CM   (channel, from a guild that is not a member) "may we join?"

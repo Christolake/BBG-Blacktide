@@ -552,6 +552,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
         BT.Print(string.format("    %s: %s %s%s", g, s.ruleset or "?", s.faction or "?", other and "  |cffffaa33(not mine)|r" or ""))
       end
     end
+  elseif cmd == "guildlog" then
+    BT.GuildLog.Open()                 -- who promoted / demoted / invited whom (officers)
   elseif cmd == "debug" then
     debug()
   elseif cmd == "dev" and BT.db and BT.db.devMode == true then
@@ -564,7 +566,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_channel", "help_bank", "help_authority", "help_bug", "help_ctest", "help_test", "help_emblem", "help_armada", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bug", "help_ctest", "help_test", "help_emblem", "help_armada", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

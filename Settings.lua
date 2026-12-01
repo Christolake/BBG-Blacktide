@@ -248,6 +248,7 @@ local function annItems()
     items[#items + 1] = { kind = "gcolor" }
     items[#items + 1] = { kind = "orank" }
     items[#items + 1] = { kind = "requests" }
+    items[#items + 1] = { kind = "glog", text = L.glog_item }
   elseif annSection == "bank" then
     items[#items + 1] = { kind = "bankinfo" }
     items[#items + 1] = { kind = "bankboard", text = L.bank_board_item }
@@ -439,6 +440,7 @@ function S.BuildAnnounce()
       end
       UI.Menu(L.off_orank_menu, items)
     elseif it.kind == "bankinfo" then BT.Print(L.bank_how)
+    elseif it.kind == "glog" then BT.GuildLog.Open()
     elseif it.kind == "bankboard" then BT.Bank.OpenBoard()
     elseif it.kind == "banklog" then BT.Bank.OpenLog()
     elseif it.kind == "target" then

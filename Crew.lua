@@ -287,10 +287,22 @@ local function sisterChars()
   for _, g in ipairs(sisterGuilds()) do
     local r = stored(g)
     local fresh = r and (BT.Now() - (r.t or 0)) <= FRESH
+    local seen = {}
     for short, m in pairs((r and r.members) or {}) do
-      out[#out + 1] = { name = short, full = BT.Links.Full(short) or short, guild = g, class = m.class, level = m.level,
+      local full = BT.Links.Full(short) or short
+      seen[full:lower()] = true
+      out[#out + 1] = { name = short, full = full, guild = g, class = m.class, level = m.level,
                         rankIndex = m.rankIndex, rank = m.rank, online = fresh and m.online or false,
                         unknown = not fresh, rosterT = r.t, lastSeen = m.lastSeen }
+    end
+    -- my OWN characters in that guild (this account's saved data: no sync
+    -- needed, and they are offline - I am playing this one)
+    for _, c in ipairs(BT.Links.MyChars()) do
+      local full = BT.Links.Full(c.name) or c.name
+      if BT.SameGuild(c.guild, g) and not seen[full:lower()] then
+        out[#out + 1] = { name = BT.Short(full), full = full, guild = g, class = c.class, level = c.level,
+                          rankIndex = c.rankIndex, rank = c.rank, online = false, lastSeen = c.t, mine = true }
+      end
     end
   end
   return out
@@ -382,6 +394,12 @@ end
 
 local function charLine(c)
   return BT.ClassHex(c.class) .. c.name .. "|r"
+end
+
+-- the rank name; a character written down before 1.3.0-beta1 kept only its number
+local function rankText(c)
+  if c.rank and c.rank ~= "" then return c.rank end
+  return c.rankIndex and BT.Lf("crew_rank_n", c.rankIndex) or ""
 end
 
 local function guildTag(g)
@@ -494,7 +512,7 @@ function Cr.Open()
         local extra = #pl.chars > 1 and (" |cff999999(" .. #pl.chars .. ")|r") or ""
         row.cols[2]:SetText(charLine(m) .. extra)
         row.cols[3]:SetText(guildTag(m.guild))
-        row.cols[4]:SetText(m.rank or "")
+        row.cols[4]:SetText(rankText(m))
         row.cols[5]:SetText(m.level and tostring(m.level) or "")
         local on = reach(pl)
         row.cols[6]:SetText(stateText(pl.state, pl.lastSeen, pl.rosterT, (pl.state == "online" and on ~= m) and on.name or nil, #pl.online - 1))
@@ -503,7 +521,7 @@ function Cr.Open()
         row.cols[1]:SetText("")
         row.cols[2]:SetText("    |cff999999" .. L.crew_alt .. "|r " .. charLine(a))
         row.cols[3]:SetText(guildTag(a.guild))
-        row.cols[4]:SetText(a.rank or "")
+        row.cols[4]:SetText(rankText(a))
         row.cols[5]:SetText(a.level and tostring(a.level) or "")
         row.cols[6]:SetText(stateText(charState(a), a.lastSeen, a.rosterT))
       end
@@ -511,7 +529,7 @@ function Cr.Open()
     list.onEnter = function(row, it)
       local pl = it.pl
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-      GameTooltip:SetText(pl.main.name, 1, 1, 1)
+      GameTooltip:ClearLines()                               -- (no title: the first line is the main itself)
       for _, ch in ipairs(pl.chars) do
         GameTooltip:AddDoubleLine(charLine(ch) .. "  " .. guildTag(ch.guild), stateText(charState(ch), ch.lastSeen, ch.rosterT), 1, 1, 1, 0.7, 0.7, 0.7)
       end

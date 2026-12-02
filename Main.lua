@@ -566,7 +566,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   elseif cmd == "crew" then
     BT.Crew.Open()                              -- the company crew: both guilds, alts under their main
   elseif cmd == "main" then
-    BT.Links.OpenMine()                         -- my characters, pick my main
+    if rest:lower():match("^%s*debug") then BT.Links.Debug() else BT.Links.OpenMine() end   -- my characters, pick my main
   elseif cmd == "alts" then
     BT.Links.OpenUnlinked()                     -- officers: characters with no confirmed main
   elseif cmd == "officers" then

@@ -53,15 +53,22 @@ local function clean(s, max)
   return type(s) == "string" and s ~= "" and #s <= max and not s:find("[%c;,=|%^]") and s == BT.Trim(s)
 end
 
--- "Name-Realm" as the list writes it (nil when it is not a valid name)
+-- One way to write a character, whoever writes it (nil when not a valid name):
+--   * a character of MY realm: the name alone, "Lakynn Timesong" - as the game
+--     names senders of my realm (and some servers give no realm name at all);
+--   * a character of another realm: "Name-Realm".
+-- Names here may have a space ("Lakynn Timesong"): kept, one space between words.
 function O.Full(name)
   if type(name) ~= "string" then return nil end
-  name = name:gsub("%s", "")
+  name = BT.Trim(name):gsub("%s+", " ")
   local n, r = name:match("^([^%-]+)%-(.+)$")
-  if not n then n, r = name, myRealm() end
-  if not n or n == "" or not r or r == "" then return nil end
-  local full = n .. "-" .. r:gsub("%-", "")
-  return clean(full, 60) and full or nil
+  n = BT.Trim(n or name)
+  if n == "" then return nil end
+  r = r and (r:gsub("[%s%-]", "")) or ""
+  local mine = myRealm()
+  mine = mine and (mine:gsub("[%s%-]", "")):lower()
+  local out = (r == "" or (mine and r:lower() == mine)) and n or (n .. "-" .. r)
+  return clean(out, 60) and out or nil
 end
 local function key(name) local f = O.Full(name); return f and f:lower() end
 
@@ -85,7 +92,7 @@ local function parse(text)
     seen[g:lower()] = true
     local names = {}
     for n in list:gmatch("[^,]+") do
-      if not clean(n, 60) or not n:find("-", 1, true) then return nil end
+      if not clean(n, 60) then return nil end
       names[#names + 1] = n
     end
     if #names > MAX_PER_GUILD then return nil end
@@ -157,7 +164,7 @@ local function officerIndex()
     index = {}
     for _, s in ipairs(d.guilds) do
       local set = {}
-      for _, n in ipairs(s.names) do set[n:lower()] = true end
+      for _, n in ipairs(s.names) do set[key(n) or n:lower()] = true end   -- (written the same way as senders)
       index[s.g:lower()] = set
     end
   end
@@ -197,7 +204,7 @@ function O.GuildOf(sender)
   if not d or not k then return nil end
   for _, s in ipairs(d.guilds) do
     for _, n in ipairs(s.names) do
-      if n:lower() == k then return s.g end
+      if (key(n) or n:lower()) == k then return s.g end
     end
   end
 end
@@ -265,8 +272,8 @@ end
 -- names in a but not in b
 local function minus(a, b)
   local set, out = {}, {}
-  for _, n in ipairs(b or {}) do set[n:lower()] = true end
-  for _, n in ipairs(a or {}) do if not set[n:lower()] then out[#out + 1] = n end end
+  for _, n in ipairs(b or {}) do set[key(n) or n:lower()] = true end
+  for _, n in ipairs(a or {}) do if not set[key(n) or n:lower()] then out[#out + 1] = n end end
   return out
 end
 

@@ -386,7 +386,7 @@ watch:SetScript("OnUpdate", function(_, elapsed)
   end
   -- The right stick SCROLLS (the scroll bar moves, like the mouse wheel); it
   -- never moves the selection - that is the D-pad's job. Analog: 20 % dead
-  -- zone, speed with the square of the tilt, from ~2 to ~30 rows a second,
+  -- zone, speed with the square of the tilt, from ~3 to ~45 rows a second,
   -- times the frame's time. Back to the centre = stops at once.
   if yielded or not GP.UIActive() then scrollAcc = 0 return end
   local now = GetTime()
@@ -395,7 +395,7 @@ watch:SetScript("OnUpdate", function(_, elapsed)
   local ry = sticks.ry
   if math.abs(ry) <= DEAD then scrollAcc = 0 return end
   local s = (math.abs(ry) - DEAD) / (1 - DEAD)
-  local speed = 2 + 28 * s * s                                             -- rows a second
+  local speed = 3 + 42 * s * s                                             -- rows a second
   scrollAcc = scrollAcc + (ry > 0 and -1 or 1) * speed * elapsed          -- (stick up = scroll up)
   local rows = scrollAcc > 0 and math.floor(scrollAcc) or -math.floor(-scrollAcc)
   if rows ~= 0 then

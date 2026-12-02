@@ -70,16 +70,41 @@ end
 Lk.IsAltGuild = isAltGuild
 local function mainGuild(g) return inCompany(g) and not isAltGuild(g) end
 
+-- My full name: UnitName("player") may give only the first name ("Lakynn");
+-- the roster / GUID give the whole one ("Lakynn Timesong"): the longest wins.
+local function myFullName()
+  local best = BT.me
+  local u = BT.UnitFullName and BT.UnitFullName("player")
+  if type(u) == "string" and (not best or #u > #best) then best = u end
+  return full(best or UnitName("player"))
+end
+Lk.MyFullName = myFullName
+
+-- Each character is one entry, known by its GUID: an older entry of the same
+-- character (written under its first name only) is replaced, and my main
+-- follows it.
 local function recordMe()
-  local me = full(BT.me or UnitName("player"))
+  local me = myFullName()
   if not me then return end
-  local g, _, rankIndex = GetGuildInfo("player")
+  local guid = UnitGUID and UnitGUID("player")
+  local g, rankName, rankIndex = GetGuildInfo("player")
   local _, class = UnitClass("player")
   local a = account()
+  local first = me:match("^(%S+)")
+  local realm = me:match("(%-.+)$") or ""
+  local shortKey = first and (first .. realm):lower()
+  for k, c in pairs(a.chars) do
+    local squeezed = k:gsub("%s", ""):lower() == me:gsub("%s", ""):lower()       -- (written without its space by earlier test builds)
+    if k ~= me and ((guid and c.guid == guid) or (not c.guid and (squeezed or (k:lower() == shortKey and shortKey ~= me:lower())))) then
+      a.chars[k] = nil
+      if a.main == k then a.main = me end
+    end
+  end
   local old = a.chars[me] or {}
-  a.chars[me] = { name = me, guild = g, rankIndex = rankIndex, class = class or old.class,
+  a.chars[me] = { name = me, guid = guid, guild = g, rank = rankName, rankIndex = rankIndex, class = class or old.class,
                   level = UnitLevel and UnitLevel("player") or old.level, t = BT.Now() }
 end
+Lk.RecordMe = recordMe                 -- (tests)
 
 -- my characters that others may know about (company guilds only), sorted
 function Lk.MyChars()
@@ -239,18 +264,40 @@ local function groups()
 end
 
 -- "alt of X" in a guild note (my guild's roster only): unconfirmed
-local NOTE_PATTERNS = { "[Aa][Ll][Tt]%s+[Oo][Ff]%s+([^%s,;%.%)]+)", "[Aa][Ll][Tt]%s+[Dd][Ee]%s+([^%s,;%.%)]+)",
-                        "[Aa][Ll][Tt]%s*:%s*([^%s,;%.%)]+)", "([^%s,;%.%(]+)'s%s+[Aa][Ll][Tt]" }
+local NOTE_PATTERNS = { "[Aa][Ll][Tt]%s+[Oo][Ff]%s+([^,;%.%)]+)", "[Aa][Ll][Tt]%s+[Dd][Ee]%s+([^,;%.%)]+)",
+                        "[Aa][Ll][Tt]%s*:%s*([^,;%.%)]+)", "([^,;%.%(]+)'s%s+[Aa][Ll][Tt]" }   -- (names may have a space)
+-- The company's own habit: the note IS the main's name, "Lakhae" or
+-- "Lakhae Sunblight" (character name first, maybe a roleplay surname): one
+-- to three capitalized words of letters, nothing else.
+local function isNameNote(note)
+  local words = 0
+  for w in note:gmatch("%S+") do
+    words = words + 1
+    if words > 3 or not w:match("^[%a\128-\255][%a\128-\255'%-]*$") then return false end
+    if not (w:match("^%u") or w:byte(1) >= 192) then return false end      -- (every word capitalized: a name)
+  end
+  return words >= 1
+end
+
+-- returns the main (Name-Realm) and the note as written
 local function noteMain(name)
-  local r = BT.roster[BT.Short(name)]
+  local short = BT.Short(name)
+  local r = BT.roster[short]
   if not r then return nil end
   for _, note in ipairs({ r.note or "", r.onote or "" }) do
+    note = BT.Trim(note)
     for _, p in ipairs(NOTE_PATTERNS) do
       local m = note:match(p)
-      if m and m:lower() ~= BT.Short(name):lower() then return full(m) end
+      m = m and BT.Trim(m)
+      if m and m ~= "" and m:lower() ~= short:lower() then return full(m), note end
+    end
+    -- (names here may have a space: the whole note is the main's name)
+    if note ~= "" and #note <= 40 and isNameNote(note) and note:lower() ~= short:lower() then
+      return full(note), note
     end
   end
 end
+Lk.NoteMain = noteMain                 -- (tests)
 
 -- ---------------------------------------------------------------------------
 --  The API the rest of the addon uses (crew list, chat, officer tools)
@@ -342,7 +389,7 @@ end
 
 -- my claim: the characters of my account in the company, and my main
 local function myClaim()
-  local me = full(BT.me or UnitName("player"))
+  local me = myFullName()
   local g = BT.GuildName()
   if not me or not inCompany(g) then return nil end
   local names = {}
@@ -536,7 +583,8 @@ function Lk.Unlinked()
     local name = full(m.full or short) or short
     local main, status = Lk.MainOf(name)
     if status ~= "confirmed" and status ~= "main" then
-      out[#out + 1] = { name = name, short = short, m = m, status = status, note = (status == "note") and main or nil }
+      local _, noteText = noteMain(name)
+      out[#out + 1] = { name = name, short = short, m = m, status = status, note = (status == "note") and (noteText or main) or nil }
     end
   end
   table.sort(out, function(a, b) return a.name:lower() < b.name:lower() end)
@@ -555,12 +603,37 @@ end
 --  Windows: my characters (everyone) and the unlinked list (officers)
 -- ---------------------------------------------------------------------------
 local mw, mList
+-- A character announces the characters its account knew WHEN it logged in.
+-- Log in on Lakhae first (Lakynn not known yet), then on Lakynn: Lakynn names
+-- Lakhae, but Lakhae's own word doesn't name Lakynn until Lakhae logs in
+-- again (nobody can speak for another character). Such a character is shown
+-- as "log in again on it".
+local function behind(name)
+  local c = claims()[name:lower()]
+  if not c then return true end
+  local said = {}
+  for _, n in ipairs(c.names) do said[key(n) or n:lower()] = true end
+  for _, mine in ipairs(Lk.MyChars()) do
+    if not said[key(mine.name) or mine.name:lower()] then return true end
+  end
+  return false
+end
+Lk.Behind = behind
+
 local function myRows()
   local main = Lk.MyMain()
   local rows = {}
+  -- the characters whose own word is missing: the others wait for them
+  local late = {}
+  for _, c in ipairs(Lk.MyChars()) do if behind(c.name) then late[#late + 1] = BT.Short(c.name) end end
   for _, c in ipairs(Lk.MyChars()) do
     local m, status = Lk.MainOf(c.name)
-    rows[#rows + 1] = { c = c, isMain = main and main:lower() == c.name:lower(), status = status }
+    local waitFor
+    if status ~= "main" and status ~= "confirmed" then
+      if behind(c.name) then status = "relog"
+      elseif #late > 0 then status, waitFor = "waitother", table.concat(late, ", ") end
+    end
+    rows[#rows + 1] = { c = c, isMain = main and main:lower() == c.name:lower(), status = status, waitFor = waitFor }
   end
   return rows
 end
@@ -585,6 +658,7 @@ end
 
 function Lk.OpenMine()
   recordMe()
+  if Sec.Allow("links_open", "me", 10) then Lk.Announce() end      -- (my word, up to date, right now)
   if not mw then
     mw = UI.Window("BlacktideLinksFrame", 600, 460, "links_title", { plaqueW = 280 })
     mw.hintFn = function() return L.hint_links end
@@ -609,6 +683,8 @@ function Lk.OpenMine()
       row.cols[3]:SetText("|cff" .. BT.Network.AllyColor(r.c.guild or "") .. (r.c.guild or "?") .. "|r")
       local s = (r.status == "main" or r.status == "confirmed") and ("|cff66dd66" .. L.links_confirmed .. "|r")
         or (r.status == "nomain" and ("|cffff6655" .. L.links_nomain .. "|r"))
+        or (r.status == "relog" and ("|cffffaa33" .. L.links_relog .. "|r"))
+        or (r.status == "waitother" and ("|cffbbbbbb" .. BT.Lf("links_wait_other", r.waitFor) .. "|r"))
         or ("|cffffaa33" .. L.links_waiting .. "|r")
       row.cols[4]:SetText(s)
     end
@@ -623,6 +699,8 @@ function Lk.OpenMine()
         GameTooltip:AddLine(p.direct and L.links_tip_direct or BT.Lf("links_tip_via", table.concat(p.via, ", ")), 0.6, 0.6, 0.6, true)
       elseif r.status == "nomain" then
         GameTooltip:AddLine(L.links_tip_nomain, 1, 0.6, 0.2, true)
+      elseif r.status == "relog" then
+        GameTooltip:AddLine(L.links_tip_relog, 1, 0.82, 0.4, true)
       else
         GameTooltip:AddLine(L.links_tip_waiting, 0.8, 0.8, 0.8, true)
       end
@@ -668,7 +746,7 @@ function Lk.OpenUnlinked()
       row.cols[1]:SetText(BT.ClassHex(m.class) .. r.short .. "|r" .. (m.level and (" |cff999999(" .. m.level .. ")|r") or ""))
       row.cols[2]:SetText(m.rank or "")
       row.cols[3]:SetText(m.online and ("|cff66dd66" .. L.links_online .. "|r") or "|cff999999" .. (m.offHours and BT.Lf("links_off_days", math.floor(m.offHours / 24)) or "") .. "|r")
-      row.cols[4]:SetText(r.note and ("|cffffaa33" .. BT.Lf("links_note_says", BT.Short(r.note)) .. "|r") or "|cffff6655" .. L.links_none .. "|r")
+      row.cols[4]:SetText(r.note and ("|cffffaa33" .. BT.Lf("links_note_says", r.note) .. "|r") or "|cffff6655" .. L.links_none .. "|r")
     end
     uList.onActivate = function(r) Lk.Remind(r.short) end
     uList.onClick = function(r, _, button) if button == "LeftButton" then Lk.Remind(r.short) end end
@@ -681,6 +759,23 @@ function Lk.OpenUnlinked()
   uw:Raise()
   BT.RequestRoster(true)
   refreshUnlinked()
+end
+
+-- /bt main debug: what this account knows and says (to report a problem)
+function Lk.Debug()
+  recordMe()
+  local me = myFullName()
+  BT.Print("links: me = " .. tostring(me) .. "  | UnitName = " .. tostring(UnitName("player")) .. "  | BT.me = " .. tostring(BT.me))
+  for _, c in ipairs(Lk.MyChars()) do
+    local cl = claims()[c.name:lower()]
+    local m, st = Lk.MainOf(c.name)
+    BT.Print(string.format("  %s [%s] guid:%s | claim: %s | main: %s (%s)%s", c.name, tostring(c.guild), c.guid and "yes" or "no",
+      cl and (cl.main .. " > " .. table.concat(cl.names, ", ") .. " (rev " .. cl.rev .. (cl.by and (", via " .. cl.by) or "") .. ")") or "none",
+      tostring(m), tostring(st), behind(c.name) and "  BEHIND" or ""))
+  end
+  local n = 0
+  for _ in pairs(claims()) do n = n + 1 end
+  BT.Print("  my main: " .. tostring((Lk.MyMain())) .. "  | claims known: " .. n)
 end
 
 function Lk.Refresh()
@@ -702,7 +797,7 @@ BT.On("PLAYER_LOGIN", function()
   end)
   BT.After(60, function()
     if not BT.db or not isAltGuild(BT.GuildName()) then return end
-    local me = full(BT.me or UnitName("player"))
+    local me = myFullName()
     local _, status = Lk.MainOf(me)
     if status == "confirmed" or status == "main" then return end
     local main = Lk.MyMain()

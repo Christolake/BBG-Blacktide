@@ -163,6 +163,15 @@ BT.Config.authority.officersMinVersion = OF.v2.version + 1
 check(not O.IsOfficer("The Tide Rises", "Tia"), "a saved officer list below the release's minimum no longer counts")
 BT.Config.authority.officersMinVersion = nil
 
+-- character names: one way to write them, with or without a realm name from the game
+check(O.Full("Lakynn  Timesong ") == "Lakynn Timesong", "a name with a space keeps it (one space)")
+check(O.Full("Tia-Realm") == "Tia" and O.Full("Tia") == "Tia", "my realm: the name alone, written either way")
+check(O.Full("Tia-Other Realm") == "Tia-OtherRealm", "another realm keeps its realm")
+local savedRealm = GetNormalizedRealmName
+GetNormalizedRealmName, GetRealmName = function() return nil end, function() return "" end
+check(O.Full("Lakynn Timesong") == "Lakynn Timesong", "a server that gives no realm name: names still work")
+GetNormalizedRealmName, GetRealmName = savedRealm, nil
+
 -- a signature of one kind of list never counts for the other (each signs its own prefix)
 local reg = F.lists.v2
 check(not S.VerifyAuthority("BBG-OFFICERS-1|" .. reg.version .. "|" .. table.concat(reg.names, ";"), reg.sig),
@@ -190,12 +199,12 @@ BT.roster = {
 }
 O.Capture()
 local snap = BT.db.officerSnap and BT.db.officerSnap["the tide rises"]
-check(snap and table.concat(snap.names, ",") == "Gm-Realm,Two-Realm", "The Tide Rises: ranks 0-2 captured, rank 3 is not an officer there")
+check(snap and table.concat(snap.names, ",") == "Gm,Two", "The Tide Rises: ranks 0-2 captured, rank 3 is not an officer there")
 BT_GUILD = "Blacktide"
 BT.roster.Three.rankIndex, BT.roster.Two.rankIndex = 3, 1
 O.Capture()
 snap = BT.db.officerSnap["blacktide"]
-check(snap and table.concat(snap.names, ",") == "Gm-Realm,Three-Realm,Two-Realm", "Blacktide: ranks 0-3 captured")
+check(snap and table.concat(snap.names, ",") == "Gm,Three,Two", "Blacktide: ranks 0-3 captured")
 BT.roster = { Mem = { name = "Mem", full = "Mem-Realm", rankIndex = 7 } }
 O.Capture()
 check(#BT.db.officerSnap["blacktide"].names == 3, "a roster without its Guild Master (not loaded yet) is never captured")

@@ -137,6 +137,7 @@ local LOBBY_KINDS = {
 }
 local COMMUNITY_KINDS = {
   CH = true, GC = true, AC = true, AQ = true, AR = true,     -- hello, chat, announcement, roster
+  GP = true,                                                  -- guild chat between the guilds of one company (1.3)
   B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true, BR = true, BV = true,   -- bounties
 }
 -- addon messages accepted by whisper (one-to-one answers); everything else
@@ -324,7 +325,9 @@ end)
 --  Hello / version
 -- ---------------------------------------------------------------------------
 -- "1.1.2" or "1.1.2-beta1". A beta is older than the final release with the same numbers.
-local function versionNewer(a, b)
+local versionNewer
+function Comms.VersionAtLeast(v, min) return v ~= nil and (v == min or versionNewer(v, min)) end
+function versionNewer(a, b)
   local function parts(v)
     local core, suffix = tostring(v):match("^([%d%.]+)(.*)$")
     local t = {}

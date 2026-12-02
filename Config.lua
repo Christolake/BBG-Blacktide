@@ -111,6 +111,10 @@ BT.Config = {
     },
   },
 
+  -- Officer announcements: at most this many per officer in this many seconds
+  -- (receivers also drop floods). The officers decide the numbers.
+  announceLimit = { count = 3, window = 600 },
+
   guilds = {
     blacktide = {
       key = "blacktide",
@@ -126,6 +130,10 @@ BT.Config = {
       -- "RPPVP" or "HC" (see BT.Ruleset in Core.lua; /bt armada shows yours).
       -- A Blacktide on another ruleset is NOT Blacktide. Optional too.
       ruleset = "RPPVP",
+      -- The company: Blacktide and The Tide Rises (its alt guild) are one
+      -- crew in two guilds. Guilds of the same company share guild chat
+      -- (always, no opt-out) and show each other's banners.
+      company = "blacktide",
 
       logo = "Interface\\AddOns\\Blacktide\\Media\\logo",        -- banners
       chatLogo = "Interface\\AddOns\\Blacktide\\Media\\logo_chat",  -- chat / bubbles: the logo with a transparent margin (a gap between lines)
@@ -168,6 +176,26 @@ BT.Config = {
         mount = { 33388 },      -- Apprentice Riding
         epicmount = { 33391 },  -- Journeyman Riding
       },
+    },
+
+    -- Blacktide's alt guild: the same company (see Blacktide's "company").
+    -- Its own ranks: 0 Guild Master, 1 Warlord, 2 Blood Guard are officers
+    -- (rank numbers differ from Blacktide's: never compare them across guilds).
+    tiderises = {
+      key = "tiderises",
+      displayName = "The Tide Rises",
+      nameMatch = { "the tide rises" },
+      faction = "Horde",
+      ruleset = "RPPVP",
+      company = "blacktide",
+      crest = "Interface\\AddOns\\Blacktide\\Media\\TheTideRises",
+      pin = "Interface\\AddOns\\Blacktide\\Media\\pins\\kraken",
+      officerMaxRank = 2,
+      milestones = {
+        levels = { 40, 50, 60 },
+        members = { 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000 },
+      },
+      ridingSpells = { mount = { 33388 }, epicmount = { 33391 } },
     },
 
     -- Allied guild of the BBG Community. No logo / chat phrases yet: add them

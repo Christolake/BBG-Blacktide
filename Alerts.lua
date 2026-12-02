@@ -971,9 +971,27 @@ end)
 local function trim(s) return ((s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 
 -- community = true: every allied guild of the BBG Community sees it too.
+-- Sender-side limit against announcement fatigue (Config.announceLimit:
+-- count per window in seconds; the officers set it). Told when the next is due.
+local sentAt = {}
+local function canAnnounce()
+  local lim = BT.Config.announceLimit
+  if not lim then return true end
+  local now = BT.Now()
+  for i = #sentAt, 1, -1 do if now - sentAt[i] >= (lim.window or 600) then table.remove(sentAt, i) end end
+  if #sentAt >= (lim.count or 3) then
+    local wait = (sentAt[1] + (lim.window or 600)) - now
+    BT.Print(BT.Lf("announce_wait", math.max(1, math.ceil(wait / 60))))
+    return false
+  end
+  return true
+end
+
 function A.SendAnnouncement(text, community)
   text = trim(text)
   if text == "" or not BT.IsOfficerSelf() then return false end
+  if not canAnnounce() then return false end
+  sentAt[#sentAt + 1] = BT.Now()
   text = BT.Clip(text, 180)
   BT.Comms.Broadcast("A", text)
   -- to the BBG Armada only as a REAL officer (allied guilds can't check my rank)

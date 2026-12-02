@@ -117,6 +117,7 @@ function N.ShowsBanners(gname)
   local a = findAlly(gname)
   -- full-screen banners from another guild only when an officer of mine
   -- ticked "Show their banners" for it (anyone can post on the channel)
+  if BT.IsSisterGuild(gname) and not (a and a.blocked) then return true end   -- (my company's other guild: always)
   return a ~= nil and a.banners == true
 end
 
@@ -803,7 +804,8 @@ local function chatShade()
 end
 
 -- Prints one community line in every chat window that shows guild chat.
-function N.ShowChat(gname, sender, class, full, text)
+-- via: the member who passed on a line of a guildmate without the addon
+function N.ShowChat(gname, sender, class, full, text, via)
   local name = (full and full ~= "") and full or sender
   local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. name .. "|r]|h"
   local ok, processed = pcall(BT.Emblem.Process, text)
@@ -822,30 +824,132 @@ function N.ShowChat(gname, sender, class, full, text)
 end
 
 local MAXPART = 150
-BT.On("CHAT_MSG_GUILD", function(_, text, author)
-  if type(text) ~= "string" or (issecretvalue and (issecretvalue(text) or issecretvalue(author))) then return end
-  if not BT.IsMe(BT.Short(author)) or not BT.Comms.CommunityId() then return end
-  -- only when this player chose to share their guild chat (credit: CyberM00)
-  if BT.db.shareGuildChat ~= true then return end
-  local _, class = UnitClass("player")
-  local full = BT.MyFullName()
-  if full == BT.me then full = "" end
-  local parts = {}
-  local rest = text
+local function splitParts(text)
+  local parts, rest = {}, text
   while #rest > 0 and #parts < 3 do
     local p = BT.Clip(rest, MAXPART)
     if p == "" then break end
     parts[#parts + 1] = p
     rest = rest:sub(#p + 1)
   end
-  for i, p in ipairs(parts) do
-    BT.Comms.Community("GC", i, #parts, class or "", full, p)
+  return parts
+end
+
+-- ---------------------------------------------------------------------------
+--  Company guild chat (1.3): the guilds of one company (Blacktide and The Tide
+--  Rises) read each other's guild chat, always - no opt-out (decided by the
+--  Guild Master and officers). Sent as "GP" (older versions drop it, so it
+--  never reaches guilds outside the company); officer chat never goes.
+--  Lines of members WITHOUT a 1.3 addon are passed on too, by ONE member with
+--  the addon: the online member with a 1.3 addon whose name sorts first;
+--  receivers also drop a line they already showed (two relayers that don't
+--  see the same roster).
+--    GP  part total class full text author relayed
+-- ---------------------------------------------------------------------------
+local COMPANY_MIN = "1.3.0-beta1"           -- the first version that sends its own GP lines
+local function sendsOwnGP(name)
+  if BT.IsMe(name) then return true end
+  local v = (BT.db.versions or {})[BT.Short(name)]
+  return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, COMPANY_MIN)
+end
+-- am I the one who passes on lines of guildmates without the addon?
+local function iRelay()
+  local best
+  for name, m in pairs(BT.roster) do
+    if m.online and sendsOwnGP(name) and (not best or name < best) then best = name end
   end
+  return best == nil or BT.IsMe(best)
+end
+
+local function sendCompany(text, author, class, full, relayed)
+  local parts = splitParts(text)
+  for i, p in ipairs(parts) do
+    BT.Comms.Community("GP", i, #parts, class or "", full or "", p, author, relayed and "1" or "")
+  end
+end
+
+BT.On("CHAT_MSG_GUILD", function(_, text, author)
+  if type(text) ~= "string" or (issecretvalue and (issecretvalue(text) or issecretvalue(author))) then return end
+  if not BT.Comms.CommunityId() then return end
+  local who = BT.Short(author)
+  if BT.IsMe(who) then
+    local _, class = UnitClass("player")
+    local full = BT.MyFullName()
+    if full == BT.me then full = "" end
+    -- my company's other guild: always
+    if BT.HasSisterGuild() then sendCompany(text, who, class, full, false) end
+    -- the rest of the Armada: only when I chose to share (credit: CyberM00)
+    if BT.db.shareGuildChat == true then
+      local parts = splitParts(text)
+      for i, p in ipairs(parts) do BT.Comms.Community("GC", i, #parts, class or "", full, p) end
+    end
+    return
+  end
+  -- a guildmate without a 1.3 addon: passed on to my company's other guild by one of us
+  if BT.HasSisterGuild() and BT.roster[who] and not sendsOwnGP(who) and iRelay() then
+    sendCompany(text, who, BT.roster[who].class, "", true)
+  end
+end)
+
+-- one line shown once: (guild, author, text) within 30 s
+local seenLines = {}
+local function firstTime(g, author, text)
+  local key = (g or "") .. "|" .. (author or "") .. "|" .. (text or "")
+  local now = GetTime()
+  if seenLines[key] and now - seenLines[key] < 30 then return false end
+  seenLines[key] = now
+  local n = 0
+  for k, t in pairs(seenLines) do
+    if now - t > 60 then seenLines[k] = nil else n = n + 1 end
+  end
+  return true
+end
+N.FirstTimeLine = firstTime
+
+local gpBuf = {}
+BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, author, relayed)
+  if dist ~= "CHANNEL" or BT.Comms.fromOwn then return end
+  local g = BT.Comms.fromGuild
+  if not BT.IsSisterGuild(g) then return end                 -- my company only
+  part, total = tonumber(part) or 1, math.min(tonumber(total) or 1, 3)
+  text = BT.Security.CleanChat(text)
+  full = BT.Clip((full or ""):gsub("|", ""), 40)
+  -- my own line must be by its sender; a relayed one names its author
+  if relayed == "1" then
+    author = BT.Short(BT.Security.CleanName(author or "", 40))
+    if author == "" or author == "?" then return end
+  else
+    author = sender
+  end
+  local key = sender .. "|" .. author
+  local function show(all)
+    if firstTime(g, BT.Short(author), all) then N.ShowChat(g, author, class, full, all, relayed == "1" and sender or nil) end
+  end
+  if total <= 1 then show(text) return end
+  local buf = gpBuf[key]
+  if not buf or part == 1 then
+    buf = { parts = {}, n = 0, t = GetTime() }
+    gpBuf[key] = buf
+    BT.Security.Cap(gpBuf, 30, "t")
+  end
+  if not buf.parts[part] then buf.parts[part] = text; buf.n = buf.n + 1 end
+  if buf.n >= total then gpBuf[key] = nil; show(table.concat(buf.parts, "", 1, total)) end
+end)
+
+-- members of the company are told, once, that guild chat is read in both guilds
+BT.On("PLAYER_LOGIN", function()
+  BT.After(28, function()
+    if BT.db and BT.HasSisterGuild() and not BT.db.companyChatTold then
+      BT.db.companyChatTold = true
+      BT.Print(L.company_chat_notice)
+    end
+  end)
 end)
 
 local chatBuf = {}
 BT.Comms.On("GC", function(sender, dist, gk, part, total, class, full, text)
-  if dist ~= "CHANNEL" or BT.Comms.fromOwn or not BT.db.communityChat then return end
+  if dist ~= "CHANNEL" or BT.Comms.fromOwn then return end
+  if not BT.db.communityChat and not BT.IsSisterGuild(BT.Comms.fromGuild) then return end
   part, total = tonumber(part) or 1, math.min(tonumber(total) or 1, 3)
   -- keep item links and colors, drop textures / atlas / other escapes
   -- keep colors and item / spell links, drop icons and any other link (Security.lua)
@@ -853,8 +957,9 @@ BT.Comms.On("GC", function(sender, dist, gk, part, total, class, full, text)
   full = BT.Clip((full or ""):gsub("|", ""), 40)
   local g = BT.Comms.fromGuild
   if BT.db.communitySeen[g] then BT.db.communitySeen[g].t = BT.Now() end
+  local sister = BT.IsSisterGuild(g)
   if total <= 1 then
-    N.ShowChat(g, sender, class, full, text)
+    if not sister or N.FirstTimeLine(g, sender, text) then N.ShowChat(g, sender, class, full, text) end
     return
   end
   local buf = chatBuf[sender]
@@ -866,7 +971,8 @@ BT.Comms.On("GC", function(sender, dist, gk, part, total, class, full, text)
   if not buf.parts[part] then buf.parts[part] = text; buf.n = buf.n + 1 end
   if buf.n >= total then
     chatBuf[sender] = nil
-    N.ShowChat(g, sender, class, full, table.concat(buf.parts, "", 1, total))
+    local all = table.concat(buf.parts, "", 1, total)
+    if not sister or N.FirstTimeLine(g, sender, all) then N.ShowChat(g, sender, class, full, all) end
   end
 end)
 
@@ -1497,6 +1603,7 @@ end)
 local asked = false
 local function askShare()
   if asked or not BT.db or BT.db.shareGuildChat ~= nil then return end
+  if BT.HasSisterGuild() then return end          -- (my company's guilds always share: no question)
   if not BT.InGuild() or not BT.Comms.CommunityId() then return end
   asked = true
   UI.Menu(L.share_chat_q, {

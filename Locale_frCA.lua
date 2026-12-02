@@ -110,6 +110,8 @@ BT.strings.fr = {
   qd_stats = "Registre de l'équipage", qd_stats_desc = "Statistiques de la guilde",
   qd_guild_desc = "Administration de la guilde", qd_bank_desc = "Gestion de la banque de guilde",
   join_alert_title = "DEMANDES D'ADHÉSION",
+  company_chat_notice = "Blacktide et The Tide Rises forment un seul équipage : le clavardage de guilde de l'une se lit dans les deux (le clavardage des officiers ne quitte jamais sa guilde).",
+  announce_wait = "Limite d'annonces atteinte : la prochaine peut partir dans %d min.",
   rk_see_queue = "Voir la file (%d)",
   rk_queue_title = "Changements de grade en file",
   rk_col_change = "Grade actuel -> nouveau",

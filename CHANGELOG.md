@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0-beta1 (beta)
+- **Blacktide and The Tide Rises are one company.** Guild chat of either guild is read in both, always (no setting to stop it); officer chat never leaves its guild. Lines of members without the addon cross too, passed on once by one member with the addon. Members are told once that guild chat is shared.
+- Banners from the company's other guild always show (no need to tick "Show their banners").
+- The Tide Rises has its own entry: officers are ranks 0 to 2 (Guild Master, Warlord, Blood Guard); rank 3 is no longer an officer there.
+- Officer announcements have a sender-side limit (3 per 10 minutes by default, set in Config.lua); the officer is told when the next one can go.
+
 ## 1.2.2
 - Officer's Muster: **the queue** in its own window (R3 menu > "See the queue", or click the "Next:" line): who is waiting, their rank now and the new one, why. Remove one (A), clear them all (Y), or apply the next from there (X).
 - Fixed: with the game's focus glow on (`/bt gamepad glow`), menus were covered by a light wash of the focus color: that glow belongs behind the menu.

@@ -110,6 +110,8 @@ BT.strings.pt = {
   qd_stats = "Livro da Tripulação", qd_stats_desc = "Estatísticas da guilda",
   qd_guild_desc = "Administração da guilda", qd_bank_desc = "Gestão do banco da guilda",
   join_alert_title = "PEDIDOS DE ENTRADA",
+  company_chat_notice = "Blacktide e The Tide Rises são uma só tripulação: o chat da guilda de qualquer uma é lido nas duas (o chat dos oficiais nunca sai da sua guilda).",
+  announce_wait = "Limite de anúncios atingido: o próximo pode sair em %d min.",
   rk_see_queue = "Ver a fila (%d)",
   rk_queue_title = "Mudanças de patente na fila",
   rk_col_change = "Patente agora -> nova",

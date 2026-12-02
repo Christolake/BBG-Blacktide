@@ -398,6 +398,20 @@ function BT.GuildName()
   return g
 end
 
+-- The company (Config "company"): guilds that are one crew (Blacktide and The
+-- Tide Rises). nil = not in a company.
+function BT.CompanyOf(g)
+  local cfg = g and BT.GuildCfgByName(g)
+  return cfg and cfg.company or nil
+end
+-- another guild of MY company (not my own guild)
+function BT.IsSisterGuild(g)
+  if not g or g == BT.GuildName() then return false end
+  local mine = BT.CompanyOf(BT.GuildName())
+  return mine ~= nil and BT.CompanyOf(g) == mine
+end
+function BT.HasSisterGuild() return BT.CompanyOf(BT.GuildName()) ~= nil end
+
 function BT.GuildCfgByName(g)
   if not g then return nil end
   local lg = g:lower()

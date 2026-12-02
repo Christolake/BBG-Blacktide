@@ -808,6 +808,7 @@ end
 function N.ShowChat(gname, sender, class, full, text, via)
   local name = (full and full ~= "") and full or sender
   local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. name .. "|r]|h"
+  if BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
   local ok, processed = pcall(BT.Emblem.Process, text)
   if ok and processed then text = processed end
   local line = "|cff" .. N.AllyColor(gname) .. "[" .. gname .. "]|r " .. link .. ": " .. text

@@ -176,6 +176,21 @@ function O.IsOfficer(guild, sender)
   return set ~= nil and k ~= nil and set[k] == true
 end
 
+-- The guild of a COMPANY officer, or nil - the one check every officer-only
+-- exchange uses (bank ledger, main / alt links, future officer tools):
+--   * a guildmate: the game's roster alone decides;
+--   * anyone else: the signed list, and only for my company's other guild.
+-- (senders come as the roster names them: "Name", or "Name-Realm" from another realm)
+function O.CompanyOfficerGuild(name)
+  if type(name) ~= "string" then return nil end
+  if BT.roster[name] then
+    return BT.IsOfficerName(name) and BT.GuildName() or nil
+  end
+  local g = O.GuildOf(name)
+  if g and BT.IsSisterGuild(g) then return g end
+  return nil
+end
+
 -- the guild (as the signed list writes it) where this name is a signed officer
 function O.GuildOf(sender)
   local d, k = activeDoc(), key(sender)

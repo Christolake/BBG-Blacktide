@@ -140,6 +140,7 @@ local function buildOptions()
     action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
 
     header("opt_sec_general"),
+    action("opt_my_chars", function() BT.Links.OpenMine() end),
     toggle("reopenLast", "opt_reopen_last"),
     slider("bgOpacity", "opt_bg_opacity", 50, 100, 5, 90, function() UI.RefreshTheme() end),
     cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
@@ -250,6 +251,7 @@ local function annItems()
     items[#items + 1] = { kind = "orank" }
     items[#items + 1] = { kind = "requests" }
     items[#items + 1] = { kind = "glog", text = L.glog_item }
+    items[#items + 1] = { kind = "unlinked", text = L.links_unlinked_item }
   elseif annSection == "bank" then
     items[#items + 1] = { kind = "bankinfo" }
     items[#items + 1] = { kind = "bankboard", text = L.bank_board_item }
@@ -442,6 +444,7 @@ function S.BuildAnnounce()
       UI.Menu(L.off_orank_menu, items)
     elseif it.kind == "bankinfo" then BT.Print(L.bank_how)
     elseif it.kind == "glog" then BT.GuildLog.Open()
+    elseif it.kind == "unlinked" then BT.Links.OpenUnlinked()
     elseif it.kind == "bankboard" then BT.Bank.OpenBoard()
     elseif it.kind == "banklog" then BT.Bank.OpenLog()
     elseif it.kind == "target" then

@@ -212,6 +212,7 @@ BT.Config = {
       crest = "Interface\\AddOns\\Blacktide\\Media\\TheTideRises",
       pin = "Interface\\AddOns\\Blacktide\\Media\\pins\\kraken",
       officerMaxRank = 2,
+      altGuild = true,                    -- the alt guild of the company: main/alt links (Links.lua) look for a main here
       milestones = {
         levels = { 40, 50, 60 },
         members = { 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000 },

@@ -58,16 +58,8 @@ local stats = { got = 0, sent = 0, peers = {}, last = nil }
 local function iAmOfficer() return BT.RealOfficerSelf() end
 
 -- the guild of a company officer (my roster / the signed list), else nil
-function Lg.OfficerGuildOf(name)
-  if type(name) ~= "string" then return nil end
-  -- (senders come as the roster names them: "Name", or "Name-Realm" from another realm)
-  if BT.roster[name] then
-    return BT.IsOfficerName(name) and BT.GuildName() or nil        -- a guildmate: only the roster decides
-  end
-  local g = BT.Officers and BT.Officers.GuildOf(name)
-  if g and BT.IsSisterGuild(g) then return g end
-  return nil
-end
+-- (Officers.lua: the roster for my guild, the signed list for the other one)
+function Lg.OfficerGuildOf(name) return BT.Officers.CompanyOfficerGuild(name) end
 
 local function target(name) return BT.WhisperTarget(name) end
 
@@ -219,6 +211,8 @@ BT.Comms.On("LH", function(sender, dist, gk)
   if not Sec.Allow("ledger_peer", sender, 300) then return end
   BT.After(1 + math.random() * 5, function()
     for _, bank in ipairs(K.CompanyBanks()) do sendSummary(target(sender), bank, "0") end
+    -- officers of the two guilds also swap the main / alt claims they heard (Links.lua)
+    if not BT.SameGuild(g, BT.GuildName()) and BT.Links then BT.Links.OfficerMet(target(sender)) end
   end)
 end)
 

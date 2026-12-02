@@ -1,0 +1,398 @@
+local ADDON, BT = ...
+
+-- ============================================================================
+--  Company officers: WHO may raise an officer banner in the OTHER guild of
+--  the company (Blacktide and The Tide Rises).
+--
+--  The problem: an announcement from the other guild cannot be checked. My
+--  client sees only MY guild's roster; a roster or a rank "sent" by somebody
+--  of the other guild is just what that client says (a modified one can say
+--  anything). So nothing a member of that guild sends is believed.
+--
+--  The answer is the same as for the Armada list (Registry.lua): ONE document
+--  signed with Blacktide's authority key, that every client checks with the
+--  public keys of Config.lua:
+--      version (server time) + per guild the officers' names + signature
+--  The names come from the GAME's own roster, never from a message: every
+--  client of a company guild writes down its own guild's officers (ranks 0 to
+--  the guild's officerMaxRank in Config.lua: 0-3 Blacktide, 0-2 The Tide
+--  Rises) in the account's saved data. A Blacktide leader with the key logs in
+--  once with a character of each guild (the Tide Rises is the alt guild) and
+--  signs: /bt officers publish. The leader sees the list before signing it.
+--
+--  On receiving: the sender's character name is the one thing the game
+--  vouches for on a channel. An announcement shows as an officer banner only
+--  when that name is in the signed list under the guild it came from;
+--  anything else is a plain chat line (no banner, no "officer").
+--
+--  Wire (lobby channel + guild channel; the signature is what counts):
+--    OV  version                    "this is the version I have"
+--    OD  idx total version chunk    the signed document, in chunks:
+--                                   "Guild=Name-Realm,Name-Realm;Guild2=..." .. "|" .. signature
+-- ============================================================================
+local O = {}
+BT.Officers = O
+local Sec = BT.Security
+
+local PREFIX = "BBG-OFFICERS-1|"
+local CHUNK = 170
+local MAX_AHEAD = 86400          -- a version may be at most a day ahead of the server clock
+local MAX_PER_GUILD = 40
+local MAX_GUILDS = 6
+local STALE = 14 * 86400         -- a capture older than this: the leader is told
+
+local function myRealm()
+  local r = GetNormalizedRealmName and GetNormalizedRealmName()
+  if (not r or r == "") and GetRealmName then r = (GetRealmName() or ""):gsub("[%s%-]", "") end
+  if r and r ~= "" then return r end
+  return nil
+end
+
+-- the characters a name or guild of the document may never hold
+local function clean(s, max)
+  return type(s) == "string" and s ~= "" and #s <= max and not s:find("[%c;,=|%^]") and s == BT.Trim(s)
+end
+
+-- "Name-Realm" as the list writes it (nil when it is not a valid name)
+function O.Full(name)
+  if type(name) ~= "string" then return nil end
+  name = name:gsub("%s", "")
+  local n, r = name:match("^([^%-]+)%-(.+)$")
+  if not n then n, r = name, myRealm() end
+  if not n or n == "" or not r or r == "" then return nil end
+  local full = n .. "-" .. r:gsub("%-", "")
+  return clean(full, 60) and full or nil
+end
+local function key(name) local f = O.Full(name); return f and f:lower() end
+
+-- the exact text that gets signed: guilds and names sorted (case ignored)
+local function body(guilds)
+  local parts = {}
+  for _, s in ipairs(guilds) do parts[#parts + 1] = s.g .. "=" .. table.concat(s.names, ",") end
+  return table.concat(parts, ";")
+end
+local function canonical(version, guilds) return PREFIX .. tostring(version) .. "|" .. body(guilds) end
+
+local function copy(t) local o = {} for i, v in ipairs(t or {}) do o[i] = v end return o end
+local function lowerSort(t) table.sort(t, function(a, b) return a:lower() < b:lower() end) return t end
+
+-- "Guild=A-R,B-R;Guild2=..." -> sections (nil when anything is off)
+local function parse(text)
+  local guilds, seen = {}, {}
+  for sec in text:gmatch("[^;]+") do
+    local g, list = sec:match("^([^=]+)=(.*)$")
+    if not g or not clean(g, 40) or seen[g:lower()] then return nil end
+    seen[g:lower()] = true
+    local names = {}
+    for n in list:gmatch("[^,]+") do
+      if not clean(n, 60) or not n:find("-", 1, true) then return nil end
+      names[#names + 1] = n
+    end
+    if #names > MAX_PER_GUILD then return nil end
+    guilds[#guilds + 1] = { g = g, names = names }
+  end
+  if #guilds == 0 or #guilds > MAX_GUILDS then return nil end
+  return guilds
+end
+
+local function minVersion()
+  local a = BT.Config.authority
+  return tonumber(a and a.officersMinVersion) or 0
+end
+
+-- ---------------------------------------------------------------------------
+--  The saved document: counts only while it checks out with the CURRENT key
+--  ring (checked once per session per signature).
+-- ---------------------------------------------------------------------------
+local checkedSig, checkedOk, index
+local function doc()
+  local d = BT.db and BT.db.officerDoc
+  if type(d) ~= "table" or type(d.guilds) ~= "table" or not d.sig then return nil end
+  if checkedSig ~= d.sig then
+    checkedSig, index = d.sig, nil
+    checkedOk = type(d.version) == "number" and d.version <= BT.Now() + MAX_AHEAD
+      and Sec.VerifyAuthority(canonical(d.version, d.guilds), d.sig) or false
+  end
+  if checkedOk and d.version >= minVersion() then return d end
+  return nil
+end
+
+local function officerIndex()
+  local d = doc()
+  if not d then return nil end
+  if not index then
+    index = {}
+    for _, s in ipairs(d.guilds) do
+      local set = {}
+      for _, n in ipairs(s.names) do set[n:lower()] = true end
+      index[s.g:lower()] = set
+    end
+  end
+  return index
+end
+
+function O.Version() local d = doc(); return d and d.version or 0 end
+
+-- Is this sender (a channel sender's name: the game vouches for it) an officer
+-- of that guild in the signed list?
+function O.IsOfficer(guild, sender)
+  if type(guild) ~= "string" or type(sender) ~= "string" then return false end
+  local idx = officerIndex()
+  local set = idx and idx[guild:lower()]
+  local k = key(sender)
+  return set ~= nil and k ~= nil and set[k] == true
+end
+
+-- ---------------------------------------------------------------------------
+--  Capture: my own guild's officers, from the game's roster (every client of
+--  a company guild; kept in the account's saved data so a leader's alt in the
+--  other guild provides that guild's list).
+-- ---------------------------------------------------------------------------
+local function captureRanks(cfg) return math.max(0, math.min(tonumber(cfg and cfg.officerMaxRank) or 0, 9)) end
+
+local function capture()
+  local g = BT.GuildName()
+  if not BT.db or not g or not BT.HasSisterGuild() or not clean(g, 40) then return end
+  local cfg = BT.GuildCfgByName(g)
+  if not cfg or cfg.generic then return end
+  local maxRank = captureRanks(cfg)
+  local names, hasMaster = {}, false
+  for _, m in pairs(BT.roster or {}) do
+    local idx = tonumber(m.rankIndex)
+    if idx and idx <= maxRank then
+      local full = O.Full(m.full or m.name)
+      if full then names[#names + 1] = full end
+      if idx == 0 then hasMaster = true end
+    end
+  end
+  if not hasMaster or #names > MAX_PER_GUILD then return end      -- (roster not loaded yet)
+  lowerSort(names)
+  BT.db.officerSnap = BT.db.officerSnap or {}
+  BT.db.officerSnap[g:lower()] = { guild = g, t = BT.Now(), ranks = maxRank, names = names }
+end
+O.Capture = capture
+
+BT.On("GUILD_ROSTER_UPDATE", function()
+  BT.After(2, capture)       -- (after the roster cache is rebuilt)
+end)
+
+-- the guilds of my company, in Config.lua
+local function companyCfgs()
+  local mine = BT.CompanyOf(BT.GuildName())
+  local out = {}
+  if not mine then return out end
+  for _, cfg in pairs(BT.Config.guilds) do
+    if cfg.company == mine then out[#out + 1] = cfg end
+  end
+  table.sort(out, function(a, b) return a.displayName:lower() < b.displayName:lower() end)
+  return out
+end
+
+local function snapFor(cfg)
+  for _, s in pairs((BT.db and BT.db.officerSnap) or {}) do
+    local c = type(s) == "table" and s.guild and BT.GuildCfgByName(s.guild)
+    if c and c.key == cfg.key then return s end
+  end
+end
+
+local function signedFor(cfg)
+  local d = doc()
+  for _, s in ipairs((d and d.guilds) or {}) do
+    local c = BT.GuildCfgByName(s.g)
+    if c and c.key == cfg.key then return s end
+  end
+end
+
+-- names in a but not in b
+local function minus(a, b)
+  local set, out = {}, {}
+  for _, n in ipairs(b or {}) do set[n:lower()] = true end
+  for _, n in ipairs(a or {}) do if not set[n:lower()] then out[#out + 1] = n end end
+  return out
+end
+
+-- what would be signed now: per guild of my company, the capture (or, when
+-- this PC has none, what the signed list already says)
+local function proposal()
+  local guilds, notes = {}, {}
+  for _, cfg in ipairs(companyCfgs()) do
+    local s = snapFor(cfg)
+    if s then
+      guilds[#guilds + 1] = { g = s.guild, names = lowerSort(copy(s.names)) }
+      if BT.Now() - (s.t or 0) > STALE then notes[#notes + 1] = BT.Lf("officers_stale", s.guild) end
+    else
+      local old = signedFor(cfg)
+      if old then guilds[#guilds + 1] = { g = old.g, names = lowerSort(copy(old.names)) } end
+      notes[#notes + 1] = BT.Lf("officers_snap_missing", cfg.displayName)
+    end
+  end
+  table.sort(guilds, function(a, b) return a.g:lower() < b.g:lower() end)
+  return guilds, notes
+end
+
+-- did the officers of a guild change since the signed list?
+local function changes(cfg)
+  local s = snapFor(cfg)
+  if not s then return nil end
+  local old = signedFor(cfg)
+  local added, removed = minus(s.names, old and old.names), minus(old and old.names, s.names)
+  if #added == 0 and #removed == 0 then return nil end
+  return added, removed
+end
+
+-- ---------------------------------------------------------------------------
+--  Sending
+-- ---------------------------------------------------------------------------
+local lastDump, dumpSeen = 0, {}
+
+function O.Announce()
+  if not BT.db then return end
+  if not Sec.Allow("officers", "announce", 10) then return end
+  local v = O.Version()
+  if BT.Comms.LobbyId() then BT.Comms.Lobby("OV", v) end
+  if BT.InGuild() then BT.Comms.Broadcast("OV", v) end
+end
+
+local function dump()
+  local d = doc()
+  if not d then return end
+  if GetTime() - lastDump < 15 then return end
+  lastDump = GetTime()
+  dumpSeen[d.version] = GetTime()
+  local text = body(d.guilds) .. "|" .. d.sig
+  local chunks = {}
+  for i = 1, #text, CHUNK do chunks[#chunks + 1] = text:sub(i, i + CHUNK - 1) end
+  for i, c in ipairs(chunks) do
+    if BT.Comms.LobbyId() then BT.Comms.Lobby("OD", i, #chunks, d.version, c) end
+    if BT.InGuild() then BT.Comms.Broadcast("OD", i, #chunks, d.version, c) end
+  end
+end
+
+local function dumpSoon()
+  local asked = GetTime()
+  BT.After(1 + math.random() * 5, function()
+    if (dumpSeen[O.Version()] or 0) >= asked then return end
+    dump()
+  end)
+end
+
+-- ---------------------------------------------------------------------------
+--  Signing (a Blacktide officer holding the authority key)
+-- ---------------------------------------------------------------------------
+local busy = false
+function O.Publish(done)
+  done = done or function() end
+  if not Sec.CanRule() then BT.Print(BT.L.officers_no_key) done(false, "not_authority") return end
+  if busy then done(false, "busy") return end
+  capture()
+  local guilds, notes = proposal()
+  for _, n in ipairs(notes) do BT.Print(n) end
+  if #guilds == 0 then BT.Print(BT.Lf("officers_failed", "empty")) done(false, "empty") return end
+  busy = true
+  local version = math.max(BT.Now(), O.Version() + 1)
+  local text = canonical(version, guilds)
+  BT.Print(BT.L.officers_signing)
+  Sec.SignAuthority(text, function(sig, err)
+    busy = false
+    if not sig or not Sec.VerifyAuthority(text, sig) then
+      BT.Print(BT.Lf("officers_failed", tostring(err or "sign_failed")))
+      done(false, err or "sign_failed")
+      return
+    end
+    BT.db.officerDoc = { version = version, guilds = guilds, sig = sig }
+    lastDump = 0
+    dump()
+    BT.Print(BT.Lf("officers_published", version))
+    done(true)
+  end)
+end
+
+-- /bt officers: what is signed, what this PC captured, what changed
+function O.Status()
+  capture()
+  local d = doc()
+  if d then
+    BT.Print(BT.Lf("officers_signed", d.version, date and date("%Y-%m-%d %H:%M", d.version) or "?"))
+    for _, s in ipairs(d.guilds) do BT.Print(BT.Lf("officers_guild", s.g, table.concat(s.names, ", "))) end
+  else
+    BT.Print(BT.L.officers_none)
+  end
+  local any = false
+  for _, cfg in ipairs(companyCfgs()) do
+    local s = snapFor(cfg)
+    if s then
+      BT.Print(BT.Lf("officers_snap", s.guild, date and date("%Y-%m-%d", s.t or 0) or "?", s.ranks or 0, #s.names))
+      local added, removed = changes(cfg)
+      if added then
+        any = true
+        if #added > 0 then BT.Print(BT.Lf("officers_added", table.concat(added, ", "))) end
+        if #removed > 0 then BT.Print(BT.Lf("officers_removed", table.concat(removed, ", "))) end
+      end
+    else
+      BT.Print(BT.Lf("officers_snap_missing", cfg.displayName))
+    end
+  end
+  if any or not d then BT.Print(BT.L.officers_publish_hint) end
+end
+
+-- ---------------------------------------------------------------------------
+--  Receiving
+-- ---------------------------------------------------------------------------
+local function fromOk(dist)
+  return dist == "GUILD" or (dist == "CHANNEL" and BT.Comms.fromChannel == "lobby")
+end
+
+BT.Comms.On("OV", function(sender, dist, gk, version)
+  if not fromOk(dist) then return end
+  version = tonumber(version) or 0
+  local mine = O.Version()
+  if version < mine then dumpSoon()                  -- they are behind: send ours
+  elseif version > mine then O.Announce() end        -- we are behind: ask (throttled)
+end)
+
+local incoming = {}
+BT.Comms.On("OD", function(sender, dist, gk, idx, total, version, chunk)
+  if not fromOk(dist) then return end
+  idx, total, version = tonumber(idx) or 1, math.min(tonumber(total) or 1, 30), tonumber(version) or 0
+  if version <= O.Version() then dumpSeen[version] = GetTime() return end
+  if version > BT.Now() + MAX_AHEAD or version < minVersion() then return end
+  if not Sec.Allow("officers_od", sender .. ":" .. idx .. ":" .. version, 2) then return end
+  local inc = incoming[sender]
+  if not inc or inc.version ~= version or inc.total ~= total then
+    inc = { version = version, total = total, parts = {}, got = 0 }
+    incoming[sender] = inc
+    Sec.Cap(incoming, 20, "version")
+  end
+  if inc.parts[idx] or idx < 1 or idx > total then return end
+  inc.parts[idx] = chunk or ""
+  inc.got = inc.got + 1
+  if inc.got < inc.total then return end
+  incoming[sender] = nil
+  local text = table.concat(inc.parts, "", 1, inc.total)
+  local list, sig = text:match("^(.*)|(%x+)$")
+  local guilds = list and parse(list)
+  if not guilds then return end
+  -- only Blacktide's signature counts (a few checks per sender per minute: CPU)
+  if not Sec.Budget("officers_verify:" .. sender, 3, 60) then return end
+  if not Sec.VerifyAuthority(canonical(version, guilds), sig) then return end
+  BT.db.officerDoc = { version = version, guilds = guilds, sig = sig }
+  dumpSeen[version] = GetTime()
+end)
+
+-- ---------------------------------------------------------------------------
+--  Lifecycle: ask for the newest list; remind the leaders when the officers
+--  of a company guild changed since the signed list (once per session).
+-- ---------------------------------------------------------------------------
+BT.On("PLAYER_LOGIN", function()
+  BT.After(18, O.Announce)
+  C_Timer.NewTicker(600, function() pcall(O.Announce) end)
+  BT.After(40, function()
+    if not BT.HasSisterGuild() or not Sec.IsAuthorityGuild(BT.GuildName()) then return end
+    local _, _, rankIndex = GetGuildInfo("player")
+    if not rankIndex or rankIndex > 1 then return end       -- (Guild Master and rank 1)
+    capture()
+    for _, cfg in ipairs(companyCfgs()) do
+      if changes(cfg) then BT.Print(BT.Lf("officers_reminder", cfg.displayName)) end
+    end
+  end)
+end)

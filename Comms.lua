@@ -132,12 +132,14 @@ end
 -- ---------------------------------------------------------------------------
 local LOBBY_KINDS = {
   RV = true, RD = true,        -- the community list (signed, Registry.lua)
+  OV = true, OD = true,        -- the company officers list (signed, Officers.lua)
   CM = true,                   -- "may my guild join?"
   JR = true,                   -- join request (player -> guild)
 }
 local COMMUNITY_KINDS = {
   CH = true, GC = true, AC = true, AQ = true, AR = true,     -- hello, chat, announcement, roster
   GP = true,                                                  -- guild chat between the guilds of one company (1.3)
+  AP = true,                                                  -- officer announcement to the company's other guild (1.3)
   B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true, BR = true, BV = true,   -- bounties
 }
 -- addon messages accepted by whisper (one-to-one answers); everything else

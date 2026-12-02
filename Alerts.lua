@@ -994,33 +994,57 @@ function A.SendAnnouncement(text, community)
   sentAt[#sentAt + 1] = BT.Now()
   text = BT.Clip(text, 180)
   BT.Comms.Broadcast("A", text)
-  -- to the BBG Armada only as a REAL officer (allied guilds can't check my rank)
-  if community and BT.RealOfficerSelf() then BT.Comms.Community("AC", text) end
+  -- beyond my guild only as a REAL officer (the other guilds can't check my
+  -- rank: they believe the signed company officers list, Officers.lua).
+  -- The BBG Armada (my company's other guild included) when ticked; else
+  -- always to my company's other guild alone (one banner for both guilds).
+  if BT.RealOfficerSelf() then
+    if community then BT.Comms.Community("AC", text)
+    elseif BT.HasSisterGuild() then BT.Comms.Community("AP", text) end
+  end
   A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer" })
   return true
 end
 
--- Announcement from an officer of an allied guild (own guild got "A").
--- Nobody can prove they are an officer of ANOTHER guild (the channel is open),
--- so: a chat line by default, the full banner only for guilds my officers
--- ticked "Show their banners" for, at most one per sender every 2 minutes,
--- and always with the sender's character name (that one the game vouches for).
-BT.Comms.On("AC", function(sender, dist, gk, text)
-  if dist ~= "CHANNEL" or BT.Comms.fromOwn or not text or text == "" then return end
+-- Announcement from another guild (my own guild got "A"): AC from the BBG
+-- Armada, AP from my company's other guild only.
+-- My client cannot see another guild's ranks, and a rank or roster SENT by a
+-- member of that guild proves nothing (a modified client sends anything). So
+-- the banner shows only when the sender's character name (the one thing the
+-- game vouches for on a channel) is in the list of officers SIGNED with
+-- Blacktide's authority key, under the guild it came from (Officers.lua), and
+-- my guild shows that guild's banners (always for my company's other guild).
+-- Anyone else: a plain chat line, no banner, no "officer".
+-- Limits on receiving too: 5 per player and 10 per guild every 10 minutes.
+local function otherGuildAnnouncement(sender, text, companyOnly)
+  if BT.Comms.fromOwn or not text or text == "" then return end
   local from = BT.Comms.fromGuild
-  -- up to 5 per player and 10 per guild every 10 minutes
+  if companyOnly and not BT.IsSisterGuild(from) then return end
   if not BT.Security.Budget("announce:" .. sender, 5, 600) then return end
   if not BT.Security.Budget("announce_g:" .. tostring(from), 10, 600) then return end
-  text = BT.Clip(text:gsub("|", "/"), 180)
+  text = BT.Clip(text:gsub("%c", " "):gsub("|", "/"), 180)
+  local officer = BT.Officers.IsOfficer(from, sender)
+  if not officer or not BT.Network.ShowsBanners(from) then
+    BT.Network.ShowChat(from, sender, nil, "", text)
+    return
+  end
   A.Push({
-    title = BT.L.alert_t_allied,             -- any allied member can send one: not "officer"
+    title = BT.Lf("alert_t_company_officer", from),
     text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(from) .. " |cffbbbbbb(" .. sender .. ")|r",
     chat = BT.Network.ColoredGuild(from) .. " " .. sender .. ": " .. text,
     sound = "officer",
-    chatOnly = not BT.Network.ShowsBanners(from),
     icon = BT.GuildEmblem(from),             -- that guild's emblem (Blacktide emblem if none)
     color = A.GuildColor(from),              -- and that guild's color
   })
+end
+
+BT.Comms.On("AC", function(sender, dist, gk, text)
+  if dist ~= "CHANNEL" then return end
+  otherGuildAnnouncement(sender, text, false)
+end)
+BT.Comms.On("AP", function(sender, dist, gk, text)
+  if dist ~= "CHANNEL" then return end
+  otherGuildAnnouncement(sender, text, true)
 end)
 
 BT.Comms.On("A", function(sender, dist, gk, text)

@@ -98,12 +98,46 @@ end
 -- (colors, textures, other links, broken links) becomes a plain "/", so an
 -- ally can't fake system or officer lines.
 local SAFE_LINKS = { item = true, spell = true, enchant = true, quest = true }
+
+-- Security review 0.8.3, #4: a link's color and [text] are the sender's to
+-- write, so a forged link could read like a system or officer line. Each
+-- link is REBUILT from the game's own data: the item's real name and quality
+-- color, the spell's real name, the quest's real title. When the game doesn't
+-- know it (yet), the link is dropped and only its text stays, as plain text.
+local function rebuildLink(kind, data)
+  local id = tonumber(data:match("^:(%-?%d+)"))
+  if not id then return nil end
+  if kind == "item" then
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ok, name, _, quality = pcall(get, id)
+    if not ok or type(name) ~= "string" or name == "" then
+      if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+      return nil
+    end
+    local hex = "ffffffff"
+    local qc = _G.ITEM_QUALITY_COLORS and quality and _G.ITEM_QUALITY_COLORS[quality]
+    if qc and qc.hex then hex = qc.hex:gsub("^|c", "") end
+    return "|c" .. hex .. "|Hitem" .. data .. "|h[" .. name .. "]|h|r"
+  elseif kind == "spell" or kind == "enchant" then
+    local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)) or (GetSpellInfo and GetSpellInfo(id))
+    if type(name) ~= "string" or name == "" then return nil end
+    return "|cff71d5ff|H" .. kind .. data .. "|h[" .. name .. "]|h|r"
+  elseif kind == "quest" then
+    local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
+    if type(title) ~= "string" or title == "" then return nil end
+    return "|cffffff00|Hquest" .. data .. "|h[" .. title .. "]|h|r"
+  end
+end
+
 function S.CleanChat(s)
-  s = tostring(s or ""):gsub("[%z\1\2]", "")
+  -- no control characters at all: a forged "\n" would start a fake line of its own
+  s = tostring(s or ""):gsub("%c", " ")
   local keep = {}
   s = s:gsub("|c(%x%x%x%x%x%x%x%x)|H(%a+)(:[%-%d:]*)|h(%[[^|%[%]]*%])|h|r", function(color, kind, data, text)
     if not SAFE_LINKS[kind] or #data > 120 then return nil end
-    keep[#keep + 1] = "|c" .. color .. "|H" .. kind .. data .. "|h" .. text .. "|h|r"
+    local ok, link = pcall(rebuildLink, kind, data)
+    if not ok or not link then return text end           -- (unknown to the game: plain text, no link, no color)
+    keep[#keep + 1] = link
     return "\1" .. #keep .. "\2"
   end)
   s = s:gsub("|", "/")

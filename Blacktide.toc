@@ -28,6 +28,7 @@ Core.lua
 Security.lua
 Comms.lua
 Registry.lua
+Officers.lua
 Emblem.lua
 UI.lua
 GamePad.lua

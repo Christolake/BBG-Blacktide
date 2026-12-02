@@ -30,7 +30,8 @@ C_Timer = { NewTicker = function() return {} end, After = function() end }
 local handlers = {}
 local BT = {
   db = {}, roster = {},
-  Config = { guilds = { blacktide = { displayName = "Blacktide", nameMatch = { "blacktide" } } },
+  Config = { guilds = { blacktide = { key = "blacktide", displayName = "Blacktide", nameMatch = { "blacktide" }, company = "blacktide", officerMaxRank = 3 },
+                        tiderises = { key = "tiderises", displayName = "The Tide Rises", nameMatch = { "the tide rises" }, company = "blacktide", officerMaxRank = 2 } },
              authority = { guild = "Blacktide", e = "010001", minVersion = 0, keys = { { name = "Test", n = F.n } } } },
   L = setmetatable({}, { __index = function(_, k) return k end }),
   Lf = function(k) return k end,
@@ -40,7 +41,10 @@ local BT = {
   After = function() end,
   Clip = function(s, n) s = tostring(s or ""); return s:sub(1, n) end,
   Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
-  GuildName = function() return "Blacktide" end,
+  GuildName = function() return BT_GUILD end,
+  InGuild = function() return true end,
+  HasSisterGuild = function() return true end,
+  CompanyOf = function() return "blacktide" end,
   IsOfficerSelf = function() return false end,
   IsOfficerName = function() return false end,
   UI = {}, Network = {},
@@ -48,14 +52,23 @@ local BT = {
 BT.Comms = {
   On = function(kind, fn) handlers[kind] = fn end,
   CommunityAny = function() end, LobbyId = function() return 1 end,
+  Lobby = function() end, Broadcast = function() end,
 }
+BT_GUILD = "Blacktide"
+GetNormalizedRealmName = function() return "Realm" end
+function BT.GuildCfgByName(g)
+  for _, cfg in pairs(BT.Config.guilds) do
+    if g and g:lower() == cfg.nameMatch[1] then return cfg end
+  end
+end
 local function load(file)
   local chunk = assert(loadfile(file))
   chunk("Blacktide", BT)
 end
 load("Security.lua")
 load("Registry.lua")
-local S, R = BT.Security, BT.Registry
+load("Officers.lua")
+local S, R, O = BT.Security, BT.Registry, BT.Officers
 
 -- ---------------------------------------------------------------------------
 --  SHA-256 (published test vectors)
@@ -115,6 +128,59 @@ check(R.IsMember("Blacktide"), "the authority guild is always a member: " .. mem
 BT.Config.authority.minVersion = F.lists.v2.version + 1 -- (a new release raised the minimum)
 check(not R.IsMember("Sea Wolves"), "a saved list below the new minimum no longer counts")
 BT.Config.authority.minVersion = 0
+
+-- ---------------------------------------------------------------------------
+--  The signed company officers list (OD messages, Officers.lua): who may
+--  raise an officer banner in the company's other guild
+-- ---------------------------------------------------------------------------
+local function sendOff(doc, sender, version, text, sig)
+  local all = (text or doc.text) .. "|" .. (sig or doc.sig)
+  local chunks = {}
+  for i = 1, #all, CHUNK do chunks[#chunks + 1] = all:sub(i, i + CHUNK - 1) end
+  clock = clock + 100
+  for i, c in ipairs(chunks) do handlers.OD(sender, "GUILD", "x", i, #chunks, version or doc.version, c) end
+end
+local OF = F.officers
+
+check(not O.IsOfficer("The Tide Rises", "Tia"), "no signed officer list: nobody of the other guild is an officer")
+sendOff(OF.v2, "Mallory", nil, nil, string.rep("0", #F.n))
+check(not O.IsOfficer("The Tide Rises", "Tia"), "a wrongly signed officer list is refused")
+sendOff(OF.v2, "Mallory", nil, "The Tide Rises=Mallory-Realm,Tia-Realm")
+check(not O.IsOfficer("The Tide Rises", "Mallory"), "a real signature with a name added is refused")
+sendOff(OF.future, "Mallory")
+check(not O.IsOfficer("The Tide Rises", "Mallory"), "an officer list more than a day in the future is refused")
+
+sendOff(OF.v2, "Carol")
+check(O.Version() == OF.v2.version, "a valid officer list is installed")
+check(O.IsOfficer("The Tide Rises", "Tia"), "a signed officer (same realm, short name as the channel gives it)")
+check(O.IsOfficer("the tide rises", "Tia-Realm"), "guild case and the realm in the name don't matter")
+check(not O.IsOfficer("Blacktide", "Tia"), "an officer of one guild is not an officer of the other")
+check(not O.IsOfficer("The Tide Rises", "Tia-OtherRealm"), "the same name on another realm is somebody else")
+check(not O.IsOfficer("The Tide Rises", "Mallory"), "a name not in the list is no officer")
+sendOff(OF.v1, "Dave")
+check(O.Version() == OF.v2.version and not O.IsOfficer("The Tide Rises", "Oldie"), "an older officer list never replaces a newer one")
+BT.Config.authority.officersMinVersion = OF.v2.version + 1
+check(not O.IsOfficer("The Tide Rises", "Tia"), "a saved officer list below the release's minimum no longer counts")
+BT.Config.authority.officersMinVersion = nil
+
+-- capture: my guild's officers from the game's roster, by the guild's own ranks
+BT_GUILD = "The Tide Rises"
+BT.roster = {
+  Gm = { name = "Gm", full = "Gm-Realm", rankIndex = 0 }, Two = { name = "Two", full = "Two", rankIndex = 2 },
+  Three = { name = "Three", full = "Three-Realm", rankIndex = 3 }, Mem = { name = "Mem", full = "Mem-Realm", rankIndex = 7 },
+}
+O.Capture()
+local snap = BT.db.officerSnap and BT.db.officerSnap["the tide rises"]
+check(snap and table.concat(snap.names, ",") == "Gm-Realm,Two-Realm", "The Tide Rises: ranks 0-2 captured, rank 3 is not an officer there")
+BT_GUILD = "Blacktide"
+BT.roster.Three.rankIndex, BT.roster.Two.rankIndex = 3, 1
+O.Capture()
+snap = BT.db.officerSnap["blacktide"]
+check(snap and table.concat(snap.names, ",") == "Gm-Realm,Three-Realm,Two-Realm", "Blacktide: ranks 0-3 captured")
+BT.roster = { Mem = { name = "Mem", full = "Mem-Realm", rankIndex = 7 } }
+O.Capture()
+check(#BT.db.officerSnap["blacktide"].names == 3, "a roster without its Guild Master (not loaded yet) is never captured")
+BT.roster = {}
 
 -- ---------------------------------------------------------------------------
 print(string.format("%d passed, %d failed", passed, failed))

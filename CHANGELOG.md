@@ -2,9 +2,11 @@
 
 ## 1.3.0-beta1 (beta)
 - **Blacktide and The Tide Rises are one company.** Guild chat of either guild is read in both, always (no setting to stop it); officer chat never leaves its guild. Lines of members without the addon cross too, passed on once by one member with the addon. Members are told once that guild chat is shared.
-- Banners from the company's other guild always show (no need to tick "Show their banners").
+- **Officer announcements reach both guilds** of the company as one banner. A banner from the other guild shows only when its sender is on the **signed list of company officers** (ranks 0 to 3 in Blacktide, 0 to 2 in The Tide Rises, read from the game's own roster and signed with Blacktide's authority key, like the Armada list). Anyone else's announcement is a plain chat line, without banner or "officer". Leaders: `/bt officers` shows the list and what changed; `/bt officers publish` signs it (log in once with a character of each guild first). Limits apply on both ends.
+- Announcements from other Armada guilds are chat lines (they are not on the signed list).
 - The Tide Rises has its own entry: officers are ranks 0 to 2 (Guild Master, Warlord, Blood Guard); rank 3 is no longer an officer there.
 - Officer announcements have a sender-side limit (3 per 10 minutes by default, set in Config.lua); the officer is told when the next one can go.
+- Chat from other guilds is cleaned more strictly: one line stays one line, and item, spell and quest links are rebuilt from the game's own data (real name and color); a link the game doesn't know shows as plain text.
 
 ## 1.2.2
 - Officer's Muster: **the queue** in its own window (R3 menu > "See the queue", or click the "Next:" line): who is waiting, their rank now and the new one, why. Remove one (A), clear them all (Y), or apply the next from there (X).

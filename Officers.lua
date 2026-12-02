@@ -258,11 +258,12 @@ end
 -- what would be signed now: per guild of my company, the capture (or, when
 -- this PC has none, what the signed list already says)
 local function proposal()
-  local guilds, notes = {}, {}
+  local guilds, notes, from = {}, {}, {}
   for _, cfg in ipairs(companyCfgs()) do
     local s = snapFor(cfg)
     if s then
       guilds[#guilds + 1] = { g = s.guild, names = lowerSort(copy(s.names)) }
+      from[s.guild] = s.t or 0
       if BT.Now() - (s.t or 0) > STALE then notes[#notes + 1] = BT.Lf("officers_stale", s.guild) end
     else
       local old = signedFor(cfg)
@@ -271,7 +272,7 @@ local function proposal()
     end
   end
   table.sort(guilds, function(a, b) return a.g:lower() < b.g:lower() end)
-  return guilds, notes
+  return guilds, notes, from
 end
 
 -- did the officers of a guild change since the signed list?
@@ -324,14 +325,35 @@ end
 --  Signing (a Blacktide officer holding the authority key)
 -- ---------------------------------------------------------------------------
 local busy = false
+local sign                -- (below; not exposed: only through the confirmed Publish)
 function O.Publish(done)
   done = done or function() end
   if not Sec.CanRule() then BT.Print(BT.L.officers_no_key) done(false, "not_authority") return end
   if busy then done(false, "busy") return end
   capture()
-  local guilds, notes = proposal()
+  local guilds, notes, from = proposal()
+  -- what is about to be signed, and how fresh each roster read is (never sign blind)
+  for _, s in ipairs(guilds) do
+    local t = from[s.g]
+    BT.Print(BT.Lf("officers_signing_guild", s.g, #s.names,
+      t and (date and date("%Y-%m-%d %H:%M", t) or "?") or BT.L.officers_from_signed, table.concat(s.names, ", ")))
+  end
   for _, n in ipairs(notes) do BT.Print(n) end
   if #guilds == 0 then BT.Print(BT.Lf("officers_failed", "empty")) done(false, "empty") return end
+  -- the leader confirms what was printed above (skipped only by tests)
+  if not O.noConfirm and BT.UI and BT.UI.Menu then
+    BT.UI.Menu(BT.L.officers_confirm, {
+      { text = BT.L.yes, onClick = function() sign(guilds, done) end },
+      { text = BT.L.no, onClick = function() done(false, "cancelled") end },
+    })
+    return
+  end
+  sign(guilds, done)
+end
+
+function sign(guilds, done)
+  done = done or function() end
+  if not Sec.CanRule() or busy then done(false, "busy") return end
   busy = true
   local version = math.max(BT.Now(), O.Version() + 1)
   local text = canonical(version, guilds)

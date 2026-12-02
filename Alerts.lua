@@ -173,6 +173,26 @@ local function build()
   f.iconGlow:SetAllPoints(f.icon)
   f.iconGlow:SetAlpha(0)
 
+  -- "Verified officer" wax seal on the crest's corner (a.verified): pressed in
+  -- like a stamp a moment after the banner shows (A.OnUpdate)
+  local spot = CreateFrame("Frame", nil, crest)       -- (a fixed spot: scaling the seal moves no offset)
+  spot:SetSize(1, 1)
+  spot:SetPoint("CENTER", crest, "BOTTOMRIGHT", -10, 12)
+  local seal = CreateFrame("Frame", nil, crest)
+  seal:SetSize(66, 66)
+  seal:SetPoint("CENTER", spot, "CENTER", 0, 0)
+  seal:SetFrameLevel(crest:GetFrameLevel() + 3)
+  seal.tex = seal:CreateTexture(nil, "OVERLAY")
+  seal.tex:SetAllPoints()
+  seal.tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\VerifiedSeal")
+  seal.shadow = seal:CreateTexture(nil, "ARTWORK")
+  seal.shadow:SetSize(70, 70)
+  seal.shadow:SetPoint("CENTER", 2, -3)
+  seal.shadow:SetTexture("Interface\\AddOns\\Blacktide\\Media\\VerifiedSeal")
+  seal.shadow:SetVertexColor(0, 0, 0, 0.6)
+  seal:Hide()
+  f.seal = seal
+
   -- texts in their own frame so they can zoom in
   local tf = CreateFrame("Frame", nil, f)
   tf:SetSize(W - 150, H)
@@ -380,6 +400,12 @@ function A.OnUpdate(self, el)
     return
   end
   animate(current.t, el, current.dur, current.big)
+  -- the verified seal: dropped in big and pressed down (0.45 s in, 0.22 s long)
+  if f.seal:IsShown() then
+    local p = ease((current.t - 0.45) / 0.22)
+    f.seal:SetScale(1 + 1.4 * (1 - p))
+    f.seal:SetAlpha(p * math.min(1, self:GetAlpha() * 1.5))
+  end
 end
 
 local function place()
@@ -438,6 +464,8 @@ local function layout(a)
   f.iconGlow:SetTexture(a.icon or BT.BannerIcon())
   f.title:SetText(a.title or "BLACKTIDE")
   f.text:SetText(a.text or "")
+  f.seal:SetShown(a.verified == true)
+  f.seal:SetAlpha(0)
   local bh = f.text:GetStringHeight() or 16
   f:SetHeight(math.max(H, 20 + 34 + 14 + bh + 26))
   f.textFrame:SetHeight(f:GetHeight())
@@ -1002,7 +1030,7 @@ function A.SendAnnouncement(text, community)
     if community then BT.Comms.Community("AC", text)
     elseif BT.HasSisterGuild() then BT.Comms.Community("AP", text) end
   end
-  A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer" })
+  A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer", verified = true })   -- (the roster says officer)
   return true
 end
 
@@ -1042,6 +1070,7 @@ local function otherGuildAnnouncement(sender, text, companyOnly)
   end
   A.Push({
     title = verified and BT.Lf("alert_t_company_officer", from) or BT.L.alert_t_allied,
+    verified = verified,                     -- the wax seal (signed officer list)
     text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(from) .. " |cffbbbbbb(" .. sender .. ")|r"
       .. (verified and "" or ("\n|cff999999" .. BT.L.alert_unverified .. "|r")),
     chat = BT.Network.ColoredGuild(from) .. " " .. sender .. ": " .. text,
@@ -1062,7 +1091,7 @@ end)
 
 BT.Comms.On("A", function(sender, dist, gk, text)
   if dist ~= "GUILD" or not BT.IsOfficerName(sender) or not text or text == "" then return end
-  A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer" })
+  A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer", verified = true })   -- (the roster says officer)
 end)
 
 -- --- New member joined the guild (from the game's own system message) -------
@@ -1301,6 +1330,8 @@ function A.TestAnnouncements()
   local tag = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", level = 52 })
   local tagNoLvl = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", noLevel = true })
   local n = math.max(1, countAtLeast(maxLvl))
+  -- an officer announcement, with its "verified officer" wax seal
+  A.Push({ title = BT.L.alert_t_officer, text = BT.L.alert_test_officer, sound = "officer", verified = true })
   A.Push({
     title = BT.Lf("alert_t_level_max", n, maxLvl),
     text = BT.Lf("alert_level", tagNoLvl, maxLvl) .. "\n" ..

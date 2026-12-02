@@ -365,6 +365,77 @@ function Lk.Players()
   return out
 end
 
+-- ---------------------------------------------------------------------------
+--  The main guild's roster AS MY OWN CHARACTERS SAW IT (Departures, rank by
+--  main). The saved data is shared by all my characters, so an officer of
+--  The Tide Rises holds Blacktide's roster as their Blacktide character last
+--  read it from the game - server data, read on this computer, never a
+--  message. As fresh as that character's last login there.
+--  BT.db.mainRoster[lower guild] = { guild, t, members = { [lower name] =
+--    { name, rank, rankIndex, seen } } }   (seen = the last read it was in)
+-- ---------------------------------------------------------------------------
+local KEEP_LEFT = 180 * 86400
+local snapPending = false
+local function snapshotMainGuild()
+  local g = BT.GuildName()
+  if not g or not mainGuild(g) or not BT.db then return end
+  local n = BT.rosterCount or 0
+  if n == 0 or not next(BT.roster) then return end
+  BT.db.mainRoster = BT.db.mainRoster or {}
+  local r = BT.db.mainRoster[g:lower()] or { guild = g, members = {} }
+  -- (a roster still loading would make half the guild "leave": wait for a whole one)
+  if r.n and n < r.n * 0.8 and r.n - n > 5 then return end
+  local now = BT.Now()
+  for short, m in pairs(BT.roster) do
+    local f = full(m.full or short)
+    if f then r.members[f:lower()] = { name = f, rank = m.rank, rankIndex = m.rankIndex, seen = now } end
+  end
+  for k, e in pairs(r.members) do
+    if now - (e.seen or 0) > KEEP_LEFT then r.members[k] = nil end
+  end
+  r.guild, r.t, r.n = g, now, n
+  BT.db.mainRoster[g:lower()] = r
+end
+Lk.SnapshotMainGuild = snapshotMainGuild      -- (tests)
+
+-- A character of the main guild, as my characters last saw it:
+-- { present, seen, rank, rankIndex, readAt, guild } or nil (never seen there)
+function Lk.MainStatus(name)
+  local k = key(name)
+  if not k or not BT.db or not BT.db.mainRoster then return nil end
+  for _, r in pairs(BT.db.mainRoster) do
+    local e = r.members and r.members[k]
+    if e then
+      return { present = (e.seen or 0) >= (r.t or 0) - 60, seen = e.seen, rank = e.rank, rankIndex = e.rankIndex,
+               readAt = r.t, guild = r.guild }
+    end
+  end
+  return nil
+end
+
+-- DEPARTURES: this character's main (confirmed, or by guild note) is no
+-- longer in the main guild. A flag, never an action.
+-- -> { main, lastSeen, confirmed, readAt } or nil
+function Lk.Departed(name)
+  local main, status = Lk.MainOf(name)
+  if not main or (status ~= "confirmed" and status ~= "note") then return nil end
+  local st = Lk.MainStatus(main)
+  if not st or st.present then return nil end
+  return { main = main, lastSeen = st.seen, confirmed = status == "confirmed", readAt = st.readAt }
+end
+
+-- every character of my guild (the alt guild) whose main left the main guild
+function Lk.Departures()
+  local out = {}
+  if not isAltGuild(BT.GuildName()) then return out end
+  for short, m in pairs(BT.roster) do
+    local d = Lk.Departed(full(m.full or short) or short)
+    if d then d.short = short; d.m = m; out[#out + 1] = d end
+  end
+  table.sort(out, function(a, b) return a.short:lower() < b.short:lower() end)
+  return out
+end
+
 -- "Alt (Main)" for lines in chat: the main beside an alt's name
 function Lk.Tag(name)
   local main, status = Lk.MainOf(name)
@@ -811,4 +882,9 @@ BT.On("PLAYER_LOGIN", function()
 end)
 
 BT.On("PLAYER_GUILD_UPDATE", function() BT.After(5, function() recordMe(); Lk.Announce() end) end)
-BT.On("GUILD_ROSTER_UPDATE", function() cache = nil end)
+BT.On("GUILD_ROSTER_UPDATE", function()
+  cache = nil
+  if snapPending then return end                     -- (the main guild's roster: once the update settles)
+  snapPending = true
+  BT.After(3, function() snapPending = false; snapshotMainGuild() end)
+end)

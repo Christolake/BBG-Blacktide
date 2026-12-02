@@ -253,8 +253,9 @@ function K.IsLarge(r)
   return (r.amt or 0) >= largeGold()
 end
 
-local function passes(r, filter, from, q)
+local function passes(r, filter, from, q, who)
   if (r.t or 0) < from then return false end
+  if who and not who[(r.who or ""):lower()] then return false end          -- (one player: main and alts)
   if q ~= "" and not (r.who or ""):lower():find(q, 1, true) then return false end
   if filter == "money" then return r.item == nil
   elseif filter == "items" then return r.item ~= nil
@@ -276,7 +277,7 @@ function K.Entries(opt)
     if d then
       for _, log in ipairs({ "money", "items" }) do
         for _, r in ipairs(d[log] or {}) do
-          if passes(r, opt.filter or "all", from, q) then out[#out + 1] = { r = r, bank = g } end
+          if passes(r, opt.filter or "all", from, q, opt.who) then out[#out + 1] = { r = r, bank = g } end
         end
       end
     end
@@ -285,14 +286,29 @@ function K.Entries(opt)
   return out
 end
 
--- Totals per member over the same choice: gold in / out (withdrawals and
--- repairs) / net, items in / out, large withdrawals. Biggest takers first.
+-- the PLAYER a bank entry belongs to: its main when the link is confirmed
+-- (Links.lua), else the character itself -> key, display name
+local function playerOf(who)
+  local L2 = BT.Links
+  local p = L2 and L2.Player(L2.Full(who) or who)
+  if p and (p.status == "main" or p.status == "confirmed") and p.main then
+    return p.main:lower(), BT.Short(p.main)
+  end
+  return (who or "?"):lower(), who or "?"
+end
+
+-- Totals per PLAYER over the same choice (main and alts together): gold in /
+-- out (withdrawals and repairs) / net, items in / out, large withdrawals.
+-- Biggest takers first. m.chars: the characters that made the entries.
 function K.ByMember(opt)
   local by = {}
   for _, e in ipairs(K.Entries(opt)) do
     local r = e.r
-    local m = by[r.who]
-    if not m then m = { name = r.who, gIn = 0, gOut = 0, iIn = 0, iOut = 0, large = 0 }; by[r.who] = m end
+    local pk, pname = playerOf(r.who)
+    local m = by[pk]
+    if not m then m = { name = pname, chars = {}, nChars = 0, gIn = 0, gOut = 0, iIn = 0, iOut = 0, large = 0 }; by[pk] = m end
+    local ck = (r.who or "?"):lower()
+    if not m.chars[ck] then m.chars[ck] = r.who or "?"; m.nChars = m.nChars + 1 end
     if r.item then
       if DEPOSIT[r.k] then m.iIn = m.iIn + (r.cnt or 1) elseif WITHDRAW[r.k] then m.iOut = m.iOut + (r.cnt or 1) end
     else
@@ -486,6 +502,7 @@ end
 -- or totals per member, part of a name
 local lw, lList, mList, search
 local lBank, lFilter, lPeriod, lView = 0, 1, 2, "entries"
+local lWho, lWhoName = nil, nil              -- one player's characters (from "By member")
 local bankBtn, filterBtn, periodBtn, viewBtn
 
 local function banksChosen()
@@ -503,7 +520,7 @@ end
 local function periodLabel(p) return p > 0 and BT.Lf("bank_days", p) or L.bank_all_time end
 
 local function logOpt()
-  return { banks = banksChosen(), filter = K.FILTERS[lFilter], days = K.LOG_PERIODS[lPeriod], q = search and search:GetText() or "" }
+  return { banks = banksChosen(), filter = K.FILTERS[lFilter], days = K.LOG_PERIODS[lPeriod], q = search and search:GetText() or "", who = lWho }
 end
 
 function K.RefreshLog()
@@ -522,7 +539,8 @@ function K.RefreshLog()
   ;(members and mList or lList):SetData(rows, true)
   lw.empty:SetShown(#rows == 0)
   local g, n = K.LargeLimits()
-  lw.note:SetText(K.Summary() .. "   |cffff6655!|r " .. BT.Lf("bank_large_note", money(g), n))
+  lw.note:SetText((lWhoName and ("|cffffd100" .. BT.Lf("bank_player_filter", lWhoName) .. "|r   ") or "") ..
+    K.Summary() .. "   |cffff6655!|r " .. BT.Lf("bank_large_note", money(g), n))
 end
 
 local function cycleFilter(dir)
@@ -586,7 +604,7 @@ function K.OpenLog()
     search = UI.EditBox(c, 220, 24)
     search:SetPoint("TOPLEFT", 0, -30)
     UI.Placeholder(search, "bank_search")
-    search:SetScript("OnTextChanged", function() K.RefreshLog() end)
+    search:SetScript("OnTextChanged", function(_, user) if user then lWho, lWhoName = nil, nil end; K.RefreshLog() end)
     lw.note = UI.Text(c, "GameFontHighlightSmall")
     lw.note:SetPoint("LEFT", search, "RIGHT", 12, 0)
     lw.note:SetPoint("RIGHT", 0, 0)
@@ -639,7 +657,7 @@ function K.OpenLog()
     })
     mList.frame:SetPoint("TOPLEFT", 0, -78)
     mList.render = function(row, m)
-      row.cols[1]:SetText(whoText(m.name))
+      row.cols[1]:SetText(whoText(m.name) .. ((m.nChars or 1) > 1 and (" |cff999999(+" .. (m.nChars - 1) .. ")|r") or ""))
       row.cols[2]:SetText(m.gIn > 0 and ("|cff66dd66" .. money(m.gIn) .. "|r") or "")
       row.cols[3]:SetText(m.gOut > 0 and ("|cffff7766" .. money(m.gOut) .. "|r") or "")
       row.cols[4]:SetText((m.net < 0 and "|cffff7766-" or "|cff66dd66") .. money(math.abs(m.net)) .. "|r")
@@ -647,8 +665,17 @@ function K.OpenLog()
       row.cols[6]:SetText(m.large > 0 and ("|cffff6655" .. m.large .. " !|r") or "")
     end
     mList.onClick = function(m, _, button) if button == "LeftButton" then mList.onActivate(m) end end
-    mList.onActivate = function(m)                         -- a member: their entries
-      if search then search:SetText(m.name) end
+    mList.onEnter = function(row, m)                       -- the player's characters
+      GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+      GameTooltip:SetText(whoText(m.name), 1, 1, 1)
+      for _, c in pairs(m.chars or {}) do GameTooltip:AddLine("  " .. whoText(c), 0.8, 0.8, 0.8) end
+      GameTooltip:Show()
+    end
+    mList.onLeave = function() GameTooltip:Hide() end
+    mList.onActivate = function(m)                         -- a player: the entries of all their characters
+      lWho, lWhoName = {}, m.name
+      for k in pairs(m.chars or {}) do lWho[k] = true end
+      if search then search:SetText("") end
       lView = "entries"
       K.RefreshLog()
     end

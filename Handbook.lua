@@ -33,6 +33,8 @@ local ACTIONS = {
   armada           = { "hb_a_armada", tab("network") },
   captains_cabin   = { "hb_a_captains_cabin", quarterdeck("guild") },
   test_banner      = { "hb_a_test_banner", function() if BT.Alerts.TestAnnouncements then BT.Alerts.TestAnnouncements() end end },
+  departures       = { "hb_a_departures", function() BT.Ranks.ShowFiltered({ departed = true }); if BT.Quarterdeck then BT.Quarterdeck.Open("crew") end end },
+  rules            = { "hb_a_rules", quarterdeck("rules") },
 }
 
 local SECTIONS = { "fleet", "officers", "announce", "bank", "links", "armada", "chars", "crew", "chat" }
@@ -51,6 +53,8 @@ local ENTRIES = {
   { id = "donors",       section = "bank",     who = "both", cmd = "/bt bank", actions = { "bank_board" } },
   { id = "unlinked",     section = "links",    who = "officer", cmd = "/bt alts", actions = { "unlinked" } },
   { id = "notes",        section = "links",    who = "officer", actions = { "unlinked" } },
+  { id = "departures",   section = "links",    who = "officer", actions = { "departures", "unlinked" } },
+  { id = "rankbymain",   section = "links",    who = "officer", actions = { "rules" } },
   { id = "crew_sync",    section = "crew",     who = "officer", cmd = "/bt crew", actions = { "crew" } },
   { id = "channel",      section = "armada",   who = "officer", cmd = "/bt channel", actions = { "armada" } },
   { id = "approve",      section = "armada",   who = "officer", cmd = "/bt authority", actions = { "armada", "authority" } },
@@ -88,6 +92,8 @@ function H.Pending(officer)
   if officer and BT.Links.IsAltGuild(BT.GuildName()) then
     local n = #BT.Links.Unlinked()
     if n > 0 then out[#out + 1] = { text = BT.Lf("hb_p_unlinked", n), entry = "unlinked" } end
+    local gone = #BT.Links.Departures()
+    if gone > 0 then out[#out + 1] = { text = BT.Lf("hb_p_departures", gone), entry = "departures" } end
   end
   if officer and BT.Bank.Available() then
     local d = BT.Bank.Data(BT.GuildName())

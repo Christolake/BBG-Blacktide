@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0-beta2 (beta)
+*This beta goes beyond the MVP (1.3.0-beta1): the first updates the Fleet's leadership planned for after launch.*
+
+- **Bank audit by player**: "By member" now adds up a player's main and alts (confirmed links) in one row, "(+N)" beside the name; the tooltip lists the characters, and opening it shows the entries of all of them.
+- **Departures** (officers of The Tide Rises): Officer's Muster can list every alt whose main is no longer in Blacktide (filter "Main left Blacktide"); the row gets a red "!" and its tooltip names the main and the day it was last seen there. It is read from Blacktide's roster as YOUR own Blacktide character last saw it in the game - never from a message - so it is as fresh as your last login there. A flag, never an action: nobody is removed, demoted or announced. The Officer's Handbook lists them under "To do now".
+- **Alt ranks that follow the main's** (Rank Regulations): a rule with "Same rank as the main" gives an alt the rank of the same NAME as its main's rank in Blacktide (the guilds number their ranks differently). Only a confirmed main still in Blacktide counts; an alt with no confirmed main, or whose main left, is never moved; and the rule never gives an officer rank. Changes are listed under "To change" and applied by an officer, one press each.
+- Officer's Handbook: two new topics (departures, ranks by main).
+
 ## 1.3.0-beta1 (beta)
 - **Officer's Handbook** (Quarterdeck, or `/bt guide`) and **Crew Guide** (Rigging): how to do things, by task, with a search box and buttons that do them. On top, what needs doing now - the officer list to sign, renew or re-sign, characters with no main, a bank not read for a week, the Armada channel not set; the Quarterdeck card glows while something is pending.
 - "Fleet" everywhere for Blacktide + The Tide Rises (it was "company"); the crew list shows "Show: Whole Fleet" or each ship by name, ready for more than two ships.

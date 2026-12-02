@@ -46,6 +46,7 @@ Bank.lua
 Ledger.lua
 Links.lua
 Crew.lua
+Handbook.lua
 GuildLog.lua
 GuildMap.lua
 Settings.lua

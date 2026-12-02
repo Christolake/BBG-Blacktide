@@ -37,6 +37,11 @@ local ITEMS = {
   { key = "guild",    icon = ICON .. "captainsCabin", title = "qd_guild",    sub = function() return BT.Lf("qd_guild_sub", BT.Recruit.Count()) end,
     alert = function() return BT.Recruit.Count() end },              -- join requests waiting: the card glows
   { key = "bank",     icon = ICON .. "shipsTreasury", title = "qd_bank",     sub = function() return BT.Bank.Summary() end },
+  -- the Officer's Handbook: how to do things, and what needs doing now (it glows)
+  { key = "handbook", icon = "Interface\\Icons\\INV_Misc_Book_09", title = "qd_handbook", sub = function()
+      local n = BT.Handbook.PendingCount()
+      return n > 0 and BT.Lf("qd_handbook_sub", n) or L.hb_all_good
+    end, alert = function() return BT.Handbook.PendingCount() end },
 }
 local HINTS = { hub = "hint_qd_hub", crew = "hint_rk_crew", rules = "hint_rk_rules", stats = "hint_rk_stats" }
 
@@ -115,10 +120,14 @@ function Q.Build()
   -- hub
   hub = CreateFrame("Frame", nil, panel)
   hub:SetAllPoints()
-  -- the hub: a grid of cards (3 x 2)
-  hubList = UI.Grid(hub, { cols = 3, cardW = 232, cardH = 176, gap = 12, max = 6 })
+  -- the hub: a grid of cards (4 x 2)
+  hubList = UI.Grid(hub, { cols = 4, cardW = 176, cardH = 176, gap = 10, max = 8 })
   hubList.frame:SetPoint("TOP", 0, -10)
-  hubList.onActivate = function(it) if it then setView(it.key) end end
+  hubList.onActivate = function(it)
+    if not it then return end
+    if it.key == "handbook" then BT.Handbook.Open(true) return end      -- (its own window)
+    setView(it.key)
+  end
 
   -- the old list, one section at a time
   ann = BT.Settings.BuildAnnounce()

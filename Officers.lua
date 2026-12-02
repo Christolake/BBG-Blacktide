@@ -307,6 +307,16 @@ local function changes(cfg)
   return added, removed
 end
 
+-- the Fleet's guilds whose officers changed since the signed list (Handbook)
+function O.ChangedGuilds()
+  local out = {}
+  for _, cfg in ipairs(companyCfgs()) do
+    if changes(cfg) then out[#out + 1] = cfg.displayName end
+  end
+  return out
+end
+function O.HasList() return signedDoc() ~= nil end
+
 -- ---------------------------------------------------------------------------
 --  Sending
 -- ---------------------------------------------------------------------------

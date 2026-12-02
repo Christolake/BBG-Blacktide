@@ -163,6 +163,25 @@ BT.Config.authority.officersMinVersion = OF.v2.version + 1
 check(not O.IsOfficer("The Tide Rises", "Tia"), "a saved officer list below the release's minimum no longer counts")
 BT.Config.authority.officersMinVersion = nil
 
+-- a signature of one kind of list never counts for the other (each signs its own prefix)
+local reg = F.lists.v2
+check(not S.VerifyAuthority("BBG-OFFICERS-1|" .. reg.version .. "|" .. table.concat(reg.names, ";"), reg.sig),
+  "an Armada list signature is no officer list signature")
+check(not S.VerifyAuthority("BBG-REGISTRY-1|" .. OF.v2.version .. "|" .. OF.v2.text, OF.v2.sig),
+  "an officer list signature is no Armada list signature")
+sendOff(OF.v2, "Erin", OF.v2.version + 1, OF.v2.text, reg.sig)
+check(O.Version() == OF.v2.version, "an Armada list signature sent as an officer list is refused")
+
+-- expiry (Config.officersValidDays): the list stops authorizing, stays the newest
+BT.Config.officersValidDays = 0.005                       -- (432 s; the list was signed 1000 s ago)
+check(O.Expired() and not O.IsOfficer("The Tide Rises", "Tia"), "an expired officer list authorizes nobody")
+sendOff(OF.v1, "Frank")
+check(O.Version() == OF.v2.version, "an expired list still counts as the newest: an older one never replaces it")
+BT.Config.officersValidDays = 0
+check(not O.Expired() and O.ExpiresAt() == nil and O.IsOfficer("The Tide Rises", "Tia"), "officersValidDays = 0: never expires")
+BT.Config.officersValidDays = nil
+check(not O.Expired() and O.ExpiresAt() == OF.v2.version + 60 * 86400, "by default a list authorizes for 60 days")
+
 -- capture: my guild's officers from the game's roster, by the guild's own ranks
 BT_GUILD = "The Tide Rises"
 BT.roster = {

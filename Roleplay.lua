@@ -233,7 +233,8 @@ local function hubItems()
     BT.Voyages.On()
       and { key = "voyages", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = BT.Lf("voy_hub_sub", BT.Voyages.UpcomingCount()) }
       or { key = "voyages_soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = L.voy_soon, dim = true },
-    { key = "soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\explore", title = L.rp_more, sub = L.rp_more_sub, dim = true },
+    -- Top donors: for every member (names and totals published by the officers)
+    { key = "donors", icon = "Interface\\AddOns\\Blacktide\\Media\\quarterdeck\\shipsTreasury", title = L.bank_board_card, sub = L.bank_board_card_sub },
   }
 end
 
@@ -256,7 +257,8 @@ local function buildHub()
   hubList.frame:SetPoint("TOP", 0, -160)
   hubList.onActivate = function(it)
     if it.key == "bounty" then setView("board")
-    elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages") end
+    elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages")
+    elseif it.key == "donors" then BT.Bank.OpenBoard() end
   end
 end
 

@@ -1122,8 +1122,11 @@ local function rowMenu(it)
   if N.CanEdit() then
     if it.kind == "ally" then
       items[#items + 1] = { text = L.community_change_color, onClick = function() colorMenu(it.name) end }
-      items[#items + 1] = { text = (it.a.banners ~= true) and L.community_banners_on or L.community_banners_off,
-                            onClick = function() N.ToggleBanners(it.name) end }
+      -- (my company's other guild: banners always, from its signed officers - nothing to switch)
+      if not BT.IsSisterGuild(it.name) then
+        items[#items + 1] = { text = (it.a.banners ~= true) and L.community_banners_on or L.community_banners_off,
+                              onClick = function() N.ToggleBanners(it.name) end }
+      end
       items[#items + 1] = { text = L.community_test_as, onClick = function()
         for i, g in ipairs(testGuilds()) do if g == it.name then testIdx = i end end
         N.TestChat(it.name, testBox:GetText())
@@ -1236,7 +1239,7 @@ function N.BuildNetwork()
       row.swatch:Show()
       row.cols[1]:SetText("|cff" .. hex .. it.name .. "|r")
       row.cols[2]:SetText(N.ColorName(hex))
-      row.cols[3]:SetText(it.a.banners == true and L.on or L.off)
+      row.cols[3]:SetText(BT.IsSisterGuild(it.name) and L.community_banners_always or (it.a.banners == true and L.on or L.off))
     else
       row.swatch:Hide()
       row.cols[1]:SetText(it.name)

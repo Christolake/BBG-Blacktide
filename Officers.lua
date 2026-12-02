@@ -105,7 +105,7 @@ end
 --  ring (checked once per session per signature).
 -- ---------------------------------------------------------------------------
 local checkedSig, checkedOk, index
-local function doc()
+local function signedDoc()
   local d = BT.db and BT.db.officerDoc
   if type(d) ~= "table" or type(d.guilds) ~= "table" or not d.sig then return nil end
   if checkedSig ~= d.sig then
@@ -117,8 +117,41 @@ local function doc()
   return nil
 end
 
+-- ---------------------------------------------------------------------------
+--  Expiry (Config.lua: officersValidDays, officersRemindDays). A signed list
+--  stops AUTHORIZING that many days after it was signed: a demoted officer
+--  can't stay on it forever because nobody signed again. An expired list
+--  still counts as the newest one (it is passed on, an older one never
+--  replaces it); it only authorizes nobody: the other guild's announcements
+--  become chat lines and the ledger stops between the two guilds, until a
+--  leader signs again (/bt officers publish, same list or a new one).
+--  0 = never expires.
+-- ---------------------------------------------------------------------------
+local DAY = 86400
+local function validDays() return tonumber(BT.Config.officersValidDays) or 60 end
+
+-- when the signed list stops authorizing (nil: never / no list)
+function O.ExpiresAt()
+  local d = signedDoc()
+  local days = validDays()
+  if not d or days <= 0 then return nil end
+  return d.version + days * DAY
+end
+
+function O.Expired()
+  local t = O.ExpiresAt()
+  return t ~= nil and BT.Now() >= t
+end
+
+-- the list that authorizes: signed, valid and not expired
+local function activeDoc()
+  local d = signedDoc()
+  if not d or O.Expired() then return nil end
+  return d
+end
+
 local function officerIndex()
-  local d = doc()
+  local d = activeDoc()
   if not d then return nil end
   if not index then
     index = {}
@@ -131,7 +164,7 @@ local function officerIndex()
   return index
 end
 
-function O.Version() local d = doc(); return d and d.version or 0 end
+function O.Version() local d = signedDoc(); return d and d.version or 0 end
 
 -- Is this sender (a channel sender's name: the game vouches for it) an officer
 -- of that guild in the signed list?
@@ -141,6 +174,17 @@ function O.IsOfficer(guild, sender)
   local set = idx and idx[guild:lower()]
   local k = key(sender)
   return set ~= nil and k ~= nil and set[k] == true
+end
+
+-- the guild (as the signed list writes it) where this name is a signed officer
+function O.GuildOf(sender)
+  local d, k = activeDoc(), key(sender)
+  if not d or not k then return nil end
+  for _, s in ipairs(d.guilds) do
+    for _, n in ipairs(s.names) do
+      if n:lower() == k then return s.g end
+    end
+  end
 end
 
 -- ---------------------------------------------------------------------------
@@ -196,7 +240,7 @@ local function snapFor(cfg)
 end
 
 local function signedFor(cfg)
-  local d = doc()
+  local d = signedDoc()
   for _, s in ipairs((d and d.guilds) or {}) do
     local c = BT.GuildCfgByName(s.g)
     if c and c.key == cfg.key then return s end
@@ -254,7 +298,7 @@ function O.Announce()
 end
 
 local function dump()
-  local d = doc()
+  local d = signedDoc()
   if not d then return end
   if GetTime() - lastDump < 15 then return end
   lastDump = GetTime()
@@ -310,10 +354,14 @@ end
 -- /bt officers: what is signed, what this PC captured, what changed
 function O.Status()
   capture()
-  local d = doc()
+  local d = signedDoc()
   if d then
     BT.Print(BT.Lf("officers_signed", d.version, date and date("%Y-%m-%d %H:%M", d.version) or "?"))
     for _, s in ipairs(d.guilds) do BT.Print(BT.Lf("officers_guild", s.g, table.concat(s.names, ", "))) end
+    local exp = O.ExpiresAt()
+    if not exp then BT.Print(BT.L.officers_never_expires)
+    elseif O.Expired() then BT.Print(BT.Lf("officers_expired", date and date("%Y-%m-%d", exp) or "?"))
+    else BT.Print(BT.Lf("officers_expires", date and date("%Y-%m-%d", exp) or "?", math.ceil((exp - BT.Now()) / DAY))) end
   else
     BT.Print(BT.L.officers_none)
   end
@@ -391,6 +439,15 @@ BT.On("PLAYER_LOGIN", function()
     local _, _, rankIndex = GetGuildInfo("player")
     if not rankIndex or rankIndex > 1 then return end       -- (Guild Master and rank 1)
     capture()
+    -- expiry: told from officersRemindDays before (and every login once expired)
+    local exp = O.ExpiresAt()
+    if exp then
+      local left = math.ceil((exp - BT.Now()) / DAY)
+      if left <= 0 then BT.Print(BT.L.officers_expired_reminder)
+      elseif left <= (tonumber(BT.Config.officersRemindDays) or 15) then
+        BT.Print(BT.Lf("officers_expiry_reminder", left, date and date("%Y-%m-%d", exp) or "?"))
+      end
+    end
     for _, cfg in ipairs(companyCfgs()) do
       if changes(cfg) then BT.Print(BT.Lf("officers_reminder", cfg.displayName)) end
     end

@@ -140,6 +140,7 @@ local COMMUNITY_KINDS = {
   CH = true, GC = true, AC = true, AQ = true, AR = true,     -- hello, chat, announcement, roster
   GP = true,                                                  -- guild chat between the guilds of one company (1.3)
   AP = true,                                                  -- officer announcement to the company's other guild (1.3)
+  LH = true,                                                  -- "an officer is here": bank ledger (no data, 1.3)
   B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true, BR = true, BV = true,   -- bounties
 }
 -- addon messages accepted by whisper (one-to-one answers); everything else
@@ -150,6 +151,7 @@ local WHISPER_KINDS = {
   X = true, Y = true,          -- recipe materials request / answer
   JA = true,                   -- "your join request was received"
   CK = true,                   -- community channel name + password (from an officer)
+  LS = true, LD = true,        -- the officers' bank ledger: summary / entries (Ledger.lua)
 }
 -- per sender, per minute (received)
 local LIMITS = { lobby = 10, community = 300, WHISPER = 200, GUILD = 600 }

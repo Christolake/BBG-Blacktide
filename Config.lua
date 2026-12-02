@@ -115,6 +115,27 @@ BT.Config = {
   -- (receivers also drop floods). The officers decide the numbers.
   announceLimit = { count = 3, window = 600 },
 
+  -- The signed list of company officers (Officers.lua, /bt officers): who may
+  -- raise an officer banner in the company's other guild and share the bank
+  -- ledger across the two guilds.
+  --   officersValidDays: the list stops authorizing this many days after it
+  --     was signed (0 = never expires). Why: a demoted or departed officer
+  --     stays on the list until a leader signs again; expiry caps how long
+  --     that can last if nobody remembers. When it expires nothing breaks:
+  --     the other guild's announcements arrive as chat lines and the ledger
+  --     pauses between the two guilds, until a leader with the key runs
+  --     /bt officers publish (re-signing the same list renews it).
+  --   officersRemindDays: the Guild Master and rank 1 of Blacktide are told
+  --     at login this many days before it expires (and every login after).
+  -- The leadership decides both numbers (proposed: 60 and 15).
+  officersValidDays = 60,
+  officersRemindDays = 15,
+
+  -- Bank audit: a withdrawal of at least this much gold, or this many items
+  -- at once, is marked in the officers' bank log. The officers decide.
+  bankLargeGold = 1000,
+  bankLargeItems = 100,
+
   guilds = {
     blacktide = {
       key = "blacktide",

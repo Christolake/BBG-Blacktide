@@ -43,6 +43,7 @@ Guild.lua
 Voyages.lua
 Roleplay.lua
 Bank.lua
+Ledger.lua
 GuildLog.lua
 GuildMap.lua
 Settings.lua

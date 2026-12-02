@@ -1014,27 +1014,40 @@ end
 -- game vouches for on a channel) is in the list of officers SIGNED with
 -- Blacktide's authority key, under the guild it came from (Officers.lua), and
 -- my guild shows that guild's banners (always for my company's other guild).
--- Anyone else: a plain chat line, no banner, no "officer".
--- Limits on receiving too: 5 per player and 10 per guild every 10 minutes.
+--   * my company's other guild: officer banner when signed, else a plain chat
+--     line (no banner, no "officer");
+--   * any other Armada guild: as in 1.2.2 - a chat line, or the banner when
+--     my officers ticked "Show their banners" for that guild, titled as an
+--     ALLIED announcement and marked "not verified" (nobody can check an
+--     officer of another guild that is not on the signed list).
+-- Limits on receiving too, from the same Config.announceLimit as sending:
+-- its count + 2 per player (room for a release that raises it, and the two
+-- clocks), and 10 per guild (several officers), per window.
+local UNVERIFIED_COLOR = { 0.55, 0.55, 0.55 }
 local function otherGuildAnnouncement(sender, text, companyOnly)
   if BT.Comms.fromOwn or not text or text == "" then return end
   local from = BT.Comms.fromGuild
-  if companyOnly and not BT.IsSisterGuild(from) then return end
-  if not BT.Security.Budget("announce:" .. sender, 5, 600) then return end
-  if not BT.Security.Budget("announce_g:" .. tostring(from), 10, 600) then return end
+  local sister = BT.IsSisterGuild(from)
+  if companyOnly and not sister then return end
+  local lim = BT.Config.announceLimit or {}
+  local window = tonumber(lim.window) or 600
+  if not BT.Security.Budget("announce:" .. sender, (tonumber(lim.count) or 3) + 2, window) then return end
+  if not BT.Security.Budget("announce_g:" .. tostring(from), 10, window) then return end
   text = BT.Clip(text:gsub("%c", " "):gsub("|", "/"), 180)
-  local officer = BT.Officers.IsOfficer(from, sender)
-  if not officer or not BT.Network.ShowsBanners(from) then
+  local verified = BT.Officers.IsOfficer(from, sender)
+  local banner = BT.Network.ShowsBanners(from) and (verified or not sister)
+  if not banner then
     BT.Network.ShowChat(from, sender, nil, "", text)
     return
   end
   A.Push({
-    title = BT.Lf("alert_t_company_officer", from),
-    text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(from) .. " |cffbbbbbb(" .. sender .. ")|r",
+    title = verified and BT.Lf("alert_t_company_officer", from) or BT.L.alert_t_allied,
+    text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(from) .. " |cffbbbbbb(" .. sender .. ")|r"
+      .. (verified and "" or ("\n|cff999999" .. BT.L.alert_unverified .. "|r")),
     chat = BT.Network.ColoredGuild(from) .. " " .. sender .. ": " .. text,
     sound = "officer",
     icon = BT.GuildEmblem(from),             -- that guild's emblem (Blacktide emblem if none)
-    color = A.GuildColor(from),              -- and that guild's color
+    color = verified and A.GuildColor(from) or UNVERIFIED_COLOR,   -- unverified: a neutral grey, never the guild's color
   })
 end
 

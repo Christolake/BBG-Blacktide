@@ -154,6 +154,7 @@ local WHISPER_KINDS = {
   CK = true,                   -- community channel name + password (from an officer)
   LS = true, LD = true,        -- the officers' bank ledger: summary / entries (Ledger.lua)
   LKR = true,                  -- main / alt claims passed on between officers (Links.lua)
+  XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)
 }
 -- per sender, per minute (received)
 local LIMITS = { lobby = 10, community = 300, WHISPER = 200, GUILD = 600 }

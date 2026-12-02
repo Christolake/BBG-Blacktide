@@ -646,6 +646,7 @@ function K.OpenLog()
       row.cols[5]:SetText((m.iIn > 0 or m.iOut > 0) and ("+" .. m.iIn .. " / -" .. m.iOut) or "")
       row.cols[6]:SetText(m.large > 0 and ("|cffff6655" .. m.large .. " !|r") or "")
     end
+    mList.onClick = function(m, _, button) if button == "LeftButton" then mList.onActivate(m) end end
     mList.onActivate = function(m)                         -- a member: their entries
       if search then search:SetText(m.name) end
       lView = "entries"

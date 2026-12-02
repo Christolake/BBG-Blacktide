@@ -213,6 +213,8 @@ BT.Comms.On("LH", function(sender, dist, gk)
     for _, bank in ipairs(K.CompanyBanks()) do sendSummary(target(sender), bank, "0") end
     -- officers of the two guilds also swap the main / alt claims they heard (Links.lua)
     if not BT.SameGuild(g, BT.GuildName()) and BT.Links then BT.Links.OfficerMet(target(sender)) end
+    -- and their guilds' rosters, for the company crew list (Crew.lua)
+    if not BT.SameGuild(g, BT.GuildName()) and BT.Crew then BT.Crew.OfficerMet(target(sender)) end
   end)
 end)
 

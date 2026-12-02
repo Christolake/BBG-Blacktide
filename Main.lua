@@ -563,6 +563,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else BT.Print(L.help_channel) end
   elseif cmd == "authority" then
     BT.Security.OpenKeyWindow()
+  elseif cmd == "crew" then
+    BT.Crew.Open()                              -- the company crew: both guilds, alts under their main
   elseif cmd == "main" then
     BT.Links.OpenMine()                         -- my characters, pick my main
   elseif cmd == "alts" then
@@ -610,7 +612,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_officers", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_armada", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_officers", "help_crew", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_armada", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

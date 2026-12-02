@@ -613,6 +613,7 @@ function Lk.OpenMine()
       row.cols[4]:SetText(s)
     end
     mList.onActivate = function(r) Lk.SetMain(r.c.name) end
+    mList.onClick = function(r, _, button) if button == "LeftButton" then Lk.SetMain(r.c.name) end end
     mList.onEnter = function(row, r)
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
       GameTooltip:SetText(r.c.name, 1, 1, 1)
@@ -670,6 +671,7 @@ function Lk.OpenUnlinked()
       row.cols[4]:SetText(r.note and ("|cffffaa33" .. BT.Lf("links_note_says", BT.Short(r.note)) .. "|r") or "|cffff6655" .. L.links_none .. "|r")
     end
     uList.onActivate = function(r) Lk.Remind(r.short) end
+    uList.onClick = function(r, _, button) if button == "LeftButton" then Lk.Remind(r.short) end end
     uw.ctx.onAction = function(action)
       if action == "BACK" then uw:Hide() return end
       uList:HandleAction(action)

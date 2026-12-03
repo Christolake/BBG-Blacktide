@@ -40,8 +40,7 @@ local K = BT.Bank
 
 local WEEK, HOUR = 604800, 3600
 local PAYLOAD = 190                 -- characters of data per message
-local SEND_EVERY = 0.5              -- my own pace: 2 messages a second (receivers allow 200 a minute)
-local MAX_SEND = 1500               -- entries to one officer in one exchange
+local MAX_SEND = 600                -- entries to one officer in one exchange (the rest next time)
 local TOP = 20                      -- names in each Top donors list
 
 local KINDS = {
@@ -63,26 +62,21 @@ function Lg.OfficerGuildOf(name) return BT.Officers.CompanyOfficerGuild(name) en
 
 local function target(name) return BT.WhisperTarget(name) end
 
--- ---------------------------------------------------------------------------
---  My own send queue (whispers, at my pace)
--- ---------------------------------------------------------------------------
-local unpackf = unpack or table.unpack
-local out, ticker = {}, nil
-local function pump()
-  local m = table.remove(out, 1)
-  if m then BT.Comms.Whisper(m[1], m[2], unpackf(m[3], 1, m[4])) end
-  if #out == 0 and ticker then ticker:Cancel(); ticker = nil end
-end
-local function queue(to, kind, ...)
-  if #out >= 4000 then return end
-  out[#out + 1] = { to, kind, { ... }, select("#", ...) }
-  if not ticker then ticker = C_Timer.NewTicker(SEND_EVERY, pump) end
-end
+-- the bank ledger goes last in the officers' paced queue (Comms.Paced)
+local function queue(to, kind, ...) BT.Comms.Paced(to, 3, kind, ...) end
 
 -- ---------------------------------------------------------------------------
 --  Summaries: entries per week, per log
 -- ---------------------------------------------------------------------------
-local function weekKey(log, t) return (log == "money" and "m" or "i") .. math.floor((t or 0) / WEEK) end
+-- entries per week; older than 20 days, per 30 days: an old entry only has an
+-- approximate date ("3 months ago"), so two PCs put it in different weeks and
+-- the same weeks were re-sent at every meeting
+local MONTH, RECENT = 30 * 86400, 20 * 86400
+local function weekKey(log, t)
+  t = t or 0
+  if BT.Now() - t > RECENT then return (log == "money" and "M" or "I") .. math.floor(t / MONTH) end
+  return (log == "money" and "m" or "i") .. math.floor(t / WEEK)
+end
 
 local function summary(bank)
   local w = {}
@@ -119,17 +113,20 @@ end
 
 -- ---------------------------------------------------------------------------
 --  Entries on the wire
---    money: hour,kind,who,amount        items: hour,kind,who,itemID,count,tab
+--    money: hour,kind,who,amount,reader      items: hour,kind,who,itemID,count,tab,reader
+--    reader: the officer whose client read it from the game's log (kept as it
+--    travels: who passed it on is "by", who read it is "src")
 -- ---------------------------------------------------------------------------
 local function okName(s) return type(s) == "string" and #s >= 1 and #s <= 40 and not s:find("[%c,;=:|%^]") end
 
 local function encode(log, r)
   if not okName(r.who) then return nil end
   local h = math.floor((r.t or 0) / HOUR)
-  if log == "money" then return h .. "," .. r.k .. "," .. r.who .. "," .. math.floor(r.amt or 0) end
+  local src = okName(r.src) and r.src or ""
+  if log == "money" then return h .. "," .. r.k .. "," .. r.who .. "," .. math.floor(r.amt or 0) .. "," .. src end
   local id = type(r.item) == "string" and r.item:match("item:(%d+)")
   if not id then return nil end
-  return h .. "," .. r.k .. "," .. r.who .. "," .. id .. "," .. math.floor(r.cnt or 1) .. "," .. math.floor(r.tab or 1)
+  return h .. "," .. r.k .. "," .. r.who .. "," .. id .. "," .. math.floor(r.cnt or 1) .. "," .. math.floor(r.tab or 1) .. "," .. src
 end
 
 local function int(s, lo, hi)
@@ -143,24 +140,26 @@ local function decode(log, s, by)
   local f = {}
   for p in (s .. ","):gmatch("([^,]*),") do f[#f + 1] = p end
   local now = BT.Now()
-  local h = int(f[1], 0, math.floor((now + HOUR) / HOUR))
+  local h = int(f[1], 0, math.floor(now / HOUR))            -- (never a date ahead of now)
   if not h or h * HOUR < now - 3 * 365 * 86400 then return nil end
   local k, who = f[2], f[3]
   if not KINDS[log][k] or not okName(who) then return nil end
   local t = h * HOUR
   if log == "money" then
-    if #f ~= 4 then return nil end
+    if #f ~= 4 and #f ~= 5 then return nil end
     local amt = int(f[4], 0, 1e13)
     if not amt then return nil end
-    return { t = t, age = now - t, k = k, who = who, amt = amt, by = by, sig = k .. "|" .. who .. "|" .. amt }
+    local src = (f[5] and f[5] ~= "" and okName(f[5])) and f[5] or nil
+    return { t = t, age = now - t, k = k, who = who, amt = amt, by = by, src = src, sig = k .. "|" .. who .. "|" .. amt }
   end
-  if #f ~= 6 then return nil end
+  if #f ~= 6 and #f ~= 7 then return nil end
+  local isrc = (f[7] and f[7] ~= "" and okName(f[7])) and f[7] or nil
   local id, cnt, tab = int(f[4], 1, 1e8), int(f[5], 1, 100000), int(f[6], 1, 20)
   if not id or not cnt or not tab then return nil end
   local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
   local ok, _, link = pcall(get, id)
   return { t = t, age = now - t, k = k, who = who, item = (ok and type(link) == "string") and link or ("item:" .. id),
-           cnt = cnt, tab = tab, by = by, sig = k .. "|" .. who .. "|" .. id .. "|" .. cnt .. "|" .. tab }
+           cnt = cnt, tab = tab, by = by, src = isrc, sig = k .. "|" .. who .. "|" .. id .. "|" .. cnt .. "|" .. tab }
 end
 Lg.Decode, Lg.Encode = decode, encode     -- (tests)
 
@@ -244,23 +243,40 @@ BT.Comms.On("LS", function(sender, dist, gk, reply, bank, part, total, payload)
   if b.n < total then return end
   lsBuf[key] = nil
   local theirs = {}
-  for k, n in table.concat(b.parts, ",", 1, total):gmatch("([mi]%d+)=(%d+)") do theirs[k] = tonumber(n) end
+  for k, n in table.concat(b.parts, ",", 1, total):gmatch("([miMI]%d+)=(%d+)") do theirs[k] = tonumber(n) end
   stats.peers[sender] = GetTime()
   sendMissing(target(sender), bank, theirs)
   if reply == "0" then sendSummary(target(sender), bank, "1") end
 end)
+
+-- entries taken from one officer, per 10 minutes
+local taken = {}
+local function entryQuota(sender)
+  local q = taken[sender]
+  if not q or GetTime() - q.t > 600 then return 2000 end
+  return math.max(0, 2000 - q.n)
+end
+local function useQuota(sender, n)
+  local q = taken[sender]
+  if not q or GetTime() - q.t > 600 then q = { t = GetTime(), n = 0 }; taken[sender] = q end
+  q.n = q.n + n
+end
 
 local refreshPending = false
 BT.Comms.On("LD", function(sender, dist, gk, bank, log, payload)
   if dist ~= "WHISPER" or not iAmOfficer() or not Lg.OfficerGuildOf(sender) then return end
   log = LOGS[log or ""]
   if not log or not K.IsCompanyBank(bank) or type(payload) ~= "string" then return end
-  if not Sec.Budget("ledger_in:" .. sender, 4000, 600) then return end
+  if not Sec.Budget("ledger_in:" .. sender, 1500, 600) then return end
+  -- (also by entries: at most 2000 from one officer every 10 minutes)
+  local quota = entryQuota(sender)
   local read = {}
   for s in payload:gmatch("[^;]+") do
+    if #read >= quota then break end
     local e = decode(log, s, BT.Short(sender))
     if e then read[#read + 1] = e end
   end
+  useQuota(sender, #read)
   if #read == 0 then return end
   local added = K.Merge(bank, log, read)
   stats.got, stats.last = stats.got + added, BT.Now()

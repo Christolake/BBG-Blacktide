@@ -920,6 +920,7 @@ end
 
 BT.Comms.On("BV", function(sender, dist, gk, id, t, claimer)
   if not guildOnly(dist) then return end
+  if origin(dist) ~= "guild" then return end                        -- a witness from MY guild only
   local b = db()[clean(id, 40)]
   if not b or not b.target then return end
   claimer = BT.Short(clean(claimer, 40))

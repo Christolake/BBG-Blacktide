@@ -1253,7 +1253,8 @@ BT.Comms.On("PM", function(sender, dist, gk, skill, rank)
   if dist ~= "GUILD" then return end
   rank = tonumber(rank)
   skill = BT.Security.CleanText(skill, 40)
-  if not rank or rank < A.PROF_MASTER or rank > 1000 or skill == "" then return end
+  if not rank or rank < A.PROF_MASTER or rank > 450 or skill == "" then return end
+  if not skill:match("^[%a\128-\255' %-]+$") then return end        -- (a profession's name: letters, nothing else)
   if not BT.Security.Allow("prof_master", sender .. ":" .. skill, 3600) then return end
   A.AnnounceProfession(sender, skill, rank)
 end)
@@ -1288,6 +1289,7 @@ end)
 BT.Comms.On("XF", function(sender, dist, gk, faction)
   if dist ~= "GUILD" then return end
   faction = BT.Security.CleanText(faction, 50)
+  if not faction:match("^[%a\128-\255' %-,]+$") then return end      -- (a faction's name: letters, nothing else)
   if faction == "" or not BT.Security.Allow("exalted", sender .. ":" .. faction, 3600) then return end
   A.AnnounceExalted(sender, faction)
 end)

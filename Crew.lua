@@ -68,7 +68,6 @@ Cr.SisterGuilds = sisterGuilds
 -- ---------------------------------------------------------------------------
 local MAX_PARTS = 80
 local FRESH = 30 * 60                  -- older than this: who is online is UNKNOWN
-local SEND_EVERY = 1.2                 -- my own pace for whispers (beside the ledger's)
 
 local function clean(s) return (tostring(s or ""):gsub("[:;%^|%c]", " ")) end
 
@@ -89,20 +88,8 @@ end
 
 local function newSid() return tostring(math.random(100000, 999999)) .. tostring(math.floor(GetTime() * 10) % 100000) end
 
--- my own whisper queue (the receiver allows 200 a minute from one sender)
-local unpackf = unpack or table.unpack
-local out, ticker = {}, nil
-local function queue(to, kind, ...)
-  if #out >= 400 then return end
-  out[#out + 1] = { to, kind, { ... }, select("#", ...) }
-  if not ticker then
-    ticker = C_Timer.NewTicker(SEND_EVERY, function()
-      local m = table.remove(out, 1)
-      if m then BT.Comms.Whisper(m[1], m[2], unpackf(m[3], 1, m[4])) end
-      if #out == 0 and ticker then ticker:Cancel(); ticker = nil end
-    end)
-  end
-end
+-- the crew roster goes first in the officers' paced queue (Comms.Paced)
+local function queue(to, kind, ...) BT.Comms.Paced(to, 1, kind, ...) end
 
 -- the stored roster of a guild of my company
 local function stored(g)
@@ -124,7 +111,7 @@ local function parse(text, guild, t)
     if n > MAX_MEMBERS then return nil end
     members[name] = {
       name = name, guild = guild, class = (class or ""):match("^%u+$"), level = math.min(tonumber(level) or 0, 100),
-      rankIndex = math.min(tonumber(rankIndex) or 9, 9), rank = BT.Clip(rank or "", 24),
+      rankIndex = math.min(tonumber(rankIndex) or 9, 9), rank = Sec.CleanName(rank or "", 24),
       online = online == "1", lastSeen = (online == "1") and t or (t - math.min(tonumber(off) or 0, 100000) * 3600),
     }
   end
@@ -169,13 +156,59 @@ local function saneTime(t)
 end
 
 -- officer -> officer of the other guild: my guild's roster, as the game shows it now
+-- (kept 10 minutes, so a receiver missing parts can ask for just those: XM)
+local sentSyncs = {}
 local function sendOwn(to)
   local tokens = {}
   for _, m in pairs(BT.roster) do tokens[#tokens + 1] = packMember(m) end
   table.sort(tokens)
   local sid, t = newSid(), BT.Now()
   local chunks = chunk(tokens)
+  sentSyncs[sid] = { to = to:lower(), t = t, chunks = chunks, at = GetTime() }
+  Sec.Cap(sentSyncs, 10, "at")
   for i, c in ipairs(chunks) do queue(to, "XR", sid, t, i, #chunks, c) end
+end
+
+-- how each officer-to-officer roster sync ended (Handbook shows a failed one)
+-- BT.db.crewSyncLog[lower officer] = { t, ok, guild }
+local function logSync(who, ok, g)
+  BT.db.crewSyncLog = BT.db.crewSyncLog or {}
+  BT.db.crewSyncLog[who:lower()] = { t = BT.Now(), ok = ok, guild = g, name = BT.Short(who) }
+  Sec.Cap(BT.db.crewSyncLog, 30, "t")
+end
+function Cr.FailedSyncs()
+  local out = {}
+  for _, e in pairs((BT.db and BT.db.crewSyncLog) or {}) do
+    if not e.ok and BT.Now() - (e.t or 0) < 86400 then out[#out + 1] = e.name end
+  end
+  table.sort(out)
+  return out
+end
+
+-- a sync stays incomplete 30 s after its last part: ask for the missing parts
+-- (twice at most), then give up until the next meeting - and say so
+local checks = {}
+local function watch(sender, sid, g)
+  local k = sender .. "|" .. sid
+  if checks[k] then return end
+  checks[k] = { tries = 0 }
+  local function check()
+    local b = inbox[k]
+    if not b then checks[k] = nil return end                       -- (complete, or dropped)
+    if b.n >= b.total then checks[k] = nil return end
+    local c = checks[k]
+    if c.tries >= 2 then
+      inbox[k], checks[k] = nil, nil
+      logSync(sender, false, g)
+      return
+    end
+    c.tries = c.tries + 1
+    local missing = {}
+    for i = 1, b.total do if not b.parts[i] and #missing < 40 then missing[#missing + 1] = i end end
+    BT.Comms.Paced(BT.WhisperTarget(sender), 1, "XM", sid, table.concat(missing, ","))
+    BT.After(30, check)
+  end
+  BT.After(30, check)
 end
 
 -- the ledger's hello met an authorized officer of the other guild (Ledger.lua)
@@ -212,12 +245,31 @@ BT.Comms.On("XR", function(sender, dist, gk, sid, t, part, total, payload)
   t = saneTime(t)
   if not t then return end
   local text = collect(sender, sid, part, total, payload)
-  if not text then return end
+  if not text then watch(sender, sid, g) return end
   local members, n = parse(text, g, t)
-  if not members then return end
+  if not members then logSync(sender, false, g) return end
+  logSync(sender, true, g)
   if install(g, t, members, n, BT.Short(sender), nil) then
     distribute(g)                                                 -- my guild's members get it
     if Sec.Allow("crew_send", sender, 300) then sendOwn(BT.WhisperTarget(sender)) end   -- (and they get mine)
+  end
+end)
+
+-- an officer of the other ship missed some parts of my roster: those again
+BT.Comms.On("XM", function(sender, dist, gk, sid, list)
+  if dist ~= "WHISPER" or not BT.RealOfficerSelf() then return end
+  local g = BT.Officers.CompanyOfficerGuild(sender)
+  if not g or not BT.IsSisterGuild(g) then return end
+  local s = sentSyncs[sid or ""]
+  if not s or s.to ~= BT.WhisperTarget(sender):lower() or GetTime() - s.at > 600 then return end
+  if not Sec.Budget("crew_xm:" .. sender, 4, 600) then return end
+  local n = 0
+  for i in (list or ""):gmatch("%d+") do
+    i = tonumber(i)
+    if s.chunks[i] and n < 40 then
+      n = n + 1
+      queue(BT.WhisperTarget(sender), "XR", sid, s.t, i, #s.chunks, s.chunks[i])
+    end
   end
 end)
 

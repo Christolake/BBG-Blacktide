@@ -140,8 +140,15 @@ local function merge(list, read)
       added = added + 1
     end
   end
+  -- over the cap: what this PC read from the game itself stays; entries passed
+  -- on by other officers go first (oldest first), so a flood can't push the
+  -- real history out
   if #list > MAX_RECORDS then
-    table.sort(list, function(a, b) return a.t > b.t end)
+    table.sort(list, function(a, b)
+      local am, bm = a.by == nil, b.by == nil
+      if am ~= bm then return am end
+      return a.t > b.t
+    end)
     for i = #list, MAX_RECORDS + 1, -1 do list[i] = nil end
   end
   return added
@@ -193,9 +200,17 @@ end
 function K.Read()
   local d = data()
   if not d or not K.Available() then return 0 end
-  local added = merge(d.money, readMoney())
+  -- (who read it from the game: kept as it travels to other officers)
+  local me = (BT.Links and BT.Links.MyFullName and BT.Links.MyFullName()) or BT.me
+  local money = readMoney()
+  for _, e in ipairs(money) do e.src = me end
+  local added = merge(d.money, money)
   local tabs = api("GetNumGuildBankTabs") and tonumber(GetNumGuildBankTabs()) or 0
-  for tab = 1, tabs do added = added + merge(d.items, readItems(tab)) end
+  for tab = 1, tabs do
+    local items = readItems(tab)
+    for _, e in ipairs(items) do e.src = me end
+    added = added + merge(d.items, items)
+  end
   if api("GetGuildBankMoney") then
     local ok, m = pcall(GetGuildBankMoney)
     if ok and tonumber(m) and not secret(m) then d.gold, d.goldAt = tonumber(m), BT.Now() end
@@ -645,7 +660,9 @@ function K.OpenLog()
       GameTooltip:SetText(whoText(r.who) .. " - " .. kindText(r), 1, 1, 1, true)
       GameTooltip:AddLine(e.bank .. "  |  " .. date("%d/%m/%Y %H:00", r.t), 0.7, 0.7, 0.7)
       if K.IsLarge(r) then GameTooltip:AddLine(L.bank_large_tip, 1, 0.4, 0.33, true) end
+      if r.src then GameTooltip:AddLine(BT.Lf("bank_read_by", BT.Short(r.src)), 0.6, 0.6, 0.6) end
       if r.by then GameTooltip:AddLine(BT.Lf("bank_via", r.by), 0.6, 0.6, 0.6) end
+      if r.by and not r.src then GameTooltip:AddLine(L.bank_unconfirmed, 1, 0.6, 0.2, true) end
       GameTooltip:Show()
     end
     lList.onLeave = function() GameTooltip:Hide() end

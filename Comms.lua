@@ -121,6 +121,35 @@ function Comms.Whisper(target, kind, ...)
 end
 
 -- ---------------------------------------------------------------------------
+--  Paced whispers (officer to officer syncs: the Fleet channel, crew roster,
+--  alt links, bank ledger). ONE queue at a fixed pace - 150 a minute in all,
+--  under the 200 a minute a receiver takes from one sender - so nothing is
+--  dropped on arrival. Lower prio goes first (1 = the Fleet channel and the
+--  crew roster, 2 = alt links, 3 = the bank ledger).
+-- ---------------------------------------------------------------------------
+local PACE, MAX_PACED = 0.4, 3000
+local paced, pacedSeq, pacedTicker = {}, 0, nil
+local function pacedPump()
+  local best
+  for i, m in ipairs(paced) do
+    if not best or m.prio < paced[best].prio or (m.prio == paced[best].prio and m.seq < paced[best].seq) then best = i end
+  end
+  if best then
+    local m = table.remove(paced, best)
+    enqueue("WHISPER", m.to, m.msg)
+  end
+  if #paced == 0 and pacedTicker then pacedTicker:Cancel(); pacedTicker = nil end
+end
+function Comms.Paced(target, prio, kind, ...)
+  if not target or #paced >= MAX_PACED then return false end
+  pacedSeq = pacedSeq + 1
+  paced[#paced + 1] = { to = target, prio = prio or 3, seq = pacedSeq, msg = build(kind, ...) }
+  if not pacedTicker then pacedTicker = C_Timer.NewTicker(PACE, pacedPump) end
+  return true
+end
+function Comms.PacedCount() return #paced end
+
+-- ---------------------------------------------------------------------------
 --  Channels (credit: the two-channel design is CyberM00's)
 --    * LOBBY (public, Config.community.lobby): everybody joins, even players
 --      without a guild. Carries only what may be public: the signed community
@@ -152,6 +181,7 @@ local WHISPER_KINDS = {
   -- (CK - the Armada channel - is GUILD only since 1.3.0-beta3: never by whisper)
   LS = true, LD = true,        -- the officers' bank ledger: summary / entries (Ledger.lua)
   LKR = true,                  -- main / alt claims passed on between officers (Links.lua)
+  XM = true,                   -- "these parts of your roster didn't arrive" (Crew.lua)
   XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic

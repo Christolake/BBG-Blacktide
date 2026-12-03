@@ -578,10 +578,12 @@ local function decodeInto(payload, by)
 end
 Lk.Decode = decodeInto                  -- (tests)
 
-local function claimsSince(since)
+-- by the claim's own rev (members asking), or by when THIS client stored it
+-- (officers meeting again: what I learnt since we last met, old revs included)
+local function claimsSince(since, byStored)
   local tokens = {}
   for _, c in pairs(claims()) do
-    if c.rev > since then
+    if (byStored and (c.t or 0) or c.rev) > since then
       for _, t in ipairs(encodeClaim(c)) do tokens[#tokens + 1] = t end
     end
   end
@@ -632,9 +634,15 @@ end)
 
 -- officers of the two guilds: when they meet (the ledger's hello), each sends
 -- the other what it has (Ledger.lua calls this for an authorized officer)
+-- officers of the two ships met: only what I stored since the last time I
+-- sent to that officer, through the officers' paced queue (Comms.Paced)
 function Lk.OfficerMet(target)
-  if not BT.RealOfficerSelf() then return end
-  for _, c in ipairs(claimsSince(0)) do BT.Comms.Whisper(target, "LKR", c) end
+  if not BT.RealOfficerSelf() or not target then return end
+  BT.db.linkSentTo = BT.db.linkSentTo or {}
+  local k = target:lower()
+  local since = BT.db.linkSentTo[k] or 0
+  BT.db.linkSentTo[k] = BT.Now()
+  for _, c in ipairs(claimsSince(since, true)) do BT.Comms.Paced(target, 2, "LKR", c) end
 end
 
 function Lk.Ask()

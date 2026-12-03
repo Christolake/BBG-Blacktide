@@ -104,6 +104,11 @@ function H.Pending(officer)
   end
   if officer and not BT.Network.ChannelName() then out[#out + 1] = { text = L.hb_p_channel, entry = "channel" } end
   if officer and BT.HasSisterGuild() and not BT.Fleet.ChannelName() then out[#out + 1] = { text = L.hb_p_fleet, entry = "fleet_channel" } end
+  -- a roster sync with an officer of the other ship stayed incomplete (retried twice)
+  if officer and BT.Crew and BT.Crew.FailedSyncs then
+    local failed = BT.Crew.FailedSyncs()
+    if #failed > 0 then out[#out + 1] = { text = BT.Lf("hb_p_sync", table.concat(failed, ", ")), entry = "crew_sync" } end
+  end
   -- everyone: my own characters
   for _, c in ipairs(BT.Links.MyChars()) do
     if BT.Links.Behind and BT.Links.Behind(c.name) then

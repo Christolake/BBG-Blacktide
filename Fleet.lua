@@ -89,7 +89,7 @@ function F.OfficerMet(target)
   local d = data()
   if not d or not d.name or not BT.RealOfficerSelf() then return end
   if not Sec.Allow("fleet_fk", target, 300) then return end
-  BT.Comms.Whisper(target, "FK", d.rev or 0, d.name, d.pw)
+  BT.Comms.Paced(target, 1, "FK", d.rev or 0, d.name, d.pw)
 end
 
 -- a new channel (any officer of the Fleet; the Blacktide officer does it on

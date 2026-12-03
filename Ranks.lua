@@ -987,7 +987,8 @@ local function updateForm()
   end
   local n = 0
   for _, m in pairs(BT.roster) do if K.Matches(setmetatable({ on = true }, { __index = fr }), m) then n = n + 1 end end
-  form.count:SetText(BT.Lf("rk_form_matches", n))
+  form.count:SetText(BT.Lf("rk_form_matches", n) ..
+    ((fr.note and fr.note ~= "") and ("  |cffff9933" .. L.rk_note_warn .. "|r") or ""))   -- (members edit their public note)
 end
 
 local function setSel(i)

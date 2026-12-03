@@ -13,6 +13,11 @@
 - **Guild map: your position is shared only if you say yes.** Everyone is asked once (existing installs too), and it stays off until then; Rigging > Map changes it. The position sent is rough (1 % of the map).
 - **Voyages:** a calendar invite from outside the guild no longer becomes a Voyage banner (guild events, or events made by one of your officers, only). The Guilds of WoW import checks that the real addon is loaded and shows the events for the officer to confirm before they go to the guild.
 - Fixed: the Fleet crew list order (online first, then your ship, rank and name); the grey "Search..." hint stuck over text in several windows; other Armada guilds got Blacktide's Kraken map pin; the crew list's Refresh button did nothing for two minutes.
+- Big guilds: the other ship's roster now arrives whole for guilds of 700+ members (it was cut off), and asking for missing parts waits until the roster has finished arriving.
+- The signed officer list no longer goes on the public lobby channel (the guild, Armada and Fleet channels only).
+- Rank Regulations: a rule on the public note warns that members can edit their own public note.
+- Repeated requests for professions, gear or recipe materials are limited per player.
+- Releases now wait for the owner's approval before they are published.
 
 - **Bank audit by player**: "By member" now adds up a player's main and alts (confirmed links) in one row, "(+N)" beside the name; the tooltip lists the characters, and opening it shows the entries of all of them.
 - **Departures** (officers of The Tide Rises): Officer's Muster can list every alt whose main is no longer in Blacktide (filter "Main left Blacktide"); the row gets a red "!" and its tooltip names the main and the day it was last seen there. It is read from Blacktide's roster as YOUR own Blacktide character last saw it in the game - never from a message - so it is as fresh as your last login there. A flag, never an action: nobody is removed, demoted or announced. The Officer's Handbook lists them under "To do now".

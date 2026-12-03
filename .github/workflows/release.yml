@@ -30,7 +30,9 @@ permissions:
   actions: write     # to start the tag run below
 
 jobs:
-  package:
+  # 1) a push to main or a manual run: make the tag (no approval needed)
+  tag:
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (pinned: credit CyberM00)
@@ -38,7 +40,6 @@ jobs:
           fetch-depth: 0
       - name: Create tag from Blacktide.toc (branch push or manual run)
         id: tag
-        if: github.ref_type != 'tag'
         env:
           INPUT_VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
@@ -61,8 +62,19 @@ jobs:
           # The packager only publishes a release when it runs ON the tag, so start
           # this same workflow on the new tag (a run on a branch only builds).
           gh workflow run release.yml --ref "$VERSION"
-      - if: github.ref_type == 'tag'
-        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0 (pinned)
+
+  # 2) on the tag: package and PUBLISH (CurseForge, GitHub). Waits for the
+  #    owner's approval: the "release" environment (Settings > Environments)
+  #    requires a reviewer, so nothing goes out by accident.
+  publish:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (pinned: credit CyberM00)
+        with:
+          fetch-depth: 0
+      - uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0 (pinned)
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}

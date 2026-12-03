@@ -66,7 +66,7 @@ Cr.SisterGuilds = sisterGuilds
 --    XQ  t                               (guild channel, member) "newer than t, please"
 --    entries: "name:class:level:rankIndex:rank:online:offHours;..."
 -- ---------------------------------------------------------------------------
-local MAX_PARTS = 80
+local MAX_PARTS = 250                  -- (Blacktide has 700+ members: ~150 parts)
 local FRESH = 30 * 60                  -- older than this: who is online is UNKNOWN
 
 local function clean(s) return (tostring(s or ""):gsub("[:;%^|%c]", " ")) end
@@ -143,6 +143,7 @@ local function collect(sender, sid, part, total, payload)
   end
   if b.total ~= total or b.parts[part] then return nil end      -- (inconsistent or a duplicate)
   b.parts[part] = payload
+  b.last = GetTime()                                             -- (the missing-parts check waits for the last one)
   b.n = b.n + 1
   if b.n < total then return nil end
   inbox[k] = nil
@@ -196,6 +197,8 @@ local function watch(sender, sid, g)
     local b = inbox[k]
     if not b then checks[k] = nil return end                       -- (complete, or dropped)
     if b.n >= b.total then checks[k] = nil return end
+    -- still arriving (a big roster takes a minute or two at the officers' pace): wait
+    if GetTime() - (b.last or 0) < 25 then BT.After(30, check) return end
     local c = checks[k]
     if c.tries >= 2 then
       inbox[k], checks[k] = nil, nil

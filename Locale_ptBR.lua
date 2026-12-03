@@ -341,6 +341,7 @@ BT.strings.pt = {
   auth_forgotten = "Chave removida da memória.",
   help_authority = "/bt authority - líderes da Blacktide: importar a chave de autoridade da Armada",
   help_officers = "/bt officers - a lista assinada de oficiais da Frota (quem pode mostrar banners em toda a Frota); /bt officers publish a assina (chave de autoridade)",
+  rk_note_warn = "Os membros podem editar a própria nota pública: prefira a nota de oficial.",
   gmap_ask = "Mostrar sua posição no mapa da guilda? Seus colegas veriam mais ou menos onde você está (a 1% do mapa). Você pode mudar isso em Rigging > Mapa.",
   gmap_ask_share = "Compartilhar minha posição",
   gmap_ask_keep = "Guardar para mim",

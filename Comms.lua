@@ -169,6 +169,7 @@ local COMMUNITY_KINDS = {
   CH = true, GC = true, AC = true, AQ = true, AR = true,     -- hello, chat, announcement, roster
   -- (GP, AP, LK - the Fleet's own traffic - travel on the Fleet channel since 1.3.0-beta3)
   LH = true,                                                  -- "an officer is here": bank ledger (no data, 1.3)
+  OV = true, OD = true,                                       -- the signed officer list (Officers.lua)
   B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true, BR = true, BV = true,   -- bounties
 }
 -- addon messages accepted by whisper (one-to-one answers); everything else
@@ -190,6 +191,7 @@ local FLEET_KINDS = {
   AP = true,                   -- officer announcement to the rest of the Fleet
   LK = true,                   -- a character's main / alt claim (Links.lua)
   LH = true,                   -- "an officer is here" (Ledger.lua)
+  OV = true, OD = true,        -- the signed officer list (Officers.lua)
 }
 -- per sender, per minute (received)
 local LIMITS = { lobby = 10, community = 300, fleet = 300, WHISPER = 200, GUILD = 600 }

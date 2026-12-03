@@ -326,7 +326,9 @@ function O.Announce()
   if not BT.db then return end
   if not Sec.Allow("officers", "announce", 10) then return end
   local v = O.Version()
-  if BT.Comms.LobbyId() then BT.Comms.Lobby("OV", v) end
+  -- (not on the public lobby since 1.3.0-beta3: the Armada and Fleet channels and the guild)
+  BT.Comms.Community("OV", v)
+  BT.Comms.Fleet("OV", v)
   if BT.InGuild() then BT.Comms.Broadcast("OV", v) end
 end
 
@@ -340,7 +342,8 @@ local function dump()
   local chunks = {}
   for i = 1, #text, CHUNK do chunks[#chunks + 1] = text:sub(i, i + CHUNK - 1) end
   for i, c in ipairs(chunks) do
-    if BT.Comms.LobbyId() then BT.Comms.Lobby("OD", i, #chunks, d.version, c) end
+    BT.Comms.Community("OD", i, #chunks, d.version, c)
+    BT.Comms.Fleet("OD", i, #chunks, d.version, c)
     if BT.InGuild() then BT.Comms.Broadcast("OD", i, #chunks, d.version, c) end
   end
 end
@@ -441,7 +444,8 @@ end
 --  Receiving
 -- ---------------------------------------------------------------------------
 local function fromOk(dist)
-  return dist == "GUILD" or (dist == "CHANNEL" and BT.Comms.fromChannel == "lobby")
+  -- (the lobby is still read: 1.3.0-beta1 sent it there; the signature is what counts)
+  return dist == "GUILD" or dist == "CHANNEL"
 end
 
 BT.Comms.On("OV", function(sender, dist, gk, version)

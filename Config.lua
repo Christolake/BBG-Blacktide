@@ -55,6 +55,10 @@ BT.Config = {
     -- version (/bt registry) whenever a guild is REMOVED, so a fresh install can
     -- never be handed an older list that still had that guild (issue #15).
     minVersion = 1796087629,
+    -- The same for the signed list of Fleet officers (/bt officers): raise it
+    -- to the new list's version whenever an officer is REMOVED from it, so a
+    -- fresh install can't be handed an older list that still had them.
+    officersMinVersion = 0,
     keys = {
       { name = "Guild Master",
         n = "c9d62a5bfb4202aa224b41dbebd8eedf4451eae6a9f0db90047282a63fcae4f449787316ca71344959b3221b25186ca04a064203f7a5d7e543d28fd6dc4d89ed"

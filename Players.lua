@@ -617,6 +617,7 @@ end
 
 BT.Comms.On("Q", function(sender, dist, gk)
   if not BT.roster[sender] then return end   -- only guild members may ask
+  if not BT.Security.Allow("gear_ask", sender, 20) then return end     -- (20 whispers per ask)
   for slot = 1, 19 do
     local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
     if link then

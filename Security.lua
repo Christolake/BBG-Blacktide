@@ -79,25 +79,6 @@ function S.Cap(tbl, max, field)
   for i = 1, #list - max do tbl[list[i].k] = nil end
 end
 
--- Agreement between several senders. Each voter holds ONE choice at a time
--- (a new vote replaces its old one), and votes older than `window` seconds
--- don't count. box: a table kept by the caller.
---   S.VoteCount: how many voters hold `choice` now
---   S.Vote: record voter's choice; true when `need` different voters hold it
-function S.VoteCount(box, choice, window)
-  local now, n = GetTime(), 0
-  for _, v in pairs(box) do
-    if v.c == choice and now - v.t <= window then n = n + 1 end
-  end
-  return n
-end
-
-function S.Vote(box, voter, choice, need, window)
-  box[voter] = { c = choice, t = GetTime() }
-  S.Cap(box, 200, "t")
-  return S.VoteCount(box, choice, window) >= need
-end
-
 -- ---------------------------------------------------------------------------
 --  Cleaning received text
 -- ---------------------------------------------------------------------------

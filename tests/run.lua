@@ -211,167 +211,353 @@ check(#BT.db.officerSnap["blacktide"].names == 3, "a roster without its Guild Ma
 BT.roster = {}
 
 -- ---------------------------------------------------------------------------
---  Agreement between guildmates (Security.Vote)
--- ---------------------------------------------------------------------------
-do
-  local box = {}
-  clock = 1000
-  check(not S.Vote(box, "A", "x", 3, 900), "one voice is not an agreement")
-  check(not S.Vote(box, "A", "x", 3, 900), "the same voter twice is still one voice")
-  check(not S.Vote(box, "B", "x", 3, 900), "two voices are not enough")
-  check(not S.Vote(box, "C", "y", 3, 900), "a different choice does not add up")
-  check(S.Vote(box, "C", "x", 3, 900), "three different voters with the same choice agree")
-  check(S.VoteCount(box, "y", 900) == 0, "a voter holds one choice at a time")
-  clock = 1000 + 901
-  check(not S.Vote(box, "D", "x", 3, 900), "old voices stop counting")
-end
-
--- ---------------------------------------------------------------------------
---  The channel without an officer online (Network.lua)
+--  The Armada channel: officers' messages, and without an officer online
+--  (Network.lua)
 -- ---------------------------------------------------------------------------
 do
   BT.UI.colors = {}
   BT.Config.community = { lobby = "BBGLobby", legacyChannels = {} }
-  local sent, timers, officer = {}, {}, false
+  local sent, timers, officer, printed = {}, {}, false, {}
   BT.Comms.Broadcast = function(kind, ...) sent[#sent + 1] = { kind, ... } end
   BT.Comms.Whisper = function(to, kind, ...) sent[#sent + 1] = { "W:" .. kind, to, ... } end
   BT.Comms.CommunityId = function() return nil end
   BT.After = function(_, fn) timers[#timers + 1] = fn end
+  BT.Print = function(s) printed[#printed + 1] = s end
   BT.RealOfficerSelf = function() return officer end
   BT.IsOfficerSelf = function() return officer end
   BT.DevOfficer = function() return false end
   BT.IsOfficerName = function(n) local r = BT.roster[n]; return r ~= nil and r.rankIndex <= 3 end
   BT.WhisperTarget = function(n) return n end
   BT.CompanyOf = function(g) local c = BT.GuildCfgByName(g); return c and c.company or nil end
+  BT.SameGuild = function(a, b) return a ~= nil and b ~= nil and a:lower() == b:lower() end
+  BT.IsSisterGuild = function(g) return g ~= BT_GUILD and BT.CompanyOf(g) ~= nil end
+  BT.Short = function(n) return n end
   BT.me = "Me"
   load("Network.lua")
   local N = BT.Network
   local function run() local t = timers; timers = {}; for _, fn in ipairs(t) do fn() end end
+  local VOTERS = { "A", "B", "C", "D", "E", "F", "G" }
   local function reset(guild)
     BT_GUILD = guild or "Blacktide"
     BT.db.communityByGuild = {}
-    sent, timers, officer = {}, {}, false
+    BT.Links = nil
+    sent, timers, officer, printed = {}, {}, false, {}
     clock = clock + 5000                       -- (new voices, new send allowances)
-    BT.roster = { Off = { rankIndex = 1 }, A = { rankIndex = 8 }, B = { rankIndex = 8 }, C = { rankIndex = 8 }, D = { rankIndex = 8 } }
+    BT.roster = { Off = { rankIndex = 1 }, Me = { rankIndex = 8 } }
+    for _, v in ipairs(VOTERS) do BT.roster[v] = { rankIndex = 8 } end
   end
   local function chan() return N.Data().chan end
   local now = F.now
+  local function voices(n, rev, name, pw, dist)
+    for i = 1, n do handlers.CKM(VOTERS[i], dist or "GUILD", "", rev or now, name or "BBGchannel", pw or "password1") end
+  end
+  local function kinds() local t = {}; for i, m in ipairs(sent) do t[i] = m[1] end; return table.concat(t, ",") end
 
-  -- guildmates' voices
+  -- an officer's message (CK)
   reset()
+  handlers.CK("Off", "WHISPER", "", now, "BBGwhisper", "password1")
+  check(chan() == nil, "an officer's whisper I did not ask for is ignored")
+  N.AskChannel()
+  check(kinds() == "KQ" and sent[1][2] == 0, "at login a member with no channel asks the officers")
+  handlers.CK("Off", "WHISPER", "", now, "BBGwhisper", "password1")
+  check(chan() and chan().name == "BBGwhisper" and not chan().crew, "an officer's whispered answer to my request is taken")
+  clock = clock + 61
+  handlers.CK("Off", "WHISPER", "", now + 5, "BBGlater", "password1")
+  check(chan().name == "BBGwhisper", "a whisper long after my request is ignored")
+  handlers.CK("Off", "GUILD", "", now + 5, "BBGguild", "password1")
+  check(chan().name == "BBGguild", "an officer's message to the guild is taken at any time")
+  handlers.CK("Off", "GUILD", "", now + 5, "BBGagain", "password1")
+  check(chan().name == "BBGguild", "an officer's details are not replaced at the same revision")
+  handlers.CK("Off", "GUILD", "", now + 301, "BBGfar", "password1")
+  check(chan().name == "BBGguild", "a revision far ahead of the clock is refused")
+  handlers.CK("Off", "GUILD", "", "nan", "BBGnan", "password1")
+  handlers.CK("Off", "GUILD", "", "inf", "BBGinf", "password1")
+  handlers.CK("Off", "GUILD", "", now + 6.5, "BBGhalf", "password1")
+  handlers.CK("Off", "GUILD", "", -5, "BBGneg", "password1")
+  check(chan().name == "BBGguild" and chan().rev == now + 5, "a revision that is not a whole positive number is refused")
+  handlers.CK("A", "GUILD", "", now + 20, "BBGmember", "password1")
+  handlers.CK("Stranger", "GUILD", "", now + 20, "BBGstranger", "password1")
+  check(chan().name == "BBGguild", "a channel message from someone who is not an officer is ignored")
+  handlers.CK("Off", "GUILD", "", now + 30, "", "")
+  check(chan().name == nil and chan().rev == now + 30, "an officer can clear the channel")
+
+  -- a broken revision in the saved data is mended when asking
+  reset()
+  N.Data().chan = { name = "BBGstuck", pw = "password1", rev = now + 999999, by = "Off" }
+  N.AskChannel()
+  check(chan().rev == now, "a saved revision far ahead of the clock is brought back to now")
+  handlers.CK("Off", "GUILD", "", now + 1, "BBGfixed", "password1")
+  check(chan().name == "BBGfixed", "and an officer can then replace it")
+
+  -- guildmates' voices never set anything unasked
+  reset()
+  voices(7)
+  check(chan() == nil, "voices nobody asked for set nothing")
+  reset()
+  N.Data().chan = { name = "BBGofficer", pw = "password9", rev = now - 50, by = "Off" }
+  N.AskCrew()
+  voices(7)
+  run()
+  check(#sent == 0 and chan().name == "BBGofficer", "a member whose channel an officer set never asks the guildmates, and keeps it")
+  reset()
+  N.Data().chan = { rev = now - 50, by = "Off" }
+  N.AskCrew()
+  voices(7)
+  run()
+  check(#sent == 0 and chan().name == nil, "a channel an officer cleared is not set again by guildmates")
+  reset()
+  officer = true
+  N.AskCrew()
+  voices(7)
+  run()
+  check(#sent == 0 and chan() == nil, "an officer's addon never takes the channel from guildmates")
+  reset()
+  BT.roster.Me = { rankIndex = 2 }             -- (my own rank says officer, whatever else does)
+  N.AskCrew()
+  voices(7)
+  run()
+  check(#sent == 0 and chan() == nil, "an officer by the roster never takes it either")
+  reset()
+  BT.roster.Me = nil
+  N.AskCrew()
+  check(#sent == 0, "nothing is asked while my own rank is not known")
+
+  -- a member with no channel asks, and takes what enough players agree on
+  reset()
+  N.AskCrew()
+  check(kinds() == "KQM", "a member with no channel asks the guildmates")
+  voices(4)
+  run()
+  check(chan() == nil, "four voices are not enough")
+  reset()
+  N.AskCrew()
+  voices(5)
+  check(chan() == nil, "nothing is taken before the voices have been gathered")
+  run()
+  check(chan() and chan().name == "BBGchannel" and chan().pw == "password1" and chan().crew == true and not chan().carried,
+    "five players who agree set the channel, marked as coming from guildmates")
+  reset()
+  N.AskCrew()
+  voices(4)
   handlers.CKM("A", "GUILD", "", now, "BBGchannel", "password1")
-  handlers.CKM("B", "GUILD", "", now, "BBGchannel", "password1")
-  check(chan() == nil, "two guildmates are not enough to set the channel")
-  handlers.CKM("B", "GUILD", "", now, "BBGchannel", "password1")
-  check(chan() == nil, "one guildmate saying it twice is one voice")
   handlers.CKM("Stranger", "GUILD", "", now, "BBGchannel", "password1")
-  check(chan() == nil, "a sender who is not on the roster has no voice")
-  handlers.CKM("C", "WHISPER", "", now, "BBGchannel", "password1")
-  check(chan() == nil, "a voice by whisper does not count")
-  handlers.CKM("C", "GUILD", "", now, "BBGchannel", "password1")
-  check(chan() and chan().name == "BBGchannel" and chan().pw == "password1" and chan().crew == true,
-    "three guildmates who agree set the channel, marked as coming from the crew")
-
+  handlers.CKM("Me", "GUILD", "", now, "BBGchannel", "password1")
+  handlers.CKM("E", "WHISPER", "", now, "BBGchannel", "password1")
+  run()
+  check(chan() == nil, "the same voice twice, a stranger, myself and a whisper add nothing")
   reset()
+  N.AskCrew()
   handlers.CKM("A", "GUILD", "", now, "BBGchannel", "password1")
   handlers.CKM("B", "GUILD", "", now, "BBGchannel", "password2")
   handlers.CKM("C", "GUILD", "", now, "BBGother", "password1")
-  handlers.CKM("D", "GUILD", "", now + 1, "BBGchannel", "password1")
+  handlers.CKM("D", "GUILD", "", now - 1, "BBGchannel", "password1")
+  handlers.CKM("E", "GUILD", "", now, "BBGchannel", "password1")
+  handlers.CKM("F", "GUILD", "", now, "BBGchannel", "password1")
+  run()
   check(chan() == nil, "guildmates who say different things set nothing")
-
   reset()
-  for _, who in ipairs({ "A", "B", "C" }) do handlers.CKM(who, "GUILD", "", now + 301, "BBGchannel", "password1") end
-  check(chan() == nil, "a revision too far ahead of the clock is refused")
-  for _, who in ipairs({ "A", "B", "C" }) do handlers.CKM(who, "GUILD", "", now, "x", "password1") end
-  check(chan() == nil, "an invalid channel name is refused")
-
-  -- an officer's word wins
+  BT.Links = { MainOf = function(n) if n == "A" or n == "B" or n == "C" then return "A", n == "A" and "main" or "confirmed" end end }
+  N.AskCrew()
+  voices(5)
+  run()
+  check(chan() == nil, "characters linked to one main count as one player")
   reset()
-  N.Data().chan = { name = "BBGofficer", pw = "password9", rev = now, by = "Off" }
-  for _, who in ipairs({ "A", "B", "C" }) do handlers.CKM(who, "GUILD", "", now, "BBGchannel", "password1") end
-  check(chan().name == "BBGofficer", "guildmates never replace details of the same or a newer revision")
-  for _, who in ipairs({ "A", "B", "C" }) do handlers.CKM(who, "GUILD", "", now + 10, "BBGchannel", "password1") end
-  check(chan().name == "BBGchannel" and chan().crew, "guildmates who agree on a newer revision update it")
-  handlers.CK("Off", "GUILD", "", now + 10, "BBGreal", "password7")
-  check(chan().name == "BBGreal" and not chan().crew, "an officer replaces the crew's details at the same revision")
-  handlers.CK("Off", "GUILD", "", now + 10, "BBGagain", "password7")
-  check(chan().name == "BBGreal", "an officer's own details are not replaced at the same revision")
-  handlers.CK("A", "GUILD", "", now + 20, "BBGmember", "password7")
-  check(chan().name == "BBGreal", "CK from a member who is not an officer is ignored")
+  voices(5)
+  clock = clock + 31
+  N.AskCrew()
+  run()
+  check(chan() == nil, "voices heard long before my request do not count")
+  reset()
+  N.AskCrew()
+  voices(5, now + 301)
+  voices(5, "nan")
+  voices(5, now, "x")
+  voices(5, now, "BBGchannel", "p")
+  run()
+  check(chan() == nil, "a bad revision, name or password is no voice")
+  reset()
+  N.AskCrew()
+  voices(5, now - 100, "BBGold", "password1")
+  for i = 1, 5 do handlers.CKM(VOTERS[i] == "A" and "F" or VOTERS[i], "GUILD", "", now, "BBGnew", "password1") end
+  handlers.CKM("G", "GUILD", "", now, "BBGnew", "password1")
+  run()
+  check(chan() and chan().name == "BBGnew", "a player holds one voice, the last one sent")
 
-  -- answering a guildmate's request
+  -- an officer's word replaces what guildmates gave, whatever the revision
+  reset()
+  N.AskCrew()
+  voices(5, now + 300)
+  run()
+  check(chan() and chan().crew and chan().rev == now + 300, "(details from guildmates, with the highest revision they can give)")
+  handlers.CK("Off", "GUILD", "", now - 5000, "BBGreal", "password7")
+  check(chan().name == "BBGreal" and not chan().crew and chan().rev == now - 5000,
+    "an officer's message replaces guildmates' details even at a lower revision")
+  reset()
+  N.Data().chan = { name = "BBGcrew", pw = "password9", rev = now, by = "crew", crew = true }
+  N.AskChannel()
+  check(kinds() == "KQ" and sent[1][2] == 0, "holding only guildmates' details, a member asks the officers as if it had none")
+
+  -- details from guildmates are never passed on
+  reset()
+  N.Data().chan = { name = "BBGcrew", pw = "password9", rev = now, by = "crew", crew = true }
+  handlers.KQM("A", "GUILD")
+  handlers.KQ("A", "GUILD", "", 0)
+  run()
+  check(#sent == 0, "a member does not pass on details that came from guildmates")
+  officer = true
+  handlers.KQ("B", "GUILD", "", 0)
+  handlers.KQM("B", "GUILD")
+  run()
+  check(#sent == 0, "an officer's addon does not either, to anyone")
+
+  -- answering
   reset()
   N.Data().chan = { name = "BBGofficer", pw = "password9", rev = now, by = "Off" }
   handlers.KQ("A", "GUILD", "", 0)
+  run()
+  check(#sent == 0, "a member does not answer a request made to the officers")
+  handlers.KQM("A", "GUILD")
   run()
   check(#sent == 1 and sent[1][1] == "CKM" and sent[1][2] == now and sent[1][3] == "BBGofficer" and sent[1][4] == "password9",
-    "a member who heard the channel from an officer answers a guildmate's request")
+    "a member an officer gave the channel to answers a guildmate who got no answer")
+  sent = {}
+  handlers.KQM("A", "GUILD")
+  run()
+  check(#sent == 0, "the same asker is not answered again for a while")
   reset()
   N.Data().chan = { name = "BBGofficer", pw = "password9", rev = now, by = "Off" }
-  handlers.KQ("A", "GUILD", "", now)
+  handlers.KQM("Stranger", "GUILD")
+  handlers.KQM("A", "WHISPER")
   run()
-  check(#sent == 0, "nothing is sent to a guildmate who already has this revision")
-  reset()
-  N.Data().chan = { name = "BBGcrew", pw = "password9", rev = now, by = "A", crew = true }
-  handlers.KQ("B", "GUILD", "", 0)
-  run()
-  check(#sent == 0, "details that came from the crew are not passed on")
+  check(#sent == 0, "a request from a stranger, or by whisper, is not answered")
   reset()
   N.Data().chan = { name = "BBGofficer", pw = "password9", rev = now, by = "Off" }
-  handlers.KQ("A", "GUILD", "", 0)
-  for _, who in ipairs({ "B", "C", "D" }) do handlers.CKM(who, "GUILD", "", now, "BBGofficer", "password9") end
+  handlers.KQM("A", "GUILD")
+  voices(7, now, "BBGofficer", "password9")
   run()
   check(#sent == 0, "no answer when enough guildmates already answered")
   reset()
   N.Data().chan = { name = "BBGofficer", pw = "password9", rev = now, by = "Off" }
-  handlers.KQ("A", "GUILD", "", 0)
+  handlers.KQM("A", "GUILD")
   handlers.CK("Off", "GUILD", "", now, "BBGofficer", "password9")
   run()
   check(#sent == 0, "no answer when an officer told the guild meanwhile")
   reset()
+  N.Data().chan = { name = "BBGofficer", pw = "password9", rev = now, by = "Off" }
+  handlers.KQM("A", "GUILD")
+  handlers.CK("A", "GUILD", "", now, "BBGofficer", "password9")
+  handlers.CK("Off", "GUILD", "", "nan", "BBGofficer", "password9")
+  run()
+  check(#sent == 1, "a message that is not a valid officer's message does not silence the guildmates")
+  reset()
   officer = true
   N.Data().chan = { name = "BBGofficer", pw = "password9", rev = now, by = "Off" }
   handlers.KQ("A", "GUILD", "", 0)
+  handlers.KQM("A", "GUILD")
   run()
-  check(#sent == 1 and sent[1][1] == "W:CK" and sent[1][2] == "A", "an officer still answers the asker alone")
+  check(#sent == 1 and sent[1][1] == "W:CK" and sent[1][2] == "A", "an officer answers the asker alone, by whisper, once")
 
   -- between the guilds of the Fleet (the account's saved data)
+  local function other(c) BT.db.communityByGuild["Blacktide"] = { allies = {}, chan = c } end
   reset("The Tide Rises")
-  BT.db.communityByGuild["Blacktide"] = { allies = {}, chan = { name = "BBGfleet", pw = "password5", rev = now, by = "Off" } }
+  other({ name = "BBGfleet", pw = "password5", rev = now, by = "Off" })
   N.CarryChannel()
-  check(chan() and chan().name == "BBGfleet" and chan().crew == true, "a member uses the channel their account heard in the other guild of the Fleet")
-  check(#sent == 1 and sent[1][1] == "CKM" and sent[1][3] == "BBGfleet", "and offers it to the guildmates as one voice")
-  sent = {}
-  clock = clock + 100
-  handlers.KQ("A", "GUILD", "", 0)
+  check(chan() and chan().name == "BBGfleet" and chan().crew == true and chan().carried == true and #sent == 0,
+    "a member uses the channel their account heard in the other guild, and sends nothing")
+  handlers.KQM("A", "GUILD")
   run()
-  check(#sent == 1 and sent[1][1] == "CKM", "a member who carried it answers later requests too")
+  check(#sent == 0, "a member does not vouch to guildmates for a channel brought from the other guild")
+  N.AskCrew()
+  check(#sent == 0, "and does not ask the guildmates for another")
+  handlers.CK("Off", "GUILD", "", now - 10, "BBGolder", "password5")
+  check(chan().name == "BBGfleet", "an officer's older channel does not replace the one brought over")
+  handlers.CK("Off", "GUILD", "", now, "BBGsame", "password5")
+  check(chan().name == "BBGsame" and not chan().crew, "an officer's channel of the same or a newer revision does")
 
   reset("The Tide Rises")
   officer = true
-  BT.db.communityByGuild["Blacktide"] = { allies = {}, chan = { name = "BBGfleet", pw = "password5", rev = now, by = "Off" } }
+  other({ name = "BBGfleet", pw = "password5", rev = now, by = "Off" })
   N.CarryChannel()
-  check(chan() and chan().name == "BBGfleet" and not chan().crew and #sent == 1 and sent[1][1] == "CK",
-    "an officer publishes the Fleet's channel to this guild")
+  check(chan() == nil and #sent == 0 and #printed == 1, "an officer is only told about the other guild's newer channel")
+  check(N.CarryConfirm() == true and chan().name == "BBGfleet" and not chan().crew and kinds() == "CK",
+    "and publishes it to this guild on request")
+  sent = {}
+  check(N.CarryConfirm() == false and #sent == 0, "with nothing newer there is nothing to bring over")
+  reset("The Tide Rises")
+  other({ name = "BBGfleet", pw = "password5", rev = now, by = "Off" })
+  check(N.CarryConfirm() == false and chan() == nil and #sent == 0, "a member cannot publish the other guild's channel")
+
+  reset("The Tide Rises")
+  BT.roster.Me = nil
+  other({ name = "BBGfleet", pw = "password5", rev = now, by = "Off" })
+  N.CarryChannel()
+  check(chan() == nil and #sent == 0, "nothing is brought over while my own rank is not known")
 
   reset("The Tide Rises")
   N.Data().chan = { name = "BBGnewer", pw = "password5", rev = now + 5, by = "Off" }
-  BT.db.communityByGuild["Blacktide"] = { allies = {}, chan = { name = "BBGfleet", pw = "password5", rev = now, by = "Off" } }
+  other({ name = "BBGfleet", pw = "password5", rev = now, by = "Off" })
   N.CarryChannel()
-  check(chan().name == "BBGnewer" and #sent == 0, "an older channel from the other guild is never carried over")
+  check(chan().name == "BBGnewer" and #sent == 0, "an older channel from the other guild is never brought over")
 
   reset("The Tide Rises")
-  BT.db.communityByGuild["Blacktide"] = { allies = {}, chan = { name = "BBGfleet", pw = "password5", rev = now, by = "A", crew = true } }
+  other({ name = "BBGfleet", pw = "password5", rev = now, by = "crew", crew = true })
   N.CarryChannel()
-  check(chan() == nil and #sent == 0, "the other guild's crew-supplied details are not carried over")
+  check(chan() == nil, "what the other guild only has from guildmates is not brought over")
+  other({ name = "BBGfleet", pw = "password5", rev = now, by = "X", crew = true, carried = true })
+  N.CarryChannel()
+  check(chan() == nil, "nor what it brought over itself")
+  other({ name = "BBGfleet", pw = "password5", rev = now + 999999, by = "Off" })
+  N.CarryChannel()
+  check(chan() == nil, "nor a channel with a revision far ahead of the clock")
+  other({ name = 5, pw = {}, rev = "x" })
+  N.CarryChannel()
+  check(chan() == nil, "nor saved data of the wrong shape")
 
   reset("The Tide Rises")
   BT.db.communityByGuild["Some Other Guild"] = { allies = {}, chan = { name = "BBGfleet", pw = "password5", rev = now, by = "Off" } }
   N.CarryChannel()
   check(chan() == nil and #sent == 0, "a guild outside the Fleet is never a source")
 
+  -- the shared guild chat: who really wrote a line
+  reset()
+  BT.db.senderGuild = {}
+  local shown
+  N.ShowChat = function(g, author, class, full, text, via, unverified) shown = { author = author, via = via, unverified = unverified, full = full } end
+  local onRoster = { Sis = true, Quiet = true }
+  BT.Crew = { Knows = function(g, n) return g == "The Tide Rises" and onRoster[n] == true end }
+  BT.Comms.fromGuild, BT.Comms.fromOwn = "The Tide Rises", false
+  local n = 0
+  local function gp(sender, author, relayed)
+    n = n + 1; shown = nil
+    handlers.GP(sender, "CHANNEL", "", 1, 1, "MAGE", "Full Name", "line " .. n, author or "", relayed and "1" or "0")
+    return shown
+  end
+  local s = gp("Sis")
+  check(s and not s.unverified and s.author == "Sis", "a line from a member on the other guild's roster is shown as theirs")
+  s = gp("Stranger")
+  check(s and s.unverified == true and s.full == "", "a line from someone not on that roster is marked unverified")
+  BT.db.senderGuild.Stranger = { g = "The Tide Rises", t = now }
+  s = gp("Stranger")
+  check(s and s.unverified == true, "a guild the sender only claimed does not lift the mark")
+  BT.db.senderGuild.Stranger = { g = "The Tide Rises", v = true, t = now }
+  s = gp("Stranger")
+  check(s and not s.unverified, "a sender the game showed as a member of that guild is not marked")
+  BT.db.senderGuild.Stranger = { g = "Blacktide", v = true, t = now }
+  s = gp("Stranger")
+  check(s and s.unverified == true, "a sender the game showed in another guild is marked")
+  BT.db.senderGuild.Stranger = nil
+  s = gp("Sis", "Quiet", true)
+  check(s and not s.unverified and s.author == "Quiet", "a line passed on for a roster member by a roster member is shown as theirs")
+  s = gp("Sis", "Warchief", true)
+  check(s and s.unverified == true and s.via == "Sis", "a passed-on line naming someone not on the roster is marked, with who passed it on")
+  s = gp("Stranger", "Quiet", true)
+  check(s and s.unverified == true and s.via == "Stranger", "a line passed on by someone not on the roster is marked, with who passed it on")
+  BT.Crew = nil
+  BT.Comms.fromGuild = nil
+
   BT_GUILD = "Blacktide"
   BT.roster = {}
+  BT.Print = function() end
 end
 
 -- ---------------------------------------------------------------------------

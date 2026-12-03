@@ -560,6 +560,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif sub == "set" then BT.Network.SetChannel(a1, a2)
     elseif sub == "show" then BT.Network.ShowChannel()
     elseif sub == "clear" then BT.Network.ClearChannel()
+    elseif sub == "carry" then BT.Network.CarryConfirm()
     else BT.Print(L.help_channel) end
   elseif cmd == "authority" then
     BT.Security.OpenKeyWindow()

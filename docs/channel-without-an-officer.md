@@ -1,95 +1,113 @@
-# The channel without an officer online
+# The Armada channel without an officer online
 
 ## The problem
 
-The shared chat between the guilds of the Fleet travels on the private Armada
-channel. A member's addon needs that channel's name and password before it can
-send or read anything.
+The shared chat of the Fleet runs on a private channel. A member gets its name
+and password from an officer of their own guild: at login the addon asks
+(`KQ`) and an officer online answers by whisper (`CK`). With no officer of the
+member's guild online, a member who has no channel stays outside the shared
+chat. The two guilds also each needed an officer to type the same channel in.
 
-Until now those details reached a member in two ways only:
+## What this branch does
 
-1. An officer set or changed the channel while the member was online.
-2. At login the member's addon asked (`KQ`), and an officer online in the
-   member's own guild answered by whisper (`CK`).
+### 1. Guildmates can supply the channel, to a member who has none
 
-And they reached the other guild only when an officer there typed them in
-(`/bt channel show` on one side, `/bt channel set` on the other).
+| Step | When | Message |
+|---|---|---|
+| Ask the officers | login + 20 s | `KQ rev` on the guild channel |
+| An officer answers the asker | within 5 s | `CK rev name pw` by whisper |
+| Still no channel: ask the guildmates | 25 s later | `KQM` on the guild channel |
+| Members answer, each once | 2 to 14 s later | `CKM rev name pw` on the guild channel |
+| The asker decides | 25 s after `KQM` | takes the details 5 players agree on |
 
-So a member who logged in with no officer of their guild online had no shared
-chat, and a guild had none at all until one of its officers copied the details
-across by hand.
+Rules:
 
-## The solution
+- **Who asks.** Only a member whose addon holds no channel at all, or only one
+  that came from guildmates. Never an officer's addon. Never a member who
+  holds a channel an officer set, or one an officer cleared.
+- **Who answers.** Only a member (not an officer) holding details an officer
+  of their guild gave them. Details from guildmates, or brought from the other
+  guild, are not offered. A member stays silent when an officer told the whole
+  guild meanwhile or when 7 players already said the same, answers one asker
+  at most once in 5 minutes, and sends at most one voice every 30 seconds.
+- **Who takes it.** Only the asker, only once, at the end of its own request.
+  A `CKM` heard at any other time is noted and changes nothing.
+- **What counts.** A voice is a character on the game's guild roster, heard on
+  the guild channel from 30 seconds before the request until the decision.
+  Each character holds one voice (the last one sent). Characters linked to one
+  main count as one player. 5 players must send the same name, password and
+  revision; when several sets reach 5, the newest revision is taken.
+- **What it is worth.** The details are stored marked `crew`. They are never
+  passed on, by a member or by an officer's addon. An officer's `CK` replaces
+  them whatever its revision. At every login the member asks the officers
+  again as if it had no channel.
 
-Two additions, both in `Network.lua` ("Without an officer online"). Officers
-keep working exactly as before.
+### 2. Between the guilds of the Fleet
 
-### 1. Guildmates answer too
+The saved data is shared by every character of an account. When it holds, for
+another guild of the Fleet, a channel an officer of that guild gave, newer
+than this guild's:
 
-A member whose addon heard the channel **from an officer** answers a
-guildmate's `KQ` with a new message on the guild channel:
+- **A member** uses it (stored marked `crew` and `carried`). Nothing is sent.
+  The member does not offer it to guildmates. An officer's `CK` replaces it at
+  the same or a newer revision.
+- **An officer** is told at login and nothing changes. `/bt channel carry`
+  stores it and publishes it to the guild, as `/bt channel set` would.
 
-    CKM rev name password
+Details the other guild holds only from guildmates, or brought over itself,
+are never a source.
 
-- Members wait a little longer than officers (3 to 15 seconds), and stay quiet
-  if an officer told the guild meanwhile or three guildmates already answered.
-- The asker takes the details only when **three different guildmates on the
-  game's roster** sent the same name, password and revision within 15 minutes.
-- A revision more than 5 minutes ahead of the clock is refused.
-- Members can never clear the channel.
+### 3. Officers' channel messages
 
-Details taken this way are marked `crew = true`.
+- A whispered `CK` is taken only within 60 seconds of this addon's own `KQ`.
+- A revision must be a whole positive number, at most 300 seconds ahead of the
+  clock. A saved revision outside that is brought back to the current time at
+  login.
+- `BT.IsOfficerName` matches the roster's own key exactly; a realm is never
+  cut off a name first.
 
-### 2. The channel crosses the Fleet with the player
+### 4. The shared guild chat
 
-The addon's saved data is shared by every character of a game account. At
-login, if another guild of the Fleet has newer details that this account heard
-from an officer there:
+A line of the other guild is shown as its author's only when the sender is on
+that guild's stored roster (Crew.lua) or the game itself showed the sender as
+a member of that guild, and, for a line passed on for a member without the
+addon, the named author is on that roster too. Any other line is still shown,
+marked "unverified" with the name of whoever passed it on, and without a
+full-name or main / alt tag.
 
-- an **officer** of this guild publishes them to the guild, as
-  `/bt channel set` would;
-- a **member** uses them, and offers them to the guildmates as one voice
-  (`CKM`).
+## Limits, stated plainly
 
-Most members of The Tide Rises have a character in Blacktide, so three voices
-are normally found quickly, and one officer logging in on an alt is enough to
-settle it for the whole guild.
+- A member who holds an officer-set channel and was offline when it changed
+  still needs an officer online, or a character in the other guild that heard
+  the new one.
+- Five members acting together can give a member who has no channel a wrong
+  one. It affects that member only, until any officer's message arrives; it
+  does not spread.
+- The 5 are counted over about a minute. A character must be online to send a
+  voice, so one player on one account cannot supply five.
+- An unlinked second account counts as another player.
+- A member of the other guild running a changed addon can still pass on a
+  line under the name of a real member of that guild; the mark only catches
+  names and senders that are not on the roster.
+- A stored roster can be out of date: a member who joined the other guild
+  since the last sync shows as "unverified" until the next one.
+- Older versions ignore `KQM` and `CKM`, and do not send them.
 
-## Why three, and what keeps it honest
+## Files
 
-The guild channel only delivers messages from guild members, and every member
-is entitled to the channel anyway, so answering there gives nothing away. The
-risk is the other direction: a member with a modified addon sending invented
-details to pull guildmates onto another channel.
+- `Network.lua`: `CK`, `KQ`, `KQM`, `CKM`, `N.AskChannel`, `N.AskCrew`,
+  `N.CarryChannel`, `N.CarryConfirm`, `N.KnownSender`, the `GP` handler and
+  `N.ShowChat`.
+- `Core.lua`: `BT.IsOfficerName`.
+- `Crew.lua`: `Cr.Knows`.
+- `Main.lua`: `/bt channel carry`.
+- `Locale*.lua`: the new lines, in the four languages.
+- `tests/run.lua`: the channel and shared chat cases.
 
-- One or two voices set nothing.
-- **Only first-hand details are passed on.** A member who got the channel from
-  guildmates (`crew`) does not answer requests with it. A wrong channel
-  accepted by one member therefore cannot spread by itself.
-- **An officer's word always wins**: a `CK` from an officer replaces crew
-  details even at the same revision.
-- Each guildmate has one voice at a time and a small budget of messages.
+## To check in the game
 
-What remains: three members acting together, with modified addons, can move a
-guildmate who logs in while no officer is online. The next officer message
-corrects it.
-
-## Compatibility
-
-- Older versions have no `CKM` handler and ignore it. Their members still get
-  the channel from officers, as before.
-- Officers on older versions keep answering by whisper.
-- No saved data is migrated. Existing channel records have no `crew` mark and
-  count as first-hand, which is true: until now only officers issued them.
-
-## Tests
-
-`tests/run.lua` loads `Network.lua` and covers: voices needed, repeated and
-conflicting voices, non-roster and whispered voices, the revision limit, the
-officer's word winning, when a member answers and when it stays quiet, and
-carrying the channel between Fleet guilds as an officer and as a member.
-
-## Not included
-
-- Changing the channel automatically when someone leaves a guild.
-- Any change to who may set the channel.
+- That an officer's whispered answer arrives within 60 seconds of login + 20 s
+  on a slow connection.
+- The sender name a whispered addon message carries, against the roster key.
+- The "unverified" mark on a line from a member who joined after the last
+  roster sync, and that it clears after a sync.

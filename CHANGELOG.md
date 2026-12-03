@@ -1,8 +1,11 @@
 # Changelog
 
 ## Unreleased
-- **The Armada channel reaches members with no officer online.** Until now a member got the channel only from an officer: with no officer of their guild online at login, they stayed outside the shared chat. Now guildmates who heard the channel from an officer answer too, on the guild channel. One guildmate's word is never enough: the channel is taken only when 3 different guildmates on the roster send the same name, password and revision; an officer's word always wins, and details received this way are not passed on further.
-- **The channel crosses the Fleet by itself.** A player with characters in two guilds of the Fleet carries the channel from one to the other (the saved data is shared by the account): an officer publishes it to the guild on login, a member uses it and offers it to the guildmates as one voice. Officers no longer have to type it in on each side.
+- **A member with no Armada channel can get it with no officer online.** A member still asks the officers first at login. If none answers and the member has no channel at all, the addon asks the guildmates: members an officer gave the channel to answer on the guild channel, and the channel is taken when 5 different players send the same details (characters linked to one main count once). It is used until an officer confirms it: an officer's message always replaces it, it is never passed on to others, and it never replaces a channel an officer set or cleared. Officers' addons never take the channel this way.
+- **The channel between the guilds of the Fleet.** When your account heard a newer channel from an officer of the Fleet's other guild, a member uses it right away. An officer is told about it at login and gives it to the guild with `/bt channel carry`; nothing is sent to the guild until then.
+- Shared guild chat: a line from someone the addon cannot place on the other guild's roster (or passed on under such a name) is marked "unverified", with who passed it on.
+- Channel details from an officer: a whisper is taken only as the answer to your own request at login; the revision must be a whole number near the current time.
+- Officer checks use the roster's exact name.
 
 ## 1.3.0-beta1 (beta)
 - **Officer's Handbook** (Quarterdeck, or `/bt guide`) and **Crew Guide** (Rigging): how to do things, by task, with a search box and buttons that do them. On top, what needs doing now - the officer list to sign, renew or re-sign, characters with no main, a bank not read for a week, the Armada channel not set; the Quarterdeck card glows while something is pending.

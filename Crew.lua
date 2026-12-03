@@ -112,6 +112,14 @@ local function stored(g)
   end
 end
 
+-- Is this character on the stored roster of guild g? (the exact name: a
+-- sender from another realm keeps its realm and so never matches)
+function Cr.Knows(g, name)
+  if not BT.db or type(g) ~= "string" or type(name) ~= "string" then return false end
+  local r = stored(g)
+  return (r and type(r.members) == "table" and r.members[name] ~= nil) or false
+end
+
 -- parse a complete sync (nil when it is not sane)
 local function parse(text, guild, t)
   local members, n = {}, 0

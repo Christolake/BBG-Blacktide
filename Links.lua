@@ -484,7 +484,7 @@ function Lk.Announce()
   local chunks = pack(names, "/")
   for i, c in ipairs(chunks) do
     BT.Comms.Broadcast("LK", rev, i, #chunks, main, c)
-    if BT.HasSisterGuild() then BT.Comms.Community("LK", rev, i, #chunks, main, c) end
+    if BT.HasSisterGuild() then BT.Comms.Fleet("LK", rev, i, #chunks, main, c) end     -- (the Fleet's own channel)
   end
 end
 
@@ -498,7 +498,8 @@ BT.Comms.On("LK", function(sender, dist, gk, rev, part, total, main, chunk)
     if not BT.roster[sender] then return end
     guild = BT.GuildName()                                   -- (my roster vouches)
   elseif dist == "CHANNEL" then
-    if BT.Comms.fromChannel ~= "community" or not BT.IsSisterGuild(BT.Comms.fromGuild) then return end
+    -- the Fleet channel; the guild is the one Fleet.Vouch found, not a claim
+    if BT.Comms.fromChannel ~= "fleet" or not BT.IsSisterGuild(BT.Comms.fromGuild) then return end
     guild = BT.Comms.fromGuild
   else
     return

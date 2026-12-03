@@ -35,12 +35,14 @@ local ACTIONS = {
   test_banner      = { "hb_a_test_banner", function() if BT.Alerts.TestAnnouncements then BT.Alerts.TestAnnouncements() end end },
   departures       = { "hb_a_departures", function() BT.Ranks.ShowFiltered({ departed = true }); if BT.Quarterdeck then BT.Quarterdeck.Open("crew") end end },
   rules            = { "hb_a_rules", quarterdeck("rules") },
+  fleet_new        = { "hb_a_fleet_new", function() BT.Fleet.New() end },
 }
 
 local SECTIONS = { "fleet", "officers", "announce", "bank", "links", "armada", "chars", "crew", "chat" }
 
 local ENTRIES = {
   { id = "fleet",        section = "fleet",    who = "both" },
+  { id = "fleet_channel", section = "fleet",   who = "officer", cmd = "/bt fleet  -  /bt fleet new", actions = { "fleet_new" } },
   { id = "sign",         section = "officers", who = "officer", cmd = "/bt authority  -  /bt officers publish", actions = { "authority", "officers_publish" } },
   { id = "renew",        section = "officers", who = "officer", cmd = "/bt officers", actions = { "officers_status", "officers_publish" } },
   { id = "resign",       section = "officers", who = "officer", cmd = "/bt officers", actions = { "officers_status", "officers_publish" } },
@@ -101,6 +103,7 @@ function H.Pending(officer)
     if not read or BT.Now() - read > 7 * DAY then out[#out + 1] = { text = L.hb_p_bank, entry = "bank_read" } end
   end
   if officer and not BT.Network.ChannelName() then out[#out + 1] = { text = L.hb_p_channel, entry = "channel" } end
+  if officer and BT.HasSisterGuild() and not BT.Fleet.ChannelName() then out[#out + 1] = { text = L.hb_p_fleet, entry = "fleet_channel" } end
   -- everyone: my own characters
   for _, c in ipairs(BT.Links.MyChars()) do
     if BT.Links.Behind and BT.Links.Behind(c.name) then

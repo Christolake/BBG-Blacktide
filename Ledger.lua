@@ -193,7 +193,12 @@ local function hello()
   if not iAmOfficer() or not BT.db then return end
   if not Sec.Allow("ledger_hello", "me", 60) then return end
   BT.Comms.Broadcast("LH")
-  if BT.HasSisterGuild() then BT.Comms.Community("LH") end
+  -- the rest of the Fleet: on the Fleet channel; until it is known, the Armada
+  -- channel (no data in LH - it is how officers of two ships first meet and
+  -- pass the Fleet channel on, Fleet.OfficerMet)
+  if BT.HasSisterGuild() then
+    if not BT.Comms.Fleet("LH") then BT.Comms.Community("LH") end
+  end
 end
 Lg.Hello = hello
 
@@ -204,7 +209,8 @@ BT.Comms.On("LH", function(sender, dist, gk)
   if dist == "GUILD" then
     if not BT.SameGuild(g, BT.GuildName()) then return end
   elseif dist == "CHANNEL" then
-    if BT.Comms.fromChannel ~= "community" or not BT.SameGuild(g, BT.Comms.fromGuild) then return end
+    local ch = BT.Comms.fromChannel
+    if (ch ~= "community" and ch ~= "fleet") or not BT.SameGuild(g, BT.Comms.fromGuild) then return end
   else
     return
   end
@@ -215,6 +221,8 @@ BT.Comms.On("LH", function(sender, dist, gk)
     if not BT.SameGuild(g, BT.GuildName()) and BT.Links then BT.Links.OfficerMet(target(sender)) end
     -- and their guilds' rosters, for the company crew list (Crew.lua)
     if not BT.SameGuild(g, BT.GuildName()) and BT.Crew then BT.Crew.OfficerMet(target(sender)) end
+    -- and the Fleet channel itself (Fleet.lua)
+    if not BT.SameGuild(g, BT.GuildName()) and BT.Fleet then BT.Fleet.OfficerMet(target(sender)) end
   end)
 end)
 

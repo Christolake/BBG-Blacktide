@@ -563,6 +563,9 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else BT.Print(L.help_channel) end
   elseif cmd == "authority" then
     BT.Security.OpenKeyWindow()
+  elseif cmd == "fleet" then
+    local sub = rest:lower():match("^%s*(%S*)")
+    if sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers)
   elseif cmd == "guide" or cmd == "handbook" then
     BT.Handbook.Open(true)                      -- officers: the Officer's Handbook; everyone else: the Crew Guide
   elseif cmd == "crew" then
@@ -614,7 +617,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_officers", "help_guide", "help_crew", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_armada", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_officers", "help_guide", "help_fleet", "help_crew", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_armada", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

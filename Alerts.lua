@@ -1027,8 +1027,10 @@ function A.SendAnnouncement(text, community)
   -- The BBG Armada (my company's other guild included) when ticked; else
   -- always to my company's other guild alone (one banner for both guilds).
   if BT.RealOfficerSelf() then
-    if community then BT.Comms.Community("AC", text)
-    elseif BT.HasSisterGuild() then BT.Comms.Community("AP", text) end
+    -- the rest of the Fleet: always, on the Fleet's own channel
+    if BT.HasSisterGuild() then BT.Comms.Fleet("AP", text) end
+    -- the BBG Armada: when ticked (the Fleet's other ships ignore this copy)
+    if community then BT.Comms.Community("AC", text) end
   end
   A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer", verified = true })   -- (the roster says officer)
   return true
@@ -1057,6 +1059,9 @@ local function otherGuildAnnouncement(sender, text, companyOnly)
   local from = BT.Comms.fromGuild
   local sister = BT.IsSisterGuild(from)
   if companyOnly and not sister then return end
+  -- the rest of the Fleet speaks on the Fleet channel only (AP), as a member
+  -- the Fleet can vouch for; an AC claiming to be a ship of the Fleet is dropped
+  if sister and (BT.Comms.fromChannel ~= "fleet" or not BT.Comms.fromVerified) then return end
   local lim = BT.Config.announceLimit or {}
   local window = tonumber(lim.window) or 600
   if not BT.Security.Budget("announce:" .. sender, (tonumber(lim.count) or 3) + 2, window) then return end
@@ -1085,7 +1090,7 @@ BT.Comms.On("AC", function(sender, dist, gk, text)
   otherGuildAnnouncement(sender, text, false)
 end)
 BT.Comms.On("AP", function(sender, dist, gk, text)
-  if dist ~= "CHANNEL" then return end
+  if dist ~= "CHANNEL" or BT.Comms.fromChannel ~= "fleet" then return end
   otherGuildAnnouncement(sender, text, true)
 end)
 

@@ -1,7 +1,12 @@
 # Changelog
 
-## 1.3.0-beta2 (beta)
-*This beta goes beyond the MVP (1.3.0-beta1): the first updates the Fleet's leadership planned for after launch.*
+## 1.3.0-beta3 (beta)
+*This beta goes beyond the MVP (1.3.0-beta1): the first updates the Fleet's leadership planned for after launch, and the Fleet hardened for more players.*
+
+- **The Fleet's own channel.** Guild chat across the Fleet, alt links and announcements now travel on a channel of the Fleet's own, no longer on the BBG Armada channel that every allied guild shares. Nobody types a password: a Blacktide officer with the addon makes it, and officers pass it on (to the other ship only between officers on the signed list). `/bt fleet` shows it; `/bt fleet new` replaces it. The Officer's Handbook lists it under "To do now" until it exists.
+- **Who speaks for the Fleet is checked against your own data:** a member of the other ship is recognised by that ship's roster as its signed officers passed it, never by what a message says. Lines that can't be verified yet show "(?)"; lines passed on by a member show "(via Name)"; the real character name is always shown, a roleplay name only beside it.
+- Stricter checks on officer names, and on who may change the Armada channel.
+- Members need 1.3.0-beta3 or newer for the Fleet chat.
 
 - **Bank audit by player**: "By member" now adds up a player's main and alts (confirmed links) in one row, "(+N)" beside the name; the tooltip lists the characters, and opening it shows the entries of all of them.
 - **Departures** (officers of The Tide Rises): Officer's Muster can list every alt whose main is no longer in Blacktide (filter "Main left Blacktide"); the row gets a red "!" and its tooltip names the main and the day it was last seen there. It is read from Blacktide's roster as YOUR own Blacktide character last saw it in the game - never from a message - so it is as fresh as your last login there. A flag, never an action: nobody is removed, demoted or announced. The Officer's Handbook lists them under "To do now".

@@ -138,10 +138,8 @@ local LOBBY_KINDS = {
 }
 local COMMUNITY_KINDS = {
   CH = true, GC = true, AC = true, AQ = true, AR = true,     -- hello, chat, announcement, roster
-  GP = true,                                                  -- guild chat between the guilds of one company (1.3)
-  AP = true,                                                  -- officer announcement to the company's other guild (1.3)
+  -- (GP, AP, LK - the Fleet's own traffic - travel on the Fleet channel since 1.3.0-beta3)
   LH = true,                                                  -- "an officer is here": bank ledger (no data, 1.3)
-  LK = true,                                                  -- a character's main / alt claim (Links.lua, 1.3)
   B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true, BR = true, BV = true,   -- bounties
 }
 -- addon messages accepted by whisper (one-to-one answers); everything else
@@ -151,13 +149,20 @@ local WHISPER_KINDS = {
   P = true, N = true,          -- professions / note sent to whoever asked (PS)
   X = true, Y = true,          -- recipe materials request / answer
   JA = true,                   -- "your join request was received"
-  CK = true,                   -- community channel name + password (from an officer)
+  -- (CK - the Armada channel - is GUILD only since 1.3.0-beta3: never by whisper)
   LS = true, LD = true,        -- the officers' bank ledger: summary / entries (Ledger.lua)
   LKR = true,                  -- main / alt claims passed on between officers (Links.lua)
   XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)
 }
+-- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
+local FLEET_KINDS = {
+  GP = true,                   -- guild chat shared across the Fleet
+  AP = true,                   -- officer announcement to the rest of the Fleet
+  LK = true,                   -- a character's main / alt claim (Links.lua)
+  LH = true,                   -- "an officer is here" (Ledger.lua)
+}
 -- per sender, per minute (received)
-local LIMITS = { lobby = 10, community = 300, WHISPER = 200, GUILD = 600 }
+local LIMITS = { lobby = 10, community = 300, fleet = 300, WHISPER = 200, GUILD = 600 }
 
 local function channelId(name)
   if not name or name == "" or not GetChannelName then return nil end
@@ -168,6 +173,7 @@ end
 
 function Comms.CommunityId() return channelId(BT.Network and BT.Network.ChannelName()) end
 function Comms.LobbyId() return channelId(BT.Config.community.lobby) end
+function Comms.FleetId() return BT.Fleet and BT.Fleet.Id() or nil end
 
 local function sendOn(id, kind, ...)
   local g = BT.SafeName(((BT.GuildName() or "-"):gsub("%" .. SEP, " ")))
@@ -181,6 +187,15 @@ end
 function Comms.Community(kind, ...)
   if not BT.InGuild() or not BT.db then return false end
   local id = Comms.CommunityId()
+  if not id then return false end
+  sendOn(id, kind, ...)
+  return true
+end
+
+-- the Fleet's own channel (members of the Fleet's guilds only)
+function Comms.Fleet(kind, ...)
+  if not BT.InGuild() or not BT.db or not BT.HasSisterGuild() then return false end
+  local id = Comms.FleetId()
   if not id then return false end
   sendOn(id, kind, ...)
   return true
@@ -214,16 +229,19 @@ end
 
 -- which of our two channels a CHANNEL message came from (number and / or name)
 local function channelKind(localID, chName)
-  local cid, lid = Comms.CommunityId(), Comms.LobbyId()
+  local cid, lid, fid = Comms.CommunityId(), Comms.LobbyId(), Comms.FleetId()
   localID = tonumber(localID)
   if localID and localID > 0 then
     if cid and localID == cid then return "community" end
     if lid and localID == lid then return "lobby" end
+    if fid and localID == fid then return "fleet" end
   end
   if type(chName) == "string" and chName ~= "" then
     local n = chName:gsub("^%d+%.%s*", ""):lower()
     local cn = BT.Network and BT.Network.ChannelName()
     if cn and n == cn:lower() then return "community" end
+    local fn = BT.Fleet and BT.Fleet.ChannelName()
+    if fn and n == fn:lower() then return "fleet" end
     if n == BT.Config.community.lobby:lower() then return "lobby" end
   end
   return nil
@@ -252,7 +270,7 @@ end
 --                       channel, only a claim on the lobby)
 --    Comms.fromOwn      true only when the sender is on my guild roster
 -- ---------------------------------------------------------------------------
-local function reset() Comms.fromGuild, Comms.fromOwn, Comms.fromChannel = nil, true, nil end
+local function reset() Comms.fromGuild, Comms.fromOwn, Comms.fromChannel, Comms.fromVerified = nil, true, nil, true end
 reset()
 
 BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChannelID, localID, chName)
@@ -272,12 +290,15 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   local fn = handlers[kind]
   if not fn then return end
 
-  local gname, own, which = nil, true, nil
+  local gname, own, which, vouched = nil, true, nil, true
   if dist == "CHANNEL" then
     which = channelKind(localID, chName) or channelKind(nil, target)
     if which == "community" then
       if not COMMUNITY_KINDS[kind] then Comms.Note("community", "kind not allowed: " .. kind) return end
       if not BT.InGuild() then Comms.Note("community", "I am not in a community guild") return end
+    elseif which == "fleet" then
+      if not FLEET_KINDS[kind] then return end
+      if not BT.HasSisterGuild() then return end
     elseif which == "lobby" then
       if not LOBBY_KINDS[kind] then Comms.Note("lobby", "kind not allowed: " .. kind) return end
     else
@@ -294,6 +315,12 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
       if not ok then Comms.Note("community", "sender not confirmed as " .. gname) return end
       own = isOwn
       Comms.Note("community", nil, gname)
+    elseif which == "fleet" then
+      -- the Fleet: my roster, the other ship's roster from the signed officers,
+      -- the signed officer list - never the guild a message claims (Fleet.Vouch)
+      local g, verified = BT.Fleet.Vouch(who, gname)
+      if not g then return end
+      gname, own, vouched = g, BT.SameGuild(g, BT.GuildName()), verified
     else
       own = BT.SameGuild(gname, BT.GuildName()) and BT.roster[who] ~= nil
       Comms.Note("lobby")
@@ -322,7 +349,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
       pos = s + 1
     end
   end
-  Comms.fromGuild, Comms.fromOwn, Comms.fromChannel = gname, own, which
+  Comms.fromGuild, Comms.fromOwn, Comms.fromChannel, Comms.fromVerified = gname, own, which, vouched
   local ok, err = pcall(fn, who, dist, gk, unpack(fields))
   reset()
   if not ok then BT.Err("comm " .. kind, err) end

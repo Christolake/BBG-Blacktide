@@ -379,7 +379,7 @@ end)
 --    ORQ rev       (login: "I have this one")
 -- ---------------------------------------------------------------------------
 local function rankIndexOf(name)
-  local r = name and BT.roster[BT.Short(name)]
+  local r = name and BT.roster[name]          -- (exact: see BT.IsOfficerName)
   return r and r.rankIndex or nil
 end
 
@@ -505,6 +505,7 @@ local function randomString(n)
   end
   return table.concat(out)
 end
+N.RandomString = randomString                 -- (Fleet.lua)
 
 function N.ChannelName()
   if not BT.db or not BT.InGuild() then return nil end
@@ -562,12 +563,15 @@ function N.ShowChannel()
   BT.Print(BT.Lf("channel_show", c.name, c.pw or ""))
 end
 
+local ckSentAt = 0                                    -- (the last CK seen on the guild channel)
 BT.Comms.On("CK", function(sender, dist, gk, rev, name, pw)
-  -- only a real officer of my guild (server roster), never a claimed name
-  if (dist ~= "GUILD" and dist ~= "WHISPER") or not BT.IsOfficerName(sender) then return end
+  -- only a real officer of my guild (server roster), on the GUILD channel
+  -- (whispers can come from anyone, any realm), and never "from the future"
+  if dist ~= "GUILD" or not BT.IsOfficerName(sender) then return end
+  ckSentAt = GetTime()
   rev = tonumber(rev) or 0
   local old = cfgData().chan
-  if rev <= ((old and old.rev) or 0) then return end
+  if rev <= ((old and old.rev) or 0) or rev > BT.Now() + 300 then return end
   if name == nil or name == "" then
     storeChannel(nil, nil, rev, sender)
   elseif validChannel(name) and validPassword(pw) then
@@ -575,13 +579,19 @@ BT.Comms.On("CK", function(sender, dist, gk, rev, name, pw)
   end
 end)
 
--- login: "send me the channel"; officers answer the asker only
+-- login: "send me the channel"; an officer answers on the GUILD channel (the
+-- only way CK is believed: a whisper can come from anyone), at most every 30 s
 BT.Comms.On("KQ", function(sender, dist, gk, rev)
-  if dist ~= "GUILD" or not BT.IsOfficerSelf() or not BT.roster[sender] then return end
+  if dist ~= "GUILD" or not BT.RealOfficerSelf() or not BT.roster[sender] then return end
   local c = cfgData().chan
   if not c or (c.rev or 0) <= (tonumber(rev) or 0) then return end
-  if not BT.Security.Allow("KQ", sender, 60) then return end
-  BT.After(1 + math.random() * 4, function() sendChannel(BT.WhisperTarget(sender)) end)
+  local asked = GetTime()
+  BT.After(1 + math.random() * 4, function()
+    if ckSentAt >= asked - 30 then return end                  -- (someone just sent it)
+    if not BT.Security.Allow("KQ_answer", "me", 30) then return end
+    ckSentAt = GetTime()
+    sendChannel()
+  end)
 end)
 
 -- ---------------------------------------------------------------------------
@@ -660,6 +670,8 @@ local function ourChannels()
   local t = { cc().lobby }
   local n = N.ChannelName()
   if n then t[#t + 1] = n end
+  local f = BT.Fleet and BT.Fleet.ChannelName()          -- (the Fleet's own channel: hidden too)
+  if f then t[#t + 1] = f end
   return t
 end
 
@@ -671,6 +683,7 @@ local function hideChannel()
     end
   end
 end
+N.HideChannels = hideChannel                  -- (Fleet.lua)
 
 local function isOurChannel(...)
   local names = ourChannels()
@@ -805,10 +818,15 @@ end
 
 -- Prints one community line in every chat window that shows guild chat.
 -- via: the member who passed on a line of a guildmate without the addon
-function N.ShowChat(gname, sender, class, full, text, via)
-  local name = (full and full ~= "") and full or sender
-  local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. name .. "|r]|h"
+-- The REAL sender is always shown (a roleplay name only beside it: it is
+-- whatever the sender's addon says); "via X" when a member passed the line
+-- on; "(?)" when the Fleet could not verify the speaker yet (Fleet.Vouch).
+function N.ShowChat(gname, sender, class, full, text, via, unverified)
+  local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. sender .. "|r]|h"
+  if full and full ~= "" and full ~= sender then link = link .. " |cffbbbbbb\"" .. full .. "\"|r" end
   if BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
+  if via then link = link .. " |cff999999" .. BT.Lf("chat_via", via) .. "|r" end
+  if unverified then link = link .. " |cffff9933(?)|r" end
   local ok, processed = pcall(BT.Emblem.Process, text)
   if ok and processed then text = processed end
   local line = "|cff" .. N.AllyColor(gname) .. "[" .. gname .. "]|r " .. link .. ": " .. text
@@ -847,7 +865,7 @@ end
 --  see the same roster).
 --    GP  part total class full text author relayed
 -- ---------------------------------------------------------------------------
-local COMPANY_MIN = "1.3.0-beta1"           -- the first version that sends its own GP lines
+local COMPANY_MIN = "1.3.0-beta3"           -- the first version that sends its own GP lines on the Fleet channel
 local function sendsOwnGP(name)
   if BT.IsMe(name) then return true end
   local v = (BT.db.versions or {})[BT.Short(name)]
@@ -865,7 +883,7 @@ end
 local function sendCompany(text, author, class, full, relayed)
   local parts = splitParts(text)
   for i, p in ipairs(parts) do
-    BT.Comms.Community("GP", i, #parts, class or "", full or "", p, author, relayed and "1" or "")
+    BT.Comms.Fleet("GP", i, #parts, class or "", full or "", p, author, relayed and "1" or "")
   end
 end
 
@@ -909,22 +927,28 @@ N.FirstTimeLine = firstTime
 
 local gpBuf = {}
 BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, author, relayed)
-  if dist ~= "CHANNEL" or BT.Comms.fromOwn then return end
-  local g = BT.Comms.fromGuild
-  if not BT.IsSisterGuild(g) then return end                 -- my company only
+  if dist ~= "CHANNEL" or BT.Comms.fromChannel ~= "fleet" or BT.Comms.fromOwn then return end
+  local g = BT.Comms.fromGuild                               -- (vouched for by Fleet.Vouch, not claimed)
+  if not BT.IsSisterGuild(g) then return end                 -- the rest of the Fleet only
+  local verified = BT.Comms.fromVerified
   part, total = tonumber(part) or 1, math.min(tonumber(total) or 1, 3)
   text = BT.Security.CleanChat(text)
   full = BT.Clip((full or ""):gsub("|", ""), 40)
   -- my own line must be by its sender; a relayed one names its author
   if relayed == "1" then
+    -- only a VERIFIED member passes lines on, and only of a member of its own ship
+    if not verified then return end
     author = BT.Short(BT.Security.CleanName(author or "", 40))
     if author == "" or author == "?" then return end
+    local member = BT.Fleet.Member(g, author)
+    if member == false then return end                       -- (that ship's roster says: not one of them)
+    if member == nil then verified = false end               -- (can't tell yet)
   else
     author = sender
   end
   local key = sender .. "|" .. author
   local function show(all)
-    if firstTime(g, BT.Short(author), all) then N.ShowChat(g, author, class, full, all, relayed == "1" and sender or nil) end
+    if firstTime(g, BT.Short(author), all) then N.ShowChat(g, author, class, full, all, relayed == "1" and sender or nil, not verified) end
   end
   if total <= 1 then show(text) return end
   local buf = gpBuf[key]

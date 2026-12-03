@@ -668,10 +668,13 @@ function BT.IsOfficerSelf()
 end
 
 -- Officer status of another player is taken from the server-provided roster,
--- so it cannot be faked through addon messages.
+-- so it cannot be faked through addon messages. The name is looked up EXACTLY
+-- as Comms gives it: a guildmate is "Name" (Comms maps connected-realm
+-- guildmates to their roster key), anyone else keeps "-Realm" - and
+-- "Alice-OtherRealm" must never pass for our officer "Alice".
 function BT.IsOfficerName(name)
-  if not BT.GuildName() then return false end
-  local r = BT.roster[BT.Short(name)]
+  if not BT.GuildName() or type(name) ~= "string" then return false end
+  local r = BT.roster[name]
   return r ~= nil and r.rankIndex ~= nil and r.rankIndex <= maxRank()
 end
 

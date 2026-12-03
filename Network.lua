@@ -477,7 +477,10 @@ end)
 --  over the guild's own addon channel (only real officers are believed).
 --  Every guild of the community must use the same one: officers agree on it
 --  privately (/bt channel show on one side, /bt channel set on the other).
---  Stored per guild in cfgData().chan = { name, pw, rev, by }.
+--  Stored per guild in cfgData().chan = { name, pw, rev, by, crew }.
+--  crew = true: not heard from an officer but agreed by guildmates, or brought
+--  over by this account from another guild of the Fleet (see "Without an
+--  officer online" below). Such details are never passed on to others.
 --    CK  rev name password   (guild / whisper, from an officer)
 --    KQ  rev                 (guild) "send me the channel" (login)
 -- ---------------------------------------------------------------------------
@@ -522,9 +525,9 @@ local function sendChannel(target)
   end
 end
 
-local function storeChannel(name, pw, rev, by)
+local function storeChannel(name, pw, rev, by, crew)
   local d = cfgData()
-  if name and name ~= "" then d.chan = { name = name, pw = pw, rev = rev, by = by }
+  if name and name ~= "" then d.chan = { name = name, pw = pw, rev = rev, by = by, crew = crew or nil }
   else d.chan = { rev = rev, by = by } end      -- cleared
   N.Join()
   changed()
@@ -562,12 +565,16 @@ function N.ShowChannel()
   BT.Print(BT.Lf("channel_show", c.name, c.pw or ""))
 end
 
+local officerSaid = -1e9         -- when an officer last told the whole guild (GetTime)
 BT.Comms.On("CK", function(sender, dist, gk, rev, name, pw)
   -- only a real officer of my guild (server roster), never a claimed name
   if (dist ~= "GUILD" and dist ~= "WHISPER") or not BT.IsOfficerName(sender) then return end
   rev = tonumber(rev) or 0
+  if dist == "GUILD" then officerSaid = GetTime() end
   local old = cfgData().chan
-  if rev <= ((old and old.rev) or 0) then return end
+  local oldRev = (old and old.rev) or 0
+  -- an officer's word also replaces, at the same revision, details that came from guildmates
+  if rev < oldRev or (rev == oldRev and not (old and old.crew)) then return end
   if name == nil or name == "" then
     storeChannel(nil, nil, rev, sender)
   elseif validChannel(name) and validPassword(pw) then
@@ -575,14 +582,121 @@ BT.Comms.On("CK", function(sender, dist, gk, rev, name, pw)
   end
 end)
 
--- login: "send me the channel"; officers answer the asker only
+-- ---------------------------------------------------------------------------
+--  Without an officer online
+--  The channel used to reach a member only from an officer: at login the
+--  member asks (KQ) and an officer online answers. With no officer of the
+--  member's own guild online, the member stayed outside the shared chat.
+--
+--  1. GUILDMATES ANSWER TOO. A member who heard the channel from an officer
+--     (first hand) answers a KQ on the guild channel (CKM), a little after the
+--     officers would. One guildmate's word is not enough - a modified addon
+--     could send invented details: the asker takes them only when QUORUM
+--     different guildmates on the roster sent the SAME name, password and
+--     revision. Details taken this way are marked "crew" and are NOT passed on
+--     (only first-hand details are), so a wrong one cannot spread by itself.
+--     An officer's word always wins (CK above). Members never clear a channel.
+--  2. BETWEEN THE GUILDS OF THE FLEET. The saved data is shared by every
+--     character of the account. A player with characters in two guilds of the
+--     Fleet carries the channel across: when the other guild's first-hand
+--     details are newer than this guild's, an officer here publishes them to
+--     this guild (as /bt channel set would); a member uses them and offers
+--     them to the guildmates as one voice (CKM).
+--
+--    CKM rev name pw      (guild channel) a guildmate's voice
+-- ---------------------------------------------------------------------------
+local QUORUM = 3                 -- guildmates that must agree
+local VOTE_WINDOW = 900          -- seconds a voice counts
+local MAX_AHEAD = 300            -- a revision may be at most this far ahead of the clock
+local votes = {}
+
+local function voteKey(rev, name, pw) return tostring(rev) .. "|" .. name:lower() .. "|" .. pw end
+
+local function sane(c)
+  return type(c) == "table" and not c.crew and validChannel(c.name) and validPassword(c.pw)
+    and type(c.rev) == "number" and c.rev <= BT.Now() + MAX_AHEAD
+end
+
+-- The newest details this account heard FIRST HAND for my guild's channel:
+-- from an officer of my guild, or of another guild of my Fleet. nil when it
+-- has none, or when my guild already has something newer.
+local function firstHand()
+  if not BT.db or not BT.InGuild() then return nil end
+  local own = cfgData().chan
+  local best, from = (sane(own) and own or nil), nil
+  local mine = BT.GuildName()
+  local company = BT.CompanyOf(mine)
+  if company then
+    for g, d in pairs(BT.db.communityByGuild or {}) do
+      local c = type(d) == "table" and d.chan
+      if g ~= mine and BT.CompanyOf(g) == company and sane(c) and (not best or c.rev > best.rev) then
+        best, from = c, g
+      end
+    end
+  end
+  if not best or best.rev < ((own and own.rev) or 0) then return nil end
+  return best, from
+end
+N.FirstHandChannel = firstHand     -- (tests)
+
+local function sendVoice(c)
+  if not BT.Security.Allow("ckm_send", "me", 30) then return end
+  BT.Comms.Broadcast("CKM", c.rev, c.name, c.pw)
+end
+
+-- login: "send me the channel"; officers answer the asker only, guildmates
+-- answer on the guild channel when not enough of them did already
 BT.Comms.On("KQ", function(sender, dist, gk, rev)
-  if dist ~= "GUILD" or not BT.IsOfficerSelf() or not BT.roster[sender] then return end
-  local c = cfgData().chan
-  if not c or (c.rev or 0) <= (tonumber(rev) or 0) then return end
-  if not BT.Security.Allow("KQ", sender, 60) then return end
-  BT.After(1 + math.random() * 4, function() sendChannel(BT.WhisperTarget(sender)) end)
+  if dist ~= "GUILD" or not BT.roster[sender] then return end
+  local asked = tonumber(rev) or 0
+  if BT.IsOfficerSelf() then
+    local c = cfgData().chan
+    if not c or (c.rev or 0) <= asked then return end
+    if not BT.Security.Allow("KQ", sender, 60) then return end
+    BT.After(1 + math.random() * 4, function() sendChannel(BT.WhisperTarget(sender)) end)
+    return
+  end
+  local c = firstHand()
+  if not c or c.rev <= asked then return end
+  local at = GetTime()
+  BT.After(3 + math.random() * 12, function()
+    local c = firstHand()
+    if not c or c.rev <= asked then return end
+    if officerSaid >= at then return end                              -- an officer told the guild meanwhile
+    if BT.Security.VoteCount(votes, voteKey(c.rev, c.name, c.pw), GetTime() - at + 1) >= QUORUM then return end
+    sendVoice(c)
+  end)
 end)
+
+BT.Comms.On("CKM", function(sender, dist, gk, rev, name, pw)
+  if dist ~= "GUILD" or not BT.roster[sender] then return end        -- a guildmate, by the game's roster
+  rev = tonumber(rev)
+  if not rev or rev > BT.Now() + MAX_AHEAD then return end
+  if not validChannel(name) or not validPassword(pw) then return end
+  if not BT.Security.Budget("ckm:" .. sender, 6, 600) then return end
+  local agreed = BT.Security.Vote(votes, sender, voteKey(rev, name, pw), QUORUM, VOTE_WINDOW)
+  local old = cfgData().chan
+  if not agreed or rev <= ((old and old.rev) or 0) then return end
+  storeChannel(name, pw, rev, sender, true)
+  BT.Print(BT.Lf("channel_from_crew", QUORUM))
+end)
+
+-- at login: the channel another guild of my Fleet has, when it is newer
+local function carryChannel()
+  local c, from = firstHand()
+  if not c or not from then return end
+  local own = cfgData().chan
+  if own and (own.rev or 0) >= c.rev then return end
+  if BT.RealOfficerSelf() then
+    storeChannel(c.name, c.pw, c.rev, BT.me)
+    sendChannel()
+    BT.Print(BT.Lf("channel_carried", from))
+  else
+    storeChannel(c.name, c.pw, c.rev, BT.me, true)
+    sendVoice(c)
+  end
+end
+N.CarryChannel = carryChannel      -- (tests)
 
 -- ---------------------------------------------------------------------------
 --  Who sent it: the guild of a community channel sender - credit: CyberM00
@@ -743,6 +857,7 @@ BT.On("PLAYER_LOGIN", function()
     end
   end
   BT.After(8, N.Join)
+  BT.After(15, carryChannel)      -- (before asking: the ask then carries the right revision)
   BT.After(20, function()
     if IsInGuild and IsInGuild() then
       BT.Comms.Broadcast("CQ", cfgData().rev)

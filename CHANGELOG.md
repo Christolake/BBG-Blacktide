@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- **The Armada channel reaches members with no officer online.** Until now a member got the channel only from an officer: with no officer of their guild online at login, they stayed outside the shared chat. Now guildmates who heard the channel from an officer answer too, on the guild channel. One guildmate's word is never enough: the channel is taken only when 3 different guildmates on the roster send the same name, password and revision; an officer's word always wins, and details received this way are not passed on further.
+- **The channel crosses the Fleet by itself.** A player with characters in two guilds of the Fleet carries the channel from one to the other (the saved data is shared by the account): an officer publishes it to the guild on login, a member uses it and offers it to the guildmates as one voice. Officers no longer have to type it in on each side.
+
 ## 1.3.0-beta1 (beta)
 - **Officer's Handbook** (Quarterdeck, or `/bt guide`) and **Crew Guide** (Rigging): how to do things, by task, with a search box and buttons that do them. On top, what needs doing now - the officer list to sign, renew or re-sign, characters with no main, a bank not read for a week, the Armada channel not set; the Quarterdeck card glows while something is pending.
 - "Fleet" everywhere for Blacktide + The Tide Rises (it was "company"); the crew list shows "Show: Whole Fleet" or each ship by name, ready for more than two ships.

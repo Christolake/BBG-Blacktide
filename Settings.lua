@@ -117,7 +117,7 @@ local function buildOptions()
 
     header("opt_sec_map"),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
-    toggle("guildMap", "opt_guild_map", function() if BT.GuildMap then BT.GuildMap.Apply() end end),
+    toggle("guildMap", "opt_guild_map", function() BT.db.guildMapAsked = true; if BT.GuildMap then BT.GuildMap.Apply() end end),
     toggle("guildMapMini", "opt_guild_minimap", function() if BT.GuildMap then BT.GuildMap.RefreshMinimap() end end),
     cycle("gmapStyle", "opt_gmap_style", { "emblem", "dot" }, function(v) return L["gmap_style_" .. (v or "emblem")] end,
       function() if BT.GuildMap then BT.GuildMap.RefreshMap() end end),

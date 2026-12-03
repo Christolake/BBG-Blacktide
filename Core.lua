@@ -92,7 +92,7 @@ BT.defaults = {
   deathsBy = {},
   seen = {},
   bountyShot = true,
-  guildMap = true,
+  guildMap = false,          -- (sharing my position with the guild: asked once, off until then)
   guildMapMini = true,       -- guild pins on the minimap (needs guildMap on)
   gmapStyle = "emblem",      -- guild map pins: "emblem" (guild tabard in class color) or "dot"
   plateGuilds = "allies",    -- guild names on friendly nameplates: "all", "allies" (mine + allied), "own"           -- guild members on my map / minimap (and share my position with my guild)         -- screenshot when a wanted player dies in front of me
@@ -495,7 +495,7 @@ function BT.MyGuildCfg()
   -- a guild that accepted the BBG Community invitation (see Network.lua)
   if g and BT.Network and BT.Network.IsApproved() then
     if not generic[g] then
-      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false, logo = false, crest = false, officerMaxRank = 3 },
+      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false, logo = false, crest = false, pin = false, chatLogo = false, officerMaxRank = 3 },
         { __index = BT.Config.guilds.blacktide })
     end
     return generic[g]

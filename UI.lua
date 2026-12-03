@@ -629,6 +629,19 @@ function UI.Placeholder(edit, key)
   edit:HookScript("OnTextChanged", upd)
   edit:HookScript("OnEditFocusGained", upd)
   edit:HookScript("OnEditFocusLost", upd)
+  -- a window that sets its own handler afterwards (SetScript drops hooks):
+  -- the placeholder hooks itself in again
+  edit._phUpd = upd
+  if not edit._phWrapped then
+    edit._phWrapped = true
+    local setScript = edit.SetScript
+    edit.SetScript = function(self, event, fn)
+      setScript(self, event, fn)
+      if self._phUpd and (event == "OnTextChanged" or event == "OnEditFocusGained" or event == "OnEditFocusLost") then
+        self:HookScript(event, self._phUpd)
+      end
+    end
+  end
   upd(edit)
   return fs
 end

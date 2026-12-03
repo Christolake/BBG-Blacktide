@@ -79,8 +79,8 @@ BT.Config = {
     keepClosedDays = 30,     -- claimed / expired / removed bounties stay listed this long
     sightingEvery = 120,     -- seconds between "last seen" updates for the same target
     warnEvery = 300,         -- seconds between "wanted player nearby" chat warnings
-    attackerWindow = 15,
-    autoWindow = 900,        -- auto bounty: the deaths must happen within this many seconds (15 minutes)     -- the hostile player who hit you within this many seconds before you died gets the kill
+    attackerWindow = 15,     -- the hostile player who hit you within this many seconds before you died gets the kill
+    autoWindow = 900,        -- auto bounty: the deaths must happen within this many seconds (15 minutes)
   },
 
   -- BBG Community: two hidden chat channels (design credit: CyberM00)

@@ -301,9 +301,9 @@ BT.Comms.On("XQ", function(sender, dist, gk, since)
   end)
 end)
 
-function Cr.Ask()
+function Cr.Ask(force)
   if not BT.db or not BT.HasSisterGuild() or not BT.InGuild() then return end
-  if not Sec.Allow("crew_ask", "me", 120) then return end
+  if not Sec.Allow(force and "crew_ask_now" or "crew_ask", "me", force and 15 or 120) then return end
   local since
   for _, g in ipairs(sisterGuilds()) do
     local r = stored(g)
@@ -421,9 +421,17 @@ local function rows()
   local q = (search and search:GetText() or ""):lower()
   local gsel = guildFilter > 0 and guildChoices()[guildFilter] or nil
   local players = Cr.Players()
+  -- online first, then my ship, then the other ships (by name), then rank, then name
+  local mine = BT.GuildName()
   table.sort(players, function(a, b)
     if (#a.online > 0) ~= (#b.online > 0) then return #a.online > 0 end
-    if (a.main.rankIndex or 9) ~= (b.main.rankIndex or 9) and a.main.guild == b.main.guild then return (a.main.rankIndex or 9) < (b.main.rankIndex or 9) end
+    local ag, bg = a.main.guild or "", b.main.guild or ""
+    if ag ~= bg then
+      if BT.SameGuild(ag, mine) then return true end
+      if BT.SameGuild(bg, mine) then return false end
+      return ag:lower() < bg:lower()
+    end
+    if (a.main.rankIndex or 9) ~= (b.main.rankIndex or 9) then return (a.main.rankIndex or 9) < (b.main.rankIndex or 9) end
     return a.main.name:lower() < b.main.name:lower()
   end)
   local out = {}

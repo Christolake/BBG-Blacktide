@@ -418,7 +418,18 @@ local function gowEvents()
   return type(ev) == "table" and ev or nil
 end
 
-function V.HasGoW() return type(rawget(_G, "GuildsOfWow")) == "table" end
+-- the real Guilds of WoW addon is loaded (not just any addon that made a
+-- table with its name)
+local function gowLoaded()
+  local f = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+  if not f then return false end
+  for _, name in ipairs({ "GuildsOfWoW", "GuildsOfWow", "Guilds of WoW" }) do
+    local ok, loaded = pcall(f, name)
+    if ok and loaded then return true end
+  end
+  return false
+end
+function V.HasGoW() return type(rawget(_G, "GuildsOfWow")) == "table" and gowLoaded() end
 
 -- the GoW event a calendar title belongs to (its key is in the title)
 local function gowFor(title)
@@ -432,6 +443,14 @@ local function gowFor(title)
 end
 
 -- ---- reading the calendar ----
+-- a guild event: yes; a player's or community event: only when one of MY
+-- guild's officers (by the roster) made it - an outsider's invite never
+-- becomes a Voyage banner
+local function trusted(e)
+  if e.calendarType == "GUILD_EVENT" or e.calendarType == "GUILD_ANNOUNCEMENT" then return true end
+  return readable(e.invitedBy) and BT.IsOfficerName(e.invitedBy) or false
+end
+
 function Cal.Scan()
   if not V.On() then return end                          -- (no calendar banners while Voyages is closed)
   if not (C_Calendar and C_Calendar.GetNumDayEvents and C_Calendar.GetDayEvent and C_Calendar.GetMonthInfo) then return end
@@ -446,7 +465,7 @@ function Cal.Scan()
           local okE, e = pcall(C_Calendar.GetDayEvent, mo, day, i)
           local st = okE and type(e) == "table" and e.startTime
           -- (an event of several days shows on each: only its first day counts)
-          if st and SHOWN_TYPES[e.calendarType] and readable(e.title) and st.monthDay == day and st.month == info.month then
+          if st and SHOWN_TYPES[e.calendarType] and trusted(e) and readable(e.title) and st.monthDay == day and st.month == info.month then
             local t = time({ year = st.year, month = st.month, day = st.monthDay, hour = st.hour, min = st.minute, sec = 0 }) + off
             if t >= now - KEEP_PAST and t <= now + MAX_AHEAD and #list < MAX_EVENTS then
               local id = hashId(e.title .. "@" .. st.year .. st.month .. st.monthDay .. st.hour .. st.minute)
@@ -620,7 +639,7 @@ end
 --  a client where GoW runs with its desktop app (its list is filled once the
 --  calendar has loaded).
 -- ---------------------------------------------------------------------------
-function V.ImportGoW(verbose)
+function V.ImportGoW(verbose, confirmed)
   local function say(msg) if verbose then BT.Print(msg) end end
   if not BT.IsOfficerSelf() then say(L.voy_err_officer) return 0 end
   if not V.HasGoW() then say(L.voy_gow_none) return 0 end
@@ -643,9 +662,25 @@ function V.ImportGoW(verbose)
         local old = s.events[id]
         local desc = readable(g.description) and g.description or ""
         local same = old and old.t == t and old.title == BT.SafeName(g.title, TITLE_MAX) and (old.desc or "") == BT.SafeName(desc, DESC_MAX)
-        if not same and V.Save(id, t, 5, g.title, desc, "gow") then n = n + 1 end
+        if not same then
+          if not confirmed then
+            -- the officer sees what would go to the whole guild, and says yes first
+            n = n + 1
+            say(BT.Lf("voy_gow_item", date("%d/%m %H:%M", t), BT.SafeName(g.title, TITLE_MAX)))
+          elseif V.Save(id, t, 5, g.title, desc, "gow") then
+            n = n + 1
+          end
+        end
       end
     end
+  end
+  if not confirmed then
+    if n == 0 then say(BT.Lf("voy_gow_done", 0)) return 0 end
+    UI.Menu(BT.Lf("voy_gow_confirm", n), {
+      { text = L.yes, onClick = function() V.ImportGoW(verbose, true) end },
+      { text = L.no },
+    })
+    return 0
   end
   say(BT.Lf("voy_gow_done", n))
   return n

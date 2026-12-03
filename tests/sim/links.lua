@@ -262,7 +262,7 @@ GuildControlGetNumRanks = function() return #RANKS_TTR end
 GuildControlGetRankName = function(i) return RANKS_TTR[i] end
 T2.BT.UI.Button = function() return CreateFrame() end
 T2.BT.UI.Text = function() return CreateFrame() end
-local ok, err = pcall(function() assert(loadfile("c:/gitos/Blacktide/Ranks.lua"))("Blacktide", T2.BT) end)
+local ok, err = pcall(function() assert(loadfile("Ranks.lua"))("Blacktide", T2.BT) end)
 check(ok, "Ranks.lua loads (" .. tostring(err) .. ")")
 if ok then
   local K = T2.BT.Ranks

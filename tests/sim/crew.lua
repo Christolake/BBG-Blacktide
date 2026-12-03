@@ -99,7 +99,7 @@ check(#Mem.BT.Handbook.Pending(false) == 0 or not table.concat((function() local
 -- 8. M1: the Fleet chat is believed by MY data, never by a claim
 hooksecurefunc = hooksecurefunc or function() end
 Bob.BT.Registry = { OnChange = function() end, IsMember = function() return true end, Members = function() return {} end }
-local okN, errN = pcall(function() assert(loadfile("c:/gitos/Blacktide/Network.lua"))("Blacktide", Bob.BT) end)
+local okN, errN = pcall(function() assert(loadfile("Network.lua"))("Blacktide", Bob.BT) end)
 check(okN, "Network.lua loads (" .. tostring(errN) .. ")")
 if okN then
   local shown = {}

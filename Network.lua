@@ -512,12 +512,12 @@ end
 function N.ChannelName()
   if not BT.db or not BT.InGuild() then return nil end
   local c = cfgData().chan
-  return c and c.name or nil
+  return type(c) == "table" and c.name or nil
 end
 
 local function sendChannel(target)
   local c = cfgData().chan
-  if not c or c.crew then return end        -- only what an officer set is ever sent as an officer's word
+  if type(c) ~= "table" or c.crew then return end        -- only what an officer set is ever sent as an officer's word
   if target then
     BT.Comms.Whisper(target, "CK", c.rev or 0, c.name or "", c.pw or "")
   else
@@ -583,22 +583,19 @@ local officerSaid = -1e9         -- when an officer last told the whole guild (G
 BT.Comms.On("CK", function(sender, dist, gk, rev, name, pw)
   -- only a real officer of my guild (server roster), never a claimed name
   if (dist ~= "GUILD" and dist ~= "WHISPER") or not BT.IsOfficerName(sender) then return end
-  -- a whisper is only ever the answer to my own request
-  if dist == "WHISPER" and GetTime() - askedAt > ASK_WINDOW then return end
+  -- a whisper is only ever the answer to my own request, from the officer
+  -- by its whole name (never a namesake from another realm)
+  if dist == "WHISPER" and (GetTime() - askedAt > ASK_WINDOW or BT.Comms.fromExact == false) then return end
   rev = tonumber(rev)
   if not validRev(rev) then return end
   local clear = (name == nil or name == "")
   if not clear and not (validChannel(name) and validPassword(pw)) then return end
   if dist == "GUILD" then officerSaid = GetTime() end
   local old = cfgData().chan
-  local oldRev = (old and old.rev) or 0
-  if old and old.crew and not old.carried then
-    -- details agreed by guildmates: an officer's word replaces them whatever the revision
-  elseif old and old.crew then
-    if rev < oldRev then return end            -- carried from the other guild: same or newer
-  elseif rev <= oldRev then
-    return
-  end
+  if type(old) ~= "table" then old = nil end
+  -- details that did not come from an officer of my guild (guildmates, the
+  -- other guild) are replaced by an officer's word whatever the revision
+  if not (old and old.crew) and rev <= (tonumber(old and old.rev) or 0) then return end
   if clear then storeChannel(nil, nil, rev, sender) else storeChannel(name, pw, rev, sender) end
 end)
 
@@ -618,13 +615,15 @@ end)
 --       * details taken this way are marked "crew": they are never passed on,
 --         by members or by officers, and an officer's word replaces them
 --         whatever the revision. At each login the officers are asked again;
---       * a voice is a character online in my guild (the game's roster);
---         characters linked to one main count once. The short window is what
---         keeps one player from voting with several characters in turn.
+--       * a voice is a character on my guild's roster, heard on the guild
+--         channel; characters linked to one main count once; voices count
+--         for about a minute. When two different sets of details both have
+--         enough voices, nothing is taken.
 --  2. BETWEEN THE GUILDS OF THE FLEET. The saved data is shared by every
 --     character of the account. When the account holds, from an officer of
---     the other guild, a newer channel than this guild's: a member uses it
---     (marked, not passed on); an officer is ASKED whether to publish it to
+--     the other guild, a newer channel than this guild's: a member with
+--     none from an officer of this guild uses it (marked, not passed on, and
+--     replaced by any officer's word); an officer is ASKED whether to publish it to
 --     this guild (/bt channel carry) - nothing is sent unasked.
 --
 --    KQM                  (guild channel) "guildmates, the channel please"
@@ -658,6 +657,17 @@ local function mayTakeFromCrew()
   return c == nil or (type(c) == "table" and c.crew == true and not c.carried)
 end
 
+-- saved data of the wrong shape, or a revision that is not valid (hand
+-- edited, or far ahead of the clock): true when something was put right
+local function mend()
+  local d = cfgData()
+  local c = d.chan
+  if c == nil then return false end
+  if type(c) ~= "table" then d.chan = nil return true end
+  if not validRev(c.rev) then c.rev = BT.Now() return true end
+  return false
+end
+
 -- one player, whatever the character (confirmed main / alt links)
 local function playerOf(name)
   if BT.Links and BT.Links.MainOf then
@@ -686,29 +696,38 @@ end
 
 function N.AskChannel()
   if not BT.db or not BT.InGuild() then return end
+  local mended = mend()
   local c = cfgData().chan
-  if c and (type(c.rev) ~= "number" or not validRev(c.rev)) then c.rev = BT.Now() end   -- (a broken or far-ahead revision in the saved data)
   askedAt = GetTime()
-  -- details from guildmates are not an officer's: ask as if I had none
-  local have = (c and not (c.crew and not c.carried)) and c.rev or 0
+  -- only an officer's own details count as having the channel: with anything
+  -- else (guildmates', the other guild's, a revision put right) ask for it all
+  local have = (c and not c.crew and not mended) and c.rev or 0
   BT.Comms.Broadcast("KQ", have)
 end
 
 local function decide()
   if not crewAskedAt or not mayTakeFromCrew() then return end
-  local best
+  -- exactly ONE set of details must have enough voices: when two do, some
+  -- of the voices are wrong and nothing is taken (an officer will tell)
+  local best, sets = nil, 0
   for _, t in pairs(tally(crewAskedAt - VOICE_BEFORE)) do
-    if t.n >= QUORUM and (not best or t.v.rev > best.rev) then best = t.v end
+    if t.n >= QUORUM then best, sets = t.v, sets + 1 end
   end
   crewAskedAt = nil
-  if not best then return end
+  if sets ~= 1 then return end
   local old = cfgData().chan
   if old and old.name == best.name and old.pw == best.pw then return end
   storeChannel(best.name, best.pw, best.rev, "crew", true)
   BT.Print(BT.Lf("channel_from_crew", QUORUM))
 end
 
+local crewRetried = false
 function N.AskCrew()
+  if BT.db and BT.InGuild() and BT.me and not BT.roster[BT.me] and not crewRetried then
+    crewRetried = true                              -- (the roster is not loaded yet: once more, later)
+    BT.After(20, N.AskCrew)
+    return
+  end
   if not mayTakeFromCrew() then return end
   if not BT.Security.Allow("kqm_send", "me", 120) then return end
   crewAskedAt = GetTime()
@@ -725,7 +744,7 @@ end
 BT.Comms.On("KQ", function(sender, dist, gk, rev)
   if dist ~= "GUILD" or not BT.roster[sender] or not BT.IsOfficerSelf() then return end
   local c = cfgData().chan
-  if not c or c.crew or (c.rev or 0) <= (tonumber(rev) or 0) then return end
+  if type(c) ~= "table" or c.crew or (tonumber(c.rev) or 0) <= (tonumber(rev) or 0) then return end
   if not BT.Security.Allow("KQ", sender, 60) then return end
   BT.After(1 + math.random() * 4, function() sendChannel(BT.WhisperTarget(sender)) end)
 end)
@@ -735,7 +754,7 @@ end)
 BT.Comms.On("KQM", function(sender, dist)
   if dist ~= "GUILD" or not BT.roster[sender] or sender == BT.me then return end
   if officerHere() or not sane(cfgData().chan) then return end
-  if not BT.Security.Allow("KQM", sender, 300) then return end
+  if not BT.Security.Allow("KQM", sender, 110) then return end      -- (an asker asks at most every 120 s)
   local at = GetTime()
   BT.After(2 + math.random() * 12, function()
     local c = cfgData().chan
@@ -766,13 +785,15 @@ local function sisterChannel()
   local company = BT.CompanyOf(mine)
   if not company then return nil end
   local own = cfgData().chan
+  if type(own) ~= "table" then own = nil end
   local ownRev = 0
-  if type(own) == "table" and not (own.crew and not own.carried) and type(own.rev) == "number" then ownRev = own.rev end
+  if own and not (own.crew and not own.carried) and type(own.rev) == "number" then ownRev = own.rev end
+  local function same(c) return own ~= nil and own.name == c.name and own.pw == c.pw end
   local best, from
   for g, d in pairs(BT.db.communityByGuild or {}) do
     local c = type(d) == "table" and d.chan
     if type(g) == "string" and g ~= mine and BT.CompanyOf(g) == company and sane(c) and c.rev > ownRev
-       and (not best or c.rev > best.rev) then
+       and not same(c) and (not best or c.rev > best.rev) then
       best, from = c, g
     end
   end
@@ -783,6 +804,7 @@ N.SisterChannel = sisterChannel    -- (tests)
 -- at login
 local carryRetried = false
 local function carryChannel()
+  if BT.db and BT.InGuild() then mend() end
   local c, from = sisterChannel()
   if not c then return end
   if not BT.me or not BT.roster[BT.me] then          -- my rank is not known yet
@@ -793,8 +815,10 @@ local function carryChannel()
     BT.Print(BT.Lf("channel_carry_offer", from, c.name))     -- nothing changes until the officer says so
     return
   end
+  -- a member: only in place of nothing, or of what guildmates gave - never
+  -- over what an officer of this guild set or cleared
   local own = cfgData().chan
-  if own and own.name == c.name and own.pw == c.pw then return end
+  if own ~= nil and not own.crew then return end
   storeChannel(c.name, c.pw, c.rev, from, true, true)
   BT.Print(BT.Lf("channel_carried_member", from))
 end
@@ -994,7 +1018,16 @@ BT.On("PLAYER_LOGIN", function()
     end
   end)
 end)
-BT.On("PLAYER_GUILD_UPDATE", function() BT.After(3, N.Join) end)
+BT.On("PLAYER_GUILD_UPDATE", function()
+  BT.After(3, N.Join)
+  -- joined a guild during the session: ask for its channel as at login
+  BT.After(10, function()
+    if not BT.db or not BT.InGuild() or cfgData().chan ~= nil then return end
+    if not BT.Security.Allow("kq_send", "me", 300) then return end
+    N.AskChannel()
+    BT.After(ASK_CREW_AFTER, function() N.AskCrew() end)
+  end)
+end)
 
 -- hello: remember which guilds are around; one member per guild answers
 local helloPending = {}
@@ -1210,8 +1243,11 @@ BT.Comms.On("GC", function(sender, dist, gk, part, total, class, full, text)
   local g = BT.Comms.fromGuild
   if BT.db.communitySeen[g] then BT.db.communitySeen[g].t = BT.Now() end
   local sister = BT.IsSisterGuild(g)
+  -- a line of my Fleet's other guild: the same check as its shared chat (GP)
+  local mark = sister and not N.KnownSender(g, sender) or nil
+  if mark then full = "" end
   if total <= 1 then
-    if not sister or N.FirstTimeLine(g, sender, text) then N.ShowChat(g, sender, class, full, text) end
+    if not sister or N.FirstTimeLine(g, sender, text) then N.ShowChat(g, sender, class, full, text, nil, mark) end
     return
   end
   local buf = chatBuf[sender]
@@ -1224,7 +1260,7 @@ BT.Comms.On("GC", function(sender, dist, gk, part, total, class, full, text)
   if buf.n >= total then
     chatBuf[sender] = nil
     local all = table.concat(buf.parts, "", 1, total)
-    if not sister or N.FirstTimeLine(g, sender, all) then N.ShowChat(g, sender, class, full, all) end
+    if not sister or N.FirstTimeLine(g, sender, all) then N.ShowChat(g, sender, class, full, all, nil, mark) end
   end
 end)
 

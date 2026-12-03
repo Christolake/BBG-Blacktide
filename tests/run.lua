@@ -286,8 +286,30 @@ do
   N.Data().chan = { name = "BBGstuck", pw = "password1", rev = now + 999999, by = "Off" }
   N.AskChannel()
   check(chan().rev == now, "a saved revision far ahead of the clock is brought back to now")
+  check(kinds() == "KQ" and sent[1][2] == 0, "and the officers are asked as if I had no channel")
   handlers.CK("Off", "GUILD", "", now + 1, "BBGfixed", "password1")
   check(chan().name == "BBGfixed", "and an officer can then replace it")
+
+  reset()
+  N.Data().chan = "broken"
+  N.CarryChannel()
+  N.AskChannel()
+  check(chan() == nil and kinds() == "KQ", "saved data of the wrong shape is dropped, and the channel asked for")
+  N.Data().chan = { name = "BBGtext", pw = "password1", rev = "12", by = "Off" }
+  handlers.KQ("A", "GUILD", "", 0)
+  handlers.CK("Off", "GUILD", "", now, "BBGfixed", "password1")
+  check(chan().name == "BBGfixed", "a saved revision that is not a number does not stop an officer's message")
+
+  -- a whisper from a namesake of an officer (another realm)
+  reset()
+  N.AskChannel()
+  BT.Comms.fromExact = false
+  handlers.CK("Off", "WHISPER", "", now, "BBGnamesake", "password1")
+  check(chan() == nil, "a whisper whose whole sender name is not the officer's is ignored")
+  BT.Comms.fromExact = true
+  handlers.CK("Off", "WHISPER", "", now, "BBGofficer", "password1")
+  check(chan() and chan().name == "BBGofficer", "the officer's own whisper is taken")
+  BT.Comms.fromExact = nil
 
   -- guildmates' voices never set anything unasked
   reset()
@@ -383,6 +405,15 @@ do
   run()
   check(chan() and chan().name == "BBGnew", "a player holds one voice, the last one sent")
 
+  reset()
+  N.AskCrew()
+  voices(7, now - 1000, "BBGhonest", "password1")
+  for i = 1, 5 do handlers.CKM("V" .. i, "GUILD", "", now + 300, "BBGother", "password1") end
+  check(chan() == nil, "(not on the roster: no voice)")
+  for i = 1, 5 do BT.roster["V" .. i] = { rankIndex = 8 }; handlers.CKM("V" .. i, "GUILD", "", now + 300, "BBGother", "password1") end
+  run()
+  check(chan() == nil, "when two different sets of details both have enough voices, nothing is taken")
+
   -- an officer's word replaces what guildmates gave, whatever the revision
   reset()
   N.AskCrew()
@@ -469,10 +500,27 @@ do
   check(#sent == 0, "a member does not vouch to guildmates for a channel brought from the other guild")
   N.AskCrew()
   check(#sent == 0, "and does not ask the guildmates for another")
+  sent = {}
+  N.AskChannel()
+  check(kinds() == "KQ" and sent[1][2] == 0, "holding only the other guild's channel, a member asks its own officers as if it had none")
   handlers.CK("Off", "GUILD", "", now - 10, "BBGolder", "password5")
-  check(chan().name == "BBGfleet", "an officer's older channel does not replace the one brought over")
-  handlers.CK("Off", "GUILD", "", now, "BBGsame", "password5")
-  check(chan().name == "BBGsame" and not chan().crew, "an officer's channel of the same or a newer revision does")
+  check(chan().name == "BBGolder" and not chan().crew, "an officer of this guild replaces the channel brought over, whatever the revision")
+
+  reset("The Tide Rises")
+  N.Data().chan = { name = "BBGmine", pw = "password5", rev = now - 100, by = "Off" }
+  other({ name = "BBGfleet", pw = "password5", rev = now, by = "Off" })
+  N.CarryChannel()
+  check(chan().name == "BBGmine" and #sent == 0, "a member's channel set by an officer of this guild is not replaced by the other guild's")
+  N.Data().chan = { rev = now - 100, by = "Off" }
+  N.CarryChannel()
+  check(chan().name == nil, "nor is a channel an officer of this guild cleared")
+
+  reset("The Tide Rises")
+  officer = true
+  N.Data().chan = { name = "BBGfleet", pw = "password5", rev = now - 100, by = "Off" }
+  other({ name = "BBGfleet", pw = "password5", rev = now, by = "Off" })
+  N.CarryChannel()
+  check(#printed == 0 and N.CarryConfirm() == false and #sent == 0, "an officer is not offered a channel this guild already has")
 
   reset("The Tide Rises")
   officer = true
@@ -552,6 +600,17 @@ do
   check(s and s.unverified == true and s.via == "Sis", "a passed-on line naming someone not on the roster is marked, with who passed it on")
   s = gp("Stranger", "Quiet", true)
   check(s and s.unverified == true and s.via == "Stranger", "a line passed on by someone not on the roster is marked, with who passed it on")
+  -- the older chat message (GC) gets the same check
+  BT.db.communitySeen = {}
+  local function gc(sender)
+    n = n + 1; shown = nil
+    handlers.GC(sender, "CHANNEL", "", 1, 1, "MAGE", "Full Name", "line " .. n)
+    return shown
+  end
+  s = gc("Stranger")
+  check(s and s.unverified == true and s.full == "", "an older-style line from someone not on the roster is marked too")
+  s = gc("Sis")
+  check(s and not s.unverified and s.full == "Full Name", "and one from a roster member is not")
   BT.Crew = nil
   BT.Comms.fromGuild = nil
 

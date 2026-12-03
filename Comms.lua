@@ -267,6 +267,17 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   if dist ~= "GUILD" and foreignRealm(sender) then
     who = (BT.rosterFull and BT.rosterFull[sender:lower()]) or BT.SenderKey(sender)
   end
+  -- Is the sender's WHOLE name the one of the roster entry it was matched
+  -- to? (false: same first part, another realm than the guildmate's)
+  Comms.fromExact = nil
+  local entry = BT.roster[who]
+  if entry and type(entry.full) == "string" then
+    if entry.full:find("-", 1, true) then
+      Comms.fromExact = (entry.full:gsub("%s", "")):lower() == (sender:gsub("%s", "")):lower()
+    else
+      Comms.fromExact = not foreignRealm(sender)
+    end
+  end
   local kind, gk, rest = text:match("^([^%^]*)%^([^%^]*)%^?(.*)$")
   if not kind or kind == "" then return end
   local fn = handlers[kind]

@@ -36,9 +36,10 @@ Rules:
   the guild channel from 30 seconds before the request until the decision.
   Each character holds one voice (the last one sent). Characters linked to one
   main count as one player. 5 players must send the same name, password and
-  revision; when several sets reach 5, the newest revision is taken.
+  revision. When two different sets both reach 5, nothing is taken.
 - **What it is worth.** The details are stored marked `crew`. They are never
-  passed on, by a member or by an officer's addon. An officer's `CK` replaces
+  passed on, by a member or by an officer's addon. An officer's `CK` on the
+  guild channel, or whispered in answer to the member's own request, replaces
   them whatever its revision. At every login the member asks the officers
   again as if it had no channel.
 
@@ -48,27 +49,33 @@ The saved data is shared by every character of an account. When it holds, for
 another guild of the Fleet, a channel an officer of that guild gave, newer
 than this guild's:
 
-- **A member** uses it (stored marked `crew` and `carried`). Nothing is sent.
-  The member does not offer it to guildmates. An officer's `CK` replaces it at
-  the same or a newer revision.
-- **An officer** is told at login and nothing changes. `/bt channel carry`
-  stores it and publishes it to the guild, as `/bt channel set` would.
+- **A member** uses it only in place of no channel, or of one that came from
+  guildmates; never over a channel an officer of this guild set or cleared.
+  It is stored marked `crew` and `carried`. Nothing is sent, and the member
+  does not offer it to guildmates. The member keeps asking its own officers
+  as if it had no channel, and their `CK` replaces it whatever the revision.
+- **An officer** is told at login when the other guild's details differ from
+  this guild's, and nothing changes. `/bt channel carry` stores them and
+  publishes them to the guild, as `/bt channel set` would.
 
 Details the other guild holds only from guildmates, or brought over itself,
 are never a source.
 
 ### 3. Officers' channel messages
 
-- A whispered `CK` is taken only within 60 seconds of this addon's own `KQ`.
+- A whispered `CK` is taken only within 60 seconds of this addon's own `KQ`,
+  and only when the sender's whole name is the roster officer's (Comms sets
+  `Comms.fromExact`).
 - A revision must be a whole positive number, at most 300 seconds ahead of the
   clock. A saved revision outside that is brought back to the current time at
-  login.
-- `BT.IsOfficerName` matches the roster's own key exactly; a realm is never
-  cut off a name first.
+  login, and the officers are then asked as if the member had no channel.
+- `BT.IsOfficerName` matches the roster's own key; it no longer cuts a realm
+  off the name itself. Comms still gives a sender of the player's own realm
+  by the short name, which is why whispers get the whole-name check above.
 
 ### 4. The shared guild chat
 
-A line of the other guild is shown as its author's only when the sender is on
+A line of the other guild (`GP`, and the older `GC`) is shown as its author's only when the sender is on
 that guild's stored roster (Crew.lua) or the game itself showed the sender as
 a member of that guild, and, for a line passed on for a member without the
 addon, the named author is on that roster too. Any other line is still shown,
@@ -78,14 +85,16 @@ full-name or main / alt tag.
 ## Limits, stated plainly
 
 - A member who holds an officer-set channel and was offline when it changed
-  still needs an officer online, or a character in the other guild that heard
-  the new one.
-- Five members acting together can give a member who has no channel a wrong
-  one. It affects that member only, until any officer's message arrives; it
-  does not spread.
-- The 5 are counted over about a minute. A character must be online to send a
-  voice, so one player on one account cannot supply five.
-- An unlinked second account counts as another player.
+  still needs an officer of their guild online.
+- Five characters acting together can give a wrong channel to a member who
+  has none, or only one from guildmates. They can also stop such a member
+  taking the right one, by making a second set reach 5. It affects that
+  member only, until an officer's message arrives; it does not spread.
+- The 5 are counted over about a minute, and characters linked to one main
+  count once. Nothing else ties a character to a player: unlinked alts logged
+  in quickly, or second accounts, count separately. Not tried in the game.
+- Members answer `KQM` even when an officer is online, since an officer's
+  whispered answer cannot be seen by others.
 - A member of the other guild running a changed addon can still pass on a
   line under the name of a real member of that guild; the mark only catches
   names and senders that are not on the roster.
@@ -99,6 +108,7 @@ full-name or main / alt tag.
   `N.CarryChannel`, `N.CarryConfirm`, `N.KnownSender`, the `GP` handler and
   `N.ShowChat`.
 - `Core.lua`: `BT.IsOfficerName`.
+- `Comms.lua`: `Comms.fromExact`.
 - `Crew.lua`: `Cr.Knows`.
 - `Main.lua`: `/bt channel carry`.
 - `Locale*.lua`: the new lines, in the four languages.

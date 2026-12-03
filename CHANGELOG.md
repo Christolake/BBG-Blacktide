@@ -1,11 +1,12 @@
 # Changelog
 
 ## Unreleased
-- **A member with no Armada channel can get it with no officer online.** A member still asks the officers first at login. If none answers and the member has no channel at all, the addon asks the guildmates: members an officer gave the channel to answer on the guild channel, and the channel is taken when 5 different players send the same details (characters linked to one main count once). It is used until an officer confirms it: an officer's message always replaces it, it is never passed on to others, and it never replaces a channel an officer set or cleared. Officers' addons never take the channel this way.
-- **The channel between the guilds of the Fleet.** When your account heard a newer channel from an officer of the Fleet's other guild, a member uses it right away. An officer is told about it at login and gives it to the guild with `/bt channel carry`; nothing is sent to the guild until then.
+- **A member with no Armada channel can get it with no officer online.** A member still asks the officers first at login. If none answers and the member has no channel at all, the addon asks the guildmates: members an officer gave the channel to answer on the guild channel, and the channel is taken when 5 different players send the same details (characters linked to one main count once). When two different sets of details both reach 5, nothing is taken. It is used until an officer confirms it: an officer's message to the guild, or an officer's answer at your next login, replaces it; it is never passed on to others, and it never replaces a channel an officer set or cleared. Officers' addons never take the channel this way.
+- **The channel between the guilds of the Fleet.** When your account heard a newer channel from an officer of the Fleet's other guild, a member who has no channel from an officer of their own guild uses it, until one of their officers says otherwise. An officer is told about it at login and gives it to the guild with `/bt channel carry`; nothing is sent to the guild until then.
 - Shared guild chat: a line from someone the addon cannot place on the other guild's roster (or passed on under such a name) is marked "unverified", with who passed it on.
 - Channel details from an officer: a whisper is taken only as the answer to your own request at login; the revision must be a whole number near the current time.
-- Officer checks use the roster's exact name.
+- Officer checks no longer cut a realm off a name, and a whispered channel message must come from the officer's whole name.
+- A member who joins a guild during the session asks for its channel without logging in again.
 
 ## 1.3.0-beta1 (beta)
 - **Officer's Handbook** (Quarterdeck, or `/bt guide`) and **Crew Guide** (Rigging): how to do things, by task, with a search box and buttons that do them. On top, what needs doing now - the officer list to sign, renew or re-sign, characters with no main, a bank not read for a week, the Armada channel not set; the Quarterdeck card glows while something is pending.

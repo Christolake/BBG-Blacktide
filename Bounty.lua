@@ -577,10 +577,12 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
     if rev <= (b.r1 or -1) then return end
     if not mayChange(sender, b) then return end                      -- someone else's bounty
     if b.from and from == "guild" then return end                    -- an allied guild's bounty stays theirs
+    if not b.from and from ~= "guild" then return end                -- and my guild's bounty stays ours
   end
   target = BT.Short(clean(target, 40))
   if target == "?" then return end
   local wasBank = b and b.payer == B.GUILDBANK
+  if not b and from ~= "guild" and BT.Comms.fromVerified == false then return end   -- (a first contact never puts one on the board)
   b = b or getOrCreate(id, sender)
   if not b then return end
   local knownBy = (b.by and b.by ~= "") and b.by or nil

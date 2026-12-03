@@ -148,6 +148,16 @@ function Comms.Paced(target, prio, kind, ...)
   return true
 end
 function Comms.PacedCount() return #paced end
+-- messages of that kind (and first field) still waiting for that target
+function Comms.PacedTo(target, kind, first)
+  local n, head = 0, kind .. SEP
+  for _, m in ipairs(paced) do
+    if m.to == target and m.msg:sub(1, #head) == head then
+      if first == nil or select(2, m.msg:match("^([^%^]*%^[^%^]*)%^([^%^]*)")) == tostring(first) then n = n + 1 end
+    end
+  end
+  return n
+end
 
 -- ---------------------------------------------------------------------------
 --  Channels (credit: the two-channel design is CyberM00's)
@@ -168,6 +178,12 @@ local LOBBY_KINDS = {
 local COMMUNITY_KINDS = {
   CH = true, GC = true, AC = true, AQ = true, AR = true,     -- hello, chat, announcement, roster
   -- (GP, AP, LK - the Fleet's own traffic - travel on the Fleet channel since 1.3.0-beta3)
+  -- Two exceptions, on purpose: how the Fleet gets started. LH carries no data
+  -- (only "an officer is here"): it is how officers of the two ships first meet
+  -- before either has the Fleet channel, and the Fleet channel is then passed
+  -- by whisper (Fleet.OfficerMet). OV / OD is the signed officer list: signed,
+  -- so it does not matter who passes it on, and guilds need it to tell who the
+  -- other ship's officers are.
   LH = true,                                                  -- "an officer is here": bank ledger (no data, 1.3)
   OV = true, OD = true,                                       -- the signed officer list (Officers.lua)
   B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true, BR = true, BV = true,   -- bounties
@@ -343,9 +359,9 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
     if gname == "" then Comms.Note(which, "no guild name") return end
     if which == "community" then
       -- who is this, really? (my roster / the guild the game showed / pinned)
-      local ok, isOwn = BT.Network.Authenticate(who, gname)
+      local ok, isOwn, verified = BT.Network.Authenticate(who, gname)
       if not ok then Comms.Note("community", "sender not confirmed as " .. gname) return end
-      own = isOwn
+      own, vouched = isOwn, verified ~= false
       Comms.Note("community", nil, gname)
     elseif which == "fleet" then
       -- the Fleet: my roster, the other ship's roster from the signed officers,
@@ -398,14 +414,15 @@ function versionNewer(a, b)
     local core, suffix = tostring(v):match("^([%d%.]+)(.*)$")
     local t = {}
     for n in (core or ""):gmatch("%d+") do t[#t + 1] = tonumber(n) end
-    return t, (suffix or "") ~= ""
+    return t, (suffix or "") ~= "", tonumber((suffix or ""):match("(%d+)$")) or 0
   end
-  local pa, betaA = parts(a)
-  local pb, betaB = parts(b)
+  local pa, betaA, nA = parts(a)
+  local pb, betaB, nB = parts(b)
   for i = 1, math.max(#pa, #pb) do
     local x, y = pa[i] or 0, pb[i] or 0
     if x ~= y then return x > y end
   end
+  if betaA and betaB then return nA > nB end       -- "1.3.0-beta5" is newer than "1.3.0-beta4"
   return betaB and not betaA
 end
 

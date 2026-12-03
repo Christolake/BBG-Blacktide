@@ -427,25 +427,3 @@ end)
 BT.On("PLAYER_ENTERING_WORLD", function() BT.After(3, GMP.Apply) end)
 BT.On("PLAYER_GUILD_UPDATE", function() BT.After(2, GMP.Apply) end)
 
--- ---------------------------------------------------------------------------
---  Sharing my position is asked ONCE (1.3.0-beta3): off until the player says
---  yes - existing installs too (they had it on by default). Rigging > Map
---  changes it later.
--- ---------------------------------------------------------------------------
-BT.On("PLAYER_LOGIN", function()
-  if not BT.db or BT.db.guildMapAsked then return end
-  BT.db.guildMap = false
-  BT.After(40, function()
-    if not BT.db or BT.db.guildMapAsked or not (BT.InGuild and BT.InGuild()) then return end
-    local function answer(yes)
-      BT.db.guildMapAsked = true
-      BT.db.guildMap = yes
-      if GMP.Apply then pcall(GMP.Apply) end
-      BT.Print(yes and BT.L.gmap_ask_yes or BT.L.gmap_ask_no)
-    end
-    BT.UI.Menu(BT.L.gmap_ask, {
-      { text = BT.L.gmap_ask_share, onClick = function() answer(true) end },
-      { text = BT.L.gmap_ask_keep, onClick = function() answer(false) end },
-    })
-  end)
-end)

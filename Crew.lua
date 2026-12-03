@@ -244,6 +244,7 @@ BT.Comms.On("XR", function(sender, dist, gk, sid, t, part, total, payload)
   if dist ~= "WHISPER" or not BT.RealOfficerSelf() then return end
   local g = BT.Officers.CompanyOfficerGuild(sender)               -- the signed list, not a claim
   if not g or not BT.IsSisterGuild(g) then return end
+  if not BT.Officers.Expected(sender) then return end            -- (only after a hello)
   if not Sec.Budget("crew_in:" .. sender, 3 * MAX_PARTS, 600) then return end
   t = saneTime(t)
   if not t then return end

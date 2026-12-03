@@ -68,7 +68,9 @@ function F.Join()
 end
 
 local function store(name, pw, rev, by)
-  BT.db.fleetChan = { name = name, pw = pw, rev = rev, by = by }
+  local old = BT.db.fleetChan
+  -- (who was in the guild carries over, see F.CheckCrew; a new channel clears "someone left")
+  BT.db.fleetChan = { name = name, pw = pw, rev = rev, by = by, seen = old and old.seen }
   F.Join()
 end
 
@@ -172,6 +174,11 @@ function F.Vouch(who, claimed)
   end
   local og = BT.Officers and BT.Officers.GuildOf(who)
   if og and BT.IsSisterGuild(og) then return og, true end
+  local seen = BT.Network and BT.Network.SeenGuildOf and BT.Network.SeenGuildOf(who)   -- (the game showed it: seen in the world)
+  if seen then
+    if BT.IsSisterGuild(seen) then return seen, true end
+    return nil                                          -- (the game says another guild)
+  end
   for _, g in ipairs(BT.Crew and BT.Crew.SisterGuilds() or {}) do
     local r = sisterRoster(g)
     if r and r.members[BT.Short(who)] then return g, true end
@@ -193,10 +200,106 @@ function F.Member(g, name)
 end
 
 -- ---------------------------------------------------------------------------
+--  Someone left: a new channel. Each officer's addon remembers who was in its
+--  guild while the current channel was in use; when one of them is no longer
+--  on the roster, ONE officer replaces the channel: the online officer with a
+--  version that does this whose name sorts first (as the chat relay is
+--  chosen). It goes to the guild (FK) and by whisper to the other ship's
+--  signed officers who are online; the rest get it as usual (FKQ at login, an
+--  officers' hello). If nobody can do it now, the next officer who logs in
+--  does (the mark is kept in the saved data). After 10 minutes with the mark
+--  still there, any officer does it.
+-- ---------------------------------------------------------------------------
+local ROTATE_MIN = "1.3.0-beta4"      -- the first version that replaces the channel when someone leaves
+local ROTATE_ANYONE = 600
+local loginAt = 0
+
+local function canRotate(name)
+  if BT.IsMe(name) then return true end
+  local v = (BT.db.versions or {})[BT.Short(name)]
+  return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, ROTATE_MIN)
+end
+
+function F.Rotator()
+  local best
+  for name, m in pairs(BT.roster or {}) do
+    if (m.online or BT.IsMe(name)) and BT.IsOfficerName(name) and canRotate(name) and (not best or name < best) then best = name end
+  end
+  return best
+end
+
+-- the other ship's signed officers that its roster shows online
+local function sisterOfficersOnline()
+  local out = {}
+  for _, g in ipairs(BT.Crew and BT.Crew.SisterGuilds() or {}) do
+    local r = sisterRoster(g)
+    local fresh = r and BT.Crew.FRESH and (BT.Now() - (r.t or 0)) <= BT.Crew.FRESH
+    for _, n in ipairs(BT.Officers and BT.Officers.NamesOf and BT.Officers.NamesOf(g) or {}) do
+      local m = fresh and r.members[BT.Short(n)]
+      if m and m.online then out[#out + 1] = n end
+    end
+  end
+  return out
+end
+
+function F.Rotate()
+  local d = data()
+  if not d or not d.due or not BT.RealOfficerSelf() or not BT.HasSisterGuild() then return false end
+  local rnd = BT.Network.RandomString
+  store("BBGF" .. rnd(9), rnd(14), math.max(BT.Now(), (d.rev or 0) + 1), BT.me)
+  broadcast()
+  local nd = data()
+  for _, n in ipairs(sisterOfficersOnline()) do
+    BT.Comms.Paced(BT.WhisperTarget(n), 1, "FK", nd.rev, nd.name, nd.pw)
+  end
+  BT.Print(L.fleet_rotated)
+  return true
+end
+
+local function maybeRotate()
+  local d = data()
+  if not d or not d.due or not BT.RealOfficerSelf() then return end
+  local best = F.Rotator()
+  if best == nil or BT.IsMe(best) or BT.Now() - d.due >= ROTATE_ANYONE then F.Rotate() end
+end
+
+-- who is on my guild's roster now (nil while the roster is not loaded: no Guild Master in it)
+local function rosterSet()
+  local set, master = {}, false
+  for name, m in pairs(BT.roster or {}) do
+    set[name] = true
+    if m.rankIndex == 0 then master = true end
+  end
+  if not master then return nil end
+  return set
+end
+
+function F.CheckCrew()
+  local d, g = data(), BT.GuildName()
+  if not d or not d.name or not g or not BT.HasSisterGuild() or not BT.InGuild() then return end
+  local now = rosterSet()
+  if not now then return end
+  d.seen = d.seen or {}
+  local key = g:lower()
+  local seen = d.seen[key]
+  if seen then
+    for name in pairs(seen) do
+      if not now[name] then d.due = d.due or BT.Now(); break end
+    end
+  end
+  d.seen[key] = now                                 -- (newcomers count from now on)
+  -- (just logged in: first let FKQ bring a channel someone else already replaced)
+  if d.due then BT.After(math.max(2 + math.random() * 6, loginAt + 60 - GetTime()), maybeRotate) end
+end
+
+BT.On("GUILD_ROSTER_UPDATE", function() BT.After(4, F.CheckCrew) end)
+
+-- ---------------------------------------------------------------------------
 --  Lifecycle: join; ask my guild for it; a Blacktide officer makes one when
 --  the Fleet has none after a while
 -- ---------------------------------------------------------------------------
 BT.On("PLAYER_LOGIN", function()
+  loginAt = GetTime()
   BT.After(9, F.Join)
   BT.After(22, function()
     if BT.db and BT.HasSisterGuild() and BT.InGuild() then

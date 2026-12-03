@@ -13,9 +13,9 @@ if not bit then                                       -- (WoW has it built in)
 end
 
 local F = dofile("tests/fixtures.lua")
-local failed, passed = 0, 0
-local function check(cond, what)
-  if cond then passed = passed + 1 else failed = failed + 1; print("FAIL  " .. what) end
+failed, passed = 0, 0                                -- (global: the scenarios in tests/sim count here too)
+function check(cond, what)
+  if cond then passed = passed + 1 else failed = failed + 1; print("FAIL  " .. (SIM_NAME and (SIM_NAME .. ": ") or "") .. what) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -209,6 +209,23 @@ BT.roster = { Mem = { name = "Mem", full = "Mem-Realm", rankIndex = 7 } }
 O.Capture()
 check(#BT.db.officerSnap["blacktide"].names == 3, "a roster without its Guild Master (not loaded yet) is never captured")
 BT.roster = {}
+
+-- ---------------------------------------------------------------------------
+--  Simulations (tests/sim): several clients talking to each other. Each one
+--  runs twice: with realm names and without (WoW Forever has no realms).
+-- ---------------------------------------------------------------------------
+for _, realm in ipairs({ true, false }) do
+  for _, name in ipairs({ "links", "ledger", "crew", "fleet" }) do
+    SIM_REALM, SIM_NAME = realm, name .. (realm and " (realm)" or " (no realm)")
+    dofile("tests/sim/base.lua")
+    dofile("tests/sim/" .. name .. ".lua")
+  end
+  for _, name in ipairs({ "announce", "officername", "bounty", "channel", "comms" }) do
+    SIM_REALM, SIM_NAME = realm, name .. (realm and " (realm)" or " (no realm)")
+    dofile("tests/sim/" .. name .. ".lua")
+  end
+end
+SIM_NAME = nil
 
 -- ---------------------------------------------------------------------------
 print(string.format("%d passed, %d failed", passed, failed))

@@ -198,6 +198,39 @@ function O.CompanyOfficerGuild(name)
   return nil
 end
 
+-- ---------------------------------------------------------------------------
+--  Officers in touch: officer-to-officer whispers (bank ledger LS / LD, alt
+--  claims LKR, rosters XR) are taken only from an officer who said hello (LH)
+--  lately, or while my own hello is recent (they are answering it). Every
+--  whisper taken keeps the window open, so a long exchange is not cut.
+-- ---------------------------------------------------------------------------
+local TOUCH_WINDOW = 120
+local metAt, helloAt = {}, -1e9
+function O.Met(name) if type(name) == "string" then metAt[name] = GetTime() end end
+function O.SaidHello() helloAt = GetTime() end
+function O.InTouch(name)
+  local now = GetTime()
+  if now - helloAt <= TOUCH_WINDOW then return true end
+  local t = type(name) == "string" and metAt[name]
+  return t ~= nil and t ~= false and now - t <= TOUCH_WINDOW
+end
+-- the check for one of those whispers: in touch? (and keep the window open)
+function O.Expected(name)
+  if not O.InTouch(name) then return false end
+  O.Met(name)
+  return true
+end
+
+-- the signed officers of a guild (names as the list writes them)
+function O.NamesOf(guild)
+  local d = activeDoc()
+  if not d or type(guild) ~= "string" then return {} end
+  for _, s in ipairs(d.guilds) do
+    if s.g:lower() == guild:lower() then return s.names end
+  end
+  return {}
+end
+
 -- the guild (as the signed list writes it) where this name is a signed officer
 function O.GuildOf(sender)
   local d, k = activeDoc(), key(sender)

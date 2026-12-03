@@ -312,6 +312,14 @@ local function playerOf(who)
   return (who or "?"):lower(), who or "?"
 end
 
+-- the mark on a log row: passed on by another officer (and whether any
+-- officer's addon says it read it from the game); "" when this PC read it
+function K.PassedTag(r)
+  if not r or not r.by then return "" end
+  if r.src then return "  |cff8899aa(" .. L.bank_passed_tag .. ")|r" end
+  return "  |cffff9933(" .. L.bank_unconfirmed_tag .. ")|r"
+end
+
 -- Totals per PLAYER over the same choice (main and alts together): gold in /
 -- out (withdrawals and repairs) / net, items in / out, large withdrawals.
 -- Biggest takers first. m.chars: the characters that made the entries.
@@ -321,7 +329,8 @@ function K.ByMember(opt)
     local r = e.r
     local pk, pname = playerOf(r.who)
     local m = by[pk]
-    if not m then m = { name = pname, chars = {}, nChars = 0, gIn = 0, gOut = 0, iIn = 0, iOut = 0, large = 0 }; by[pk] = m end
+    if not m then m = { name = pname, chars = {}, nChars = 0, gIn = 0, gOut = 0, iIn = 0, iOut = 0, large = 0, passed = 0 }; by[pk] = m end
+    if r.by then m.passed = m.passed + 1 end                     -- (passed on by another officer, not read here)
     local ck = (r.who or "?"):lower()
     if not m.chars[ck] then m.chars[ck] = r.who or "?"; m.nChars = m.nChars + 1 end
     if r.item then
@@ -355,10 +364,18 @@ function K.Leaderboard(days, banks)
     local d = K.Data(g)
     if d then
       for _, r in ipairs(d.money or {}) do
-        if r.t >= from and r.k == "deposit" then row(r.who).gold = row(r.who).gold + (r.amt or 0) end
+        if r.t >= from and r.k == "deposit" then
+          local v = row(r.who)
+          v.gold = v.gold + (r.amt or 0)
+          if r.by then v.passedGold = (v.passedGold or 0) + (r.amt or 0) end   -- (part passed on by another officer)
+        end
       end
       for _, r in ipairs(d.items or {}) do
-        if r.t >= from and r.k == "deposit" then row(r.who).items = row(r.who).items + (r.cnt or 1) end
+        if r.t >= from and r.k == "deposit" then
+          local v = row(r.who)
+          v.items = v.items + (r.cnt or 1)
+          if r.by then v.passedItems = (v.passedItems or 0) + (r.cnt or 1) end
+        end
       end
     end
   end
@@ -488,10 +505,19 @@ function K.OpenBoard()
     bList.render = function(row, r, idx)
       local medal = idx == 1 and "|cffffd100" or idx == 2 and "|cffd8d8d8" or idx == 3 and "|cffe0904a" or "|cffbbbbbb"
       row.cols[1]:SetText(medal .. idx .. ".|r")
-      row.cols[2]:SetText(BT.FullName and BT.FullName(r.name) or r.name)
+      local passed = (r.passedGold or 0) > 0 or (r.passedItems or 0) > 0
+      row.cols[2]:SetText((BT.FullName and BT.FullName(r.name) or r.name) .. (passed and " |cff8899aa*|r" or ""))
       row.cols[3]:SetText(r.gold > 0 and money(r.gold) or "")
       row.cols[4]:SetText(r.items > 0 and BT.Lf("bank_items_n", r.items) or "")
     end
+    bList.onEnter = function(row, r)                       -- (officers: what was passed on by another officer)
+      if not ((r.passedGold or 0) > 0 or (r.passedItems or 0) > 0) then return end
+      GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+      GameTooltip:SetText(BT.FullName and BT.FullName(r.name) or r.name, 1, 1, 1)
+      GameTooltip:AddLine(BT.Lf("bank_board_passed", money(r.passedGold or 0), r.passedItems or 0), 0.7, 0.75, 0.85, true)
+      GameTooltip:Show()
+    end
+    bList.onLeave = function() GameTooltip:Hide() end
     bw.empty = UI.Text(c, "GameFontDisable")
     bw.empty:SetPoint("TOP", 0, -120)
     bw.empty:SetWidth(460)
@@ -652,7 +678,7 @@ function K.OpenLog()
       row.cols[1]:SetText((large and "|cffff6655!|r " or "") .. "|cffbbbbbb" .. BT.Bounty.Ago(r.t) .. "|r")
       row.cols[2]:SetText("|cff" .. BT.Network.AllyColor(e.bank) .. e.bank .. "|r")
       row.cols[3]:SetText(whoText(r.who))
-      row.cols[4]:SetText((large and "|cffff6655" or "") .. kindText(r) .. (large and "|r" or ""))
+      row.cols[4]:SetText((large and "|cffff6655" or "") .. kindText(r) .. (large and "|r" or "") .. K.PassedTag(r))
     end
     lList.onEnter = function(row, e)
       local r = e.r
@@ -674,7 +700,7 @@ function K.OpenLog()
     })
     mList.frame:SetPoint("TOPLEFT", 0, -78)
     mList.render = function(row, m)
-      row.cols[1]:SetText(whoText(m.name) .. ((m.nChars or 1) > 1 and (" |cff999999(+" .. (m.nChars - 1) .. ")|r") or ""))
+      row.cols[1]:SetText(whoText(m.name) .. ((m.nChars or 1) > 1 and (" |cff999999(+" .. (m.nChars - 1) .. ")|r") or "") .. ((m.passed or 0) > 0 and " |cff8899aa*|r" or ""))
       row.cols[2]:SetText(m.gIn > 0 and ("|cff66dd66" .. money(m.gIn) .. "|r") or "")
       row.cols[3]:SetText(m.gOut > 0 and ("|cffff7766" .. money(m.gOut) .. "|r") or "")
       row.cols[4]:SetText((m.net < 0 and "|cffff7766-" or "|cff66dd66") .. money(math.abs(m.net)) .. "|r")
@@ -686,6 +712,7 @@ function K.OpenLog()
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
       GameTooltip:SetText(whoText(m.name), 1, 1, 1)
       for _, c in pairs(m.chars or {}) do GameTooltip:AddLine("  " .. whoText(c), 0.8, 0.8, 0.8) end
+      if (m.passed or 0) > 0 then GameTooltip:AddLine(BT.Lf("bank_member_passed", m.passed), 0.7, 0.75, 0.85, true) end
       GameTooltip:Show()
     end
     mList.onLeave = function() GameTooltip:Hide() end

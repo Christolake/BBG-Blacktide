@@ -1,0 +1,86 @@
+-- What each channel may carry, and who is believed on the Fleet channel (stand-alone: the real Comms.lua)
+local noop = function() end
+local stub = function() return setmetatable({}, { __index = function() return noop end }) end
+CreateFrame = stub
+C_Timer = { After = noop, NewTicker = stub }
+GetTime = function() return 0 end
+GetNormalizedRealmName = function() if SIM_REALM then return "Realm" end end
+GetRealmName = function() return SIM_REALM and "Realm" or "" end
+local IDS = { BBGArmada = 5, BBGLobby = 6, BBGFleet1 = 7 }
+GetChannelName = function(n) return IDS[n] or 0 end
+local events, got = {}, {}
+BT = setmetatable({
+  db = { versions = {} },
+  roster = { Alice = { rankIndex = 0 }, Mem = { rankIndex = 7 } },
+  Config = { addonPrefix = "BLKT", version = "1.3.0-beta4", community = { lobby = "BBGLobby" } },
+  L = setmetatable({}, { __index = function(_, k) return k end }),
+  Short = function(n) return (tostring(n):gsub("%-[^%-]*$", "")) end,
+  SafeName = function(s) return tostring(s or "") end,
+  SenderKey = function(s) return s end,
+  IsMe = function(n) return n == "Me" end,
+  GuildName = function() return "Blacktide" end,
+  InGuild = function() return true end,
+  HasSisterGuild = function() return true end,
+  SameGuild = function(a, b) return type(a) == "string" and type(b) == "string" and a:lower() == b:lower() end,
+  IsSisterGuild = function(g) return g == "The Tide Rises" end,
+  On = function(ev, fn) events[ev] = fn end,
+  Err = function(w, e) print("ERR", w, e) end,
+}, { __index = function() return noop end })
+BT.Network = { ChannelName = function() return "BBGArmada" end, Authenticate = function(who, g) return true, g == "Blacktide" end }
+assert(loadfile("Security.lua"))("Blacktide", BT)
+assert(loadfile("Comms.lua"))("Blacktide", BT)
+BT.Fleet = { Id = function() return 7 end, ChannelName = function() return "BBGFleet1" end }
+assert(loadfile("Fleet.lua"))("Blacktide", BT)                  -- (the real Vouch)
+BT.Fleet.Id, BT.Fleet.ChannelName = function() return 7 end, function() return "BBGFleet1" end
+BT.Crew = { SisterGuilds = function() return { "The Tide Rises" } end }
+BT.Officers = { GuildOf = function() return nil end }
+for _, k in ipairs({ "GP", "AP", "LK", "LH", "AC", "B1", "RV" }) do
+  BT.Comms.On(k, function(sender, dist) got[#got + 1] = k .. "@" .. tostring(BT.Comms.fromChannel) .. ":" .. tostring(BT.Comms.fromGuild) end)
+end
+local function hear(kind, guild, sender, id)
+  got = {}
+  events.CHAT_MSG_ADDON(nil, "BLKT", kind .. "^x^" .. guild .. "^a^b", "CHANNEL", sender, "", 0, id, "")
+  return got[1]
+end
+-- the Fleet's own kinds never come over the Armada channel or the lobby
+for _, k in ipairs({ "GP", "AP", "LK" }) do
+  check(hear(k, "Blacktide", "Alice", 5) == nil, "comms: " .. k .. " on the Armada channel is dropped")
+  check(hear(k, "Blacktide", "Alice", 6) == nil, "comms: " .. k .. " on the lobby is dropped")
+  check(hear(k, "Blacktide", "Alice", 7) == k .. "@fleet:Blacktide", "comms: " .. k .. " on the Fleet channel from a guildmate is heard")
+end
+check(hear("LH", "Blacktide", "Alice", 6) == nil, "comms: LH on the lobby is dropped")
+-- Armada traffic is not taken on the Fleet channel
+check(hear("AC", "Blacktide", "Alice", 7) == nil, "comms: AC on the Fleet channel is dropped")
+check(hear("B1", "Blacktide", "Alice", 7) == nil, "comms: B1 on the Fleet channel is dropped")
+-- a guild outside the Fleet on the Fleet channel
+check(hear("GP", "Sea Wolves", "Wolf", 7) == nil, "comms: a guild outside the Fleet on the Fleet channel is dropped")
+-- a guildmate pretending to be the other ship
+check(hear("GP", "The Tide Rises", "Mem", 7) == nil, "comms: a guildmate claiming the other ship is dropped")
+-- the other ship before its roster has arrived: heard, but not verified
+got = {}
+local verified
+BT.Comms.On("GP", function() verified = BT.Comms.fromVerified; got[1] = BT.Comms.fromGuild end)
+hear("GP", "The Tide Rises", "Tess", 7)
+check(got[1] == "The Tide Rises" and verified == false, "comms: the other ship before its roster arrived: unverified")
+-- once its roster is known, someone not on it is dropped; someone on it is verified
+BT.db.crewRoster = { ["The Tide Rises"] = { t = 1800000000, members = { Tess = {} } } }
+BT.Now = function() return 1800000000 end
+verified = nil
+hear("GP", "The Tide Rises", "Tess", 7)
+check(got[1] == "The Tide Rises" and verified == true, "comms: on the other ship's roster: verified")
+got = {}
+hear("GP", "The Tide Rises", "Stranger", 7)
+check(got[1] == nil, "comms: claiming the other ship but not on its roster: dropped")
+-- the game showed their guild (seen in the world)
+local seenAs = { Seen1 = "The Tide Rises", Wolfy = "Sea Wolves" }
+BT.Network.SeenGuildOf = function(n) return seenAs[n] end
+verified = nil
+hear("GP", "The Tide Rises", "Seen1", 7)
+check(got[1] == "The Tide Rises" and verified == true, "comms: the game showed the other ship's guild: verified, roster or not")
+got = {}
+hear("GP", "The Tide Rises", "Wolfy", 7)
+check(got[1] == nil, "comms: the game showed another guild: dropped, whatever the message claims")
+-- versions: betas compare by number
+check(BT.Comms.VersionAtLeast("1.3.0-beta5", "1.3.0-beta4") and not BT.Comms.VersionAtLeast("1.3.0-beta3", "1.3.0-beta4")
+  and BT.Comms.VersionAtLeast("1.3.0", "1.3.0-beta4") and not BT.Comms.VersionAtLeast("1.2.9", "1.3.0-beta4"), "comms: versions compare (betas by number)")
+BT = nil

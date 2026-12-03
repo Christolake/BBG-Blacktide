@@ -92,7 +92,7 @@ BT.defaults = {
   deathsBy = {},
   seen = {},
   bountyShot = true,
-  guildMap = false,          -- (sharing my position with the guild: asked once, off until then)
+  guildMap = true,
   guildMapMini = true,       -- guild pins on the minimap (needs guildMap on)
   gmapStyle = "emblem",      -- guild map pins: "emblem" (guild tabard in class color) or "dot"
   plateGuilds = "allies",    -- guild names on friendly nameplates: "all", "allies" (mine + allied), "own"           -- guild members on my map / minimap (and share my position with my guild)         -- screenshot when a wanted player dies in front of me
@@ -627,9 +627,10 @@ end
 -- Officer rank limit of my guild (also for guilds not approved yet, so their
 -- officers can accept the community invitation).
 local function maxRank()
+  local cfg = BT.GuildCfgByName(BT.GuildName())
+  if cfg and cfg.company and cfg.officerMaxRank then return cfg.officerMaxRank end  -- Fleet guilds: fixed by its leadership
   local own = BT.Network and BT.Network.OfficerRankChoice and BT.Network.OfficerRankChoice()
   if own then return own end                       -- what the guild's rank 0/1 chose (Quarterdeck)
-  local cfg = BT.GuildCfgByName(BT.GuildName())
   return (cfg and cfg.officerMaxRank) or 3         -- Config.lua default until then (ranks 0 - 3)
 end
 BT.OfficerMaxRank = maxRank

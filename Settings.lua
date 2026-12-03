@@ -117,7 +117,7 @@ local function buildOptions()
 
     header("opt_sec_map"),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
-    toggle("guildMap", "opt_guild_map", function() BT.db.guildMapAsked = true; if BT.GuildMap then BT.GuildMap.Apply() end end),
+    toggle("guildMap", "opt_guild_map", function() if BT.GuildMap then BT.GuildMap.Apply() end end),
     toggle("guildMapMini", "opt_guild_minimap", function() if BT.GuildMap then BT.GuildMap.RefreshMinimap() end end),
     cycle("gmapStyle", "opt_gmap_style", { "emblem", "dot" }, function(v) return L["gmap_style_" .. (v or "emblem")] end,
       function() if BT.GuildMap then BT.GuildMap.RefreshMap() end end),
@@ -434,6 +434,7 @@ function S.BuildAnnounce()
       end
       UI.Menu(L.off_gcolor_menu, items)
     elseif it.kind == "orank" then
+      if BT.Network.OfficerRankFixed() then BT.Print(L.off_orank_fixed) return end
       if not BT.Network.CanSetOfficerRank() then BT.Print(L.off_orank_locked) return end
       local N = BT.Network
       local items = {}
@@ -476,7 +477,7 @@ function S.BuildAnnounce()
     if it and it.kind == "orank" then
       GameTooltip:SetOwner(row, "ANCHOR_LEFT")
       GameTooltip:SetText(L.off_orank, 1, 0.82, 0)
-      GameTooltip:AddLine(L.off_orank_tip, 0.95, 0.9, 0.8, true)
+      GameTooltip:AddLine(BT.Network.OfficerRankFixed() and L.off_orank_fixed or L.off_orank_tip, 0.95, 0.9, 0.8, true)
       GameTooltip:Show()
     end
     if it and it.kind == "bankinfo" then

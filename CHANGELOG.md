@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0-beta4 (beta)
+- **The Fleet channel is replaced when someone leaves.** When a member leaves Blacktide or The Tide Rises, the addon of one officer online (the first by name) makes a new Fleet channel and passes it on: to the guild at once, and to the other ship's officers who are online; the rest get it at their next login or when officers meet. If no officer can do it at that moment, the next officer who logs in does. The officer is told in chat.
+- Stricter checks on who may change a bounty, on the guild's channel details, and on what officers send each other (only right after the officers' hello, with limits per officer). A channel revision stored far in the future by an older version is brought back to now.
+- Lines from someone the addon cannot confirm yet are marked "(?)" on the Armada channel too (someone heard for the first time), and such a first contact never puts a bounty on the board. A member of the other ship that the game has shown you in the world counts as confirmed. The Crew Guide explains the mark.
+- **Bank log:** an entry passed on by another officer is marked in the row itself ("passed on", or "passed on, unconfirmed" when no officer's addon says it read it from the game); "By member" and Top Donors (officers' view) mark a row when part of it was passed on, and the tooltip says how much.
+- **Alt links:** a character's own word is never replaced by a claim passed on by an officer; a passed-on claim takes its guild from your own rosters, and is dropped for a character on neither; limits count claims, not messages; when the list is full, passed-on claims go first.
+- **Fleet guilds: officer ranks are fixed** by the Fleet's leadership (Blacktide 0-3, The Tide Rises 0-2); Captain's Cabin shows them and says they can't be changed there.
+- Profession banners name the profession in your own language, from the game's id (herbalism, skinning and fishing too); a name the addon doesn't know is not shown.
+- Fixed: a newer beta was not recognised as newer than an older beta of the same version.
+- Tests: the officers' exchanges (alt links, bank ledger, crew list, Fleet channel) now run in the repository's tests, with and without realm names.
+
 ## 1.3.0-beta3 (beta)
 *This beta goes beyond the MVP (1.3.0-beta1): the first updates the Fleet's leadership planned for after launch, and the Fleet hardened for more players.*
 
@@ -10,7 +21,7 @@
 - **Officers' syncs are paced and complete.** Everything two officers send each other when they meet (the Fleet channel, the other ship's roster, alt links, the bank ledger) goes through one queue at a steady pace, most important first, so none of it is dropped on arrival. Alt links only send what is new since the two officers last met. A roster that arrives incomplete asks for just the missing parts; if it still fails, the Officer's Handbook says so.
 - **Bank ledger:** each entry remembers which officer read it from the game (shown in the log's tooltip; "not confirmed" when nobody did); when the history is full, entries passed on by others go first, never the ones you read yourself; tighter limits on what one officer can send. Old entries are compared by month, so officers' ledgers settle instead of re-sending the same weeks.
 - Stricter checks on banner texts and on bounty witnesses.
-- **Guild map: your position is shared only if you say yes.** Everyone is asked once (existing installs too), and it stays off until then; Rigging > Map changes it. The position sent is rough (1 % of the map).
+- Guild map: the position sent is rough (1 % of the map).
 - **Voyages:** a calendar invite from outside the guild no longer becomes a Voyage banner (guild events, or events made by one of your officers, only). The Guilds of WoW import checks that the real addon is loaded and shows the events for the officer to confirm before they go to the guild.
 - Fixed: the Fleet crew list order (online first, then your ship, rank and name); the grey "Search..." hint stuck over text in several windows; other Armada guilds got Blacktide's Kraken map pin; the crew list's Refresh button did nothing for two minutes.
 - Big guilds: the other ship's roster now arrives whole for guilds of 700+ members (it was cut off), and asking for missing parts waits until the roster has finished arriving.

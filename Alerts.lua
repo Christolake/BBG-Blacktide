@@ -1208,12 +1208,26 @@ end
 -- increased to 300."): works for EVERY profession, gathering ones too, without
 -- opening any window. Weapon skills (they also reach 300) are left out: only
 -- skills under the game's Professions / Secondary Skills headings count.
-local PROF_NAMES = {   -- (fallback when the skill list can't be read)
-  "alchemy", "blacksmithing", "enchanting", "engineering", "leatherworking", "tailoring", "cooking",
-  "first aid", "mining", "herbalism", "skinning", "fishing", "jewelcrafting", "inscription",
-  "alquimia", "herrería", "encantamiento", "ingeniería", "peletería", "sastrería", "cocina",
-  "primeros auxilios", "minería", "herboristería", "desuello", "pesca", "joyería", "inscripción",
+-- a profession's name (any of the addon's languages) -> the game's skill line
+-- id; the name shown is always rebuilt from the id (L.prof_<id>), never the
+-- text a message carried
+local PROF_IDS = {
+  alchemy = 171, blacksmithing = 164, enchanting = 333, engineering = 202, leatherworking = 165, tailoring = 197,
+  cooking = 185, ["first aid"] = 129, mining = 186, herbalism = 182, skinning = 393, fishing = 356,
+  jewelcrafting = 755, inscription = 773,
+  alquimia = 171, ["herrería"] = 164, encantamiento = 333, ["ingeniería"] = 202, ["peletería"] = 165, ["sastrería"] = 197,
+  cocina = 185, ["primeros auxilios"] = 129, ["minería"] = 186, ["herboristería"] = 182, desuello = 393, pesca = 356,
+  ["joyería"] = 755, ["inscripción"] = 773,
+  alchimie = 171, forge = 164, enchantement = 333, ["ingénierie"] = 202, ["travail du cuir"] = 165, couture = 197,
+  cuisine = 185, secourisme = 129, minage = 186, herboristerie = 182, ["dépeçage"] = 393, ["pêche"] = 356,
+  joaillerie = 755, calligraphie = 773,
+  ferraria = 164, encantamento = 333, engenharia = 202, couraria = 165, alfaiataria = 197, ["culinária"] = 185,
+  ["primeiros socorros"] = 129, ["mineração"] = 186, herborismo = 182, esfolamento = 393, joalheria = 755, escrivania = 773,
 }
+local PROF_ID_OK = {}
+for _, id in pairs(PROF_IDS) do PROF_ID_OK[id] = true end
+function A.ProfessionId(name) return type(name) == "string" and PROF_IDS[name:lower()] or nil end
+function A.ProfessionName(id) id = tonumber(id); return id and PROF_ID_OK[id] and BT.L["prof_" .. id] or nil end
 local function isProfession(skill)
   if GetNumSkillLines and GetSkillLineInfo then
     local header
@@ -1229,9 +1243,7 @@ local function isProfession(skill)
       end
     end
   end
-  local l = tostring(skill):lower()
-  for _, p in ipairs(PROF_NAMES) do if p == l then return true end end
-  return false
+  return A.ProfessionId(skill) ~= nil
 end
 
 local skillPattern, standingPattern
@@ -1246,17 +1258,21 @@ BT.On("CHAT_MSG_SKILL", function(_, msg)
   if an.prof[skill] then return end
   an.prof[skill] = true
   A.AnnounceProfession(BT.me, skill, rank)
-  if broadcastAllowed() then BT.Comms.Broadcast("PM", BT.Security.CleanText(skill, 40), rank) end
+  if broadcastAllowed() then BT.Comms.Broadcast("PM", BT.Security.CleanText(skill, 40), rank, A.ProfessionId(skill) or "") end
 end)
 
-BT.Comms.On("PM", function(sender, dist, gk, skill, rank)
+BT.Comms.On("PM", function(sender, dist, gk, skill, rank, id)
   if dist ~= "GUILD" then return end
   rank = tonumber(rank)
-  skill = BT.Security.CleanText(skill, 40)
-  if not rank or rank < A.PROF_MASTER or rank > 450 or skill == "" then return end
-  if not skill:match("^[%a\128-\255' %-]+$") then return end        -- (a profession's name: letters, nothing else)
-  if not BT.Security.Allow("prof_master", sender .. ":" .. skill, 3600) then return end
-  A.AnnounceProfession(sender, skill, rank)
+  if not rank or rank < A.PROF_MASTER or rank > 450 then return end
+  -- the profession by its id (1.3.0-beta4), else by a name the addon knows;
+  -- what is shown is the addon's own name for it
+  id = tonumber(id)
+  if not (id and PROF_ID_OK[id]) then id = A.ProfessionId(BT.Security.CleanText(skill, 40)) end
+  local name = A.ProfessionName(id)
+  if not name then return end
+  if not BT.Security.Allow("prof_master", sender .. ":" .. id, 3600) then return end
+  A.AnnounceProfession(sender, name, rank)
 end)
 
 -- --- Exalted with a faction (the game's "You are now Exalted with X.") -------

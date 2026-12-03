@@ -62,6 +62,10 @@ local function cfgData()
     end
     BT.db.communityByGuild[g] = d
   end
+  -- (older versions stored a channel revision of any size: one far ahead of
+  -- the clock would block every real change, so it is brought back to now)
+  local now = BT.Now()
+  if d.chan and (tonumber(d.chan.rev) or 0) > now + 300 then d.chan.rev = now end
   -- a guild never lists itself (old shared lists could contain it)
   for i = #d.allies, 1, -1 do
     if g ~= "-" and type(d.allies[i].name) == "string" and d.allies[i].name:lower() == g:lower() then table.remove(d.allies, i) end
@@ -395,9 +399,16 @@ function N.OfficerRankChoice()
   return max
 end
 
+-- the guilds of the Fleet: officer ranks fixed in Config.lua (the signed
+-- officers list uses the same line), never changed in the game
+function N.OfficerRankFixed()
+  local cfg = BT.GuildCfgByName(BT.GuildName())
+  return cfg ~= nil and cfg.company ~= nil and cfg.officerMaxRank ~= nil
+end
+
 -- only the Guild Master and rank 1 may change it
 function N.CanSetOfficerRank()
-  if not BT.GuildName() then return false end
+  if not BT.GuildName() or N.OfficerRankFixed() then return false end
   if BT.DevOfficer() then return true end
   local _, _, idx = GetGuildInfo("player")
   return idx ~= nil and idx <= 1
@@ -617,10 +628,13 @@ local function liveBinding(name)
 end
 
 -- Returns ok, isOwnGuild.
+--   returns ok, own (my guild), verified (false only for a FIRST contact: a
+--   sender never heard before and never seen in the world - believed for now,
+--   shown as not verified, and never trusted to put a bounty on the board)
 function N.Authenticate(sender, gname)
   if not BT.db or type(sender) ~= "string" or type(gname) ~= "string" or gname == "" then return false end
   if BT.SameGuild(gname, BT.GuildName()) then
-    return BT.roster[sender] ~= nil, true             -- my guild: the server roster is the proof
+    return BT.roster[sender] ~= nil, true, true       -- my guild: the server roster is the proof
   end
   if BT.roster[sender] then return false end          -- a guildmate posing as another guild
   if not N.IsAlly(gname) then return false end
@@ -628,11 +642,17 @@ function N.Authenticate(sender, gname)
   if b then
     if not BT.SameGuild(b.g, gname) then return false end
     if not b.v then b.t = BT.Now() end
-    return true, false
+    return true, false, true
   end
   bindings()[sender] = { g = gname, t = BT.Now() }
   BT.Security.Cap(bindings(), MAX_BINDINGS, "t")
-  return true, false
+  return true, false, false
+end
+
+-- the guild the GAME showed for this player (seen in the world), or nil
+function N.SeenGuildOf(sender)
+  local b = type(sender) == "string" and BT.db and BT.db.senderGuild and liveBinding(sender)
+  return b and b.v and b.g or nil
 end
 
 -- the guild the GAME shows for a visible player (kept only for players that
@@ -984,12 +1004,12 @@ BT.Comms.On("GC", function(sender, dist, gk, part, total, class, full, text)
   if BT.db.communitySeen[g] then BT.db.communitySeen[g].t = BT.Now() end
   local sister = BT.IsSisterGuild(g)
   if total <= 1 then
-    if not sister or N.FirstTimeLine(g, sender, text) then N.ShowChat(g, sender, class, full, text) end
+    if not sister or N.FirstTimeLine(g, sender, text) then N.ShowChat(g, sender, class, full, text, nil, not BT.Comms.fromVerified) end
     return
   end
   local buf = chatBuf[sender]
   if not buf or part == 1 then
-    buf = { parts = {}, n = 0, t = GetTime() }
+    buf = { parts = {}, n = 0, t = GetTime(), unverified = not BT.Comms.fromVerified }
     chatBuf[sender] = buf
     BT.Security.Cap(chatBuf, 30, "t")         -- half-received lines never pile up
   end
@@ -997,7 +1017,7 @@ BT.Comms.On("GC", function(sender, dist, gk, part, total, class, full, text)
   if buf.n >= total then
     chatBuf[sender] = nil
     local all = table.concat(buf.parts, "", 1, total)
-    if not sister or N.FirstTimeLine(g, sender, all) then N.ShowChat(g, sender, class, full, all) end
+    if not sister or N.FirstTimeLine(g, sender, all) then N.ShowChat(g, sender, class, full, all, nil, buf.unverified) end
   end
 end)
 

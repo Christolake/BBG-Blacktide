@@ -1,0 +1,60 @@
+-- Bounties: who may rewrite one, and who owns it (stand-alone)
+local noop = function() end
+CreateFrame = function() return setmetatable({}, { __index = function() return noop end }) end
+C_Timer = { After = noop, NewTicker = function() return setmetatable({}, { __index = function() return noop end }) end }
+GetTime = function() return 0 end
+GetNormalizedRealmName = function() if SIM_REALM then return "Realm" end end
+GetRealmName = function() return SIM_REALM and "Realm" or "" end
+local NOW = 1800000000
+local officer = "Lakynn Timesong"                -- (two words: WoW Forever names)
+BT = setmetatable({
+  db = { bounties = {} },
+  roster = { [officer] = { rankIndex = 1 }, Mem = { rankIndex = 7 } },
+  Config = { bounty = {} },
+  L = setmetatable({}, { __index = function(_, k) return k end }),
+  Lf = function(k) return k end,
+  Now = function() return NOW end,
+  Clip = function(s, n) s = tostring(s or ""); return s:sub(1, n) end,
+  Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
+  Short = function(n) return (tostring(n):gsub("%-[^%-]*$", "")) end,
+  IsOfficerName = function(n) local r = n and BT.roster[n]; return r ~= nil and r.rankIndex <= 3 end,
+  IsOfficerSelf = function() return false end,
+  GuildName = function() return "Blacktide" end,
+  Err = function(w, e) print("ERR", w, e) end,
+  UI = setmetatable({}, { __index = function() return noop end }),
+  Network = { ShowsBanners = function() return true end },
+}, { __index = function() return noop end })
+local handlers = {}
+BT.Comms = { On = function(k, fn) handlers[k] = fn end, Community = noop, Broadcast = noop, fromOwn = true }
+assert(loadfile("Security.lua"))("Blacktide", BT)
+assert(loadfile("Bounty.lua"))("Blacktide", BT)
+
+-- B1: sender, dist, gk, id, rev, target, race, class, level, sex, guild, rank, by, posted, expires, reward, payer
+local function b1(sender, dist, own, fromGuild, rev, reward)
+  BT.Comms.fromOwn, BT.Comms.fromGuild = own, fromGuild
+  handlers.B1(sender, dist, "x", "b1", rev, "Victim", "Orc", "ROGUE", 30, 2, "Reds", "Grunt", officer, NOW - 100, 0, reward, officer)
+  BT.Comms.fromOwn, BT.Comms.fromGuild = true, nil
+end
+b1(officer, "GUILD", true, nil, 1, 100)
+local b = BT.Bounty.Get("b1")
+check(b and b.target == "Victim" and b.from == nil, "bounty: my guild's officer posts a bounty (ours)")
+-- the same name from another realm, on the community channel
+b1(officer .. "-OtherRealm", "CHANNEL", false, "Sea Wolves", 5, 999)
+check(b.from == nil and b.reward == 100, "bounty: '" .. officer .. "-OtherRealm' from another guild cannot take over our bounty")
+-- even the exact same name, if it arrives as from another guild
+b1(officer, "CHANNEL", false, "Sea Wolves", 6, 999)
+check(b.from == nil and b.reward == 100, "bounty: a B1 from outside the guild never sets the owner of our bounty")
+-- the real officer can still change it
+b1(officer, "GUILD", true, nil, 7, 200)
+check(b.from == nil and b.reward == 200, "bounty: our officer still updates it on the guild channel")
+-- an allied guild's bounty arrives from outside and is marked theirs
+BT.Comms.fromOwn, BT.Comms.fromGuild = false, "Sea Wolves"
+handlers.B1("Wolf", "CHANNEL", "x", "b2", 1, "Other", "Orc", "ROGUE", 30, 2, "Reds", "Grunt", "Wolf", NOW - 100, 0, 50, "Wolf")
+BT.Comms.fromOwn, BT.Comms.fromGuild = true, nil
+check(BT.Bounty.Get("b2") and BT.Bounty.Get("b2").from == "Sea Wolves", "bounty: an allied guild's bounty stays theirs")
+-- a first contact on the Armada channel never puts a bounty on the board
+BT.Comms.fromOwn, BT.Comms.fromGuild, BT.Comms.fromVerified = false, "Sea Wolves", false
+handlers.B1("NewWolf", "CHANNEL", "x", "b3", 1, "Other", "Orc", "ROGUE", 30, 2, "Reds", "Grunt", "NewWolf", NOW - 100, 0, 50, "NewWolf")
+BT.Comms.fromOwn, BT.Comms.fromGuild, BT.Comms.fromVerified = true, nil, true
+check(BT.Bounty.Get("b3") == nil, "bounty: none from a first contact (not verified)")
+BT = nil

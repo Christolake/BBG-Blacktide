@@ -170,12 +170,42 @@ local function validNames(list)
   return out
 end
 
--- store a claim (newest rev wins; at the same rev the character's own word wins)
+-- the guild of a character as I know it: my guild's roster (the game), or
+-- the other ship's roster as its signed officers passed it (Crew.lua); nil
+-- when it is on neither
+local function guildByRoster(who)
+  local s = BT.Short(who)
+  if BT.roster[s] then return BT.GuildName() end
+  for _, g in ipairs(BT.Crew and BT.Crew.SisterGuilds and BT.Crew.SisterGuilds() or {}) do
+    if BT.Fleet and BT.Fleet.Member(g, s) then return g end
+  end
+  return nil
+end
+
+-- over the cap: claims passed on by officers go first (oldest first), so a
+-- flood of them never pushes out what characters said themselves
+local function capClaims(c)
+  local list = {}
+  for k, v in pairs(c) do list[#list + 1] = { k = k, relayed = v.by ~= nil, t = tonumber(v.t) or 0 } end
+  local max = Lk.maxClaims or MAX_CLAIMS               -- (tests set a small one)
+  if #list <= max then return end
+  table.sort(list, function(a, b)
+    if a.relayed ~= b.relayed then return a.relayed end
+    return a.t < b.t
+  end)
+  for i = 1, #list - max do c[list[i].k] = nil end
+end
+
+-- store a claim. The character's own word (by = nil) is never replaced by a
+-- claim passed on by an officer, whatever its rev; between two of the same
+-- kind the newest rev wins. A claim passed on gets its guild from MY
+-- rosters, never from the message.
 local function store(who, rev, guild, main, names, by)
   who, main = full(who), full(main)
   names = validNames(names)
   rev = tonumber(rev)
   if not who or not main or not names or not rev or rev > BT.Now() + 300 then return false end
+  if by then guild = guildByRoster(who) end
   if type(guild) ~= "string" or not inCompany(guild) then return false end
   local hasSelf, hasMain = false, false
   for _, n in ipairs(names) do
@@ -185,9 +215,12 @@ local function store(who, rev, guild, main, names, by)
   if not hasSelf or not hasMain then return false end
   local c = claims()
   local old = c[who:lower()]
-  if old and (old.rev > rev or (old.rev == rev and (not old.by or by))) then return false end
+  if old then
+    if by and not old.by then return false end                  -- (the character's own word stays)
+    if (by ~= nil) == (old.by ~= nil) and old.rev >= rev then return false end
+  end
   c[who:lower()] = { who = who, rev = rev, guild = guild, main = main, names = names, t = BT.Now(), by = by }
-  Sec.Cap(c, MAX_CLAIMS, "t")
+  capClaims(c)
   changed()
   return true
 end
@@ -569,7 +602,8 @@ local function decodeInto(payload, by)
           relayBuf[bk] = nil
           local names = {}
           for x in table.concat(b.parts, "/", 1, total):gmatch("[^/]+") do names[#names + 1] = x end
-          if store(who, rev, guild, main, names, by) then n = n + 1 end
+          -- (claims, not messages, count against one officer: 1500 per 10 minutes)
+          if Sec.Budget("links_claims:" .. by, 1500, 600) and store(who, rev, guild, main, names, by) then n = n + 1 end
         end
       end
     end
@@ -625,6 +659,7 @@ BT.Comms.On("LKR", function(sender, dist, gk, payload)
     lkrSeen = GetTime()
   elseif dist == "WHISPER" then
     if not BT.RealOfficerSelf() or not BT.Officers.CompanyOfficerGuild(sender) then return end
+    if not BT.Officers.Expected(sender) then return end          -- (only after a hello)
   else
     return
   end

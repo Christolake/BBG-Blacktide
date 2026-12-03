@@ -167,6 +167,7 @@ Lg.Decode, Lg.Encode = decode, encode     -- (tests)
 local function sendMissing(to, bank, theirs)
   local d = K.Data(bank)
   if not d then return end
+  if BT.Comms.PacedTo(to, "LD", bank) > 0 then return end        -- (the last ones for them are still on their way)
   local mine = summary(bank)
   local n = 0
   for _, log in ipairs({ "money", "items" }) do
@@ -191,6 +192,7 @@ end
 local function hello()
   if not iAmOfficer() or not BT.db then return end
   if not Sec.Allow("ledger_hello", "me", 60) then return end
+  BT.Officers.SaidHello()                          -- (officers answering it may whisper me now)
   BT.Comms.Broadcast("LH")
   -- the rest of the Fleet: on the Fleet channel; until it is known, the Armada
   -- channel (no data in LH - it is how officers of two ships first meet and
@@ -213,6 +215,7 @@ BT.Comms.On("LH", function(sender, dist, gk)
   else
     return
   end
+  BT.Officers.Met(sender)                          -- (its whispers are expected now)
   if not Sec.Allow("ledger_peer", sender, 300) then return end
   BT.After(1 + math.random() * 5, function()
     for _, bank in ipairs(K.CompanyBanks()) do sendSummary(target(sender), bank, "0") end
@@ -228,6 +231,7 @@ end)
 local lsBuf = {}
 BT.Comms.On("LS", function(sender, dist, gk, reply, bank, part, total, payload)
   if dist ~= "WHISPER" or not iAmOfficer() or not Lg.OfficerGuildOf(sender) then return end
+  if not BT.Officers.Expected(sender) then return end            -- (only after a hello)
   if not K.IsCompanyBank(bank) then return end
   part, total = tonumber(part) or 1, math.min(tonumber(total) or 1, 60)
   local key = sender .. "|" .. bank:lower()
@@ -242,6 +246,7 @@ BT.Comms.On("LS", function(sender, dist, gk, reply, bank, part, total, payload)
   b.n = b.n + 1
   if b.n < total then return end
   lsBuf[key] = nil
+  if not Sec.Budget("ledger_ls:" .. sender, 8, 600) then return end   -- (a meeting is 2 banks, both ways)
   local theirs = {}
   for k, n in table.concat(b.parts, ",", 1, total):gmatch("([miMI]%d+)=(%d+)") do theirs[k] = tonumber(n) end
   stats.peers[sender] = GetTime()
@@ -265,6 +270,7 @@ end
 local refreshPending = false
 BT.Comms.On("LD", function(sender, dist, gk, bank, log, payload)
   if dist ~= "WHISPER" or not iAmOfficer() or not Lg.OfficerGuildOf(sender) then return end
+  if not BT.Officers.Expected(sender) then return end
   log = LOGS[log or ""]
   if not log or not K.IsCompanyBank(bank) or type(payload) ~= "string" then return end
   if not Sec.Budget("ledger_in:" .. sender, 1500, 600) then return end

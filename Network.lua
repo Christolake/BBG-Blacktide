@@ -536,7 +536,7 @@ local function storeChannel(name, pw, rev, by, crew, carried)
   changed()
 end
 
-local function nextRev(old) return math.max(BT.Now(), (old and old.rev or 0) + 1) end
+local function nextRev(old) return math.max(BT.Now(), (type(old) == "table" and tonumber(old.rev) or 0) + 1) end
 
 function N.SetChannel(name, pw)
   if not N.CanEdit() then BT.Print(L.community_officers_only) return false end
@@ -564,8 +564,8 @@ end
 function N.ShowChannel()
   if not N.CanEdit() then BT.Print(L.community_officers_only) return end
   local c = cfgData().chan
-  if not c or not c.name then BT.Print(L.channel_none) return end
-  BT.Print(BT.Lf("channel_show", c.name, c.pw or ""))
+  if type(c) ~= "table" or type(c.name) ~= "string" then BT.Print(L.channel_none) return end
+  BT.Print(BT.Lf("channel_show", c.name, tostring(c.pw or "")))
 end
 
 -- A revision is a whole number, never far ahead of the clock (a huge one
@@ -633,6 +633,7 @@ local QUORUM = 5                 -- players that must agree
 local ASK_CREW_AFTER = 25        -- seconds after asking the officers
 local DECIDE_AFTER = 25          -- seconds the voices are gathered
 local VOICE_BEFORE = 30          -- a voice heard this long before my request still counts
+local VOICE_KEEP = 120           -- a character holds one set of details this long
 local voices = {}                -- [sender] = { k, rev, name, pw, t }
 local crewAskedAt                -- when I asked the guildmates (GetTime)
 
@@ -664,7 +665,10 @@ local function mend()
   local c = d.chan
   if c == nil then return false end
   if type(c) ~= "table" then d.chan = nil return true end
-  if not validRev(c.rev) then c.rev = BT.Now() return true end
+  if c.name ~= nil and (type(c.name) ~= "string" or type(c.pw) ~= "string") then d.chan = nil return true end
+  -- revision 0 = "not known": I ask for the channel as if I had none, and
+  -- any officer's message replaces what is here
+  if not validRev(c.rev) then c.rev = 0 return true end
   return false
 end
 
@@ -673,6 +677,17 @@ local function playerOf(name)
   if BT.Links and BT.Links.MainOf then
     local ok, main, status = pcall(BT.Links.MainOf, name)
     if ok and type(main) == "string" and (status == "main" or status == "confirmed") then return main:lower() end
+    -- linked characters with no main chosen: the group's first name stands for the player
+    if ok and status == "nomain" and BT.Links.Group then
+      local ok2, members = pcall(BT.Links.Group, name)
+      if ok2 and type(members) == "table" and #members > 0 then
+        local first
+        for _, m in ipairs(members) do
+          if type(m) == "string" and (not first or m:lower() < first) then first = m:lower() end
+        end
+        if first then return first end
+      end
+    end
   end
   return name:lower()
 end
@@ -681,7 +696,7 @@ end
 local function tally(since)
   local out, seen = {}, {}
   for who, v in pairs(voices) do
-    if v.t >= since and BT.roster[who] and who ~= BT.me then
+    if v.t >= since and not v.bad and BT.roster[who] and who ~= BT.me then
       local id = v.k .. "\n" .. playerOf(who)
       if not seen[id] then
         seen[id] = true
@@ -696,12 +711,12 @@ end
 
 function N.AskChannel()
   if not BT.db or not BT.InGuild() then return end
-  local mended = mend()
+  mend()
   local c = cfgData().chan
   askedAt = GetTime()
   -- only an officer's own details count as having the channel: with anything
-  -- else (guildmates', the other guild's, a revision put right) ask for it all
-  local have = (c and not c.crew and not mended) and c.rev or 0
+  -- else (guildmates', the other guild's, a revision not known) ask for it all
+  local have = (c and not c.crew and validRev(c.rev)) and c.rev or 0
   BT.Comms.Broadcast("KQ", have)
 end
 
@@ -721,6 +736,7 @@ local function decide()
   BT.Print(BT.Lf("channel_from_crew", QUORUM))
 end
 
+local loginAt = GetTime()
 local crewRetried = false
 function N.AskCrew()
   if BT.db and BT.InGuild() and BT.me and not BT.roster[BT.me] and not crewRetried then
@@ -772,8 +788,16 @@ BT.Comms.On("CKM", function(sender, dist, gk, rev, name, pw)
   if not validRev(rev) then return end
   if type(name) ~= "string" or type(pw) ~= "string" or not validChannel(name) or not validPassword(pw) then return end
   if not BT.Security.Budget("ckm:" .. sender, 20, 600) then return end
-  -- only noted: nothing is taken here (see decide, after my own request)
-  voices[sender] = { k = voteKey(rev, name, pw), rev = rev, name = name, pw = pw, t = GetTime() }
+  -- only noted: nothing is taken here (see decide, after my own request).
+  -- A character that says two different things within VOICE_KEEP seconds has
+  -- no voice at all until it has been silent that long.
+  local k, now, v = voteKey(rev, name, pw), GetTime(), voices[sender]
+  if v and now - v.t <= VOICE_KEEP then
+    if v.k ~= k then v.bad = true end
+    v.t = now
+    return
+  end
+  voices[sender] = { k = k, rev = rev, name = name, pw = pw, t = now }
   BT.Security.Cap(voices, 200, "t")
 end)
 
@@ -1002,6 +1026,7 @@ BT.On("PLAYER_LOGIN", function()
       pcall(ChatFrame_AddMessageEventFilter, ev, noticeFilter)
     end
   end
+  loginAt = GetTime()
   BT.After(8, N.Join)
   BT.After(15, carryChannel)      -- (before asking: the ask then carries the right revision)
   BT.After(20, function()
@@ -1021,7 +1046,9 @@ end)
 BT.On("PLAYER_GUILD_UPDATE", function()
   BT.After(3, N.Join)
   -- joined a guild during the session: ask for its channel as at login
-  BT.After(10, function()
+  -- (not around login itself, when this event fires too)
+  if GetTime() - loginAt < 60 then return end
+  BT.After(20, function()
     if not BT.db or not BT.InGuild() or cfgData().chan ~= nil then return end
     if not BT.Security.Allow("kq_send", "me", 300) then return end
     N.AskChannel()

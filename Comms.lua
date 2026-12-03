@@ -272,10 +272,17 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   Comms.fromExact = nil
   local entry = BT.roster[who]
   if entry and type(entry.full) == "string" then
-    if entry.full:find("-", 1, true) then
+    local hasRealm = "%-([^%s%-]+)$"
+    local theirs, given = entry.full:match(hasRealm), sender:match(hasRealm)
+    if theirs and given then
       Comms.fromExact = (entry.full:gsub("%s", "")):lower() == (sender:gsub("%s", "")):lower()
-    else
+    elseif given then                                 -- the roster names no realm: mine
       Comms.fromExact = not foreignRealm(sender)
+    elseif theirs then                                -- the sender names no realm: mine
+      local mine = myRealm()
+      Comms.fromExact = (not mine or mine == "") or theirs:lower() == mine:lower()
+    else
+      Comms.fromExact = true
     end
   end
   local kind, gk, rest = text:match("^([^%^]*)%^([^%^]*)%^?(.*)$")

@@ -29,13 +29,14 @@ Rules:
   of their guild gave them. Details from guildmates, or brought from the other
   guild, are not offered. A member stays silent when an officer told the whole
   guild meanwhile or when 7 players already said the same, answers one asker
-  at most once in 5 minutes, and sends at most one voice every 30 seconds.
+  at most once in 110 seconds, and sends at most one voice every 30 seconds.
 - **Who takes it.** Only the asker, only once, at the end of its own request.
   A `CKM` heard at any other time is noted and changes nothing.
 - **What counts.** A voice is a character on the game's guild roster, heard on
   the guild channel from 30 seconds before the request until the decision.
-  Each character holds one voice (the last one sent). Characters linked to one
-  main count as one player. 5 players must send the same name, password and
+  Each character holds one voice. A character that sends two different sets
+  of details within 2 minutes has no voice until it has been silent that
+  long. Characters linked to one another count as one player. 5 players must send the same name, password and
   revision. When two different sets both reach 5, nothing is taken.
 - **What it is worth.** The details are stored marked `crew`. They are never
   passed on, by a member or by an officer's addon. An officer's `CK` on the
@@ -67,15 +68,17 @@ are never a source.
   and only when the sender's whole name is the roster officer's (Comms sets
   `Comms.fromExact`).
 - A revision must be a whole positive number, at most 300 seconds ahead of the
-  clock. A saved revision outside that is brought back to the current time at
-  login, and the officers are then asked as if the member had no channel.
+  clock. A saved revision outside that is set to 0 ("not known") at login:
+  the officers are asked as if the member had no channel, and any officer's
+  message replaces what is stored.
 - `BT.IsOfficerName` matches the roster's own key; it no longer cuts a realm
   off the name itself. Comms still gives a sender of the player's own realm
   by the short name, which is why whispers get the whole-name check above.
 
 ### 4. The shared guild chat
 
-A line of the other guild (`GP`, and the older `GC`) is shown as its author's only when the sender is on
+A line of the other guild (`GP`, the older `GC`, and an announcement shown
+as a plain line) is shown as its author's only when the sender is on
 that guild's stored roster (Crew.lua) or the game itself showed the sender as
 a member of that guild, and, for a line passed on for a member without the
 addon, the named author is on that roster too. Any other line is still shown,
@@ -88,8 +91,10 @@ full-name or main / alt tag.
   still needs an officer of their guild online.
 - Five characters acting together can give a wrong channel to a member who
   has none, or only one from guildmates. They can also stop such a member
-  taking the right one, by making a second set reach 5. It affects that
-  member only, until an officer's message arrives; it does not spread.
+  taking the right one: by making a second set reach 5, or (seven of them)
+  by sending the right details first, so that honest members stay silent,
+  and then contradicting themselves. It affects that member only, until an
+  officer's message arrives; it does not spread.
 - The 5 are counted over about a minute, and characters linked to one main
   count once. Nothing else ties a character to a player: unlinked alts logged
   in quickly, or second accounts, count separately. Not tried in the game.
@@ -99,7 +104,11 @@ full-name or main / alt tag.
   line under the name of a real member of that guild; the mark only catches
   names and senders that are not on the roster.
 - A stored roster can be out of date: a member who joined the other guild
-  since the last sync shows as "unverified" until the next one.
+  since the last sync shows as "unverified" until the next one, and someone
+  who left it shows unmarked until the next sync (or for up to 30 days when
+  the game itself showed them in that guild).
+- On the guild channel the roster is keyed by short name: two guildmates
+  with the same name on connected realms are not told apart (as before).
 - Older versions ignore `KQM` and `CKM`, and do not send them.
 
 ## Files

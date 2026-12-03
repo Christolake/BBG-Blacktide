@@ -284,11 +284,16 @@ do
   -- a broken revision in the saved data is mended when asking
   reset()
   N.Data().chan = { name = "BBGstuck", pw = "password1", rev = now + 999999, by = "Off" }
+  N.CarryChannel()                             -- (the real order at login: this runs first)
   N.AskChannel()
-  check(chan().rev == now, "a saved revision far ahead of the clock is brought back to now")
+  check(chan().rev == 0, "a saved revision far ahead of the clock is set to 'not known'")
   check(kinds() == "KQ" and sent[1][2] == 0, "and the officers are asked as if I had no channel")
-  handlers.CK("Off", "GUILD", "", now + 1, "BBGfixed", "password1")
-  check(chan().name == "BBGfixed", "and an officer can then replace it")
+  handlers.CK("Off", "WHISPER", "", now - 5000, "BBGfixed", "password1")
+  check(chan().name == "BBGfixed" and chan().rev == now - 5000, "and an officer's answer replaces it, even with an older revision")
+  reset()
+  N.Data().chan = { name = 5, pw = "password1", rev = now, by = "Off" }
+  N.AskChannel()
+  check(chan() == nil, "saved details that are not text are dropped")
 
   reset()
   N.Data().chan = "broken"
@@ -397,13 +402,6 @@ do
   voices(5, now, "BBGchannel", "p")
   run()
   check(chan() == nil, "a bad revision, name or password is no voice")
-  reset()
-  N.AskCrew()
-  voices(5, now - 100, "BBGold", "password1")
-  for i = 1, 5 do handlers.CKM(VOTERS[i] == "A" and "F" or VOTERS[i], "GUILD", "", now, "BBGnew", "password1") end
-  handlers.CKM("G", "GUILD", "", now, "BBGnew", "password1")
-  run()
-  check(chan() and chan().name == "BBGnew", "a player holds one voice, the last one sent")
 
   reset()
   N.AskCrew()
@@ -413,6 +411,27 @@ do
   for i = 1, 5 do BT.roster["V" .. i] = { rankIndex = 8 }; handlers.CKM("V" .. i, "GUILD", "", now + 300, "BBGother", "password1") end
   run()
   check(chan() == nil, "when two different sets of details both have enough voices, nothing is taken")
+
+  reset()
+  N.AskCrew()
+  voices(7)
+  clock = clock + 20
+  voices(7, now + 300, "BBGother", "password1")
+  run()
+  check(chan() == nil, "players who say one thing and then another have no voice")
+  clock = clock + 121
+  sent = {}
+  N.AskCrew()
+  voices(5)
+  run()
+  check(chan() and chan().name == "BBGchannel", "after staying silent long enough their voice counts again")
+  reset()
+  BT.Links = { MainOf = function(n) if n == "A" or n == "B" then return nil, "nomain" end end,
+               Group = function(n) return { "B", "A" } end }
+  N.AskCrew()
+  voices(5)
+  run()
+  check(chan() == nil, "linked characters with no main chosen count as one player too")
 
   -- an officer's word replaces what guildmates gave, whatever the revision
   reset()

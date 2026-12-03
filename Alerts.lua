@@ -1065,7 +1065,8 @@ local function otherGuildAnnouncement(sender, text, companyOnly)
   local verified = BT.Officers.IsOfficer(from, sender)
   local banner = BT.Network.ShowsBanners(from) and (verified or not sister)
   if not banner then
-    BT.Network.ShowChat(from, sender, nil, "", text)
+    -- a plain line: marked when the sender cannot be placed in that guild of the Fleet
+    BT.Network.ShowChat(from, sender, nil, "", text, nil, (sister and not BT.Network.KnownSender(from, sender)) or nil)
     return
   end
   A.Push({

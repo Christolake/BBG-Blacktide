@@ -36,6 +36,7 @@ local ACTIONS = {
   departures       = { "hb_a_departures", function() BT.Ranks.ShowFiltered({ departed = true }); if BT.Quarterdeck then BT.Quarterdeck.Open("crew") end end },
   rules            = { "hb_a_rules", quarterdeck("rules") },
   fleet_new        = { "hb_a_fleet_new", function() BT.Fleet.New() end },
+  fleet_sync       = { "hb_a_fleet_sync", function() BT.Fleet.Status() end },
 }
 
 local SECTIONS = { "fleet", "officers", "announce", "bank", "links", "armada", "chars", "crew", "chat" }
@@ -43,6 +44,7 @@ local SECTIONS = { "fleet", "officers", "announce", "bank", "links", "armada", "
 local ENTRIES = {
   { id = "fleet",        section = "fleet",    who = "both" },
   { id = "fleet_channel", section = "fleet",   who = "officer", cmd = "/bt fleet  -  /bt fleet new", actions = { "fleet_new" } },
+  { id = "fleet_sync",   section = "fleet",    who = "member", cmd = "/bt fleet", actions = { "fleet_sync" } },
   { id = "sign",         section = "officers", who = "officer", cmd = "/bt authority  -  /bt officers publish", actions = { "authority", "officers_publish" } },
   { id = "renew",        section = "officers", who = "officer", cmd = "/bt officers", actions = { "officers_status", "officers_publish" } },
   { id = "resign",       section = "officers", who = "officer", cmd = "/bt officers", actions = { "officers_status", "officers_publish" } },
@@ -63,7 +65,7 @@ local ENTRIES = {
   { id = "my_chars",     section = "chars",    who = "member", cmd = "/bt main", actions = { "my_chars" } },
   { id = "relog",        section = "chars",    who = "member", cmd = "/bt main debug", actions = { "my_chars" } },
   { id = "crew",         section = "crew",     who = "member", cmd = "/bt crew", actions = { "crew" } },
-  { id = "chat",         section = "chat",     who = "member" },
+  { id = "chat",         section = "chat",     who = "both" },
 }
 local byId = {}
 for _, e in ipairs(ENTRIES) do byId[e.id] = e end
@@ -109,6 +111,8 @@ function H.Pending(officer)
     local failed = BT.Crew.FailedSyncs()
     if #failed > 0 then out[#out + 1] = { text = BT.Lf("hb_p_sync", table.concat(failed, ", ")), entry = "crew_sync" } end
   end
+  -- members: my Fleet channel waits for an officer
+  if not officer and BT.HasSisterGuild() and BT.Fleet.Waiting() then out[#out + 1] = { text = L.hb_p_fleet_wait, entry = "fleet_sync" } end
   -- everyone: my own characters
   for _, c in ipairs(BT.Links.MyChars()) do
     if BT.Links.Behind and BT.Links.Behind(c.name) then

@@ -1068,6 +1068,10 @@ local function otherGuildAnnouncement(sender, text, companyOnly)
   if not BT.Security.Budget("announce_g:" .. tostring(from), 10, window) then return end
   text = BT.Clip(text:gsub("%c", " "):gsub("|", "/"), 180)
   local verified = BT.Officers.IsOfficer(from, sender)
+  if sister and verified and BT.Network.Bridge then
+    if BT.Network.MarkShown then BT.Network.MarkShown(from, sender, text) end
+    BT.Network.Bridge(from, sender, text, "ann")              -- (guildmates without the addon read it too)
+  end
   local banner = BT.Network.ShowsBanners(from) and (verified or not sister)
   if not banner then
     BT.Network.ShowChat(from, sender, nil, "", text)

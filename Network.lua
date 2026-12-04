@@ -842,6 +842,7 @@ end
 -- whatever the sender's addon says); "via X" when a member passed the line
 -- on; "(?)" when the Fleet could not verify the speaker yet (Fleet.Vouch).
 function N.ShowChat(gname, sender, class, full, text, via, unverified)
+  N.MarkShown(gname, sender, text)
   local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. sender .. "|r]|h"
   if full and full ~= "" and full ~= sender then link = link .. " |cffbbbbbb\"" .. full .. "\"|r" end
   if BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
@@ -909,8 +910,8 @@ end
 
 BT.On("CHAT_MSG_GUILD", function(_, text, author)
   if type(text) ~= "string" or (issecretvalue and (issecretvalue(text) or issecretvalue(author))) then return end
-  if not BT.Comms.CommunityId() then return end
   local who = BT.Short(author)
+  if BT.IsMe(who) and N.BridgedByMe(text) then return end      -- (a line I wrote for the other ship's members)
   if BT.IsMe(who) then
     local _, class = UnitClass("player")
     local full = BT.MyFullName()
@@ -918,7 +919,7 @@ BT.On("CHAT_MSG_GUILD", function(_, text, author)
     -- my company's other guild: always
     if BT.HasSisterGuild() then sendCompany(text, who, class, full, false) end
     -- the rest of the Armada: only when I chose to share (credit: CyberM00)
-    if BT.db.shareGuildChat == true then
+    if BT.db.shareGuildChat == true and BT.Comms.CommunityId() then
       local parts = splitParts(text)
       for i, p in ipairs(parts) do BT.Comms.Community("GC", i, #parts, class or "", full, p) end
     end
@@ -968,7 +969,10 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
   end
   local key = sender .. "|" .. author
   local function show(all)
-    if firstTime(g, BT.Short(author), all) then N.ShowChat(g, author, class, full, all, relayed == "1" and sender or nil, not verified) end
+    if firstTime(g, BT.Short(author), all) then
+      N.ShowChat(g, author, class, full, all, relayed == "1" and sender or nil, not verified)
+      if verified then N.Bridge(g, author, all) end         -- (guildmates without the addon read it too)
+    end
   end
   if total <= 1 then show(text) return end
   local buf = gpBuf[key]
@@ -980,6 +984,154 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
   if not buf.parts[part] then buf.parts[part] = text; buf.n = buf.n + 1 end
   if buf.n >= total then gpBuf[key] = nil; show(table.concat(buf.parts, "", 1, total)) end
 end)
+
+-- ---------------------------------------------------------------------------
+--  Members WITHOUT the addon read the other ship too. One member with the
+--  addon - the "bridge" - writes the other ship's lines in our guild chat:
+--      [TTR] Tia: hello
+--  * only lines the addon verified (never "(?)"), and the other ship's
+--    announcements from its signed officers;
+--  * only while a guildmate without the addon (or with one too old to show
+--    the Fleet's chat) is online; ONE bridge: the online member with a
+--    version that bridges whose name sorts first; a line another bridge
+--    already wrote is not written again;
+--  * plain text only (links become [Name]), at most 255 bytes, one line a
+--    second, at most 20 waiting;
+--  * members WITH the addon don't see it twice: the copy is hidden when they
+--    already showed the line (if their Fleet channel is out of date, the copy
+--    shows: it is their fallback too); a line typed by a person is never hidden;
+--  * a bridged line is never sent back to the other ship.
+--  Config.lua: fleetChatBridge.
+-- ---------------------------------------------------------------------------
+local BRIDGE_MIN = "1.3.0-beta4"            -- the first version that bridges (and hides the copies)
+local function bridges(name)
+  if BT.IsMe(name) then return true end
+  local v = (BT.db.versions or {})[BT.Short(name)]
+  return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, BRIDGE_MIN)
+end
+
+-- am I the bridge? (and is one needed: a guildmate online who can't read the Fleet)
+function N.IBridge()
+  if BT.Config.fleetChatBridge == false or not BT.HasSisterGuild() or not BT.InGuild() then return false end
+  local best, needed = nil, false
+  for name, m in pairs(BT.roster or {}) do
+    if m.online or BT.IsMe(name) then
+      if bridges(name) and (not best or name < best) then best = name end
+      if m.online and not BT.IsMe(name) and not sendsOwnGP(name) then needed = true end
+    end
+  end
+  return needed and best ~= nil and BT.IsMe(best)
+end
+
+-- the tag of a guild of the Fleet in chat, and back
+local function tagOf(g)
+  local cfg = BT.GuildCfgByName(g)
+  return (cfg and cfg.chatTag) or g
+end
+local function guildOfTag(tag)
+  for _, cfg in pairs(BT.Config.guilds or {}) do
+    if cfg.chatTag and cfg.chatTag:lower() == tag:lower() and cfg.nameMatch and cfg.nameMatch[1] then
+      local g = cfg.displayName or cfg.nameMatch[1]
+      if BT.IsSisterGuild(g) then return g end
+    end
+  end
+  if BT.IsSisterGuild(tag) then return tag end
+  return nil
+end
+
+-- plain text: links become their visible text, every other escape goes
+function N.PlainText(t)
+  t = tostring(t or "")
+  t = t:gsub("|H.-|h(.-)|h", "%1")
+  t = t:gsub("|c%x%x%x%x%x%x%x%x", "")
+  t = t:gsub("|r", "")
+  t = t:gsub("|T.-|t", "")
+  t = t:gsub("|A.-|a", "")
+  t = t:gsub("|", "")
+  t = t:gsub("%c", " ")
+  return BT.Trim(t)
+end
+
+-- at most n bytes, never cutting a character in two
+local function clipUtf8(s, n)
+  if #s <= n then return s end
+  local cut = n - 3
+  while cut > 0 do
+    local b = s:byte(cut + 1)
+    if not b or b < 128 or b >= 192 then break end        -- (the next byte starts a character)
+    cut = cut - 1
+  end
+  return s:sub(1, cut) .. "..."
+end
+
+local function lineKey(g, who, body)
+  return (g or ""):lower() .. "|" .. BT.Short(who or ""):lower() .. "|" .. (body or ""):sub(1, 80)
+end
+
+local shownPlain, bridgeSeen, bridgedOut = {}, {}, {}
+local function fresh(tbl, key, secs) local t = tbl[key]; return t ~= nil and GetTime() - t < secs end
+local function prune(tbl, secs) for k, t in pairs(tbl) do if GetTime() - t > secs then tbl[k] = nil end end end
+
+function N.MarkShown(g, who, text)
+  if not g or not BT.IsSisterGuild(g) then return end
+  shownPlain[lineKey(g, who, N.PlainText(text))] = GetTime()
+  prune(shownPlain, 120)
+end
+
+function N.BridgedByMe(text)
+  if fresh(bridgedOut, text, 60) then bridgedOut[text] = nil; return true end
+  return false
+end
+
+local bridgeQ, bridgeBusy = {}, false
+local function pump()
+  local item = table.remove(bridgeQ, 1)
+  if not item then bridgeBusy = false return end
+  if not fresh(bridgeSeen, item.key, 60) and N.IBridge() and SendChatMessage then
+    bridgedOut[item.line] = GetTime()
+    prune(bridgedOut, 120)
+    pcall(SendChatMessage, item.line, "GUILD")
+  end
+  BT.After(1, pump)
+end
+
+-- a line of the other ship (kind "ann": a signed officer's announcement)
+function N.Bridge(g, who, text, kind)
+  if not BT.IsSisterGuild(g) or not N.IBridge() then return end
+  local body = N.PlainText(text)
+  if body == "" then return end
+  local name = BT.Short(who or "?")
+  local head = "[" .. tagOf(g) .. "] " .. name .. (kind == "ann" and (" (" .. L.bridge_ann .. ")") or "") .. ": "
+  local line = clipUtf8(head .. body, 255)
+  if #bridgeQ >= 20 then return end
+  -- (one person of the other ship can never make the bridge flood our chat:
+  -- 6 lines a minute each, 20 a minute in all - more are simply not bridged)
+  if not BT.Security.Budget("bridge:" .. name:lower(), 6, 60) or not BT.Security.Budget("bridge_all", 20, 60) then return end
+  bridgeQ[#bridgeQ + 1] = { line = line, key = lineKey(g, name, body) }
+  if not bridgeBusy then
+    bridgeBusy = true
+    BT.After(0.5 + math.random() * 1.5, pump)              -- (another bridge may write it first)
+  end
+end
+
+-- what a member with the addon sees: a bridged copy of a line already shown
+-- is hidden; anything else (a person typing, a copy of a line I missed) shows
+function N.BridgeFilter(_, _, text, author)
+  if type(text) ~= "string" or type(author) ~= "string" then return false end
+  local tag, who, body = text:match("^%[([^%]]+)%] ([^:]-): (.*)$")
+  if not tag then return false end
+  local g = guildOfTag(tag)
+  if not g then return false end
+  local s = BT.Short(author)
+  if not bridges(s) then return false end                     -- (typed by a person: shown as typed)
+  who = who:gsub(" %(.*%)$", "")
+  local key = lineKey(g, who, body)
+  bridgeSeen[key] = GetTime()
+  prune(bridgeSeen, 120)
+  if BT.IsMe(s) then return true end                          -- (mine: I showed the original)
+  return fresh(shownPlain, key, 120)
+end
+if ChatFrame_AddMessageEventFilter then pcall(ChatFrame_AddMessageEventFilter, "CHAT_MSG_GUILD", N.BridgeFilter) end
 
 -- members of the company are told, once, that guild chat is read in both guilds
 BT.On("PLAYER_LOGIN", function()

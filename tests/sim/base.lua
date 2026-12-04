@@ -81,7 +81,7 @@ function makeClient(me, guild, roster, rankMine)
       authority = { guild = "Blacktide", e = "010001", keys = { { name = "Test", n = F.n } } } },
     L = setmetatable({}, { __index = function(_, k) return k end }),
     Lf = function(k, ...) return k end,
-    Now = function() return NOW + clock end,
+    Now = function() return math.floor(NOW + clock) end,          -- (whole seconds, as the game's time())
     Clip = function(s, n) s = tostring(s or ""); return s:sub(1, n) end,
     Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
     Short = function(n) return (tostring(n):gsub("%-[^%-]*$", "")) end,

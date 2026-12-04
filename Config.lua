@@ -119,6 +119,12 @@ BT.Config = {
   -- (receivers also drop floods). The officers decide the numbers.
   announceLimit = { count = 3, window = 600 },
 
+  -- Members WITHOUT the addon read the other ship of the Fleet too: one member
+  -- with the addon writes the other ship's guild chat (and its signed officers'
+  -- announcements) in this guild's chat, as "[TTR] Name: text" (Network.lua).
+  -- false: only addon users read the other ship.
+  fleetChatBridge = true,
+
   -- The signed list of company officers (Officers.lua, /bt officers): who may
   -- raise an officer banner in the company's other guild and share the bank
   -- ledger across the two guilds.
@@ -144,6 +150,7 @@ BT.Config = {
     blacktide = {
       key = "blacktide",
       displayName = "Blacktide",
+      chatTag = "Blacktide",             -- (its lines in the other ship's guild chat: "[Blacktide] Name: ...")
 
       -- Full guild names (any letter case). The guild name must be exactly one
       -- of these: "Blacktide Reborn" is NOT Blacktide.
@@ -209,6 +216,7 @@ BT.Config = {
     tiderises = {
       key = "tiderises",
       displayName = "The Tide Rises",
+      chatTag = "TTR",                   -- (its lines in Blacktide's guild chat: "[TTR] Name: ...")
       nameMatch = { "the tide rises" },
       faction = "Horde",
       ruleset = "RPPVP",

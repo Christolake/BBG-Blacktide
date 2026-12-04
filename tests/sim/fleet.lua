@@ -18,7 +18,31 @@ A.BT.db.crewRoster = { ["The Tide Rises"] = { t = A.BT.Now(), members = { Tia = 
 run(5)
 check(chan(A).name == "BBGFold000001" and not chan(A).due, "fleet: nobody left, the channel stays")
 
--- Leaver leaves Blacktide
+-- who used the addon (only they ever held the channel)
+for _, c in ipairs({ A, B, M }) do
+  for _, n in ipairs({ "Leaver", "Leaver2", "Mem2", "Quiet", "Mover" }) do c.BT.db.versions[n] = "1.3.0-beta4" end
+  c.BT.db.versions.Quiet = nil                        -- (Quiet never used the addon)
+end
+
+-- someone who never used the addon leaves: nothing to replace
+btRoster.Quiet = { rankIndex = 7 }
+for _, c in ipairs({ A, B, M }) do c.BT.Fleet.CheckCrew() end
+btRoster.Quiet = nil
+for _, c in ipairs({ A, B, M }) do c.BT.Fleet.CheckCrew() end
+run(30)
+check(chan(A).name == "BBGFold000001" and not chan(A).due, "fleet: someone who never used the addon leaves: the channel stays (they never had it)")
+-- someone moves to the other ship: still in the Fleet
+btRoster.Mover = { rankIndex = 7 }
+for _, c in ipairs({ A, B, M }) do c.BT.Fleet.CheckCrew() end
+btRoster.Mover = nil
+ttrRoster.Mover = { rankIndex = 7 }
+A.BT.db.crewRoster["The Tide Rises"].members.Mover = { online = true }
+for _, c in ipairs({ A, B, M }) do c.BT.db.crewRoster = A.BT.db.crewRoster; c.BT.Fleet.CheckCrew() end
+run(30)
+check(chan(A).name == "BBGFold000001" and not chan(A).due, "fleet: someone who moved to the other ship (still in the Fleet): the channel stays")
+for _, c in ipairs({ B, M }) do c.BT.db.crewRoster = nil end
+
+-- Leaver (who used the addon) leaves Blacktide
 btRoster.Leaver = nil
 for _, c in ipairs({ A, B, M }) do c.BT.Fleet.CheckCrew() end
 run(30)

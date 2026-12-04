@@ -1367,7 +1367,7 @@ local function buildMenu()
 
   menu.title = UI.Text(menu, "GameFontNormal")
   menu.title:SetPoint("TOPLEFT", 14, -12)
-  menu.title:SetPoint("RIGHT", -14, 0)
+  menu.title:SetWidth(menu:GetWidth() - 28)
   menu.title:SetJustifyH("LEFT")
   menu.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 
@@ -1546,8 +1546,11 @@ function UI.Menu(titleText, items)
   if not menu then buildMenu() end
   if menu:IsShown() then menu:Hide() end
   menu.title:SetText(titleText or "")
+  local top = math.max(36, 12 + math.ceil(menu.title:GetStringHeight() or 0) + 10)
+  menu.list.frame:ClearAllPoints()
+  menu.list.frame:SetPoint("TOPLEFT", 12, -top)
   local n = math.min(#items, 10)
-  menu:SetHeight(36 + n * 28 + 28)
+  menu:SetHeight(top + n * 28 + 28)
   menu.list:SetData(items)
   menu:Show()
   menu:Raise()

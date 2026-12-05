@@ -268,7 +268,7 @@ Comms.CommunityAny = Comms.Lobby      -- (older name)
 --  Diagnostics (/bt armada): what arrives on the two channels, and why a
 --  message was dropped. Counters only (this session), nothing is sent.
 -- ---------------------------------------------------------------------------
-Comms.stats = { community = { ok = 0, drop = {} }, lobby = { ok = 0, drop = {} }, other = { ok = 0, drop = {} }, heard = {} }
+Comms.stats = { community = { ok = 0, drop = {} }, lobby = { ok = 0, drop = {} }, fleet = { ok = 0, drop = {} }, other = { ok = 0, drop = {} }, heard = {} }
 function Comms.Note(which, reason, guild)
   local s = Comms.stats[which]
   if not s then return end
@@ -350,8 +350,8 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
       if not COMMUNITY_KINDS[kind] then Comms.Note("community", "kind not allowed: " .. kind) return end
       if not BT.InGuild() then Comms.Note("community", "I am not in a community guild") return end
     elseif which == "fleet" then
-      if not FLEET_KINDS[kind] then return end
-      if not BT.HasSisterGuild() then return end
+      if not FLEET_KINDS[kind] then Comms.Note("fleet", "kind not allowed: " .. kind) return end
+      if not BT.HasSisterGuild() then Comms.Note("fleet", "my guild is not in a Fleet") return end
     elseif which == "lobby" then
       if not LOBBY_KINDS[kind] then Comms.Note("lobby", "kind not allowed: " .. kind) return end
     else
@@ -372,8 +372,9 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
       -- the Fleet: my roster, the other ship's roster from the signed officers,
       -- the signed officer list - never the guild a message claims (Fleet.Vouch)
       local g, verified = BT.Fleet.Vouch(who, gname)
-      if not g then return end
+      if not g then Comms.Note("fleet", "sender not of the Fleet (" .. tostring(gname) .. ")") return end
       gname, own, vouched = g, BT.SameGuild(g, BT.GuildName()), verified
+      Comms.Note("fleet", nil, g)
     else
       own = BT.SameGuild(gname, BT.GuildName()) and BT.roster[who] ~= nil
       Comms.Note("lobby")

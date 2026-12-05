@@ -886,6 +886,7 @@ end
 --  see the same roster).
 --    GP  part total class full text author relayed
 -- ---------------------------------------------------------------------------
+N.gpStats = { heard = 0, verified = 0, unverified = 0, senders = {} }    -- (/bt bridge)
 local COMPANY_MIN = "1.3.0-beta3"           -- the first version that sends its own GP lines on the Fleet channel
 local function sendsOwnGP(name)
   if BT.IsMe(name) then return true end
@@ -952,6 +953,8 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
   local g = BT.Comms.fromGuild                               -- (vouched for by Fleet.Vouch, not claimed)
   if not BT.IsSisterGuild(g) then return end                 -- the rest of the Fleet only
   local verified = BT.Comms.fromVerified
+  N.gpStats.heard, N.gpStats.at = N.gpStats.heard + 1, GetTime()
+  N.gpStats.senders[sender] = verified and "verified" or "unverified"
   part, total = tonumber(part) or 1, math.min(tonumber(total) or 1, 3)
   text = BT.Security.CleanChat(text)
   full = BT.Clip((full or ""):gsub("|", ""), 40)
@@ -970,6 +973,7 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
   local key = sender .. "|" .. author
   local function show(all)
     if firstTime(g, BT.Short(author), all) then
+      if verified then N.gpStats.verified = N.gpStats.verified + 1 else N.gpStats.unverified = N.gpStats.unverified + 1 end
       N.ShowChat(g, author, class, full, all, relayed == "1" and sender or nil, not verified)
       if verified then N.Bridge(g, author, all) end         -- (guildmates without the addon read it too)
     end
@@ -1084,19 +1088,23 @@ function N.BridgedByMe(text)
 end
 
 local bridgeQ, bridgeBusy = {}, false
+N.bridgeStats = { sent = 0, asked = 0 }
 local function pump()
   local item = table.remove(bridgeQ, 1)
   if not item then bridgeBusy = false return end
   if not fresh(bridgeSeen, item.key, 60) and N.IBridge() and SendChatMessage then
     bridgedOut[item.line] = GetTime()
     prune(bridgedOut, 120)
-    pcall(SendChatMessage, item.line, "GUILD")
+    local ok, err = pcall(SendChatMessage, item.line, "GUILD")
+    N.bridgeStats.sent, N.bridgeStats.at = N.bridgeStats.sent + 1, GetTime()
+    if not ok then N.bridgeStats.err = tostring(err) end
   end
   BT.After(1, pump)
 end
 
 -- a line of the other ship (kind "ann": a signed officer's announcement)
 function N.Bridge(g, who, text, kind)
+  N.bridgeStats.asked = N.bridgeStats.asked + 1
   if not BT.IsSisterGuild(g) or not N.IBridge() then return end
   local body = N.PlainText(text)
   if body == "" then return end
@@ -1132,6 +1140,49 @@ function N.BridgeFilter(_, _, text, author)
   return fresh(shownPlain, key, 120)
 end
 if ChatFrame_AddMessageEventFilter then pcall(ChatFrame_AddMessageEventFilter, "CHAT_MSG_GUILD", N.BridgeFilter) end
+
+-- /bt bridge: why the other ship's chat is (not) reaching guildmates without the addon
+function N.BridgeStatus()
+  local P = function(s) BT.Print(s) end
+  local red, green, grey = "|cffff6655", "|cff66dd66", "|cffbbbbbb"
+  local F = BT.Fleet
+  P("Fleet chat - my guild: " .. tostring(BT.GuildName()) .. ", Fleet: " .. (BT.HasSisterGuild() and "yes" or red .. "no|r"))
+  local fid = F and F.Id and F.Id()
+  P("  Fleet channel: " .. (fid and (green .. "joined|r") or (red .. "NOT joined|r")) .. "  (/bt fleet)")
+  local O = BT.Officers
+  P("  signed officer list: " .. ((O and O.HasList and O.HasList()) and (green .. "yes|r") or (red .. "none|r - lines of the other ship can't be verified")))
+  local s = (type(BT.Comms.stats) == "table" and BT.Comms.stats.fleet) or { ok = 0, drop = {} }
+  local drops = {}
+  for r, n in pairs(s.drop) do drops[#drops + 1] = r .. " x" .. n end
+  P(string.format("  Fleet channel messages taken: %d%s", s.ok, #drops > 0 and ("  | dropped: " .. table.concat(drops, ", ")) or ""))
+  local g = N.gpStats
+  local senders = {}
+  for n, v in pairs(g.senders) do senders[#senders + 1] = n .. (v == "verified" and "" or " (?)") end
+  P(string.format("  the other ship's chat lines heard: %d (%s%d verified|r, %s%d unverified (?)|r)%s", g.heard, green, g.verified, red, g.unverified,
+    g.at and (", last " .. math.floor(GetTime() - g.at) .. "s ago") or ""))
+  P("  from: " .. (#senders > 0 and table.concat(senders, ", ") or (red .. "nobody yet|r - is someone of the other ship with the addon (1.3.0-beta3+) online and writing?")))
+  -- the other ship's roster (verifies its members, not only its officers)
+  for _, sg in ipairs(BT.Crew and BT.Crew.SisterGuilds and BT.Crew.SisterGuilds() or {}) do
+    local t = BT.Crew.SyncedAt and BT.Crew.SyncedAt(sg)
+    P("  " .. sg .. "'s member roster: " .. (t and (green .. "known|r, " .. math.floor((BT.Now() - t) / 60) .. " min old") or (red .. "not received|r - its members show as (?) until officers of both ships meet")))
+  end
+  -- who bridges here
+  local best, need, withNew, withOld, without = nil, false, {}, {}, {}
+  for name, m in pairs(BT.roster or {}) do
+    if m.online or BT.IsMe(name) then
+      if bridges(name) then withNew[#withNew + 1] = name; if not best or name < best then best = name end
+      elseif sendsOwnGP(name) then withOld[#withOld + 1] = name
+      elseif m.online and not BT.IsMe(name) then without[#without + 1] = name; need = true end
+    end
+  end
+  P(string.format("  online here: %d with 1.3.0-beta4+, %d with an older 1.3 addon, %d without", #withNew, #withOld, #without))
+  P("  the bridge here: " .. (BT.Config.fleetChatBridge == false and (red .. "off in Config.lua|r")
+    or not need and (grey .. "not needed (nobody online without the addon)|r")
+    or (best and (BT.IsMe(best) and (green .. "ME|r") or best) or red .. "nobody|r")))
+  local b = N.bridgeStats
+  P(string.format("  bridged by me this session: %d (of %d verified lines)%s%s", b.sent, b.asked,
+    b.at and (", last " .. math.floor(GetTime() - b.at) .. "s ago") or "", b.err and (red .. "  | the game refused: " .. b.err .. "|r") or ""))
+end
 
 -- members of the company are told, once, that guild chat is read in both guilds
 BT.On("PLAYER_LOGIN", function()

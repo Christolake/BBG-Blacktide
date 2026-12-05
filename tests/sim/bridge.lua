@@ -149,4 +149,13 @@ before = #sent
 for i = 1, 15 do gp("Spammer", true, "spam " .. i) end
 run(60)
 check(#sent - before == 6, "bridge: at most 6 lines a minute from one person of the other ship (" .. (#sent - before) .. ")")
+-- 12. /bt bridge explains itself
+local said = {}
+BT.Print = function(m) said[#said + 1] = m end
+BT.Officers = { HasList = function() return true end }
+BT.Crew = { SisterGuilds = function() return { "The Tide Rises" } end, SyncedAt = function() return nil end }
+BT.Fleet.Id = function() return 7 end
+N.BridgeStatus()
+local all = table.concat(said, " / ")
+check(all:find("joined", 1, true) and all:find("heard", 1, true) and all:find("bridged by me", 1, true) and all:find("not received", 1, true), "bridge: /bt bridge reports channel, lines heard, roster and the bridge")
 BT = nil

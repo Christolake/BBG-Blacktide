@@ -15,6 +15,9 @@
 - Fixed: a newer beta was not recognised as newer than an older beta of the same version.
 - Fixed: an error when hovering an entry of the bank log (and the guild log).
 - Fixed: in menus, a question that wraps to several lines ran under the first choice (credit: Josh Reeves, #22).
+- Fixed: the Fleet channel passed between the two ships' officers was dropped on arrival, so it crossed only with an officer who has characters on both ships.
+- Fixed: after a replacement that one ship missed, the two ships' officers could no longer find each other. The officers' hello now always goes out on the Armada channel as well as the Fleet channel, and when two officers of different ships meet, the one holding the older Fleet channel is sent the newer one (one whisper each way at most in 5 minutes).
+- Fixed: two Fleet channels made in the same second never settled. At the same revision the channel whose name sorts first stands; an officer who hears a guildmate officer pass on the other one sends the guild the one that stands, and a member who was offline and holds the other one is answered when they ask. (Needs this version on both sides: an older beta4 keeps its own.)
 - Tests: the officers' exchanges (alt links, bank ledger, crew list, Fleet channel) now run in the repository's tests, with and without realm names.
 
 ## 1.3.0-beta3 (beta)

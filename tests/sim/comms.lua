@@ -80,6 +80,23 @@ check(got[1] == "The Tide Rises" and verified == true, "comms: the game showed t
 got = {}
 hear("GP", "The Tide Rises", "Wolfy", 7)
 check(got[1] == nil, "comms: the game showed another guild: dropped, whatever the message claims")
+-- by whisper: the officers' exchanges reach their handlers (the Fleet channel
+-- among them: it crosses to the other ship only this way); the Armada channel never
+got = {}
+for _, k in ipairs({ "FK", "LS", "LD", "LKR", "XR", "XM", "CK", "GP", "AP" }) do
+  BT.Comms.On(k, function(sender, dist) got[#got + 1] = k .. "@" .. dist .. ":" .. sender end)
+end
+local function whisper(kind, sender)
+  got = {}
+  events.CHAT_MSG_ADDON(nil, "BLKT", kind .. "^x^a^b^c", "WHISPER", sender, "", 0, 0, "")
+  return got[1]
+end
+for _, k in ipairs({ "FK", "LS", "LD", "LKR", "XR", "XM" }) do
+  check(whisper(k, "Tia") == k .. "@WHISPER:Tia", "comms: " .. k .. " by whisper reaches its handler")
+end
+for _, k in ipairs({ "CK", "GP", "AP" }) do
+  check(whisper(k, "Tia") == nil, "comms: " .. k .. " by whisper is dropped")
+end
 -- versions: betas compare by number
 check(BT.Comms.VersionAtLeast("1.3.0-beta5", "1.3.0-beta4") and not BT.Comms.VersionAtLeast("1.3.0-beta3", "1.3.0-beta4")
   and BT.Comms.VersionAtLeast("1.3.0", "1.3.0-beta4") and not BT.Comms.VersionAtLeast("1.2.9", "1.3.0-beta4"), "comms: versions compare (betas by number)")

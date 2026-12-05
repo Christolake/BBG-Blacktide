@@ -179,9 +179,10 @@ local COMMUNITY_KINDS = {
   CH = true, GC = true, AC = true, AQ = true, AR = true,     -- hello, chat, announcement, roster
   -- (GP, AP, LK - the Fleet's own traffic - travel on the Fleet channel since 1.3.0-beta3)
   -- Two exceptions, on purpose: how the Fleet gets started. LH carries no data
-  -- (only "an officer is here"): it is how officers of the two ships first meet
-  -- before either has the Fleet channel, and the Fleet channel is then passed
-  -- by whisper (Fleet.OfficerMet). OV / OD is the signed officer list: signed,
+  -- (only "an officer is here"): it is how officers of the two ships meet
+  -- when they do not hold the same Fleet channel (none yet, or one ship missed
+  -- a replacement), and the Fleet channel is then passed by whisper
+  -- (Fleet.OfficerMet). OV / OD is the signed officer list: signed,
   -- so it does not matter who passes it on, and guilds need it to tell who the
   -- other ship's officers are.
   LH = true,                                                  -- "an officer is here": bank ledger (no data, 1.3)
@@ -201,6 +202,7 @@ local WHISPER_KINDS = {
   XM = true,                   -- "these parts of your roster didn't arrive" (Crew.lua)
   XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)
   RK = true, RD = true,        -- my own kills / deaths, answering a guildmate's login (Rivals.lua, RQ)
+  FK = true,                   -- the Fleet channel, officer to officer of the other ship (Fleet.lua checks the signed list)
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
 local FLEET_KINDS = {

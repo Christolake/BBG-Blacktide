@@ -194,11 +194,13 @@ local function hello()
   if not Sec.Allow("ledger_hello", "me", 60) then return end
   BT.Officers.SaidHello()                          -- (officers answering it may whisper me now)
   BT.Comms.Broadcast("LH")
-  -- the rest of the Fleet: on the Fleet channel; until it is known, the Armada
-  -- channel (no data in LH - it is how officers of two ships first meet and
-  -- pass the Fleet channel on, Fleet.OfficerMet)
+  -- the rest of the Fleet: on the Fleet channel AND the Armada channel (no data
+  -- in LH - it is how officers of two ships meet and pass the Fleet channel
+  -- on, Fleet.OfficerMet). Both, always: after a replacement one ship missed,
+  -- the two hold different Fleet channels and would never hear each other there.
   if BT.HasSisterGuild() then
-    if not BT.Comms.Fleet("LH") then BT.Comms.Community("LH") end
+    BT.Comms.Fleet("LH")
+    BT.Comms.Community("LH")
   end
 end
 Lg.Hello = hello

@@ -287,9 +287,13 @@ local function infoFromUnit(unit)
   local _, classFile = UnitClass(unit)
   local guild, rank = nil, nil
   if GetGuildInfo then guild, rank = GetGuildInfo(unit) end
+  -- the other faction? (Rivals.lua counts deaths to enemy players only)
+  local theirs, ours = UnitFactionGroup and UnitFactionGroup(unit), UnitFactionGroup and UnitFactionGroup("player")
+  local enemy = nil
+  if type(theirs) == "string" and type(ours) == "string" then enemy = theirs ~= ours end
   return {
     race = raceFile, class = classFile, level = UnitLevel(unit), sex = UnitSex(unit),
-    guild = guild or "", rank = rank or "", t = BT.Now(), zone = zoneText(),
+    guild = guild or "", rank = rank or "", t = BT.Now(), zone = zoneText(), enemy = enemy,
   }
 end
 
@@ -948,6 +952,7 @@ end)
 
 -- one death = one time: the first moment I saw it
 local function noteDeath(name)
+  if not B.Enabled() then return end
   if not name or name == "?" then return end
   local b = recentFor(name)
   if not b then return end
@@ -1039,9 +1044,13 @@ local function isPlayer(flags) return band and type(flags) == "number" and band(
 local function isHostilePlayer(flags) return isPlayer(flags) and band(flags, HOSTILE) > 0 end
 
 local function onMyKill(name, guid)
+  if not B.Enabled() then return end
   local b = B.ForTarget(name)
   if b then B.Claim(b, BT.me, zoneText()) end
 end
+-- (Rivals.lua reads the game's own PARTY_KILL / UNIT_DIED events on WoW: Forever)
+B.KillDetected = onMyKill
+B.NoteDeath = noteDeath
 
 local function onCombatLog()
   if not CombatLogGetCurrentEventInfo then return end
@@ -1190,15 +1199,11 @@ local function offerAutoBounty(name, n)
   BT.After(2, go)     -- (a moment after the death screen)
 end
 
-BT.On("PLAYER_DEAD", function()
-  if not B.Enabled() then return end
-  if not B.combatLog and not lastAttacker then
-    watchUnit("target")
-    for i = 1, 40 do watchUnit("nameplate" .. i) end
-  end
-  local a = lastAttacker
-  lastAttacker = nil
-  if not a or GetTime() - a.t > (cfg().attackerWindow or 15) then return end
+local function afterDeath(guess)
+  -- the game's death recap says who really killed me (Rivals.lua); else the guess
+  local rk = BT.Rivals and BT.Rivals.LastKiller and BT.Rivals.LastKiller()
+  local a = rk and { name = rk.name, guid = rk.guid, t = GetTime() } or guess
+  if not a or GetTime() - a.t > (cfg().attackerWindow or 15) + 3 then return end
   if BT.roster[a.name] then return end
   rememberGUID(a.name, a.guid)
   local d = BT.db.deathsBy[a.name] or { n = 0, total = 0 }
@@ -1216,6 +1221,17 @@ BT.On("PLAYER_DEAD", function()
     d.times = {}                                   -- (asked once per streak)
     offerAutoBounty(a.name, #recent)
   end
+end
+
+BT.On("PLAYER_DEAD", function()
+  if not B.Enabled() then return end
+  if not B.combatLog and not lastAttacker then
+    watchUnit("target")
+    for i = 1, 40 do watchUnit("nameplate" .. i) end
+  end
+  local guess = lastAttacker
+  lastAttacker = nil
+  BT.After(2, function() afterDeath(guess) end)   -- (after the death recap: Rivals.lua reads it at 1.5 s)
 end)
 
 -- Used by the "Test" entry of the board (shows both banners locally).

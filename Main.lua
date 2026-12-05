@@ -568,6 +568,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     if sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
   elseif cmd == "guide" or cmd == "handbook" then
     BT.Handbook.Open(true)                      -- officers: the Officer's Handbook; everyone else: the Crew Guide
+  elseif cmd == "rivals" or cmd == "rival" then
+    BT.Rivals.Open()                            -- enemy guilds against the Fleet (kills / deaths)
   elseif cmd == "crew" then
     BT.Crew.Open()                              -- the company crew: both guilds, alts under their main
   elseif cmd == "main" then

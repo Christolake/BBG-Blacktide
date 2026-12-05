@@ -200,6 +200,7 @@ local WHISPER_KINDS = {
   LKR = true,                  -- main / alt claims passed on between officers (Links.lua)
   XM = true,                   -- "these parts of your roster didn't arrive" (Crew.lua)
   XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)
+  RK = true, RD = true,        -- my own kills / deaths, answering a guildmate's login (Rivals.lua, RQ)
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
 local FLEET_KINDS = {
@@ -208,6 +209,7 @@ local FLEET_KINDS = {
   LK = true,                   -- a character's main / alt claim (Links.lua)
   LH = true,                   -- "an officer is here" (Ledger.lua)
   OV = true, OD = true,        -- the signed officer list (Officers.lua)
+  RK = true, RD = true,        -- a member's own kill / death of an enemy player (Rivals.lua)
 }
 -- per sender, per minute (received)
 local LIMITS = { lobby = 10, community = 300, fleet = 300, WHISPER = 200, GUILD = 600 }

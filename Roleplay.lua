@@ -476,10 +476,13 @@ local function buildBoard()
   countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   local post = UI.Button(board, 150, 24, "bounty_post", function() R.OpenForm() end)
   post:SetPoint("TOPRIGHT", 0, 0)
-  barBtns = { filterBtn, post }
+  -- the enemy guilds that kill the Fleet (Rivals.lua)
+  local rivals = UI.Button(board, 110, 24, "rivals_button", function() BT.Rivals.Open() end)
+  rivals:SetPoint("RIGHT", post, "LEFT", -6, 0)
+  barBtns = { filterBtn, rivals, post }
   for _, b in ipairs(barBtns) do UI.AddFocus(b, 2) end
   pageText = UI.Text(board, "GameFontHighlightSmall")
-  pageText:SetPoint("RIGHT", post, "LEFT", -12, 0)
+  pageText:SetPoint("RIGHT", rivals, "LEFT", -12, 0)
   pageText:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
   -- how bounties work (above the board)

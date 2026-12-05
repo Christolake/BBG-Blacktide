@@ -268,10 +268,31 @@ function K.IsLarge(r)
   return (r.amt or 0) >= largeGold()
 end
 
+-- an item passed on by another officer comes as "item:ID": its link once the game knows it
+local function itemText(r)
+  local id = type(r.item) == "string" and r.item:match("^item:(%d+)$")
+  if id then
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ok, _, link = pcall(get, tonumber(id))
+    if ok and type(link) == "string" then r.item = link return link end
+    return "[" .. r.item .. "]"
+  end
+  return r.item
+end
+
+-- an item entry's name, lower case, for the search box: the text between the
+-- link's brackets (never its colour or id). "" for gold, and for an item
+-- passed on by another officer that the game has not named yet.
+local function itemName(r)
+  if type(r.item) ~= "string" then return "" end
+  local name = itemText(r):match("|h%[(.-)%]|h")
+  return name and name:lower() or ""
+end
+
 local function passes(r, filter, from, q, who)
   if (r.t or 0) < from then return false end
   if who and not who[(r.who or ""):lower()] then return false end          -- (one player: main and alts)
-  if q ~= "" and not (r.who or ""):lower():find(q, 1, true) then return false end
+  if q ~= "" and not ((r.who or ""):lower():find(q, 1, true) or itemName(r):find(q, 1, true)) then return false end
   if filter == "money" then return r.item == nil
   elseif filter == "items" then return r.item ~= nil
   elseif filter == "deposits" then return DEPOSIT[r.k] == true
@@ -281,7 +302,7 @@ local function passes(r, filter, from, q, who)
 end
 
 -- opt: banks (guild names; default: the ones I may see), filter, days, q
--- (part of a name) -> { { r = record, bank = guild }, ... } newest first
+-- (part of a member's or an item's name) -> { { r = record, bank = guild }, ... } newest first
 function K.Entries(opt)
   opt = opt or {}
   local from = (opt.days and opt.days > 0) and (BT.Now() - opt.days * DAY) or 0
@@ -434,18 +455,6 @@ end
 -- ---------------------------------------------------------------------------
 local function money(c) return BT.Bounty.Money(c) end
 
--- an item passed on by another officer comes as "item:ID": its link once the game knows it
-local function itemText(r)
-  local id = type(r.item) == "string" and r.item:match("^item:(%d+)$")
-  if id then
-    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    local ok, _, link = pcall(get, tonumber(id))
-    if ok and type(link) == "string" then r.item = link return link end
-    return "[" .. r.item .. "]"
-  end
-  return r.item
-end
-
 local function kindText(r)
   local k = L["bank_k_" .. r.k] or r.k
   if r.item then
@@ -540,7 +549,7 @@ end
 
 -- bank log and audit (officers) --------------------------------------------------
 -- choices: which bank (0 = every bank I may see), what, how far back, entries
--- or totals per member, part of a name
+-- or totals per member, part of a member's or an item's name
 local lw, lList, mList, search
 local lBank, lFilter, lPeriod, lView = 0, 1, 2, "entries"
 local lWho, lWhoName = nil, nil              -- one player's characters (from "By member")

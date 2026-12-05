@@ -92,6 +92,22 @@ local p3 = K.Entries({ filter = "all", days = 0, q = "p3" })
 local okq = #p3 > 0
 for _, e in ipairs(p3) do if e.r.who ~= "P3" then okq = false end end
 check(okq, "by member name")
+local linen = K.Entries({ filter = "all", days = 0, q = "LiNe" })
+local oki = #linen > 0
+for _, e in ipairs(linen) do if not (e.r.item and e.r.item:find("[Linen]", 1, true)) then oki = false end end
+check(oki, "by item name, any case: " .. #linen)
+check(#K.Entries({ filter = "deposits", days = 0, q = "linen" }) == #linen and #K.Entries({ filter = "withdrawals", days = 0, q = "linen" }) == 0, "an item search keeps the Show filter")
+check(#K.Entries({ filter = "all", days = 0, q = "hitem" }) == 0 and #K.Entries({ filter = "all", days = 0, q = "item:" }) == 0 and #K.Entries({ filter = "all", days = 0, q = "cff" }) == 0, "an item's link code and colour are not searched")
+local byItem = K.ByMember({ filter = "all", days = 0, q = "linen" })
+local sumIn, goldIn = 0, 0
+for _, m in ipairs(byItem) do sumIn = sumIn + m.iIn; goldIn = goldIn + m.gIn end
+check(#byItem > 0 and sumIn == 20 * #linen and goldIn == 0, "totals per member for one item only")
+check(#K.Entries({ filter = "all", days = 0, q = "item2589" }) == 1, "an item passed on by another officer is found once the game names it")
+local raw = K.Data("Blacktide").items
+raw[#raw + 1] = { t = raw[1].t, k = "deposit", who = "P2", item = "item:abc", cnt = 1, sig = "x" }
+check(#K.Entries({ filter = "all", days = 0, q = "abc" }) == 0, "an item with no name yet is not found by its id")
+raw[#raw] = nil
+check(#K.Entries({ filter = "all", days = 0, q = "[" }) == 0, "a pattern character in the search raises nothing and finds no gold entry")
 local week = K.Entries({ filter = "all", days = 7 })
 check(#week < #all and #week > 0, "by period")
 local by = K.ByMember({ filter = "all", days = 0 })

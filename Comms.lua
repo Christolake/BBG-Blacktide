@@ -200,6 +200,7 @@ local WHISPER_KINDS = {
   LKR = true,                  -- main / alt claims passed on between officers (Links.lua)
   XM = true,                   -- "these parts of your roster didn't arrive" (Crew.lua)
   XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)
+  FK = true,                   -- the Fleet channel, officer to officer of the other ship (Fleet.lua checks the signed list)
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
 local FLEET_KINDS = {

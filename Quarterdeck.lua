@@ -79,6 +79,11 @@ local function padSecure()
 end
 
 local function setView(v)
+  if v == "crew" and not views.crew then
+    if not BT.IsOfficerSelf() then return end
+    if InCombatLockdown() then BT.Print(L.gm_combat) return end
+    views.crew = BT.Ranks.BuildCrew(panel)
+  end
   view = v
   hub:SetShown(v == "hub")
   local section = (v == "announce" or v == "guild" or v == "bank" or v == "armada") and v or nil
@@ -136,7 +141,6 @@ function Q.Build()
   ann:Hide()
 
   -- crew tools
-  views.crew = BT.Ranks.BuildCrew(panel)
   views.rules = BT.Ranks.BuildRules(panel)
   views.stats = BT.Ranks.BuildStats(panel)
 

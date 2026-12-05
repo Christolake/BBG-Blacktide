@@ -910,6 +910,7 @@ function N.AddFleetLine(g, author, class, text, unverified)
   for _, fn in ipairs(logListeners) do pcall(fn, log[#log]) end
 end
 N.relayStats = { sent = 0 }
+N.loadedAt = GetTime and GetTime() or 0
 local COMPANY_MIN = "1.3.0-beta3"           -- the first version that sends its own GP lines on the Fleet channel
 local function sendsOwnGP(name)
   if BT.IsMe(name) then return true end
@@ -1271,6 +1272,12 @@ function N.BridgeStatus()
   local drops = {}
   for r, n in pairs(s.drop) do drops[#drops + 1] = r .. " x" .. n end
   P(string.format("  Fleet channel messages taken: %d%s", s.ok, #drops > 0 and ("  | dropped: " .. table.concat(drops, ", ")) or ""))
+  if F and F.WaitingOther and F.WaitingOther() then
+    P(red .. "  someone left: a new Fleet channel waits until an officer of the other ship is online (then both ships get it at once)|r")
+  end
+  if s.ok == 0 and GetTime() - (N.loadedAt or GetTime()) > 600 then
+    P(red .. "  nothing heard on the Fleet channel for 10+ minutes: the other ship probably holds ANOTHER channel (a replacement not passed on yet). An officer of each ship online at the same time fixes it (/reload both); compare /bt fleet.|r")
+  end
   local g = N.gpStats
   local senders = {}
   for n, v in pairs(g.senders) do senders[#senders + 1] = n .. (v == "verified" and "" or " (?)") end

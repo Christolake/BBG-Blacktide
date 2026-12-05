@@ -309,6 +309,8 @@ end
 -- ---------------------------------------------------------------------------
 local ROTATE_MIN = "1.3.0-beta4"      -- the first version that replaces the channel when someone leaves
 local ROTATE_ANYONE = 600
+local ROTATE_WAIT_MAX = 24 * 3600     -- the other ship never reachable: replaced anyway after a day
+local TOUCH_FOR = 300                 -- an officer of the other ship heard this recently = reachable
 local loginAt = 0
 
 local function canRotate(name)
@@ -346,19 +348,50 @@ function F.Rotate()
   store("BBGF" .. rnd(9), rnd(14), math.max(BT.Now(), (d.rev or 0) + 1), BT.me)
   broadcast()
   local nd = data()
-  for _, n in ipairs(sisterOfficersOnline()) do
-    BT.Comms.Paced(BT.WhisperTarget(n), 1, "FK", nd.rev, nd.name, nd.pw)
+  -- the other ship's officers: those I was just in touch with, and those its roster shows online
+  local sent = {}
+  local touch = BT.Officers and BT.Officers.SisterInTouch and BT.Officers.SisterInTouch(TOUCH_FOR) or {}
+  for _, list in ipairs({ touch, sisterOfficersOnline() }) do
+    for _, n in ipairs(list) do
+      local k = BT.WhisperTarget(n)
+      if not sent[k:lower()] then
+        sent[k:lower()] = true
+        BT.Comms.Paced(k, 1, "FK", nd.rev, nd.name, nd.pw)
+      end
+    end
   end
   BT.Print(L.fleet_rotated)
   return true
 end
 
+-- Replace the channel only when the new one can reach the OTHER ship right
+-- away: an officer of theirs was in touch lately. Else the two ships would be
+-- left on different channels until two officers happen to meet. Waiting, the
+-- officer says hello (the other ship's officers online answer it), and looks
+-- again in a couple of minutes; after a day it is replaced anyway.
+local waitingTimer = false
 local function maybeRotate()
   local d = data()
   if not d or not d.due or not BT.RealOfficerSelf() then return end
   local best = F.Rotator()
-  if best == nil or BT.IsMe(best) or BT.Now() - d.due >= ROTATE_ANYONE then F.Rotate() end
+  if not (best == nil or BT.IsMe(best) or BT.Now() - d.due >= ROTATE_ANYONE) then return end
+  local touch = BT.Officers and BT.Officers.SisterInTouch and BT.Officers.SisterInTouch(TOUCH_FOR) or {}
+  if #touch == 0 and BT.Now() - d.due < ROTATE_WAIT_MAX then
+    d.waitingOther = true
+    if BT.Ledger and BT.Ledger.Hello then pcall(BT.Ledger.Hello) end
+    if not waitingTimer then
+      waitingTimer = true
+      BT.After(150, function() waitingTimer = false; maybeRotate() end)
+    end
+    return
+  end
+  d.waitingOther = nil
+  F.Rotate()
 end
+F.MaybeRotate = maybeRotate
+
+-- a replacement waiting for an officer of the other ship (/bt bridge, /bt fleet)
+function F.WaitingOther() local d = data(); return d ~= nil and d.due ~= nil and d.waitingOther == true end
 
 -- who is on my guild's roster now (nil while the roster is not loaded: no Guild Master in it)
 local function rosterSet()

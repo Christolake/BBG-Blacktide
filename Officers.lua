@@ -208,6 +208,20 @@ local TOUCH_WINDOW = 120
 local metAt, helloAt = {}, -1e9
 function O.Met(name) if type(name) == "string" then metAt[name] = GetTime() end end
 function O.SaidHello() helloAt = GetTime() end
+
+-- the other ship's signed officers heard from in the last `secs` (their hello,
+-- or a whisper of theirs taken): names (Fleet.lua replaces its channel only
+-- when the new one can reach the other ship right away)
+function O.SisterInTouch(secs)
+  local out, now = {}, GetTime()
+  for name, t in pairs(metAt) do
+    if now - t <= (secs or 300) then
+      local g = O.CompanyOfficerGuild(name)
+      if g and BT.IsSisterGuild(g) then out[#out + 1] = name end
+    end
+  end
+  return out
+end
 function O.InTouch(name)
   local now = GetTime()
   if now - helloAt <= TOUCH_WINDOW then return true end

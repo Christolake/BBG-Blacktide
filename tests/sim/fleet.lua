@@ -45,7 +45,9 @@ for _, c in ipairs({ B, M }) do c.BT.db.crewRoster = nil end
 -- Leaver (who used the addon) leaves Blacktide
 btRoster.Leaver = nil
 for _, c in ipairs({ A, B, M }) do c.BT.Fleet.CheckCrew() end
-run(30)
+run(10)
+check(chan(A).name == "BBGFold000001" and A.BT.Fleet.WaitingOther(), "fleet: the replacement waits until an officer of the other ship is reachable (Alice says hello)")
+run(200)                                              -- (Tia answers the hello: in touch; Alice replaces it)
 local new = chan(A)
 check(new.name ~= "BBGFold000001" and new.rev > NOW and new.by == "Alice", "fleet: Alice (the first officer by name) made a new channel")
 check(chan(B).name == new.name and chan(M).name == new.name, "fleet: the guild got the new channel on the guild channel")
@@ -71,7 +73,7 @@ check(chan(M).name == new.name, "fleet: an FK far in the future is ignored")
 btRoster.Alice.online = false
 btRoster.Leaver2 = nil
 for _, c in ipairs({ B, M }) do c.BT.Fleet.CheckCrew() end
-run(30)
+run(200)
 check(chan(B).rev > rev1 and chan(B).by == "Bob" and chan(M).name == chan(B).name, "fleet: Alice offline, Bob made it")
 local rev2 = chan(B).rev
 
@@ -85,5 +87,21 @@ run(30)
 check(chan(B).rev == rev2 and chan(B).due, "fleet: Bob waits for Alice")
 run(600)
 B.BT.Fleet.CheckCrew()                                -- (the next roster update)
-run(30)
+run(200)
 check(chan(B).rev > rev2 and not chan(B).due, "fleet: after 10 minutes Bob does it himself")
+
+-- the other ship can't be reached at all: the replacement waits, and after a day happens anyway
+FLEET_OFF, ARMADA_OFF = true, true
+run(400)                                              -- (the last contact with the other ship gets old)
+local rev3 = chan(B).rev
+btRoster.Mem2 = { rankIndex = 7 }
+B.BT.Fleet.CheckCrew()
+btRoster.Mem2 = nil
+B.BT.Fleet.CheckCrew()
+run(400)
+check(chan(B).rev == rev3 and chan(B).due, "fleet: nobody of the other ship reachable: the old channel stays a while (no split)")
+clock = clock + 24 * 3600
+B.BT.Fleet.CheckCrew()
+run(200)
+check(chan(B).rev > rev3, "fleet: after a day it is replaced anyway")
+FLEET_OFF, ARMADA_OFF = nil, nil

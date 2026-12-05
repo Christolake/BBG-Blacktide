@@ -695,12 +695,19 @@ local function ourChannels()
   return t
 end
 
+-- Our channels stay in ONE chat window (the main one) and their lines are
+-- hidden by the filter below (noticeFilter). On WoW: Forever a channel that
+-- is in no chat window at all gets no addon messages - removing it from every
+-- window (as before 1.3.0-beta4) left the Fleet and Armada channels deaf until
+-- someone ticked them in the chat settings.
 local function hideChannel()
+  local main = DEFAULT_CHAT_FRAME or _G.ChatFrame1
   for _, name in ipairs(ourChannels()) do
     for i = 1, (NUM_CHAT_WINDOWS or 10) do
       local f = _G["ChatFrame" .. i]
-      if f and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
+      if f and f ~= main and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
     end
+    if main and ChatFrame_AddChannel then pcall(ChatFrame_AddChannel, main, name) end
   end
 end
 N.HideChannels = hideChannel                  -- (Fleet.lua)
@@ -775,6 +782,8 @@ BT.On("PLAYER_LOGIN", function()
       pcall(ChatFrame_AddMessageEventFilter, ev, noticeFilter)
     end
   end
+  -- (someone may untick our channels in the chat settings: put them back, quietly)
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(300, hideChannel) end
   BT.After(8, N.Join)
   BT.After(20, function()
     if IsInGuild and IsInGuild() then
@@ -1151,6 +1160,15 @@ function N.BridgeStatus()
   P("Fleet chat - my guild: " .. tostring(BT.GuildName()) .. ", Fleet: " .. (BT.HasSisterGuild() and "yes" or red .. "no|r"))
   local fid = F and F.Id and F.Id()
   P("  Fleet channel: " .. (fid and (green .. "joined|r") or (red .. "NOT joined|r")) .. "  (/bt fleet)")
+  -- (WoW: Forever: a channel in no chat window gets no addon messages)
+  local fname, inWindow = F and F.ChannelName and F.ChannelName(), false
+  local main = DEFAULT_CHAT_FRAME or _G.ChatFrame1
+  if fname and main and type(main.channelList) == "table" then
+    for _, n in ipairs(main.channelList) do if type(n) == "string" and n:lower() == fname:lower() then inWindow = true end end
+  end
+  if fname and main and type(main.channelList) == "table" then
+    P("  Fleet channel in the main chat window (needed to hear it, its lines stay hidden): " .. (inWindow and (green .. "yes|r") or (red .. "NO|r - /reload puts it back")))
+  end
   local O = BT.Officers
   P("  signed officer list: " .. ((O and O.HasList and O.HasList()) and (green .. "yes|r") or (red .. "none|r - lines of the other ship can't be verified")))
   local s = (type(BT.Comms.stats) == "table" and BT.Comms.stats.fleet) or { ok = 0, drop = {} }

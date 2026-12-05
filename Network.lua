@@ -887,6 +887,7 @@ end
 --    GP  part total class full text author relayed
 -- ---------------------------------------------------------------------------
 N.gpStats = { heard = 0, verified = 0, unverified = 0, senders = {} }    -- (/bt bridge)
+N.relayStats = { sent = 0 }
 local COMPANY_MIN = "1.3.0-beta3"           -- the first version that sends its own GP lines on the Fleet channel
 local function sendsOwnGP(name)
   if BT.IsMe(name) then return true end
@@ -929,6 +930,7 @@ BT.On("CHAT_MSG_GUILD", function(_, text, author)
   -- a guildmate without a 1.3 addon: passed on to my company's other guild by one of us
   if BT.HasSisterGuild() and BT.roster[who] and not sendsOwnGP(who) and iRelay() then
     sendCompany(text, who, BT.roster[who].class, "", true)
+    N.relayStats.sent, N.relayStats.at = N.relayStats.sent + 1, GetTime()
   end
 end)
 
@@ -1176,6 +1178,15 @@ function N.BridgeStatus()
     end
   end
   P(string.format("  online here: %d with 1.3.0-beta4+, %d with an older 1.3 addon, %d without", #withNew, #withOld, #without))
+  -- who passes our guildmates' lines (those without the addon) to the other ship
+  local relay
+  for name, m in pairs(BT.roster or {}) do
+    if (m.online or BT.IsMe(name)) and sendsOwnGP(name) and (not relay or name < relay) then relay = name end
+  end
+  local fleetOk = BT.Fleet and BT.Fleet.Id and BT.Fleet.Id()
+  P("  the relay here (lines of guildmates without the addon -> the other ship): " .. (relay and (BT.IsMe(relay) and (green .. "ME|r") or relay) or (red .. "nobody|r"))
+    .. string.format("  | relayed by me this session: %d%s", N.relayStats.sent, N.relayStats.at and (", last " .. math.floor(GetTime() - N.relayStats.at) .. "s ago") or "")
+    .. ((relay and BT.IsMe(relay) and not fleetOk) and (red .. "  | but I am NOT on the Fleet channel|r") or ""))
   P("  the bridge here: " .. (BT.Config.fleetChatBridge == false and (red .. "off in Config.lua|r")
     or not need and (grey .. "not needed (nobody online without the addon)|r")
     or (best and (BT.IsMe(best) and (green .. "ME|r") or best) or red .. "nobody|r")))

@@ -210,6 +210,7 @@ local FLEET_KINDS = {
   LH = true,                   -- "an officer is here" (Ledger.lua)
   OV = true, OD = true,        -- the signed officer list (Officers.lua)
   RK = true, RD = true,        -- a member's own kill / death of an enemy player (Rivals.lua)
+  RW = true, RX = true,        -- a witness for one of them; an officer voiding a member's (Rivals.lua)
 }
 -- per sender, per minute (received)
 local LIMITS = { lobby = 10, community = 300, fleet = 300, WHISPER = 200, GUILD = 600 }

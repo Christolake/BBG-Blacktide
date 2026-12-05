@@ -6,23 +6,37 @@ local ADDON, BT = ...
 --  the way kills and deaths are read on WoW: Forever too.)
 --
 --  Forever keeps the combat log from addons, but in the open world it hands
---  us three things (never in instances or battlegrounds: nothing counts there):
---    PARTY_KILL   who landed a killing blow (me, my pet, my group) and on whom, by GUID
---    UNIT_DIED    a player died (a witness for someone's bounty claim)
+--  us (never in instances or battlegrounds: nothing counts there):
+--    PARTY_KILL   who landed a killing blow (me, my pet, ANYONE IN MY GROUP), on whom, by GUID
+--    UNIT_DIED    a player died in front of me
 --    the game's death recap (the "You died" line links it): who killed me
 --  The enemy's GUILD comes from having seen them (Bounty.lua keeps players
 --  seen on target, mouseover and nameplates, with their guild).
 --
---  Each member tells only their OWN kills and deaths - on the guild channel
---  and on the Fleet channel - and nobody else's. A member who logs in asks
---  (RQ); guildmates online answer with their own since then, by whisper.
---  Officers mark one guild as THE rival (RT), shown first, with a "versus".
---    RK  t enemy guild class level zone race   I killed an enemy player
---    RD  t enemy guild class level zone race   an enemy player killed me
---    RQ  since                                  (GUILD) "what did I miss?"
---    RT  rev guild                              (GUILD, an officer) our marked rival ("" = none)
---  Only counts: a tampered client can at worst add made-up numbers under its
---  own name (limits per sender) - no gold, rank or permission depends on it.
+--  Trust (an addon runs on each player's PC: a modified one can say anything
+--  under its own name - so nothing here rests on one player's word alone):
+--    * each member tells only their OWN kills and deaths, from a sender the
+--      game vouches for (guild roster / verified Fleet member); nobody passes
+--      on anyone else's; the same event twice counts once;
+--    * limits: 12 own events per 10 minutes; live ones only from the last 10
+--      minutes, a login's catch-up only from the last 7 days; at most 3 a day
+--      against the same enemy count, per member (no farming a friendly enemy);
+--    * WITNESSES: a groupmate's own game shows them the kill (PARTY_KILL names
+--      the killer) and a guildmate nearby sees one of us die (UNIT_DIED): they
+--      vouch for it (RW). A witness who is the same player (a linked alt)
+--      doesn't count. An event with a witness is VERIFIED; solo ones count,
+--      unverified;
+--    * bounties use VERIFIED deaths only ("their worst", the reason given);
+--    * officers can void a member's events for a time (RX), and see an audit
+--      of every member (bursts, farming, few witnesses, always the same one).
+--
+--    RK  t enemy guild class level zone race victimGUID   I killed an enemy player
+--    RD  t enemy guild class level zone race              an enemy player killed me
+--    RW  member t kind enemy                              I witnessed that (K or D)
+--    RQ  since                                            (GUILD) "what did I miss?"
+--    RT  rev guild                                        (GUILD, an officer) our marked rival
+--    RX  rev member from to                               (an officer) void a member's events
+--                                                         between from and to (0 0: restore)
 -- ============================================================================
 local R = {}
 BT.Rivals = R
@@ -31,7 +45,9 @@ local Sec = BT.Security
 
 local KEEP = 90 * 86400          -- events older than this are dropped
 local MAX_EVENTS = 4000
-local PAST, FUTURE = 30 * 86400, 300
+local LIVE, CATCHUP, FUTURE = 600, 7 * 86400, 300
+local OWN_LIMIT, WITNESS_LIMIT, PER_DAY = 12, 30, 3
+local SEEN_FOR = 120             -- a witness's observation waits this long for the event (seconds)
 local CLASSES = { WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true, SHAMAN = true,
                   MAGE = true, WARLOCK = true, DRUID = true }
 R.PERIODS = { 7, 30, 0 }          -- days (0 = all kept)
@@ -56,6 +72,23 @@ local function cleanGuild(g)
   return g
 end
 
+local function eventKey(member, kind, t, enemy)
+  return (member or "?"):lower() .. "|" .. kind .. "|" .. tostring(t) .. "|" .. (enemy or "?"):lower()
+end
+R.EventKey = eventKey
+
+-- two names, one player? (themselves, or characters linked to each other)
+local function samePlayer(a, b)
+  if not a or not b then return false end
+  if BT.Short(a):lower() == BT.Short(b):lower() then return true end
+  local group = type(BT.Links) == "table" and BT.Links.Group and BT.Links.Group(a)
+  for _, m in ipairs(group or {}) do
+    if BT.Short(m):lower() == BT.Short(b):lower() then return true end
+  end
+  return false
+end
+R.SamePlayer = samePlayer
+
 local listeners = {}
 function R.OnChange(fn) listeners[#listeners + 1] = fn end
 local function changed()
@@ -65,8 +98,11 @@ end
 
 -- ---------------------------------------------------------------------------
 --  Storing events: { t, k = "K"|"D", m = our member, s = their ship (guild),
---                    e = enemy, g = enemy guild, c = class, l = level, z = zone, r = race }
+--    e = enemy, g = enemy guild, c = class, l = level, z = zone, r = race,
+--    vg = the victim's GUID (kills), w = { witness = true } }
 -- ---------------------------------------------------------------------------
+local pendingW = {}               -- event key -> { witness = GetTime() } (the witness came first)
+
 local function trim()
   local ev, now = db().ev, BT.Now()
   local list = {}
@@ -78,17 +114,49 @@ local function trim()
   for i = 1, #list - MAX_EVENTS do ev[list[i].key] = nil end
 end
 
+local function addWitness(e, who)
+  if samePlayer(e.m, who) then return false end
+  e.w = e.w or {}
+  if e.w[who] then return false end
+  local n = 0
+  for _ in pairs(e.w) do n = n + 1 end
+  if n >= 5 then return false end
+  e.w[who] = true
+  return true
+end
+
 local function store(e)
-  local key = (e.m or "?"):lower() .. "|" .. e.k .. "|" .. e.t .. "|" .. e.e:lower()
+  local key = eventKey(e.m, e.k, e.t, e.e)
   local ev = db().ev
   if ev[key] then return false end
   ev[key] = e
+  for who, at in pairs(pendingW[key] or {}) do
+    if GetTime() - at <= SEEN_FOR * 5 then addWitness(e, who) end
+  end
+  pendingW[key] = nil
   local n = (db().n or 0) + 1
   db().n = n
   if n % 100 == 0 then trim() end
   return true
 end
 R.Store = store                   -- (tests)
+
+function R.Verified(e)
+  return e and e.w ~= nil and next(e.w) ~= nil or false
+end
+
+-- ---------------------------------------------------------------------------
+--  Voids (officers): a member's events between two times don't count
+-- ---------------------------------------------------------------------------
+local function voids()
+  BT.db.rivalVoid = BT.db.rivalVoid or {}
+  return BT.db.rivalVoid
+end
+
+function R.Voided(e)
+  local v = voids()[(e.m or ""):lower()]
+  return v ~= nil and (v.from or 0) > 0 and e.t >= v.from and e.t <= (v.to or 0)
+end
 
 -- ---------------------------------------------------------------------------
 --  What we know of an enemy (Bounty.lua's players seen), freshened from a live unit
@@ -130,13 +198,17 @@ end
 -- ---------------------------------------------------------------------------
 --  Telling the Fleet
 -- ---------------------------------------------------------------------------
-local function fields(e) return e.t, e.e, e.g or "", e.c or "", e.l or 0, e.z or "", e.r or "" end
-
-local function tell(e)
-  local kind = e.k == "K" and "RK" or "RD"
-  BT.Comms.Broadcast(kind, fields(e))
-  if BT.HasSisterGuild() and BT.Comms.Fleet then BT.Comms.Fleet(kind, fields(e)) end
+local function fields(e)
+  if e.k == "K" then return e.t, e.e, e.g or "", e.c or "", e.l or 0, e.z or "", e.r or "", e.vg or "" end
+  return e.t, e.e, e.g or "", e.c or "", e.l or 0, e.z or "", e.r or ""
 end
+
+local function send(kind, ...)
+  BT.Comms.Broadcast(kind, ...)
+  if BT.HasSisterGuild() and BT.Comms.Fleet then BT.Comms.Fleet(kind, ...) end
+end
+
+local function tell(e) send(e.k == "K" and "RK" or "RD", fields(e)) end
 
 -- one of mine (k: "K" a kill, "D" a death)
 local function mine(k, enemy, guid)
@@ -146,7 +218,7 @@ local function mine(k, enemy, guid)
     t = BT.Now(), k = k, m = BT.me, s = BT.GuildName() or "", e = enemy,
     g = cleanGuild(info.guild or ""), c = CLASSES[info.class or ""] and info.class or "",
     l = math.max(0, math.min(tonumber(info.level) or 0, 100)), z = Sec.CleanText(zone(), 40),
-    r = Sec.CleanText(info.race or "", 20),
+    r = Sec.CleanText(info.race or "", 20), vg = (k == "K" and type(guid) == "string") and guid or nil,
   }
   if store(e) then
     tell(e)
@@ -156,6 +228,89 @@ local function mine(k, enemy, guid)
 end
 R.RecordKill = function(enemy, guid) return mine("K", enemy, guid) end
 R.RecordDeath = function(enemy, guid) return mine("D", enemy, guid) end
+
+-- ---------------------------------------------------------------------------
+--  Witnessing: what MY game showed me about someone else's kill or death
+-- ---------------------------------------------------------------------------
+local sawKill = {}       -- victim GUID -> { killer = name, at = GetTime() }   (a groupmate's PARTY_KILL)
+local sawDeath = {}      -- our member's name (lower) -> GetTime()             (UNIT_DIED of one of us)
+local heardKill = {}     -- victim GUID -> { e = event, at }                    (an RK waiting for my observation)
+local heardDeath = {}    -- member (lower) -> { e = event, at }                 (an RD waiting for my observation)
+
+local function prune(tbl, field)
+  local now = GetTime()
+  for k, v in pairs(tbl) do
+    local at = type(v) == "table" and v[field or "at"] or v
+    if now - at > SEEN_FOR then tbl[k] = nil end
+  end
+end
+
+local function vouch(e)
+  if not e or samePlayer(e.m, BT.me) then return end
+  if not Sec.Allow("rivals_rw:" .. eventKey(e.m, e.k, e.t, e.e), "me", 3600) then return end
+  addWitness(e, BT.me)
+  send("RW", e.m, e.t, e.k, e.e)
+  changed()
+end
+
+-- the name of a groupmate (or the owner of a groupmate's pet) by GUID
+local function groupmateOf(guid)
+  if type(guid) ~= "string" or secret(guid) then return nil end
+  local units = {}
+  if IsInRaid and IsInRaid() then
+    for i = 1, 40 do units[#units + 1] = { "raid" .. i, "raidpet" .. i } end
+  else
+    for i = 1, 4 do units[#units + 1] = { "party" .. i, "partypet" .. i } end
+  end
+  for _, u in ipairs(units) do
+    if UnitExists(u[1]) and (UnitGUID(u[1]) == guid or (UnitExists(u[2]) and UnitGUID(u[2]) == guid)) then
+      return BT.UnitFullName and BT.UnitFullName(u[1]) or BT.Short(UnitName(u[1]))
+    end
+  end
+  return nil
+end
+
+-- is this one of the Fleet (my roster, or the other ship's by Fleet.Vouch)?
+local function ofFleet(name)
+  if BT.roster[name] then return true end
+  local g, verified = type(BT.Fleet) == "table" and BT.Fleet.Vouch and BT.Fleet.Vouch(name)
+  return g ~= nil and verified == true
+end
+
+local function sawGroupKill(killer, victimGUID)
+  prune(sawKill)
+  sawKill[victimGUID] = { killer = killer, at = GetTime() }
+  local h = heardKill[victimGUID]
+  if h and GetTime() - h.at <= SEEN_FOR and samePlayer(h.e.m, killer) then
+    heardKill[victimGUID] = nil
+    vouch(h.e)
+  end
+end
+
+local function sawMemberDie(name)
+  prune(sawDeath, nil)
+  sawDeath[name:lower()] = GetTime()
+  local h = heardDeath[name:lower()]
+  if h and GetTime() - h.at <= SEEN_FOR then
+    heardDeath[name:lower()] = nil
+    vouch(h.e)
+  end
+end
+
+-- an event heard live: did I see it?
+local function maybeVouch(e)
+  if e.k == "K" and e.vg then
+    local s = sawKill[e.vg]
+    if s and GetTime() - s.at <= SEEN_FOR and samePlayer(e.m, s.killer) then vouch(e) return end
+    prune(heardKill)
+    heardKill[e.vg] = { e = e, at = GetTime() }
+  elseif e.k == "D" then
+    local at = sawDeath[e.m:lower()]
+    if at and GetTime() - at <= SEEN_FOR then vouch(e) return end
+    prune(heardDeath)
+    heardDeath[e.m:lower()] = { e = e, at = GetTime() }
+  end
+end
 
 -- ---------------------------------------------------------------------------
 --  Reading kills and deaths (the open world only)
@@ -173,7 +328,7 @@ local function isMine(guid)
   return UnitExists("pet") and guid == UnitGUID("pet") or false
 end
 
--- PARTY_KILL: my (or my pet's) killing blow - a kill, and a bounty claimed
+-- PARTY_KILL: mine (or my pet's) - a kill, and a bounty claimed; a groupmate's - I witness it
 function R.OnPartyKill(attacker, victim)
   if secret(attacker) or secret(victim) or not inWorld() then return end
   local name = playerName(victim)
@@ -181,16 +336,21 @@ function R.OnPartyKill(attacker, victim)
   if isMine(attacker) then
     R.RecordKill(name, victim)
     if BT.Bounty and BT.Bounty.KillDetected then BT.Bounty.KillDetected(name) end
-  elseif BT.Bounty and BT.Bounty.NoteDeath then
-    BT.Bounty.NoteDeath(name)                     -- (a groupmate's: I am a witness)
+    return
   end
+  if BT.Bounty and BT.Bounty.NoteDeath then BT.Bounty.NoteDeath(name) end
+  local killer = groupmateOf(attacker)
+  if killer and ofFleet(killer) then sawGroupKill(killer, victim) end
 end
 
--- UNIT_DIED: a player died in front of me - a witness for someone's claim
+-- UNIT_DIED: a player died in front of me - a witness for a bounty claim, or
+-- for one of us who died
 function R.OnUnitDied(guid)
   if secret(guid) or not inWorld() then return end
   local name = playerName(guid)
-  if name and BT.Bounty and BT.Bounty.NoteDeath then BT.Bounty.NoteDeath(name) end
+  if not name then return end
+  if BT.Bounty and BT.Bounty.NoteDeath then BT.Bounty.NoteDeath(name) end
+  if not BT.IsMe(name) and ofFleet(name) then sawMemberDie(name) end
 end
 
 -- my death: who landed the blow, by the game's death recap (the "You died"
@@ -250,46 +410,77 @@ end)
 --  Hearing the Fleet
 -- ---------------------------------------------------------------------------
 local askedAt = -1e9
-local function heard(kind, sender, dist, t, enemy, guild, class, level, zoneName, race)
-  local ship
+
+-- who is speaking, and from which ship (nil: not believed)
+local function speaker(sender, dist, catchup)
   if dist == "GUILD" then
-    if not BT.roster[sender] or BT.IsMe(sender) then return end
-    ship = BT.GuildName()
+    if not BT.roster[sender] or BT.IsMe(sender) then return nil end
+    return BT.GuildName()
   elseif dist == "CHANNEL" then
-    if BT.Comms.fromChannel ~= "fleet" or not BT.Comms.fromVerified or BT.Comms.fromOwn then return end
-    if not BT.IsSisterGuild(BT.Comms.fromGuild) then return end
-    ship = BT.Comms.fromGuild
-  elseif dist == "WHISPER" then
+    if BT.Comms.fromChannel ~= "fleet" or not BT.Comms.fromVerified or BT.Comms.fromOwn then return nil end
+    if not BT.IsSisterGuild(BT.Comms.fromGuild) then return nil end
+    return BT.Comms.fromGuild
+  elseif dist == "WHISPER" and catchup then
     -- (answers to my RQ: guildmates only, while I am waiting for them)
-    if not BT.roster[sender] or GetTime() - askedAt > 120 then return end
-    ship = BT.GuildName()
-  else
-    return
+    if not BT.roster[sender] or GetTime() - askedAt > 120 then return nil end
+    return BT.GuildName()
   end
-  if not Sec.Budget("rivals:" .. sender, 40, 600) then return end
+  return nil
+end
+
+local function heard(kind, sender, dist, t, enemy, guild, class, level, zoneName, race, vg)
+  local ship = speaker(sender, dist, true)
+  if not ship then return end
+  if not Sec.Budget("rivals:" .. sender, OWN_LIMIT, 600) then return end
   t = whole(t)
   local now = BT.Now()
-  if not t or t < now - PAST or t > now + FUTURE then return end
+  local oldest = dist == "WHISPER" and (now - CATCHUP) or (now - LIVE)       -- (live: just happened)
+  if not t or t < oldest or t > now + FUTURE then return end
   enemy = BT.Short(Sec.CleanName(enemy or "", 40))
   if enemy == "" or enemy == "?" or BT.roster[enemy] then return end
+  vg = (type(vg) == "string" and vg:match("^Player%-[%w%-]+$") and #vg <= 40) and vg or nil
   local e = {
     t = t, k = kind == "RK" and "K" or "D", m = BT.Short(sender), s = ship or "", e = enemy,
     g = cleanGuild(guild), c = CLASSES[class or ""] and class or "",
     l = math.max(0, math.min(whole(level) or 0, 100)), z = Sec.CleanText(zoneName, 40),
-    r = Sec.CleanText(race, 20),
+    r = Sec.CleanText(race, 20), vg = (kind == "RK") and vg or nil,
   }
-  if store(e) then changed() end
+  if store(e) then
+    if dist ~= "WHISPER" then maybeVouch(e) end
+    changed()
+  end
 end
 BT.Comms.On("RK", function(sender, dist, gk, ...) heard("RK", sender, dist, ...) end)
 BT.Comms.On("RD", function(sender, dist, gk, ...) heard("RD", sender, dist, ...) end)
+
+-- someone vouches for a member's event
+BT.Comms.On("RW", function(sender, dist, gk, member, t, kind, enemy)
+  if not speaker(sender, dist, false) then return end
+  if not Sec.Budget("rivals_w:" .. sender, WITNESS_LIMIT, 600) then return end
+  t = whole(t)
+  if not t or (kind ~= "K" and kind ~= "D") or type(member) ~= "string" or type(enemy) ~= "string" then return end
+  member, enemy = BT.Short(Sec.CleanName(member, 40)), BT.Short(Sec.CleanName(enemy, 40))
+  if samePlayer(member, sender) then return end                -- (nobody witnesses for themselves or their alts)
+  local key = eventKey(member, kind, t, enemy)
+  local e = db().ev[key]
+  if e then
+    if addWitness(e, BT.Short(sender)) then changed() end
+  else
+    pendingW[key] = pendingW[key] or {}
+    pendingW[key][BT.Short(sender)] = GetTime()
+  end
+end)
 
 -- a guildmate logged in: my own kills and deaths since then, by whisper
 BT.Comms.On("RQ", function(sender, dist, gk, since)
   if dist ~= "GUILD" or not BT.roster[sender] or BT.IsMe(sender) then return end
   since = whole(since) or 0
-  since = math.max(since, BT.Now() - 7 * 86400)
+  since = math.max(since, BT.Now() - CATCHUP)
   if R.Tracked() and BT.RealOfficerSelf() and Sec.Allow("rivals_rt", "me", 300) then
     BT.After(1 + math.random() * 4, R.SendTrack)
+  end
+  if BT.RealOfficerSelf() and next(voids()) and Sec.Allow("rivals_rx", "me", 300) then
+    BT.After(2 + math.random() * 4, R.SendVoids)
   end
   if not Sec.Allow("rivals_rq", sender, 300) then return end
   local list = {}
@@ -299,7 +490,7 @@ BT.Comms.On("RQ", function(sender, dist, gk, since)
   if #list == 0 then return end
   table.sort(list, function(a, b) return a.t > b.t end)
   BT.After(2 + math.random() * 8, function()
-    for i = 1, math.min(#list, 20) do
+    for i = 1, math.min(#list, OWN_LIMIT) do
       local e = list[i]
       BT.Comms.Whisper(BT.WhisperTarget(sender), e.k == "K" and "RK" or "RD", fields(e))
     end
@@ -357,26 +548,92 @@ BT.Comms.On("RT", function(sender, dist, gk, rev, g)
 end)
 
 -- ---------------------------------------------------------------------------
---  Counting
+--  Voids (officers of the Fleet: mine by the roster, the other ship's by the signed list)
+-- ---------------------------------------------------------------------------
+function R.SendVoids()
+  for m, v in pairs(voids()) do send("RX", v.rev or 0, v.name or m, v.from or 0, v.to or 0) end
+end
+
+-- hours: how far back (0 = everything kept); restore: undo
+function R.Void(member, hours, restore)
+  if not BT.RealOfficerSelf() then BT.Print(L.rivals_officers_only) return false end
+  member = BT.Short(member or "")
+  if member == "" or member == "?" then return false end
+  local old = voids()[member:lower()]
+  local now = BT.Now()
+  local v = { name = member, rev = math.max(now, ((old and old.rev) or 0) + 1), by = BT.me }
+  if restore then v.from, v.to = 0, 0
+  else v.from, v.to = (hours and hours > 0) and (now - hours * 3600) or 1, now end
+  voids()[member:lower()] = v
+  send("RX", v.rev, member, v.from, v.to)
+  changed()
+  return true
+end
+
+BT.Comms.On("RX", function(sender, dist, gk, rev, member, from, to)
+  if dist == "GUILD" then
+    if not BT.IsOfficerName(sender) then return end
+  elseif dist == "CHANNEL" then
+    if BT.Comms.fromChannel ~= "fleet" or not BT.Comms.fromVerified then return end
+    local g = BT.Officers and BT.Officers.CompanyOfficerGuild and BT.Officers.CompanyOfficerGuild(sender)
+    if not g or not BT.IsSisterGuild(g) then return end
+  else
+    return
+  end
+  if not Sec.Budget("rivals_rx:" .. sender, 20, 600) then return end
+  rev, from, to = whole(rev), whole(from), whole(to)
+  if not rev or not from or not to or rev <= 0 or rev > BT.Now() + FUTURE or from < 0 or to < from then return end
+  member = BT.Short(Sec.CleanName(member or "", 40))
+  if member == "" or member == "?" then return end
+  local old = voids()[member:lower()]
+  if old and (old.rev or 0) >= rev then return end
+  voids()[member:lower()] = { name = member, rev = rev, from = from, to = to, by = BT.Short(sender) }
+  changed()
+end)
+
+-- ---------------------------------------------------------------------------
+--  Counting. An event counts unless voided, and at most PER_DAY a day of
+--  one member against one enemy (of each kind). verifiedOnly: witnessed ones.
 -- ---------------------------------------------------------------------------
 local function since(days) return (days and days > 0) and (BT.Now() - days * 86400) or 0 end
 
--- every enemy guild: { g, killedUs, weKilled, last, worst = {name, n}, players }
-function R.Guilds(days)
+local function counted(days, verifiedOnly)
   local from = since(days)
-  local by, perEnemy = {}, {}
+  local list = {}
   for _, e in pairs(db().ev) do
-    if e.t >= from then
-      local key = e.g ~= "" and e.g:lower() or ""
-      local row = by[key]
-      if not row then row = { g = e.g, killedUs = 0, weKilled = 0, last = 0, players = 0 }; by[key] = row end
-      if e.k == "D" then row.killedUs = row.killedUs + 1 else row.weKilled = row.weKilled + 1 end
-      if e.t > row.last then row.last = e.t end
-      perEnemy[key] = perEnemy[key] or {}
-      local p = perEnemy[key][e.e:lower()]
-      if not p then p = { name = e.e, n = 0 }; perEnemy[key][e.e:lower()] = p; row.players = row.players + 1 end
-      if e.k == "D" then p.n = p.n + 1 end
+    if e.t >= from and not R.Voided(e) and (not verifiedOnly or R.Verified(e)) then list[#list + 1] = e end
+  end
+  table.sort(list, function(a, b) return a.t < b.t end)
+  local perDay, out = {}, {}
+  for _, e in ipairs(list) do
+    local k = e.m:lower() .. "|" .. e.k .. "|" .. e.e:lower() .. "|" .. math.floor(e.t / 86400)
+    perDay[k] = (perDay[k] or 0) + 1
+    if perDay[k] <= PER_DAY then out[#out + 1] = e end
+  end
+  return out
+end
+R.Counted = counted
+
+-- every enemy guild: { g, killedUs, weKilled, killedUsV, weKilledV, last, worst = {name, n (verified)}, players }
+function R.Guilds(days, verifiedOnly)
+  local by, perEnemy = {}, {}
+  for _, e in ipairs(counted(days, verifiedOnly)) do
+    local key = e.g ~= "" and e.g:lower() or ""
+    local row = by[key]
+    if not row then row = { g = e.g, killedUs = 0, weKilled = 0, killedUsV = 0, weKilledV = 0, last = 0, players = 0 }; by[key] = row end
+    local v = R.Verified(e)
+    if e.k == "D" then
+      row.killedUs = row.killedUs + 1
+      if v then row.killedUsV = row.killedUsV + 1 end
+    else
+      row.weKilled = row.weKilled + 1
+      if v then row.weKilledV = row.weKilledV + 1 end
     end
+    if e.t > row.last then row.last = e.t end
+    perEnemy[key] = perEnemy[key] or {}
+    local p = perEnemy[key][e.e:lower()]
+    if not p then p = { name = e.e, n = 0 }; perEnemy[key][e.e:lower()] = p; row.players = row.players + 1 end
+    if e.k == "D" and v then p.n = p.n + 1 end
   end
   local tracked = R.Tracked()
   local out = {}
@@ -397,23 +654,25 @@ function R.Guilds(days)
   return out
 end
 
--- one guild: totals, its players, our best, the latest fights
-function R.Versus(g, days)
-  local from = since(days)
+-- one guild: totals, its players, our best, the latest fights. worst: by VERIFIED deaths only.
+function R.Versus(g, days, verifiedOnly)
   local key = (g or ""):lower()
-  local v = { g = g, killedUs = 0, weKilled = 0, players = {}, fights = {} }
+  local v = { g = g, killedUs = 0, weKilled = 0, killedUsV = 0, weKilledV = 0, players = {}, fights = {} }
   local players, ours = {}, {}
-  for _, e in pairs(db().ev) do
-    if e.t >= from and e.g:lower() == key then
+  for _, e in ipairs(counted(days, verifiedOnly)) do
+    if e.g:lower() == key then
       local p = players[e.e:lower()]
-      if not p then p = { name = e.e, class = e.c, level = e.l, killedUs = 0, weKilled = 0, last = 0 }; players[e.e:lower()] = p end
+      if not p then p = { name = e.e, class = e.c, level = e.l, killedUs = 0, weKilled = 0, killedUsV = 0, weKilledV = 0, last = 0 }; players[e.e:lower()] = p end
       if e.c ~= "" then p.class = e.c end
       if (e.l or 0) > (p.level or 0) then p.level = e.l end
       if e.t > p.last then p.last = e.t end
+      local ver = R.Verified(e)
       if e.k == "D" then
         p.killedUs, v.killedUs = p.killedUs + 1, v.killedUs + 1
+        if ver then p.killedUsV, v.killedUsV = p.killedUsV + 1, v.killedUsV + 1 end
       else
         p.weKilled, v.weKilled = p.weKilled + 1, v.weKilled + 1
+        if ver then p.weKilledV, v.weKilledV = p.weKilledV + 1, v.weKilledV + 1 end
         ours[e.m:lower()] = ours[e.m:lower()] or { name = e.m, n = 0 }
         ours[e.m:lower()].n = ours[e.m:lower()].n + 1
       end
@@ -422,7 +681,7 @@ function R.Versus(g, days)
   end
   for _, p in pairs(players) do
     v.players[#v.players + 1] = p
-    if p.killedUs > 0 and (not v.worst or p.killedUs > v.worst.killedUs) then v.worst = p end
+    if p.killedUsV > 0 and (not v.worst or p.killedUsV > v.worst.killedUsV) then v.worst = p end
   end
   for _, o in pairs(ours) do if not v.best or o.n > v.best.n then v.best = o end end
   table.sort(v.players, function(a, b)
@@ -434,14 +693,73 @@ function R.Versus(g, days)
   return v
 end
 
--- a bounty on one of them, the form filled in (Roleplay.lua's)
-function R.OfferBounty(p, g, n)
+-- ---------------------------------------------------------------------------
+--  Audit (officers): each member's events and what looks odd. A flag is a
+--  reason to look, never proof.
+--    burst     more than 8 events within 10 minutes
+--    farm      more than 3 kills of one enemy in a day (the extra ones don't count)
+--    unwitnessed  10+ events, under 20 % witnessed
+--    onewitness   10+ witnessed, 80 %+ by the same witness
+-- ---------------------------------------------------------------------------
+function R.Audit(days)
+  local from = since(days)
+  local by = {}
+  for _, e in pairs(db().ev) do
+    if e.t >= from then
+      local k = e.m:lower()
+      local a = by[k]
+      if not a then a = { name = e.m, ship = e.s, kills = 0, deaths = 0, verified = 0, times = {}, perDay = {}, witnesses = {}, flags = {} }; by[k] = a end
+      if e.k == "K" then a.kills = a.kills + 1 else a.deaths = a.deaths + 1 end
+      if R.Verified(e) then
+        a.verified = a.verified + 1
+        for w in pairs(e.w) do a.witnesses[w] = (a.witnesses[w] or 0) + 1 end
+      end
+      a.times[#a.times + 1] = e.t
+      if e.k == "K" then
+        local d = e.e:lower() .. "|" .. math.floor(e.t / 86400)
+        a.perDay[d] = (a.perDay[d] or 0) + 1
+      end
+    end
+  end
+  local out = {}
+  for k, a in pairs(by) do
+    local n = a.kills + a.deaths
+    table.sort(a.times)
+    local j = 1
+    for i = 1, #a.times do
+      while a.times[i] - a.times[j] > 600 do j = j + 1 end
+      if i - j + 1 > 8 then a.flags.burst = true break end
+    end
+    for _, c in pairs(a.perDay) do if c > PER_DAY then a.flags.farm = true end end
+    if n >= 10 and a.verified / n < 0.2 then a.flags.unwitnessed = true end
+    if a.verified >= 10 then
+      for _, c in pairs(a.witnesses) do if c / a.verified >= 0.8 then a.flags.onewitness = true end end
+    end
+    local v = voids()[k]
+    a.voided = v ~= nil and (v.from or 0) > 0
+    a.pct = n > 0 and math.floor(a.verified * 100 / n + 0.5) or 0
+    a.times, a.perDay, a.witnesses = nil, nil, nil
+    a.flagged = next(a.flags) ~= nil
+    out[#out + 1] = a
+  end
+  table.sort(out, function(a, b)
+    if a.flagged ~= b.flagged then return a.flagged end
+    if (a.kills + a.deaths) ~= (b.kills + b.deaths) then return (a.kills + a.deaths) > (b.kills + b.deaths) end
+    return a.name < b.name
+  end)
+  return out
+end
+
+-- a bounty on one of them, the form filled in (Roleplay.lua's): the reason
+-- says only what was VERIFIED
+function R.OfferBounty(p, g)
   if not BT.Roleplay or not BT.Roleplay.OfferAutoBounty then return end
   local info = BT.Bounty and BT.Bounty.Lookup and BT.Bounty.Lookup(p.name) or {}
+  local n = p.killedUsV or 0
   BT.Roleplay.OfferAutoBounty({
     target = p.name, race = info.race, class = info.class or p.class, level = info.level or p.level, sex = info.sex,
     guild = info.guild or g, rank = info.rank, seen = info.zone,
-    reason = BT.Lf("rivals_bounty_reason", n or p.killedUs or 0),
+    reason = n > 0 and BT.Lf("rivals_bounty_reason", n) or L.rivals_bounty_reason_none,
   })
 end
 
@@ -455,12 +773,13 @@ end)
 BT.On("PLAYER_LOGOUT", function() if BT.db then BT.db.rivalsLast = BT.Now() end end)
 
 -- ============================================================================
---  The window: every rival guild, or one guild "versus" the Fleet
+--  The window: every rival guild, one guild "versus" the Fleet, or (officers)
+--  the audit of our members
 -- ============================================================================
 local UI = BT.UI
 local C = UI.colors
-local win, list, pList, period, current = nil, nil, nil, 2, nil     -- (current: the guild shown, nil = all)
-local perBtn, backBtn, markBtn, bountyBtn
+local win, list, pList, aList, period, current, mode, onlyVerified = nil, nil, nil, nil, 2, nil, "guilds", false
+local perBtn, backBtn, markBtn, bountyBtn, verBtn, auditBtn
 
 local function ago(t) return (BT.Bounty and BT.Bounty.Ago and BT.Bounty.Ago(t)) or "" end
 local function guildName(g) return (g and g ~= "") and g or L.rivals_no_guild end
@@ -472,44 +791,61 @@ end
 local function classed(name, class)
   return (class and class ~= "" and BT.ClassHex and BT.ClassHex(class) or "|cffffffff") .. name .. "|r"
 end
+-- "12 (8)": all, and how many were witnessed
+local function nv(all, ver, color)
+  if all == 0 then return "0" end
+  return "|cff" .. color .. all .. "|r |cff88cc88(" .. ver .. ")|r"
+end
+
+local function showOnly(which)
+  list.frame:SetShown(which == "guilds")
+  pList.frame:SetShown(which == "versus")
+  aList.frame:SetShown(which == "audit")
+  win.headG:SetShown(which == "guilds")
+  win.headP:SetShown(which == "versus")
+  win.headA:SetShown(which == "audit")
+  backBtn:SetShown(which ~= "guilds")
+end
 
 function R.Refresh()
   if not win or not win:IsShown() then return end
   perBtn:SetLabel(periodText())
+  verBtn:SetLabel(onlyVerified and L.rivals_show_verified or L.rivals_show_all)
   local officer = BT.RealOfficerSelf()
-  if not current then
+  auditBtn:SetShown(officer and mode == "guilds")
+  markBtn:Hide()
+  bountyBtn:Hide()
+  if mode == "audit" then
+    showOnly("audit")
+    win.title:SetText(L.rivals_audit_title)
+    local rows = R.Audit(days())
+    aList:SetData(rows, true)
+    win.note:SetText(L.rivals_audit_note)
+    win.empty:SetShown(#rows == 0)
+    return
+  end
+  if mode == "guilds" then
+    showOnly("guilds")
     win.title:SetText(L.rivals_title)
-    local rows = R.Guilds(days())
+    local rows = R.Guilds(days(), onlyVerified)
     list:SetData(rows, true)
-    list.frame:Show()
-    pList.frame:Hide()
-    win.headG:Show()
-    win.headP:Hide()
-    backBtn:Hide()
-    markBtn:Hide()
-    bountyBtn:Hide()
     local tr = R.Tracked()
     win.note:SetText(tr and BT.Lf("rivals_marked", tr) or L.rivals_note)
     win.empty:SetShown(#rows == 0)
     return
   end
-  local v = R.Versus(current, days())
+  showOnly("versus")
+  local v = R.Versus(current, days(), onlyVerified)
   win.title:SetText(BT.Lf("rivals_versus_title", guildName(current)))
   pList:SetData(v.players, true)
-  list.frame:Hide()
-  pList.frame:Show()
-  win.headG:Hide()
-  win.headP:Show()
-  backBtn:Show()
   local isMarked = R.Tracked() and current ~= "" and R.Tracked():lower() == current:lower()
   markBtn:SetShown(officer and current ~= "")
   markBtn:SetLabel(isMarked and L.rivals_unmark or L.rivals_mark)
   bountyBtn:SetShown(v.worst ~= nil)
   bountyBtn.player = v.worst
-  -- the score: the Fleet - them; who leads; their worst and our best
   local lead = v.weKilled > v.killedUs and L.rivals_we_lead or (v.weKilled < v.killedUs and L.rivals_they_lead or L.rivals_even)
   local parts = { BT.Lf("rivals_score", v.weKilled, v.killedUs, guildName(current)) .. "  |cffbbbbbb" .. lead .. "|r" }
-  if v.worst then parts[#parts + 1] = BT.Lf("rivals_worst", classed(v.worst.name, v.worst.class), v.worst.killedUs) end
+  if v.worst then parts[#parts + 1] = BT.Lf("rivals_worst", classed(v.worst.name, v.worst.class), v.worst.killedUsV) end
   if v.best then parts[#parts + 1] = BT.Lf("rivals_best", v.best.name, v.best.n) end
   win.note:SetText(table.concat(parts, "     "))
   win.empty:SetShown(#v.players == 0)
@@ -520,31 +856,56 @@ local function cycle(dir)
   R.Refresh()
 end
 
-local function showGuild(g)
-  current = g
+local function show(m, g)
+  mode, current = m, g
   R.Refresh()
+end
+
+local function auditMenu(a)
+  local items = {}
+  if a.voided then
+    items[#items + 1] = { text = L.rivals_restore, onClick = function() R.Void(a.name, nil, true) end }
+  else
+    items[#items + 1] = { text = L.rivals_void_day, onClick = function() R.Void(a.name, 24) end }
+    items[#items + 1] = { text = L.rivals_void_week, onClick = function() R.Void(a.name, 24 * 7) end }
+    items[#items + 1] = { text = L.rivals_void_all, onClick = function() R.Void(a.name, 0) end }
+  end
+  items[#items + 1] = { text = L.cancel }
+  UI.Menu(BT.Lf("rivals_void_q", a.name), items)
+end
+
+local function flagText(a)
+  local out = {}
+  for _, f in ipairs({ "burst", "farm", "unwitnessed", "onewitness" }) do
+    if a.flags[f] then out[#out + 1] = L["rivals_flag_" .. f] end
+  end
+  return table.concat(out, ", ")
 end
 
 function R.Open(g)
   if not win then
-    win = UI.Window("BlacktideRivalsFrame", 720, 560, nil, { plaqueW = 340 })
+    win = UI.Window("BlacktideRivalsFrame", 760, 560, nil, { plaqueW = 340 })
     win.hintFn = function() return L.hint_rivals end
     local c = win.content
-    perBtn = UI.Button(c, 130, 24, nil, function(_, btn) cycle(btn == "RightButton" and -1 or 1) end)
+    perBtn = UI.Button(c, 120, 24, nil, function(_, btn) cycle(btn == "RightButton" and -1 or 1) end)
     perBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     perBtn:SetPoint("TOPRIGHT", 0, 0)
     perBtn:SetPadKey("PAD4")
-    backBtn = UI.Button(c, 140, 24, "rivals_all", function() showGuild(nil) end)
+    verBtn = UI.Button(c, 150, 24, nil, function() onlyVerified = not onlyVerified; R.Refresh() end)
+    verBtn:SetPoint("RIGHT", perBtn, "LEFT", -6, 0)
+    backBtn = UI.Button(c, 150, 24, "rivals_all", function() show("guilds", nil) end)
     backBtn:SetPoint("TOPLEFT", 0, 0)
-    markBtn = UI.Button(c, 160, 24, nil, function()
+    auditBtn = UI.Button(c, 120, 24, "rivals_audit", function() show("audit", nil) end)
+    auditBtn:SetPoint("TOPLEFT", 0, 0)
+    markBtn = UI.Button(c, 150, 24, nil, function()
       local tr = R.Tracked()
       if tr and current and tr:lower() == current:lower() then R.Track("") else R.Track(current) end
     end)
     markBtn:SetPoint("LEFT", backBtn, "RIGHT", 6, 0)
-    bountyBtn = UI.Button(c, 190, 24, "rivals_bounty", function()
-      if bountyBtn.player then R.OfferBounty(bountyBtn.player, current, bountyBtn.player.killedUs) end
+    bountyBtn = UI.Button(c, 170, 24, "rivals_bounty", function()
+      if bountyBtn.player then R.OfferBounty(bountyBtn.player, current) end
     end)
-    bountyBtn:SetPoint("RIGHT", perBtn, "LEFT", -6, 0)
+    bountyBtn:SetPoint("LEFT", markBtn, "RIGHT", 6, 0)
     win.note = UI.Text(c, "GameFontHighlightSmall")
     win.note:SetPoint("TOPLEFT", 0, -32)
     win.note:SetPoint("RIGHT", 0, 0)
@@ -561,30 +922,33 @@ function R.Open(g)
       end
       return f
     end
-    win.headG = heads({ { "rivals_col_guild", 8 }, { "rivals_col_killed_us", 230, 100 }, { "rivals_col_we_killed", 340, 100 },
-                        { "rivals_col_worst", 460 }, { "rivals_col_last", 600 } })
-    win.headP = heads({ { "rivals_col_player", 8 }, { "rivals_col_killed_us", 260, 100 }, { "rivals_col_we_killed", 370, 100 },
-                        { "rivals_col_last", 500 } })
+    win.headG = heads({ { "rivals_col_guild", 8 }, { "rivals_col_killed_us", 210, 120 }, { "rivals_col_we_killed", 340, 120 },
+                        { "rivals_col_worst", 480 }, { "rivals_col_last", 640 } })
+    win.headP = heads({ { "rivals_col_player", 8 }, { "rivals_col_killed_us", 260, 120 }, { "rivals_col_we_killed", 390, 120 },
+                        { "rivals_col_last", 540 } })
+    win.headA = heads({ { "rivals_col_member", 8 }, { "rivals_col_kills", 200, 70 }, { "rivals_col_deaths", 280, 70 },
+                        { "rivals_col_witnessed", 360, 90 }, { "rivals_col_flags", 470 } })
 
     list = UI.VList(c, {
-      rows = 15, rowH = 26, width = 680,
-      cols = { { x = 8, w = 218 }, { x = 230, w = 100, justify = "RIGHT" }, { x = 340, w = 100, justify = "RIGHT" },
-               { x = 460, w = 136 }, { x = 600, w = 76 } },
+      rows = 15, rowH = 26, width = 720,
+      cols = { { x = 8, w = 198 }, { x = 210, w = 120, justify = "RIGHT" }, { x = 340, w = 120, justify = "RIGHT" },
+               { x = 480, w = 156 }, { x = 640, w = 76 } },
     })
     list.frame:SetPoint("TOPLEFT", 0, -72)
     list.render = function(row, r)
       row.cols[1]:SetText((r.tracked and "|cffff5544>|r " or "") .. (r.g ~= "" and ("|cffffd100" .. r.g .. "|r") or ("|cff999999" .. L.rivals_no_guild .. "|r")))
-      row.cols[2]:SetText(r.killedUs > 0 and ("|cffff7766" .. r.killedUs .. "|r") or "0")
-      row.cols[3]:SetText(r.weKilled > 0 and ("|cff66dd66" .. r.weKilled .. "|r") or "0")
+      row.cols[2]:SetText(nv(r.killedUs, r.killedUsV, "ff7766"))
+      row.cols[3]:SetText(nv(r.weKilled, r.weKilledV, "66dd66"))
       row.cols[4]:SetText(r.worst and (r.worst.name .. " |cffbbbbbb(" .. r.worst.n .. ")|r") or "")
       row.cols[5]:SetText("|cffbbbbbb" .. ago(r.last) .. "|r")
     end
-    list.onActivate = function(r) showGuild(r.g) end
-    list.onClick = function(r, _, button) if button == "LeftButton" then showGuild(r.g) end end
+    list.onActivate = function(r) show("versus", r.g) end
+    list.onClick = function(r, _, button) if button == "LeftButton" then show("versus", r.g) end end
     list.onEnter = function(row, r)
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
       GameTooltip:SetText(guildName(r.g), 1, 0.82, 0)
       GameTooltip:AddLine(BT.Lf("rivals_tip_guild", r.killedUs, r.weKilled, r.players), 0.9, 0.9, 0.9, true)
+      GameTooltip:AddLine(L.rivals_tip_verified, 0.53, 0.8, 0.53, true)
       if r.tracked then GameTooltip:AddLine(L.rivals_tip_marked, 1, 0.4, 0.33, true) end
       GameTooltip:AddLine(L.rivals_tip_open, 0.6, 0.6, 0.6, true)
       GameTooltip:Show()
@@ -592,14 +956,14 @@ function R.Open(g)
     list.onLeave = function() GameTooltip:Hide() end
 
     pList = UI.VList(c, {
-      rows = 15, rowH = 26, width = 680,
-      cols = { { x = 8, w = 248 }, { x = 260, w = 100, justify = "RIGHT" }, { x = 370, w = 100, justify = "RIGHT" }, { x = 500, w = 170 } },
+      rows = 15, rowH = 26, width = 720,
+      cols = { { x = 8, w = 248 }, { x = 260, w = 120, justify = "RIGHT" }, { x = 390, w = 120, justify = "RIGHT" }, { x = 540, w = 170 } },
     })
     pList.frame:SetPoint("TOPLEFT", 0, -72)
     pList.render = function(row, p)
       row.cols[1]:SetText(classed(p.name, p.class) .. ((p.level or 0) > 0 and (" |cffbbbbbb(" .. p.level .. ")|r") or ""))
-      row.cols[2]:SetText(p.killedUs > 0 and ("|cffff7766" .. p.killedUs .. "|r") or "0")
-      row.cols[3]:SetText(p.weKilled > 0 and ("|cff66dd66" .. p.weKilled .. "|r") or "0")
+      row.cols[2]:SetText(nv(p.killedUs, p.killedUsV, "ff7766"))
+      row.cols[3]:SetText(nv(p.weKilled, p.weKilledV, "66dd66"))
       row.cols[4]:SetText("|cffbbbbbb" .. ago(p.last) .. "|r")
     end
     local function playerMenu(p)
@@ -607,7 +971,7 @@ function R.Open(g)
       if BT.Bounty and BT.Bounty.ForTarget and BT.Bounty.ForTarget(p.name) then
         items[#items + 1] = { text = L.rivals_has_bounty }
       else
-        items[#items + 1] = { text = L.rivals_bounty_on, onClick = function() R.OfferBounty(p, current, p.killedUs) end }
+        items[#items + 1] = { text = L.rivals_bounty_on, onClick = function() R.OfferBounty(p, current) end }
       end
       items[#items + 1] = { text = L.cancel }
       UI.Menu(p.name, items)
@@ -617,29 +981,54 @@ function R.Open(g)
     pList.onEnter = function(row, p)
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
       GameTooltip:SetText(classed(p.name, p.class), 1, 1, 1)
-      GameTooltip:AddLine(BT.Lf("rivals_tip_player", p.killedUs, p.weKilled), 0.9, 0.9, 0.9, true)
+      GameTooltip:AddLine(BT.Lf("rivals_tip_player", p.killedUs, p.killedUsV, p.weKilled, p.weKilledV), 0.9, 0.9, 0.9, true)
       local b = BT.Bounty and BT.Bounty.ForTarget and BT.Bounty.ForTarget(p.name)
       if b then GameTooltip:AddLine(L.rivals_has_bounty, 1, 0.82, 0, true) end
       GameTooltip:Show()
     end
     pList.onLeave = function() GameTooltip:Hide() end
-    pList.frame:Hide()
+
+    aList = UI.VList(c, {
+      rows = 15, rowH = 26, width = 720,
+      cols = { { x = 8, w = 188 }, { x = 200, w = 70, justify = "RIGHT" }, { x = 280, w = 70, justify = "RIGHT" },
+               { x = 360, w = 90, justify = "RIGHT" }, { x = 470, w = 246 } },
+    })
+    aList.frame:SetPoint("TOPLEFT", 0, -72)
+    aList.render = function(row, a)
+      row.cols[1]:SetText((a.voided and "|cff999999" or "|cffffffff") .. a.name .. "|r" .. (a.ship and a.ship ~= BT.GuildName() and (" |cffbbbbbb(" .. a.ship .. ")|r") or ""))
+      row.cols[2]:SetText(tostring(a.kills))
+      row.cols[3]:SetText(tostring(a.deaths))
+      row.cols[4]:SetText(a.pct .. "%")
+      row.cols[5]:SetText(a.voided and ("|cff999999" .. L.rivals_voided .. "|r") or (a.flagged and ("|cffff9933" .. flagText(a) .. "|r") or ""))
+    end
+    aList.onActivate = auditMenu
+    aList.onClick = function(a, _, button) if button == "LeftButton" then auditMenu(a) end end
+    aList.onEnter = function(row, a)
+      GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+      GameTooltip:SetText(a.name, 1, 1, 1)
+      if a.flagged then GameTooltip:AddLine(flagText(a), 1, 0.6, 0.2, true) end
+      GameTooltip:AddLine(L.rivals_audit_tip, 0.6, 0.6, 0.6, true)
+      GameTooltip:Show()
+    end
+    aList.onLeave = function() GameTooltip:Hide() end
 
     win.empty = UI.Text(c, "GameFontDisable")
     win.empty:SetPoint("TOP", 0, -170)
-    win.empty:SetWidth(600)
+    win.empty:SetWidth(640)
     win.empty:SetText(L.rivals_empty)
     win.ctx.onAction = function(action)
       if action == "BACK" then
-        if current then showGuild(nil) else win:Hide() end
+        if mode ~= "guilds" then show("guilds", nil) else win:Hide() end
         return
       end
       if action == "LEFT" then cycle(-1) return end
       if action == "RIGHT" then cycle(1) return end
-      if current then pList:HandleAction(action) else list:HandleAction(action) end
+      if action == "ALT2" then onlyVerified = not onlyVerified; R.Refresh() return end
+      local l = mode == "versus" and pList or (mode == "audit" and aList or list)
+      l:HandleAction(action)
     end
   end
-  current = g
+  if g then mode, current = "versus", g else mode, current = "guilds", nil end
   win:Show()
   win:Raise()
   R.Refresh()

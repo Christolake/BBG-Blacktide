@@ -26,8 +26,12 @@ local inInstance = false
 IsInInstance = function() return inInstance end
 local GUIDS = { ["Player-1-AAA"] = "Grimgor", ["Player-1-BBB"] = "Snik Toby", ["Player-1-OWN"] = "Mem" }
 GetPlayerInfoByGUID = function(g) local n = GUIDS[g]; if n then return "Orc", "ROGUE", "Orc", "Orc", 2, n, "" end end
-UnitGUID = function(u) if u == "player" then return "Player-1-ME" elseif u == "pet" then return "Pet-1-WOLF" end end
-UnitExists = function(u) return u == "pet" end
+UnitGUID = function(u)
+  if u == "player" then return "Player-1-ME" elseif u == "pet" then return "Pet-1-WOLF"
+  elseif u == "party1" then return "Player-1-OWN" elseif u == "partypet1" then return "Pet-1-MEMCAT" end
+end
+UnitExists = function(u) return u == "pet" or u == "party1" or u == "partypet1" end
+IsInRaid = function() return false end
 UnitLevel = function() return 0 end
 UnitClass = function() return nil end
 GetGuildInfo = function() return nil end
@@ -57,6 +61,7 @@ BT = setmetatable({
   RealOfficerSelf = function() return officer end,
   WhisperTarget = function(n) return n end,
   On = function(ev, fn) events[ev] = fn end,
+  UnitFullName = function(u) if u == "party1" then return "Mem" end end,
   After = function(s, fn) timers[#timers + 1] = { at = clock + s, fn = fn } end,
   Err = function(w, e) print("ERR", w, e) end,
   UI = setmetatable({ colors = { accent = { 1, 1, 1 }, dim = { 1, 1, 1 } } }, { __index = function() return noop end }),
@@ -178,11 +183,105 @@ check(R.Tracked() == nil, "rivals: an RT from the future is ignored")
 handlers.RT("Boss", "GUILD", "x", NOW + clock, "Bloodfang")
 check(R.Tracked() == "Bloodfang", "rivals: an officer's RT marks our rival")
 
--- 8. the counts
+-- 8. witnesses: what MY game showed me about a groupmate's kill (PARTY_KILL names the killer)
+local function rk(sender, t, enemy, vg)
+  BT.Comms.fromChannel, BT.Comms.fromOwn = nil, true
+  handlers.RK(sender, "GUILD", "x", t, enemy, "Bloodfang", "ROGUE", 60, "Hillsbrad", "Orc", vg)
+end
+local function evOf(m, k, t, e) return BT.db.rivals.ev[R.EventKey(m, k, t, e)] end
+GUIDS["Player-1-CCC"] = "Witnessed One"
+GUIDS["Player-1-DDD"] = "Pet Victim"
+GUIDS["Player-1-EEE"] = "Late Witness"
+clock = clock + 700                                    -- (a new budget window for Mem)
+T = NOW + clock
+local sentBefore = #sent
+events.PARTY_KILL(nil, "Player-1-OWN", "Player-1-CCC")          -- I saw Mem's killing blow ...
+rk("Mem", T, "Witnessed One", "Player-1-CCC")                     -- ... then Mem says so
+check(R.Verified(evOf("Mem", "K", T, "Witnessed One")) and sent[#sent][1] == "RW" and sent[#sent][2] == "Mem",
+  "witness: a groupmate's kill my own game showed me is vouched for (RW)")
+rk("Mem", T + 1, "Late Witness", "Player-1-EEE")                  -- Mem says it first ...
+events.PARTY_KILL(nil, "Player-1-OWN", "Player-1-EEE")           -- ... then my game shows it
+check(R.Verified(evOf("Mem", "K", T + 1, "Late Witness")), "witness: also when the message comes before my game's event")
+events.PARTY_KILL(nil, "Pet-1-MEMCAT", "Player-1-DDD")           -- Mem's pet's blow
+rk("Mem", T + 2, "Pet Victim", "Player-1-DDD")
+check(R.Verified(evOf("Mem", "K", T + 2, "Pet Victim")), "witness: a groupmate's pet's killing blow is theirs")
+rk("Mem", T + 3, "Grimgor", "Player-1-AAA")                       -- nobody of us saw that one
+check(not R.Verified(evOf("Mem", "K", T + 3, "Grimgor")), "witness: a kill nobody saw stays unverified")
+rk("Mem", T + 4, "Snik Toby", "Player-1-BBB")
+events.PARTY_KILL(nil, "Player-1-SOMEONE", "Player-1-BBB")       -- someone else's blow on that victim
+check(not R.Verified(evOf("Mem", "K", T + 4, "Snik Toby")), "witness: a kill by someone else is no witness for Mem")
+-- a death: I saw one of us die (UNIT_DIED), then their RD comes
+events.UNIT_DIED(nil, "Player-1-OWN")
+BT.Comms.fromChannel, BT.Comms.fromOwn = nil, true
+handlers.RD("Mem", "GUILD", "x", T + 5, "Grimgor", "Bloodfang", "ROGUE", 60, "Hillsbrad", "Orc")
+check(R.Verified(evOf("Mem", "D", T + 5, "Grimgor")), "witness: seeing one of us die vouches for their death")
+-- someone else's RW
+local e6 = evOf("Mem", "K", T + 3, "Grimgor")
+handlers.RW("Boss", "GUILD", "x", "Mem", T + 3, "K", "Grimgor")
+check(e6.w and e6.w.Boss, "witness: a guildmate's RW is counted")
+local e7 = evOf("Mem", "K", T + 4, "Snik Toby")
+handlers.RW("Mem", "GUILD", "x", "Mem", T + 4, "K", "Snik Toby")
+check(not R.Verified(e7), "witness: nobody witnesses for themselves")
+BT.Links = { Group = function(n) if n == "Mem" or n == "Mem Alt" then return { "Mem", "Mem Alt" } end end }
+BT.roster["Mem Alt"] = { rankIndex = 7 }
+handlers.RW("Mem Alt", "GUILD", "x", "Mem", T + 4, "K", "Snik Toby")
+check(not R.Verified(e7), "witness: a linked alt of the same player is no witness")
+handlers.RW("Stranger", "GUILD", "x", "Mem", T + 4, "K", "Snik Toby")
+check(not R.Verified(e7), "witness: someone not on the roster is no witness")
+-- a witness that comes before the event is kept for it
+handlers.RW("Boss", "GUILD", "x", "Mem", T + 6, "K", "Early Bird")
+rk("Mem", T + 6, "Early Bird", "Player-1-ZZZ")
+check(R.Verified(evOf("Mem", "K", T + 6, "Early Bird")), "witness: a witness heard before the event still counts")
+
+-- 9. live events only just happened; a day's farming of one enemy counts 3
+clock = clock + 700
+T = NOW + clock
+local c0 = #R.Counted(0)
+rk("Mem", T - 3600, "Too Old Live", "Player-1-OLD")
+check(evOf("Mem", "K", T - 3600, "Too Old Live") == nil, "limits: a live event from an hour ago is refused (only a login's catch-up may be older)")
+for i = 1, 6 do rk("Mem", T - i, "Farmed", "Player-1-F" .. i) end
+local farmed = 0
+for _, e in ipairs(R.Counted(0)) do if e.e == "Farmed" then farmed = farmed + 1 end end
+check(farmed == 3, "limits: one member's kills of the same enemy count 3 a day (" .. farmed .. ")")
+for i = 1, 20 do rk("Mem", T - 10 - i, "Many" .. i, "Player-1-M" .. i) end
+local many = 0
+for _, e in pairs(BT.db.rivals.ev) do if e.e:find("^Many") then many = many + 1 end end
+check(many < 20, "limits: at most 12 own events in 10 minutes (" .. many .. " of 20 taken, with the 7 before)")
+
+-- 10. the counts: their worst and the bounty by WITNESSED deaths only
 local gs = R.Guilds(0)
-check(gs[1].g == "Bloodfang" and gs[1].tracked and gs[1].killedUs >= 2 and gs[1].worst and gs[1].worst.name == "Grimgor", "rivals: the marked rival first, with what they did to us and their worst")
+check(gs[1].g == "Bloodfang" and gs[1].tracked and gs[1].killedUs >= 2, "rivals: the marked rival first, with what they did to us")
+check(gs[1].worst and gs[1].worst.name == "Grimgor", "rivals: their worst is by witnessed deaths")
 check(gs[#gs].g == "", "rivals: 'no guild seen' goes last")
 local v = R.Versus("Bloodfang", 0)
-check(v.killedUs >= 2 and v.weKilled >= 1 and v.worst.name == "Grimgor" and #v.fights >= 3 and v.fights[1].t >= v.fights[#v.fights].t,
-  "rivals: one guild versus the Fleet: the score, their worst, the latest fights first")
+check(v.killedUs >= 2 and v.killedUsV == 1 and v.weKilled >= 1 and v.worst.name == "Grimgor" and v.fights[1].t >= v.fights[#v.fights].t,
+  "rivals: one guild versus the Fleet: the score, witnessed ones apart, the latest fights first")
+local vo = R.Versus("Bloodfang", 0, true)
+check(vo.killedUs == 1, "rivals: 'witnessed only' counts only those")
+local offered
+BT.Roleplay = { OfferAutoBounty = function(info) offered = info end }
+R.OfferBounty({ name = "Red Hand", killedUs = 4, killedUsV = 0 }, "Bloodfang")
+check(offered and offered.reason == "rivals_bounty_reason_none", "bounty: a reason never claims deaths nobody witnessed")
+R.OfferBounty(v.worst, "Bloodfang")
+check(offered.reason == "rivals_bounty_reason", "bounty: witnessed deaths go in the reason")
+
+-- 11. officers void a member's events; the audit
+officer = false
+check(R.Void("Mem", 24) == false, "void: a member can't void")
+handlers.RX("Mem", "GUILD", "x", NOW + clock, "Mem", 1, NOW + clock)
+local cv = #R.Counted(0)
+handlers.RX("Boss", "GUILD", "x", NOW + clock + 99999, "Mem", 1, NOW + clock)
+check(#R.Counted(0) == cv, "void: a member's RX, or one from the future, is ignored")
+handlers.RX("Boss", "GUILD", "x", NOW + clock, "Mem", 1, NOW + clock)
+local memLeft = 0
+for _, e in ipairs(R.Counted(0)) do if e.m == "Mem" then memLeft = memLeft + 1 end end
+check(memLeft == 0 and #R.Counted(0) < cv, "void: an officer's RX takes the member's events out of every count")
+handlers.RX("Boss", "GUILD", "x", NOW + clock + 1, "Mem", 0, 0)
+check(#R.Counted(0) == cv, "void: and it can be restored")
+local audit = R.Audit(0)
+local am
+for _, a in ipairs(audit) do if a.name == "Mem" then am = a end end
+check(am and am.flags.farm and am.flags.burst and am.flagged and audit[1].flagged, "audit: farming and bursts are flagged, flagged members first")
+officer = true
+check(R.Void("Mem", 24) == true and sent[#sent][1] == "RX", "void: an officer voids and tells the Fleet")
 BT = nil

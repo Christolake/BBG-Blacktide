@@ -1,0 +1,97 @@
+-- The guild's channel details (CK): who is believed, and old stored revisions (stand-alone)
+local noop = function() end
+local stub = function() return setmetatable({}, { __index = function() return noop end }) end
+CreateFrame = stub
+C_Timer = { After = noop, NewTicker = stub }
+local clock = 100
+GetTime = function() return clock end
+GetNormalizedRealmName = function() if SIM_REALM then return "Realm" end end
+GetRealmName = function() return SIM_REALM and "Realm" or "" end
+hooksecurefunc = noop
+local NOW = 1800000000
+local officer = "Lakynn Timesong"
+BT = setmetatable({
+  db = { communityByGuild = { Blacktide = { rev = 0, by = "", allies = {}, chan = { name = "BBGold", pw = "pw", rev = NOW + 999999 } } } },
+  roster = { [officer] = { rankIndex = 1 }, Mem = { rankIndex = 7 } },
+  Config = { community = { lobby = "BBGLobby", legacyChannels = {} } },
+  L = setmetatable({}, { __index = function(_, k) return k end }),
+  Lf = function(k) return k end,
+  Now = function() return NOW end,
+  Clip = function(s, n) s = tostring(s or ""); return s:sub(1, n) end,
+  Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
+  Short = function(n) return (tostring(n):gsub("%-[^%-]*$", "")) end,
+  IsOfficerName = function(n) local r = n and BT.roster[n]; return r ~= nil and r.rankIndex <= 3 end,
+  GuildName = function() return "Blacktide" end,
+  InGuild = function() return true end,
+  Err = function(w, e) print("ERR", w, e) end,
+  UI = stub(),
+}, { __index = function() return noop end })
+local handlers = {}
+BT.Comms = setmetatable({ On = function(k, fn) handlers[k] = fn end }, { __index = function() return noop end })
+assert(loadfile("Security.lua"))("Blacktide", BT)
+BT.Registry = stub()
+assert(loadfile("Network.lua"))("Blacktide", BT)
+local N = BT.Network
+local function chan() return N.Data().chan end
+check(chan().rev == NOW, "channel: a stored revision far in the future is brought back to now on load")
+-- a CK by whisper is never believed, even from our officer
+handlers.CK(officer, "WHISPER", "x", NOW + 10, "BBGwhisper", "Passw0rd22")
+check(chan().name == "BBGold", "channel: a whispered CK is ignored")
+-- a CK far in the future is ignored on the guild channel too
+handlers.CK(officer, "GUILD", "x", NOW + 99999, "BBGfuture", "Passw0rd22")
+check(chan().name == "BBGold", "channel: a CK far in the future is ignored")
+-- a member is not believed
+handlers.CK("Mem", "GUILD", "x", NOW + 10, "BBGmember", "Passw0rd22")
+check(chan().name == "BBGold", "channel: a CK from a member is ignored")
+handlers.CK(officer .. "-OtherRealm", "GUILD", "x", NOW + 10, "BBGfake", "Passw0rd22")
+check(chan().name == "BBGold", "channel: a CK from our officer's name on another realm is ignored")
+-- the normal path: our officer on the guild channel
+handlers.CK(officer, "GUILD", "x", NOW + 10, "BBGnew", "Passw0rd22")
+check(chan().name == "BBGnew" and chan().rev == NOW + 10, "channel: our officer's CK on the guild channel is stored")
+
+-- ---------------------------------------------------------------------------
+--  Who is speaking on the Armada channel: a first contact is not verified
+-- ---------------------------------------------------------------------------
+BT.db.senderGuild = {}
+BT.SameGuild = function(a, b) return type(a) == "string" and type(b) == "string" and a:lower() == b:lower() end
+BT.Registry = { IsMember = function(g) return g == "Sea Wolves" or g == "Blacktide" end }
+local ok, own, verified = N.Authenticate("Wolf", "Sea Wolves")
+check(ok and not own and verified == false, "armada: a first contact is believed but not verified")
+ok, own, verified = N.Authenticate("Wolf", "Sea Wolves")
+check(ok and verified == true, "armada: the same sender again: known")
+check(not N.Authenticate("Wolf", "Blacktide"), "armada: a known sender claiming my guild: refused")
+check(not N.Authenticate("Wolf", "Other Guild"), "armada: a known sender claiming another guild: refused")
+check(N.SeenGuildOf("Wolf") == nil, "armada: a pin is not a guild the game showed")
+BT.db.senderGuild.Wolf.v = true
+check(N.SeenGuildOf("Wolf") == "Sea Wolves", "armada: seen in the world: the game's guild")
+
+-- ---------------------------------------------------------------------------
+--  Fleet guild chat (GP) from the other ship
+-- ---------------------------------------------------------------------------
+BT.IsSisterGuild = function(g) return g == "The Tide Rises" end
+BT.Security.CleanChat = BT.Security.CleanChat or function(t) return t end
+local shown
+N.ShowChat = function(g, author, class, full, text, via, unverified) shown = { g = g, author = author, text = text, via = via, unverified = unverified } end
+local roster
+BT.Fleet = { Member = function(g, name) if not roster then return nil end; return roster[name] ~= nil end }
+local n = 0
+local function gp(sender, verified, text, author, relayed)
+  shown, n = nil, n + 1
+  BT.Comms.fromChannel, BT.Comms.fromGuild, BT.Comms.fromOwn, BT.Comms.fromVerified = "fleet", "The Tide Rises", false, verified
+  handlers.GP(sender, "CHANNEL", "x", 1, 1, "MAGE", "", text .. n, author or "", relayed and "1" or "")
+  BT.Comms.fromChannel, BT.Comms.fromGuild, BT.Comms.fromOwn, BT.Comms.fromVerified = nil, nil, true, true
+  return shown
+end
+local s = gp("Tess", false, "hi")
+check(s and s.unverified == true, "fleet chat: a sender the other ship's roster can't confirm yet: shown marked unverified")
+s = gp("Tess", true, "hi")
+check(s and not s.unverified and s.author == "Tess", "fleet chat: a confirmed sender: a normal line")
+roster = { Tess = true, Tmem = true }
+check(gp("Tess", true, "x", "Stranger", true) == nil, "fleet chat: a relayed line whose author is not on that ship's roster: dropped")
+s = gp("Tess", true, "x", "Tmem", true)
+check(s and s.author == "Tmem" and s.via == "Tess" and not s.unverified, "fleet chat: a relayed line of a member: shown, with who passed it on")
+check(gp("Tess", false, "x", "Tmem", true) == nil, "fleet chat: an unverified sender cannot pass lines on")
+roster = nil
+s = gp("Tess", true, "x", "Tmem", true)
+check(s and s.unverified == true, "fleet chat: relayed while the roster is unknown: marked unverified")
+BT = nil

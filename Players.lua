@@ -247,6 +247,13 @@ function P.Build()
     myChecks[code] = chk
   end
 
+  -- the company crew (both guilds, one row per player): Crew.lua
+  if BT.HasSisterGuild() then
+    local crewBtn = UI.Button(panel, 190, 24, "crew_open", function() BT.Crew.Open() end)
+    crewBtn:SetPoint("TOPRIGHT", 0, -3)
+    crewBtn:SetPadKey("PADRSTICK")
+  end
+
   -- row 2: search / online / level range
   label(panel, "search_label", 0, -42)
   searchBox = UI.EditBox(panel, 190, 24)
@@ -416,6 +423,7 @@ function P.Build()
     if BT.Main then BT.Main.UpdateHint() end
   end
   panel.onAction = function(action)
+    if action == "MENU" and BT.HasSisterGuild() then BT.Crew.Open() return end   -- R3: the company crew
     if zone == "roles" then
       if action == "LEFT" then
         roleIdx = (roleIdx - 2) % #ROLE_CODES + 1
@@ -609,6 +617,7 @@ end
 
 BT.Comms.On("Q", function(sender, dist, gk)
   if not BT.roster[sender] then return end   -- only guild members may ask
+  if not BT.Security.Allow("gear_ask", sender, 20) then return end     -- (20 whispers per ask)
   for slot = 1, 19 do
     local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
     if link then

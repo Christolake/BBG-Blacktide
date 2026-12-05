@@ -233,7 +233,8 @@ local function hubItems()
     BT.Voyages.On()
       and { key = "voyages", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = BT.Lf("voy_hub_sub", BT.Voyages.UpcomingCount()) }
       or { key = "voyages_soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = L.voy_soon, dim = true },
-    { key = "soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\explore", title = L.rp_more, sub = L.rp_more_sub, dim = true },
+    -- Top donors: for every member (names and totals published by the officers)
+    { key = "donors", icon = "Interface\\AddOns\\Blacktide\\Media\\quarterdeck\\shipsTreasury", title = L.bank_board_card, sub = L.bank_board_card_sub },
   }
 end
 
@@ -256,7 +257,8 @@ local function buildHub()
   hubList.frame:SetPoint("TOP", 0, -160)
   hubList.onActivate = function(it)
     if it.key == "bounty" then setView("board")
-    elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages") end
+    elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages")
+    elseif it.key == "donors" then BT.Bank.OpenBoard() end
   end
 end
 
@@ -474,10 +476,13 @@ local function buildBoard()
   countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   local post = UI.Button(board, 150, 24, "bounty_post", function() R.OpenForm() end)
   post:SetPoint("TOPRIGHT", 0, 0)
-  barBtns = { filterBtn, post }
+  -- the enemy guilds that kill the Fleet (Rivals.lua)
+  local rivals = UI.Button(board, 110, 24, "rivals_button", function() BT.Rivals.Open() end)
+  rivals:SetPoint("RIGHT", post, "LEFT", -6, 0)
+  barBtns = { filterBtn, rivals, post }
   for _, b in ipairs(barBtns) do UI.AddFocus(b, 2) end
   pageText = UI.Text(board, "GameFontHighlightSmall")
-  pageText:SetPoint("RIGHT", post, "LEFT", -12, 0)
+  pageText:SetPoint("RIGHT", rivals, "LEFT", -12, 0)
   pageText:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
   -- how bounties work (above the board)
@@ -528,6 +533,7 @@ function R.RefreshDetail()
   if not detail or not detail:IsVisible() then return end
   local b = current()
   if not b then setView("board") return end
+  BT.Bounty.MarkRead(b.id)                      -- (the minimap's unread count)
 
   local unit = BT.Bounty.FindUnit(b.target)
   if unit then
@@ -836,6 +842,16 @@ end
 
 function R.RefreshHub()
   if hubList and panel and panel:IsVisible() and view == "hub" then hubList:SetData(hubItems(), true) end
+end
+
+-- one bounty's scroll, whatever the board's filter was (the minimap's notice)
+function R.ShowBounty(id)
+  R.OpenBoard()
+  if not panel or not board then return end
+  for i, f in ipairs(FILTERS) do if f == "all" then filterIdx = i end end
+  R.RefreshBoard()
+  for i, x in ipairs(boardData) do if x.id == id then boardSel = i end end
+  if boardData[boardSel] and boardData[boardSel].id == id then setView("detail") end
 end
 
 function R.OpenBoard()

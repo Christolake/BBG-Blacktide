@@ -117,8 +117,31 @@ end
 -- ---------------------------------------------------------------------------
 local function lower(s) return (s or ""):lower() end
 
+-- RANK BY MAIN: the rank of this alt's main in the main guild (Blacktide), as
+-- MY characters last read Blacktide's roster (Links.MainStatus) - never a
+-- message. Only a CONFIRMED main that is still in Blacktide counts. Returns
+-- the rank of the same NAME in my guild (the two guilds number their ranks
+-- differently), and the main's rank name.
+function K.MainRankIndex(m)
+  if not m or not BT.Links then return nil end
+  local me = BT.Links.Full(m.full or m.name) or m.name
+  local main, status = BT.Links.MainOf(me)
+  if status ~= "confirmed" or not main then return nil end
+  local st = BT.Links.MainStatus(main)
+  if not st or not st.present or not st.rank or st.rank == "" then return nil end
+  for i = 0, K.NumRanks() - 1 do
+    if lower(K.RankName(i)) == lower(st.rank) then return i, st.rank end
+  end
+  return nil, st.rank
+end
+
+-- the highest rank a rule may give: never an officer rank (those are set by
+-- hand: a wrong or forged link must never make an officer)
+local function officerCap() return (BT.OfficerMaxRank and BT.OfficerMaxRank()) or 2 end
+
 function K.Matches(r, m)
   if not r or not r.on or r.rank == nil or not m then return false end
+  if r.byMain and not K.MainRankIndex(m) then return false end
   local lv = m.level or 0
   if r.min and lv < r.min then return false end
   if r.max and lv > r.max then return false end
@@ -154,6 +177,7 @@ function K.Conditions(r)
   if r.offDays and r.offDays > 0 then t[#t + 1] = BT.Lf("rk_c_off", r.offDays) end
   if r.note and r.note ~= "" then t[#t + 1] = BT.Lf("rk_c_note", r.note) end
   if r.onote and r.onote ~= "" then t[#t + 1] = BT.Lf("rk_c_onote", r.onote) end
+  if r.byMain then t[#t + 1] = L.rk_c_bymain end
   if r.addon == true then t[#t + 1] = L.rk_c_addon end
   if r.addon == false then t[#t + 1] = L.rk_c_noaddon end
   if #t == 0 then return L.rk_c_everyone end
@@ -164,7 +188,10 @@ function K.Target(m)
   local d = gdb()
   if not d then return nil end
   for _, r in ipairs(d.rules) do
-    if K.Matches(r, m) then return r.rank, r end
+    if K.Matches(r, m) then
+      if r.byMain then return (K.MainRankIndex(m)), r end      -- (the rank of the same name as the main's)
+      return r.rank, r
+    end
   end
 end
 
@@ -174,6 +201,7 @@ function K.Planned(m)
   if not d or not m or m.rankIndex == nil or d.protected[m.rankIndex] then return nil end
   local to, rule = K.Target(m)
   if to == nil or to == m.rankIndex or d.protected[to] then return nil end
+  if rule and rule.byMain and to <= officerCap() then return nil end     -- (never into an officer rank)
   if to > m.rankIndex and not d.allowDemote then return nil end
   if not K.CanSet(m, to) then return nil end
   return to, K.Conditions(rule)
@@ -392,7 +420,7 @@ local function bandName(i) local b = BANDS[i]; return b[1] == b[2] and tostring(
 --  View: Crew & ranks
 -- ============================================================================
 local crew = {}          -- widgets
-local F = { search = "", rank = -1, band = 0, online = false, change = false, class = nil }
+local F = { search = "", rank = -1, band = 0, online = false, change = false, class = nil, departed = false }
 local sel = {}           -- name -> true
 local target = nil       -- rank chosen for the selected members
 
@@ -406,6 +434,7 @@ local function crewData()
     if ok and F.online and not m.online then ok = false end
     if ok and F.class and m.class ~= F.class then ok = false end
     if ok and F.change and not K.Planned(m) then ok = false end
+    if ok and F.departed and not (BT.Links and BT.Links.Departed(BT.Links.Full(m.full or m.name) or m.name)) then ok = false end
     if ok and q ~= "" then
       ok = lower(m.name):find(q, 1, true) or lower(m.note):find(q, 1, true) or lower(m.onote):find(q, 1, true)
         or lower(m.classLoc):find(q, 1, true)
@@ -435,6 +464,7 @@ local function filterLabel()
   if F.class then parts[#parts + 1] = className(F.class) end
   if F.online then parts[#parts + 1] = L.rk_online end
   if F.change then parts[#parts + 1] = L.rk_to_change end
+  if F.departed then parts[#parts + 1] = L.rk_departed end
   return table.concat(parts, " - ")
 end
 
@@ -494,6 +524,12 @@ local function memberTip(row, m)
   if BT.HasAddon(m.name) then GameTooltip:AddLine("Blacktide " .. ((BT.db.versions or {})[m.name] or ""), 0.4, 1, 0.4) end
   local to, why = K.Planned(m)
   if to then GameTooltip:AddLine(BT.Lf("rk_tip_rule", K.RankName(to), why), 1, 0.6, 0.2, true) end
+  local gone = BT.Links and BT.Links.Departed(BT.Links.Full(m.full or m.name) or m.name)
+  if gone then
+    GameTooltip:AddLine(BT.Lf("rk_tip_departed", BT.Short(gone.main), date("%d/%m/%Y", gone.lastSeen or 0)), 1, 0.33, 0.33, true)
+    if not gone.confirmed then GameTooltip:AddLine(L.rk_tip_departed_note, 0.7, 0.7, 0.7, true) end
+    GameTooltip:AddLine(BT.Lf("rk_tip_departed_read", date("%d/%m/%Y", gone.readAt or 0)), 0.6, 0.6, 0.6, true)
+  end
   GameTooltip:Show()
 end
 
@@ -519,7 +555,9 @@ function K.CrewMenu()
       end },
     { text = (F.online and "[x] " or "[  ] ") .. L.rk_online, onClick = function() F.online = not F.online; K.RefreshCrew() end },
     { text = (F.change and "[x] " or "[  ] ") .. L.rk_to_change, onClick = function() F.change = not F.change; K.RefreshCrew() end },
-    { text = L.rk_m_clear_filters, onClick = function() F.search, F.rank, F.band, F.online, F.change, F.class = "", -1, 0, false, false, nil
+    -- DEPARTURES: alts whose main is no longer in Blacktide (a flag, never an action)
+    { text = (F.departed and "[x] " or "[  ] ") .. L.rk_departed, onClick = function() F.departed = not F.departed; K.RefreshCrew() end },
+    { text = L.rk_m_clear_filters, onClick = function() F.search, F.rank, F.band, F.online, F.change, F.class, F.departed = "", -1, 0, false, false, nil, false
         crew.search:SetText(""); K.RefreshCrew() end },
     { text = L.rk_select_shown, onClick = function() for _, m in ipairs(crewData()) do sel[m.name] = true end; K.RefreshCrew() end },
     { text = L.rk_select_none, onClick = function() sel = {}; K.RefreshCrew() end },
@@ -584,8 +622,9 @@ function K.BuildCrew(parent)
     row.box:SetColorTexture(0.02, 0.012, 0.012, 1)
     row.mark:SetShown(sel[m.name] == true)
     local planned = K.Planned(m)
+    local gone = BT.Links and BT.Links.Departed(BT.Links.Full(m.full or m.name) or m.name)
     row.cols[1]:SetText(BT.ClassHex(m.class) .. m.name .. "|r" .. (planned and " |cffff9933*|r" or "") ..
-      (BT.HasAddon(m.name) and " |cff66dd66+|r" or ""))
+      (BT.HasAddon(m.name) and " |cff66dd66+|r" or "") .. (gone and " |cffff5555!|r" or ""))
     row.cols[2]:SetText(((m.rankIndex or 0) + 1) .. ". " .. (m.rank or "") .. (m.pending and " |cffffd100...|r" or ""))
     row.cols[3]:SetText(m.level)
     row.cols[4]:SetText(agoText(m))
@@ -783,7 +822,7 @@ function K.ResetCrewZone() if crew.bar then setZone("list") end end
 
 -- open the roster filtered (from Stats)
 function K.ShowFiltered(f)
-  F.search, F.rank, F.band, F.online, F.change, F.class = "", -1, 0, false, false, nil
+  F.search, F.rank, F.band, F.online, F.change, F.class, F.departed = "", -1, 0, false, false, nil, false
   for k, v in pairs(f or {}) do F[k] = v end
   if crew.search then crew.search:SetText("") end
 end
@@ -914,7 +953,7 @@ end
 local function formRows()
   local any = L.rk_any
   return {
-    { key = "rank", label = "rk_f_target", show = function() return fr.rank and K.RankName(fr.rank) or "?" end,
+    { key = "rank", label = "rk_f_target", show = function() if fr.byMain then return L.rk_target_bymain end return fr.rank and K.RankName(fr.rank) or "?" end,
       step = function(d) local n = K.NumRanks(); fr.rank = ((fr.rank or 0) + d) % math.max(1, n) end },
     { key = "min", label = "rk_f_min", show = function() return fr.min or any end,
       step = function(d) local v = (fr.min or 0) + d; fr.min = (v >= 1 and v <= LEVEL_MAX) and v or nil end, fast = 5 },
@@ -934,6 +973,8 @@ local function formRows()
       step = function(d) local list = { "any", "yes", "no" }
         local cur = fr.addon == true and "yes" or (fr.addon == false and "no" or "any")
         local v = stepIn(list, cur, d); fr.addon = (v == "yes") and true or ((v == "no") and false or nil) end },
+    { key = "bymain", label = "rk_f_bymain", show = function() return fr.byMain and L.yes or L.no end,
+      step = function() fr.byMain = (not fr.byMain) or nil end },
     { key = "note", label = "rk_f_note", edit = "note" },
     { key = "onote", label = "rk_f_onote", edit = "onote" },
     { key = "save", label = nil, save = true },
@@ -946,7 +987,8 @@ local function updateForm()
   end
   local n = 0
   for _, m in pairs(BT.roster) do if K.Matches(setmetatable({ on = true }, { __index = fr }), m) then n = n + 1 end end
-  form.count:SetText(BT.Lf("rk_form_matches", n))
+  form.count:SetText(BT.Lf("rk_form_matches", n) ..
+    ((fr.note and fr.note ~= "") and ("  |cffff9933" .. L.rk_note_warn .. "|r") or ""))   -- (members edit their public note)
 end
 
 local function setSel(i)
@@ -967,7 +1009,7 @@ local function saveForm()
 end
 
 local function buildForm()
-  form = UI.Window("BlacktideRankRuleForm", 560, 470, "rk_form_title", { plaqueW = 260 })
+  form = UI.Window("BlacktideRankRuleForm", 560, 500, "rk_form_title", { plaqueW = 260 })
   form.hintFn = function() return L.hint_rk_form end
   local c = form.content
   local y = 0

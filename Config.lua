@@ -55,6 +55,10 @@ BT.Config = {
     -- version (/bt registry) whenever a guild is REMOVED, so a fresh install can
     -- never be handed an older list that still had that guild (issue #15).
     minVersion = 1796087629,
+    -- The same for the signed list of Fleet officers (/bt officers): raise it
+    -- to the new list's version whenever an officer is REMOVED from it, so a
+    -- fresh install can't be handed an older list that still had them.
+    officersMinVersion = 0,
     keys = {
       { name = "Guild Master",
         n = "c9d62a5bfb4202aa224b41dbebd8eedf4451eae6a9f0db90047282a63fcae4f449787316ca71344959b3221b25186ca04a064203f7a5d7e543d28fd6dc4d89ed"
@@ -79,8 +83,8 @@ BT.Config = {
     keepClosedDays = 30,     -- claimed / expired / removed bounties stay listed this long
     sightingEvery = 120,     -- seconds between "last seen" updates for the same target
     warnEvery = 300,         -- seconds between "wanted player nearby" chat warnings
-    attackerWindow = 15,
-    autoWindow = 900,        -- auto bounty: the deaths must happen within this many seconds (15 minutes)     -- the hostile player who hit you within this many seconds before you died gets the kill
+    attackerWindow = 15,     -- the hostile player who hit you within this many seconds before you died gets the kill
+    autoWindow = 900,        -- auto bounty: the deaths must happen within this many seconds (15 minutes)
   },
 
   -- BBG Community: two hidden chat channels (design credit: CyberM00)
@@ -111,10 +115,42 @@ BT.Config = {
     },
   },
 
+  -- Officer announcements: at most this many per officer in this many seconds
+  -- (receivers also drop floods). The officers decide the numbers.
+  announceLimit = { count = 3, window = 600 },
+
+  -- Members WITHOUT the addon read the other ship of the Fleet too: one member
+  -- with the addon writes the other ship's guild chat (and its signed officers'
+  -- announcements) in this guild's chat, as "[TTR] Name: text" (Network.lua).
+  -- false: only addon users read the other ship.
+  fleetChatBridge = true,
+
+  -- The signed list of company officers (Officers.lua, /bt officers): who may
+  -- raise an officer banner in the company's other guild and share the bank
+  -- ledger across the two guilds.
+  --   officersValidDays: the list stops authorizing this many days after it
+  --     was signed (0 = never expires). Why: a demoted or departed officer
+  --     stays on the list until a leader signs again; expiry caps how long
+  --     that can last if nobody remembers. When it expires nothing breaks:
+  --     the other guild's announcements arrive as chat lines and the ledger
+  --     pauses between the two guilds, until a leader with the key runs
+  --     /bt officers publish (re-signing the same list renews it).
+  --   officersRemindDays: the Guild Master and rank 1 of Blacktide are told
+  --     at login this many days before it expires (and every login after).
+  -- The leadership decides both numbers (proposed: 60 and 15).
+  officersValidDays = 60,
+  officersRemindDays = 15,
+
+  -- Bank audit: a withdrawal of at least this much gold, or this many items
+  -- at once, is marked in the officers' bank log. The officers decide.
+  bankLargeGold = 1000,
+  bankLargeItems = 100,
+
   guilds = {
     blacktide = {
       key = "blacktide",
       displayName = "Blacktide",
+      chatTag = "Blacktide",             -- (its lines in the other ship's guild chat: "[Blacktide] Name: ...")
 
       -- Full guild names (any letter case). The guild name must be exactly one
       -- of these: "Blacktide Reborn" is NOT Blacktide.
@@ -126,6 +162,10 @@ BT.Config = {
       -- "RPPVP" or "HC" (see BT.Ruleset in Core.lua; /bt armada shows yours).
       -- A Blacktide on another ruleset is NOT Blacktide. Optional too.
       ruleset = "RPPVP",
+      -- The company: Blacktide and The Tide Rises (its alt guild) are one
+      -- crew in two guilds. Guilds of the same company share guild chat
+      -- (always, no opt-out) and show each other's banners.
+      company = "blacktide",
 
       logo = "Interface\\AddOns\\Blacktide\\Media\\logo",        -- banners
       chatLogo = "Interface\\AddOns\\Blacktide\\Media\\logo_chat",  -- chat / bubbles: the logo with a transparent margin (a gap between lines)
@@ -168,6 +208,28 @@ BT.Config = {
         mount = { 33388 },      -- Apprentice Riding
         epicmount = { 33391 },  -- Journeyman Riding
       },
+    },
+
+    -- Blacktide's alt guild: the same company (see Blacktide's "company").
+    -- Its own ranks: 0 Guild Master, 1 Warlord, 2 Blood Guard are officers
+    -- (rank numbers differ from Blacktide's: never compare them across guilds).
+    tiderises = {
+      key = "tiderises",
+      displayName = "The Tide Rises",
+      chatTag = "TTR",                   -- (its lines in Blacktide's guild chat: "[TTR] Name: ...")
+      nameMatch = { "the tide rises" },
+      faction = "Horde",
+      ruleset = "RPPVP",
+      company = "blacktide",
+      crest = "Interface\\AddOns\\Blacktide\\Media\\TheTideRises",
+      pin = "Interface\\AddOns\\Blacktide\\Media\\pins\\kraken",
+      officerMaxRank = 2,
+      altGuild = true,                    -- the alt guild of the company: main/alt links (Links.lua) look for a main here
+      milestones = {
+        levels = { 40, 50, 60 },
+        members = { 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000 },
+      },
+      ridingSpells = { mount = { 33388 }, epicmount = { 33391 } },
     },
 
     -- Allied guild of the BBG Community. No logo / chat phrases yet: add them

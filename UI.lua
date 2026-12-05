@@ -629,6 +629,19 @@ function UI.Placeholder(edit, key)
   edit:HookScript("OnTextChanged", upd)
   edit:HookScript("OnEditFocusGained", upd)
   edit:HookScript("OnEditFocusLost", upd)
+  -- a window that sets its own handler afterwards (SetScript drops hooks):
+  -- the placeholder hooks itself in again
+  edit._phUpd = upd
+  if not edit._phWrapped then
+    edit._phWrapped = true
+    local setScript = edit.SetScript
+    edit.SetScript = function(self, event, fn)
+      setScript(self, event, fn)
+      if self._phUpd and (event == "OnTextChanged" or event == "OnEditFocusGained" or event == "OnEditFocusLost") then
+        self:HookScript(event, self._phUpd)
+      end
+    end
+  end
   upd(edit)
   return fs
 end
@@ -795,18 +808,56 @@ function UI.VList(parent, opt)
     self.rows[i] = r
   end
 
-  -- thin scrollbar
-  local track = f:CreateTexture(nil, "BACKGROUND")
+  -- scrollbar: the mouse drags its thumb, or clicks the bar to jump there
+  local track = CreateFrame("Frame", nil, f)
   track:SetPoint("TOPRIGHT", 0, 0)
   track:SetPoint("BOTTOMRIGHT", 0, 0)
-  track:SetWidth(5)
-  track:SetColorTexture(1, 1, 1, 0.05)
-  local thumb = f:CreateTexture(nil, "ARTWORK")
-  thumb:SetWidth(5)
-  thumb:SetColorTexture(unpack(C.thumb))
+  track:SetWidth(12)
+  track:SetFrameLevel(f:GetFrameLevel() + 20)          -- (above the rows: it gets the clicks)
+  track:EnableMouse(true)
+  local tbg = track:CreateTexture(nil, "BACKGROUND")
+  tbg:SetAllPoints()
+  tbg:SetColorTexture(1, 1, 1, 0.07)
+  local thumb = CreateFrame("Button", nil, track)
+  thumb:SetWidth(10)
+  thumb:SetFrameLevel(track:GetFrameLevel() + 1)
+  local ttex = thumb:CreateTexture(nil, "ARTWORK")
+  ttex:SetAllPoints()
+  ttex:SetColorTexture(unpack(C.thumb))
+  thumb:SetScript("OnEnter", function() ttex:SetAlpha(1) end)
+  thumb:SetScript("OnLeave", function() ttex:SetAlpha(0.85) end)
   self.track, self.thumb = track, thumb
+  local function cursorY()
+    local _, y = GetCursorPosition()
+    return y / (track:GetEffectiveScale() or 1)
+  end
+  -- rows per pixel of thumb travel
+  local function perPixel()
+    local n = #self.data
+    local h = self.rowH * self.nRows
+    local th = math.max(28, h * self.nRows / math.max(1, n))
+    return math.max(0, n - self.nRows) / math.max(1, h - th)
+  end
+  thumb:SetScript("OnMouseDown", function()
+    local y0, off0, k = cursorY(), self.offset, perPixel()
+    thumb:SetScript("OnUpdate", function()
+      if not IsMouseButtonDown or not IsMouseButtonDown("LeftButton") then thumb:SetScript("OnUpdate", nil) return end
+      local off = math.floor(off0 + (y0 - cursorY()) * k + 0.5)
+      if off ~= self.offset then self.offset = off; self:ClampOffset(); self:Refresh() end
+    end)
+  end)
+  thumb:SetScript("OnMouseUp", function() thumb:SetScript("OnUpdate", nil) end)
+  track:SetScript("OnMouseDown", function()
+    local top = track:GetTop()
+    if not top then return end
+    local h = track:GetHeight()
+    local frac = math.max(0, math.min(1, (top - cursorY()) / math.max(1, h)))
+    self.offset = math.floor(frac * math.max(0, #self.data - self.nRows) + 0.5)
+    self:ClampOffset()
+    self:Refresh()
+  end)
   -- controller: the right stick scrolls (the game's "R" mark on the bar)
-  self.padR = f:CreateTexture(nil, "OVERLAY")
+  self.padR = thumb:CreateTexture(nil, "OVERLAY")          -- (on the thumb: above the bar)
   self.padR:SetSize(26, 26)
   self.padR:SetPoint("CENTER", thumb, "CENTER", 0, 0)
   self.padR:Hide()
@@ -896,11 +947,11 @@ function VList:Refresh()
   local n = #self.data
   if n > self.nRows then
     local h = self.rowH * self.nRows
-    local th = math.max(16, h * self.nRows / n)
+    local th = math.max(28, h * self.nRows / n)
     local maxOff = n - self.nRows
     local y = (h - th) * (self.offset / maxOff)
     self.thumb:ClearAllPoints()
-    self.thumb:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", 0, -y)
+    self.thumb:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", -1, -y)
     self.thumb:SetHeight(th)
     self.thumb:Show()
     self.track:Show()
@@ -1275,11 +1326,15 @@ function UI.AddAlert(f, around, pad)
   n:SetPoint("CENTER", 0, 0)
   n:SetTextColor(1, 1, 1)
   bf:Hide()
-  function f:SetAlert(count)
+  -- red: a warning (a wanted player near) - the glow and the rim go red, "!" when no count
+  function f:SetAlert(count, red)
     count = tonumber(count) or 0
-    if count > 0 then
+    border:SetVertexColor(red and 1 or 1, red and 0.2 or 0.85, red and 0.15 or 0.3)
+    border2:SetVertexColor(red and 1 or 1, red and 0.1 or 0.6, red and 0.05 or 0.1)
+    rim:SetVertexColor(red and 1 or 0.95, red and 0.25 or 0.75, red and 0.2 or 0.25)
+    if count > 0 or red then
       gf:Show(); ag:Play()
-      n:SetText(count > 9 and "9+" or tostring(count))
+      n:SetText(count > 9 and "9+" or (count > 0 and tostring(count) or "!"))
       bf:Show()
     else
       ag:Stop(); gf:Hide(); bf:Hide()
@@ -1367,7 +1422,7 @@ local function buildMenu()
 
   menu.title = UI.Text(menu, "GameFontNormal")
   menu.title:SetPoint("TOPLEFT", 14, -12)
-  menu.title:SetPoint("RIGHT", -14, 0)
+  menu.title:SetWidth(menu:GetWidth() - 28)
   menu.title:SetJustifyH("LEFT")
   menu.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 
@@ -1546,8 +1601,11 @@ function UI.Menu(titleText, items)
   if not menu then buildMenu() end
   if menu:IsShown() then menu:Hide() end
   menu.title:SetText(titleText or "")
+  local top = math.max(36, 12 + math.ceil(menu.title:GetStringHeight() or 0) + 10)
+  menu.list.frame:ClearAllPoints()
+  menu.list.frame:SetPoint("TOPLEFT", 12, -top)
   local n = math.min(#items, 10)
-  menu:SetHeight(36 + n * 28 + 28)
+  menu:SetHeight(top + n * 28 + 28)
   menu.list:SetData(items)
   menu:Show()
   menu:Raise()

@@ -87,8 +87,11 @@ local function sendPosition(force)
   local moved = map ~= last.map or math.abs(x - last.x) > 0.002 or math.abs(y - last.y) > 0.002
   if not (moved and t - last.t >= SEND_EVERY or force or t - last.t >= ALIVE_EVERY) then return end
   local _, cls = UnitClass("player")
-  BT.Comms.Broadcast("MP", map, math.floor(x * 10000 + 0.5), math.floor(y * 10000 + 0.5), cls or "", UnitLevel("player") or 0, TOKEN)
-  sendOpenMap(string.format("L1\t%d\t%.4f\t%.4f\t%s\t%d", map, x, y, cls or "", UnitLevel("player") or 0))
+  -- (a rough position only: to 1 % of the map - enough to find a guildmate,
+  -- not enough to track one step by step)
+  local rx, ry = math.floor(x * 100 + 0.5) / 100, math.floor(y * 100 + 0.5) / 100
+  BT.Comms.Broadcast("MP", map, math.floor(rx * 10000 + 0.5), math.floor(ry * 10000 + 0.5), cls or "", UnitLevel("player") or 0, TOKEN)
+  sendOpenMap(string.format("L1\t%d\t%.2f\t%.2f\t%s\t%d", map, rx, ry, cls or "", UnitLevel("player") or 0))
   last.map, last.x, last.y, last.t, gone = map, x, y, t, false
 end
 
@@ -423,3 +426,4 @@ end)
 
 BT.On("PLAYER_ENTERING_WORLD", function() BT.After(3, GMP.Apply) end)
 BT.On("PLAYER_GUILD_UPDATE", function() BT.After(2, GMP.Apply) end)
+

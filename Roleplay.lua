@@ -291,13 +291,17 @@ local function renderCard(card, b)
   else
     card.stamp:Hide()
     card.portrait:SetDesaturated(false)
-    card.sub:SetText((b.expires or 0) > 0 and BT.Lf("until_date", BT.Bounty.Date(b.expires)) or L.until_slain)
+    card.sub:SetText((b.gk and ("|cffcc9966" .. L.gk_card .. "|r  ") or "") .. ((b.expires or 0) > 0 and BT.Lf("until_date", BT.Bounty.Date(b.expires)) or L.until_slain))
   end
 end
 
 function R.RefreshBoard()
   if not board or not board:IsVisible() then return end
   boardData = BT.Bounty.List(FILTERS[filterIdx])
+  -- guildmates' Grudgekeeper kill orders, read only (GrudgeLink.lua)
+  if FILTERS[filterIdx] ~= "closed" and BT.GrudgeLink and BT.GrudgeLink.BoardItems then
+    for _, x in ipairs(BT.GrudgeLink.BoardItems()) do boardData[#boardData + 1] = x end
+  end
   if boardSel > #boardData then boardSel = #boardData end
   if boardSel < 1 then boardSel = 1 end
   local first = boardPage() * PER_PAGE
@@ -584,7 +588,8 @@ function R.RefreshDetail()
     D.status:SetText(b.claim and BT.Lf("detail_claim_pending", b.claim.by, b.claim.guild or "?") or "")
   end
 
-  local manage = BT.Bounty.CanManage(b)
+  local manage = BT.Bounty.CanManage(b) and not b.gk      -- (a Grudgekeeper order: read only)
+  if b.gk then D.status:SetText(L.gk_detail) end
   local open = (st == "active")
   D.edit:SetShown(manage and open)
   D.remove:SetShown(manage)
@@ -623,7 +628,7 @@ local function detailMenu()
   local b = current()
   if not b then return end
   local items = {}
-  local manage, open = BT.Bounty.CanManage(b), BT.Bounty.IsActive(b)
+  local manage, open = BT.Bounty.CanManage(b) and not b.gk, BT.Bounty.IsActive(b)   -- (Grudgekeeper: read only)
   if manage and open then
     items[#items + 1] = { text = L.bounty_edit, onClick = function() R.OpenForm(b.id) end }
     items[#items + 1] = { text = L.bounty_slain_me, onClick = function() markSlain(BT.me) end }

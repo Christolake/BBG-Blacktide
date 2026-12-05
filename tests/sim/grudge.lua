@@ -105,4 +105,13 @@ check(#claims == 1 and claims[1].b == ours and claims[1].who == "Zedra" and clai
 hear("Zedra", "K;1;Snik Toby;WARRIOR;Orc;60;Hillsbrad;5;0;1;Orc;2;1")
 hear("Stranger", "K;1;Grimgor Bloodfang;WARRIOR;Orc;60;Hillsbrad;5;0;1;Orc;2;1")
 check(#claims == 1, "gk: never on an allied guild's bounty, never from outside the guild")
+-- 4. on our Bounty Board: read-only copies, never where we already have a bounty
+hear("Dale", order(50, "Grimgor Bloodfang"))
+local items = G.BoardItems()
+local jv, gb
+for _, x in ipairs(items) do if x.target == "Jefix Valor" then jv = x end; if x.target == "Grimgor Bloodfang" then gb = x end end
+check(#items > 0 and items[1].gk == true and gb == nil, "gk board: their orders show as read-only cards, never over a bounty of ours on the same player")
+BT.db.grudgeLink = false
+check(#G.BoardItems() == 0, "gk board: none when turned off")
+BT.db.grudgeLink = true
 BT = nil

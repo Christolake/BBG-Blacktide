@@ -126,6 +126,9 @@ local function applyOrder(poster, f, base)
   local guid = F(8)
   o.guid = (type(guid) == "string" and guid:match("^Player%-%d+%-%x+$")) and guid or o.guid
   o.class = (F(5) or ""):match("^%u+$")
+  local rf = (F(16) or ""):match("^%a+$")
+  o.race = rf and #rf <= 20 and rf or o.race
+  o.sex = int(F(17), 2, 3) or o.sex
   o.level = int(F(7), 0, 100) or o.level
   o.reward = int(F(9), 0, MAX_REWARD) or 0
   o.t = math.min(int(F(10), 0, 2 ^ 31) or now, now)
@@ -278,6 +281,25 @@ end
 
 -- (tests)
 function G.SetProtoSeen(t) protoSeen = t end
+
+-- Their open orders as the Bounty Board draws a bounty (Roleplay.lua): a COPY,
+-- marked gk - read only (no edit, remove or claim: nothing of ours acts on it),
+-- never stored with our bounties, never sent anywhere.
+function G.BoardItems()
+  if not on() then return {} end
+  local out = {}
+  for _, o in ipairs(G.Orders()) do
+    if not (BT.Bounty and BT.Bounty.ForTarget and BT.Bounty.ForTarget(o.target)) then   -- (one of ours on them: ours shows)
+      out[#out + 1] = {
+        id = "gk:" .. o.poster:lower() .. "#" .. o.id, gk = true, status = "active",
+        target = o.target, class = o.class, race = o.race, sex = o.sex, level = o.level or 0,
+        reward = G.Total(o), payer = o.poster, by = o.poster, reason = o.note or "",
+        posted = o.t or 0, expires = o.exp or 0, guild = "", rank = "",
+      }
+    end
+  end
+  return out
+end
 
 -- ---------------------------------------------------------------------------
 --  Their orders on screen (read only): /bt grudges, or the Bounty Board's button

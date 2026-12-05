@@ -66,7 +66,10 @@ m, st = New.BT.Links.MainOf("Ali")
 check(m == "Alice" and st == "confirmed", "a newcomer gets the links from an officer")
 local _, _, direct = New.BT.Links.MainOf("Ali")
 local p = New.BT.Links.Player("Ali")
-check(direct == false and p and p.via[1] == "Bob", "and knows they came through an officer (not heard directly)")
+-- Both Alice and Bob are eligible officers; the randomized response delay
+-- decides which one answers. Require a single authorized relay and no direct claim.
+check(direct == false and p and #p.via == 1 and (p.via[1] == "Alice" or p.via[1] == "Bob"),
+  "and knows they came through one authorized officer (not heard directly)")
 local _, _, d2 = Mem.BT.Links.MainOf("Ali")
 check(d2 == true, "a member who heard both characters has them as direct")
 local r10 = New.BT.Now() + 10

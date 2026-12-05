@@ -207,3 +207,88 @@ local lb = K8.Leaderboard(0, { "Blacktide" })
 local lf
 for _, v in ipairs(lb) do if v.name:find("^Flood") then lf = v end end
 check(lf and lf.passedGold == lf.gold, "top donors: the passed-on part of a total is known")
+
+-- 9. Search in the real bank window, with lightweight widget stand-ins.
+-- Two unresolved items arrive from another officer while searching by name.
+local function widget()
+  return setmetatable({}, { __index = function() return function() end end })
+end
+local ui, lists, buttons, edit = A.BT.UI, {}, {}
+ui.colors.dim, ui.colors.accent = {0, 0, 0}, {1, 1, 1}
+local window = widget()
+window.content, window.title, window.ctx = widget(), widget(), {}
+window.IsShown = function() return true end
+ui.Window = function() return window end
+ui.Text = widget
+ui.Button = function(_, _, _, _, fn)
+  buttons[#buttons + 1] = fn; return widget()
+end
+ui.EditBox = function()
+  edit = widget()
+  local value, changed = "", nil
+  edit.GetText = function() return value end
+  edit.SetScript = function(_, name, fn) if name == "OnTextChanged" then changed = fn end end
+  edit.SetText = function(_, text) value = text; changed(edit, false) end
+  edit.Type = function(_, text) value = text; changed(edit, true) end
+  return edit
+end
+ui.VList = function()
+  local list = { frame = widget(), updates = 0 }
+  list.SetData = function(self, rows) self.rows = rows; self.updates = self.updates + 1 end
+  lists[#lists + 1] = list
+  return list
+end
+local items = K.Data("Blacktide").items
+local savedItemCount = #items
+local function addItem(who, id, link)
+  items[#items + 1] = { t = math.floor(A.BT.Now() / 3600) * 3600, k = "deposit", who = who,
+    item = link or "item:" .. id, cnt = 2, sig = "search-test|" .. who .. "|" .. id }
+end
+addItem("NectarDonor", 90001)
+addItem("NectarDonor", 90002)
+addItem("NectarDonor", 90003, "|cffffffff|Hitem:90003|h[Water]|h|r")
+addItem("OtherDonor", 90004, "|cffffffff|Hitem:90004|h[Sweet Nectar]|h|r")
+local oldCItem, requests, loaded = C_Item, {}, {}
+C_Item = {
+  GetItemInfo = function(id)
+    if id == 90001 or id == 90002 then
+      if loaded[id] then return "Sweet Nectar", "|cffffffff|Hitem:" .. id .. "|h[Sweet Nectar]|h|r" end
+      return nil
+    end
+    return GetItemInfo(id)
+  end,
+  RequestLoadItemDataByID = function(id) requests[id] = (requests[id] or 0) + 1 end,
+}
+K.OpenLog()
+edit:Type("Sweet Nectar")
+check(#lists[1].rows == 1, "unresolved items are not guessed by name")
+edit:Type("sweet nectar")
+check(requests[90001] == 1 and requests[90002] == 1, "uncached items are requested only once while pending")
+local function itemEvent(event, id, success)
+  for _, fn in ipairs(A.events[event] or {}) do fn(event, id, success) end
+end
+local beforeRefresh = lists[1].updates
+itemEvent("GET_ITEM_INFO_RECEIVED", 99999, true)
+run(0.2)
+check(lists[1].updates == beforeRefresh, "unrelated item loads do not refresh the bank log")
+loaded[90001], loaded[90002] = true, true
+itemEvent("GET_ITEM_INFO_RECEIVED", 90001, true)
+itemEvent("ITEM_DATA_LOAD_RESULT", 90002, true)
+run(0.2)
+check(#lists[1].rows == 3 and lists[1].updates == beforeRefresh + 1, "a burst of item loads refreshes the active search once")
+buttons[4]() -- By member
+local donor
+for _, row in ipairs(lists[2].rows) do if row.name == "NectarDonor" then donor = row end end
+check(donor and donor.iIn == 4, "member totals count only matching items")
+lists[2].onActivate(donor)
+check(edit:GetText() == "sweet nectar" and #lists[1].rows == 2, "selecting a member keeps the item filter")
+local match = true
+for _, e in ipairs(lists[1].rows) do
+  if e.r.who ~= "NectarDonor" or not e.r.item:find("[Sweet Nectar]", 1, true) then match = false end
+end
+check(match, "drill-down excludes other members and other items")
+edit:Type("Sweet Nectar ")
+edit:Type("Sweet Nectar")
+check(#lists[1].rows == 3, "editing the search clears the member drill-down")
+C_Item = oldCItem
+for i = #items, savedItemCount + 1, -1 do items[i] = nil end

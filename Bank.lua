@@ -269,12 +269,18 @@ function K.IsLarge(r)
 end
 
 -- an item passed on by another officer comes as "item:ID": its link once the game knows it
+local pendingItems = {}
 local function itemText(r)
   local id = type(r.item) == "string" and r.item:match("^item:(%d+)$")
   if id then
+    id = tonumber(id)
     local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    local ok, _, link = pcall(get, tonumber(id))
-    if ok and type(link) == "string" then r.item = link return link end
+    local ok, _, link = pcall(get, id)
+    if ok and type(link) == "string" then r.item = link; pendingItems[id] = nil; return link end
+    if not pendingItems[id] then
+      pendingItems[id] = true
+      if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    end
     return "[" .. r.item .. "]"
   end
   return r.item
@@ -728,7 +734,7 @@ function K.OpenLog()
     mList.onActivate = function(m)                         -- a player: the entries of all their characters
       lWho, lWhoName = {}, m.name
       for k in pairs(m.chars or {}) do lWho[k] = true end
-      if search then search:SetText("") end
+      -- Keep the search as well as the bank, period and transaction filters.
       lView = "entries"
       K.RefreshLog()
     end
@@ -759,3 +765,19 @@ function K.Refresh()
   K.RefreshBoard()
   K.RefreshLog()
 end
+
+-- An item search can initially miss records received as item IDs. Refresh once
+-- the client has loaded their names; batch events from the same load burst.
+local itemRefreshPending = false
+local function itemLoaded(_, id, success)
+  if not pendingItems[id] then return end
+  pendingItems[id] = nil
+  if not success or itemRefreshPending then return end
+  itemRefreshPending = true
+  BT.After(0.1, function()
+    itemRefreshPending = false
+    K.RefreshLog() -- no work when the log is closed
+  end)
+end
+BT.On("GET_ITEM_INFO_RECEIVED", itemLoaded)
+BT.On("ITEM_DATA_LOAD_RESULT", itemLoaded)

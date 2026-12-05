@@ -91,7 +91,7 @@ function deliver(to, kind, dist, sender, fields, chan)
 end
 
 function makeClient(me, guild, roster, rankMine)
-  local handlers = {}
+  local handlers, events = {}, {}
   local noop = function() end
   local BTc
   BTc = setmetatable({
@@ -118,7 +118,9 @@ function makeClient(me, guild, roster, rankMine)
     IsOfficerName = function(n) local r = roster[n]; return r ~= nil and r.rankIndex <= (guild == "Blacktide" and 3 or 2) end,
     WhisperTarget = function(n) return (tostring(n):gsub("%-Realm$", "")) end,   -- (my own realm is left out, as in the game)
     HasAddon = function() return true end, IsMe = function(n) return n == me end,
-    Print = noop, Err = function(w, e) print("ERR", me, w, e) end, On = noop,
+    Print = noop, Err = function(w, e) print("ERR", me, w, e) end, On = function(event, fn)
+      events[event] = events[event] or {}; table.insert(events[event], fn)
+    end,
     After = function(s, fn) C_Timer.After(s, fn) end,
     Bounty = { Money = function(c) return tostring(c) end, Ago = function() return "1h" end },
     UI = setmetatable({ colors = {} }, { __index = function() return noop end }),
@@ -185,7 +187,7 @@ function makeClient(me, guild, roster, rankMine)
   BTc.Network = { Authenticate = function(sender, g) return AUTH[sender] == g end, AllyColor = function() return "ffffff" end, ChannelName = function() return nil end,
     RandomString = function(n) SEQ = SEQ + 1; return ("R" .. SEQ .. string.rep("x", n)):sub(1, n) end }
   BTc.db.versions = { Tia = "1.3.0-beta1", Ali = "1.3.0-beta1", Alice = "1.3.0-beta1", Bob = "1.3.0-beta1" }
-  local c = { me = me, guild = guild, BT = BTc, handlers = handlers }
+  local c = { me = me, guild = guild, BT = BTc, handlers = handlers, events = events }
   BTc.client = c
   clients[#clients + 1] = c
   byName[me] = c

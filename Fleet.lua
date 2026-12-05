@@ -68,11 +68,10 @@ function F.Join()
   local want = (BT.HasSisterGuild() and d and d.name and d.pw) and d.name or nil
   if joined and joined ~= want then leave(joined) end
   joined = want
-  if want and not F.Id() then pcall(JoinTemporaryChannel, want, d.pw) end
-  if BT.Network and BT.Network.HideChannels then
-    BT.After(1, BT.Network.HideChannels)
-    BT.After(3, BT.Network.HideChannels)
+  if want and not F.Id() then
+    if BT.Network and BT.Network.TryJoin then BT.Network.TryJoin(want, d.pw) else pcall(JoinTemporaryChannel, want, d.pw) end
   end
+  if BT.Network and BT.Network.HideChannels then BT.After(3, BT.Network.HideChannels) end
 end
 
 local function store(name, pw, rev, by)
@@ -543,4 +542,6 @@ BT.On("PLAYER_LOGIN", function()
     F.New()
   end)
 end)
-BT.On("PLAYER_GUILD_UPDATE", function() BT.After(3, F.Join) end)
+BT.On("PLAYER_GUILD_UPDATE", function() if not F.Id() then BT.After(3, F.Join) end end)
+-- not in the channel (a try that didn't take): try again now and then (TryJoin waits longer each time)
+if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(60, function() if BT.db and data() and not F.Id() then F.Join() end end) end

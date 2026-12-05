@@ -687,10 +687,12 @@ end)
 --  Hidden channels: the public lobby and the private community channel
 -- ---------------------------------------------------------------------------
 local function ourChannels()
-  local t = { cc().lobby }
+  local t = {}
+  local lobby = (cc() or {}).lobby
+  if lobby then t[#t + 1] = lobby end
   local n = N.ChannelName()
   if n then t[#t + 1] = n end
-  local f = BT.Fleet and BT.Fleet.ChannelName()          -- (the Fleet's own channel: hidden too)
+  local f = type(BT.Fleet) == "table" and type(BT.Fleet.ChannelName) == "function" and BT.Fleet.ChannelName()   -- (the Fleet's own channel: hidden too)
   if f then t[#t + 1] = f end
   return t
 end
@@ -700,17 +702,64 @@ end
 -- is in no chat window at all gets no addon messages - removing it from every
 -- window (as before 1.3.0-beta4) left the Fleet and Armada channels deaf until
 -- someone ticked them in the chat settings.
+-- Each change to a chat window's channels is a request to the server: done
+-- only where needed (a window that has it, a main window that lacks it), only
+-- for channels I am in, and at most every 5 seconds - a burst of them is
+-- answered "You're doing that too fast" and made joining the channel fail.
+local function inWindow(f, name)
+  if type(f) ~= "table" or type(f.channelList) ~= "table" then return nil end     -- (can't tell)
+  for _, n in ipairs(f.channelList) do
+    if type(n) == "string" and n:lower() == name:lower() then return true end
+  end
+  return false
+end
+local lastHide = -1e9
 local function hideChannel()
+  if GetTime() - lastHide < 5 then return end
+  lastHide = GetTime()
   local main = DEFAULT_CHAT_FRAME or _G.ChatFrame1
   for _, name in ipairs(ourChannels()) do
-    for i = 1, (NUM_CHAT_WINDOWS or 10) do
-      local f = _G["ChatFrame" .. i]
-      if f and f ~= main and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
+    if GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then
+      for i = 1, (NUM_CHAT_WINDOWS or 10) do
+        local f = _G["ChatFrame" .. i]
+        if f and f ~= main and inWindow(f, name) == true and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
+      end
+      if main and inWindow(main, name) ~= true and ChatFrame_AddChannel then pcall(ChatFrame_AddChannel, main, name) end
     end
-    if main and ChatFrame_AddChannel then pcall(ChatFrame_AddChannel, main, name) end
   end
 end
 N.HideChannels = hideChannel                  -- (Fleet.lua)
+
+-- Joining a channel: once, then waiting longer after each try that didn't
+-- take (30 s, 1, 2, 4... 10 minutes) - never a burst. (Fleet.lua too)
+local joinTry = {}
+function N.TryJoin(name, pw)
+  if not JoinTemporaryChannel or type(name) ~= "string" or name == "" then return false end
+  if GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then joinTry[name:lower()] = nil return false end
+  local k, now = name:lower(), GetTime()
+  local t = joinTry[k]
+  if t and now < t.next then return false end
+  local wait = t and math.min(t.wait * 2, 600) or 30
+  joinTry[k] = { next = now + wait, wait = wait, tries = (t and t.tries or 0) + 1 }
+  if pw then pcall(JoinTemporaryChannel, name, pw) else pcall(JoinTemporaryChannel, name) end
+  BT.After(2, hideChannel)
+  return true
+end
+function N.JoinTries(name) local t = joinTry[(name or ""):lower()]; return t and t.tries or 0 end
+
+-- what the game last said about one of our channels (wrong password, too
+-- many channels, throttled...): kept before the filter hides it (/bt bridge)
+N.channelNotice = {}
+local function noteChannelNotice(event, ...)
+  if event ~= "CHAT_MSG_CHANNEL_NOTICE" then return end
+  local kind, base = select(1, ...), select(9, ...)
+  if type(base) ~= "string" or base == "" then base = select(4, ...) end
+  if type(kind) ~= "string" or type(base) ~= "string" then return end
+  base = base:gsub("^%d+%.%s*", "")
+  for _, name in ipairs(ourChannels()) do
+    if base:lower() == name:lower() then N.channelNotice[name:lower()] = { kind = kind, t = GetTime() } end
+  end
+end
 
 local function isOurChannel(...)
   local names = ourChannels()
@@ -726,8 +775,11 @@ local function isOurChannel(...)
   return false
 end
 
-local function noticeFilter(_, _, ...)
-  if isOurChannel(...) then return true end
+local function noticeFilter(_, event, ...)
+  if isOurChannel(...) then
+    pcall(noteChannelNotice, event, ...)
+    return true
+  end
   return false
 end
 
@@ -760,10 +812,10 @@ function N.Join()
   if joinedName and joinedName ~= want then leave(joinedName) end
   joinedName = want
   -- lobby: everybody (players without a guild send join requests there)
-  if not BT.Comms.LobbyId() then pcall(JoinTemporaryChannel, cc().lobby) end
+  if not BT.Comms.LobbyId() then N.TryJoin(cc().lobby) end
   -- community: only members, once an officer set it
   if want and c and c.pw and not BT.Comms.CommunityId() then
-    pcall(JoinTemporaryChannel, want, c.pw)
+    N.TryJoin(want, c.pw)
   end
   BT.After(1, hideChannel)
   BT.After(3, function()
@@ -799,7 +851,14 @@ BT.On("PLAYER_LOGIN", function()
     end
   end)
 end)
-BT.On("PLAYER_GUILD_UPDATE", function() BT.After(3, N.Join) end)
+local lastGuild
+BT.On("PLAYER_GUILD_UPDATE", function()
+  -- (it fires often: rejoin only when the guild changed, or a channel is still missing)
+  local g = BT.GuildName()
+  if g == lastGuild and BT.Comms.CommunityId() and BT.Comms.LobbyId() then return end
+  lastGuild = g
+  BT.After(3, N.Join)
+end)
 
 -- hello: remember which guilds are around; one member per guild answers
 local helloPending = {}
@@ -1257,6 +1316,13 @@ function N.BridgeStatus()
   P("Fleet chat - my guild: " .. tostring(BT.GuildName()) .. ", Fleet: " .. (BT.HasSisterGuild() and "yes" or red .. "no|r"))
   local fid = F and F.Id and F.Id()
   P("  Fleet channel: " .. (fid and (green .. "joined|r") or (red .. "NOT joined|r")) .. "  (/bt fleet)")
+  if not fid and F and F.ChannelName and F.ChannelName() then
+    local nn = N.channelNotice[F.ChannelName():lower()]
+    local count = 0
+    if GetChannelList then local list = { GetChannelList() }; count = math.floor(#list / 3) end
+    P(red .. "    tries to join: " .. N.JoinTries(F.ChannelName()) .. (nn and (", the game said: " .. tostring(nn.kind) .. " (" .. math.floor(GetTime() - nn.t) .. "s ago)") or "")
+      .. ", channels you are in: " .. count .. (count >= 10 and " - the game's limit is 10: leave one (/leave <name>)" or "") .. "|r")
+  end
   -- (WoW: Forever: a channel in no chat window gets no addon messages)
   local fname, inWindow = F and F.ChannelName and F.ChannelName(), false
   local main = DEFAULT_CHAT_FRAME or _G.ChatFrame1

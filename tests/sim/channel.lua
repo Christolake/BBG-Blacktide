@@ -94,4 +94,17 @@ check(gp("Tess", false, "x", "Tmem", true) == nil, "fleet chat: an unverified se
 roster = nil
 s = gp("Tess", true, "x", "Tmem", true)
 check(s and s.unverified == true, "fleet chat: relayed while the roster is unknown: marked unverified")
+-- joining a channel: never a burst ("You are doing that too fast")
+local joins = 0
+JoinTemporaryChannel = function() joins = joins + 1 end
+GetChannelName = function() return 0 end
+for _ = 1, 20 do N.TryJoin("BBGFtest", "pw") end
+check(joins == 1, "join: twenty asks in a row are one try")
+clock = clock + 31
+N.TryJoin("BBGFtest", "pw")
+clock = clock + 31
+N.TryJoin("BBGFtest", "pw")
+check(joins == 2, "join: then it waits longer after each try that did not take (" .. joins .. ")")
+GetChannelName = function() return 7 end
+check(N.TryJoin("BBGFtest", "pw") == false, "join: nothing once joined")
 BT = nil

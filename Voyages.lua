@@ -525,6 +525,7 @@ local function trusted(e)
   return readable(e.invitedBy) and BT.IsOfficerName(e.invitedBy) or false
 end
 
+local loadedOnce = false               -- (the calendar's data arrived since login)
 function Cal.Scan()
   if not V.On() then return end                          -- (no calendar banners while Voyages is closed)
   if not (C_Calendar and C_Calendar.GetNumDayEvents and C_Calendar.GetDayEvent and C_Calendar.GetMonthInfo) then return end
@@ -567,6 +568,7 @@ function Cal.Scan()
     end
   end
   Cal.list, Cal.byId = list, byId
+  if loadedOnce then Cal.loaded = true end
   changed()
 end
 
@@ -576,6 +578,19 @@ local function queueScan()
   scanQueued = true
   BT.After(1, function() scanQueued = false; Cal.Scan() end)
 end
+local remindedGow = false
+BT.On("CALENDAR_UPDATE_EVENT_LIST", function()
+  loadedOnce, Cal.loaded = true, true
+  if remindedGow then return end
+  BT.After(15, function()
+    if remindedGow or not BT.IsOfficerSelf() then return end
+    local n = #V.GowMissing()
+    if n > 0 then
+      remindedGow = true
+      BT.Print(BT.Lf("voy_gowcal_remind", n))
+    end
+  end)
+end)
 for _, ev in ipairs({ "CALENDAR_UPDATE_EVENT_LIST", "CALENDAR_UPDATE_GUILD_EVENTS", "CALENDAR_NEW_EVENT",
                       "CALENDAR_UPDATE_EVENT", "CALENDAR_UPDATE_INVITE_LIST" }) do
   BT.On(ev, queueScan)
@@ -708,6 +723,59 @@ function Cal.Touch(e)
 end
 
 -- ---------------------------------------------------------------------------
+--  Guilds of WoW events not put in the game calendar yet (for the Officer's
+--  Handbook: GoW's own reminder has a "Don't ask again"). Only events GoW says
+--  I can add (its event managers), still to come, of my guild; looked for in
+--  the calendar the way GoW does it (its event key in a title on that day).
+--  Read only: nothing is created here - the officer adds them from /gow.
+-- ---------------------------------------------------------------------------
+local function inCalendar(g)
+  local okD, d = pcall(date, "*t", tonumber(g.eventDate))
+  if not okD or type(d) ~= "table" then return true end            -- (can't tell: don't nag)
+  for mo = -1, 3 do
+    local ok, info = pcall(C_Calendar.GetMonthInfo, mo)
+    if ok and type(info) == "table" and info.month == d.month and info.year == d.year then
+      local okN, n = pcall(C_Calendar.GetNumDayEvents, mo, d.day)
+      for i = 1, math.min(tonumber(okN and n) or 0, 30) do
+        local okE, e = pcall(C_Calendar.GetDayEvent, mo, d.day, i)
+        if okE and type(e) == "table" and readable(e.title) and e.title:find(g.eventKey, 1, true) then return true end
+      end
+      return false
+    end
+  end
+  return true                                                       -- (that month isn't loaded: don't nag)
+end
+
+function V.GowMissing()
+  local out = {}
+  if not Cal.loaded or not V.HasGoW() then return out end
+  if not (C_Calendar and C_Calendar.GetMonthInfo and C_Calendar.GetNumDayEvents and C_Calendar.GetDayEvent) then return out end
+  local ev = gowEvents()
+  if not ev then return out end
+  local nowLocal = (C_DateAndTime and C_DateAndTime.GetServerTimeLocal and C_DateAndTime.GetServerTimeLocal()) or BT.Now()
+  local guild = BT.GuildName()
+  for i, g in ipairs(ev) do
+    if i > 100 then break end
+    if type(g) == "table" and g.isEventManager == true and g.guild == guild and readable(g.title)
+       and type(g.eventKey) == "string" and g.eventKey ~= "" and tonumber(g.eventDate) and tonumber(g.eventDate) >= nowLocal
+       and not inCalendar(g) then
+      out[#out + 1] = { title = BT.SafeName(g.title, TITLE_MAX), at = tonumber(g.eventDate) }
+    end
+  end
+  return out
+end
+
+-- Guilds of WoW's window on its Events tab (where an event is added to the calendar)
+function V.OpenGoWEvents()
+  local g = rawget(_G, "GuildsOfWow")
+  local core = V.HasGoW() and type(g) == "table" and type(g.Core) == "table" and g.Core
+  if not core then BT.Print(L.voy_gow_none) return end
+  if InCombatLockdown and InCombatLockdown() then BT.Print(L.voy_gow_combat) return end
+  if type(core.ToggleTabs) == "function" then pcall(core.ToggleTabs, core, "events") end
+  if type(core.ToggleWindow) == "function" then pcall(core.ToggleWindow, core) end
+end
+
+-- ---------------------------------------------------------------------------
 --  Officers: GoW events that are not in my calendar (I'm not invited to them,
 --  or GoW hasn't created them yet) passed on to the guild as voyages. Only on
 --  a client where GoW runs with its desktop app (its list is filled once the
@@ -760,8 +828,16 @@ function V.ImportGoW(verbose, confirmed)
   return n
 end
 
--- /bt voyages [gow]
+-- /bt voyages [gow | calendar]
 function V.Slash(sub)
+  if sub == "calendar" or sub == "cal" then
+    local miss = V.GowMissing()
+    if #miss == 0 then BT.Print(Cal.loaded and L.voy_gowcal_none or L.voy_gowcal_wait) return end
+    BT.Print(BT.Lf("voy_gowcal_count", #miss))
+    for _, m in ipairs(miss) do BT.Print("  " .. date("%d/%m %H:%M", m.at) .. "  " .. m.title) end
+    V.OpenGoWEvents()
+    return
+  end
   if sub == "gow" then
     -- what Voyages sees: GoW's own list (organizers) and the game's calendar (everybody)
     V.Cal.Scan()

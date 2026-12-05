@@ -7,7 +7,9 @@ GetTime = function() return 100 end
 local NOW = 1800000000
 local handlers, sent = {}, {}
 local officer = false
+local bton = {}
 BT = setmetatable({
+  On = function(e, fn) bton[e] = bton[e] or {}; table.insert(bton[e], fn) end,
   U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = {}, roster = { Me = {}, Mem = {}, Boss = {}, Spam = {} }, me = "Me",
   L = setmetatable({}, { __index = function(_, k) return k end }),
@@ -56,4 +58,33 @@ check(spam == 25, "voyages: at most 25 unchecked events per member (" .. spam ..
 -- my own import goes out as VU, unchecked
 check(V.SaveUnchecked("g777", T, 5, "My import", "") == true and sent[#sent][1] == "VU" and ev("g777").unchecked, "voyages: a member's import is sent unchecked")
 check(V.SaveUnchecked("x777", T, 5, "Not GoW", "") == false, "voyages: only Guilds of WoW ids")
+
+-- Guilds of WoW events I can add that are not in the game calendar (read only)
+date = date or os.date                                -- (WoW's global)
+local GOWDAY = os.time({ year = 2027, month = 1, day = 20, hour = 20 })
+local calTitles = { "Raid night [K1]" }                   -- (GoW puts its event key in the title)
+C_DateAndTime = { GetServerTimeLocal = function() return GOWDAY - 86400 end }
+C_AddOns = { IsAddOnLoaded = function(n) return n == "GuildsOfWoW" end }
+C_Calendar = {
+  GetMonthInfo = function(mo) if mo == 0 then return { month = 1, year = 2027, numDays = 31 } end return { month = 1 + mo, year = 2027, numDays = 28 } end,
+  GetNumDayEvents = function(mo, day) return (mo == 0 and day == 20) and #calTitles or 0 end,
+  GetDayEvent = function(mo, day, i) return { title = calTitles[i] } end,
+}
+local opened = {}
+GuildsOfWow = { AttendanceManager = { upcomingEvents = { events = {
+  { title = "Raid night", eventKey = "[K1]", eventDate = GOWDAY, guild = "Blacktide", isEventManager = true },
+  { title = "Fishing derby", eventKey = "[K2]", eventDate = GOWDAY, guild = "Blacktide", isEventManager = true },
+  { title = "Not mine to add", eventKey = "[K3]", eventDate = GOWDAY, guild = "Blacktide", isEventManager = false },
+  { title = "Other guild", eventKey = "[K4]", eventDate = GOWDAY, guild = "Someone", isEventManager = true },
+  { title = "Already over", eventKey = "[K5]", eventDate = GOWDAY - 3 * 86400, guild = "Blacktide", isEventManager = true },
+} } }, Core = { ToggleTabs = function(_, t) opened[#opened + 1] = t end, ToggleWindow = function() opened[#opened + 1] = "window" end } }
+check(#V.GowMissing() == 0, "gow calendar: nothing is said before the calendar has loaded")
+for _, fn in ipairs(bton.CALENDAR_UPDATE_EVENT_LIST or {}) do fn() end
+local miss = V.GowMissing()
+check(#miss == 1 and miss[1].title == "Fishing derby", "gow calendar: only my guild's coming events that I can add and that aren't in the calendar (" .. #miss .. ")")
+calTitles[2] = "Fishing derby [K2]"
+check(#V.GowMissing() == 0, "gow calendar: once added to the calendar, it's no longer listed")
+V.OpenGoWEvents()
+check(opened[1] == "events" and opened[2] == "window", "gow calendar: Guilds of WoW opens on its Events tab")
+GuildsOfWow, C_Calendar, C_AddOns, C_DateAndTime = nil, nil, nil, nil
 BT = nil

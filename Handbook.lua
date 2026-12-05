@@ -41,6 +41,7 @@ local ACTIONS = {
   grudges          = { "hb_a_grudges", function() BT.GrudgeLink.Show() end },
   hunters          = { "hb_a_hunters", function() BT.Rivals.Open("hunters") end },
   unpaid           = { "hb_a_unpaid", function() BT.Rivals.Open("unpaid") end },
+  gow_events       = { "hb_a_gow_events", function() BT.Voyages.OpenGoWEvents() end },
 }
 
 local SECTIONS = { "fleet", "officers", "announce", "bank", "links", "armada", "chars", "crew", "rivals", "chat" }
@@ -75,6 +76,7 @@ local ENTRIES = {
   { id = "bountynews",   section = "rivals",     who = "both", cmd = "/bt bounty" },
   { id = "bountypay",    section = "rivals",     who = "both", cmd = "/bt unpaid", actions = { "unpaid" } },
   { id = "hunters",      section = "rivals",     who = "both", cmd = "/bt hunters", actions = { "hunters" } },
+  { id = "gowcalendar",  section = "announce",   who = "officer", cmd = "/bt voyages calendar", actions = { "gow_events" } },
 }
 local byId = {}
 for _, e in ipairs(ENTRIES) do byId[e.id] = e end
@@ -119,6 +121,11 @@ function H.Pending(officer)
   if officer and BT.Crew and BT.Crew.FailedSyncs then
     local failed = BT.Crew.FailedSyncs()
     if #failed > 0 then out[#out + 1] = { text = BT.Lf("hb_p_sync", table.concat(failed, ", ")), entry = "crew_sync" } end
+  end
+  -- Guilds of WoW events I can add that aren't in the game calendar yet
+  if officer and type(BT.Voyages) == "table" and BT.Voyages.GowMissing then
+    local n = #BT.Voyages.GowMissing()
+    if n > 0 then out[#out + 1] = { text = BT.Lf("hb_p_gowcal", n), entry = "gowcalendar" } end
   end
   -- members: my Fleet channel waits for an officer
   if not officer and BT.HasSisterGuild() and BT.Fleet.Waiting() then out[#out + 1] = { text = L.hb_p_fleet_wait, entry = "fleet_sync" } end

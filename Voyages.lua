@@ -23,6 +23,13 @@ local ADDON, BT = ...
 --    VD id rev                          (officers) deleted
 --    VR id state                        (anyone) my answer: 1 going, 2 maybe, 3 no, 0 cleared
 --    VQ                                 (login) "send me the voyages"
+--    VU id rev t kind title desc        (any member) a Guilds of WoW event they
+--                                       imported: shown "not yet checked by an
+--                                       officer" until an officer confirms it (VE)
+--                                       or removes it (VD). Never over an officer's
+--                                       voyage, never one an officer removed, no
+--                                       reminder banner, at most 25 per member /
+--                                       30 in all, GoW ids only ("g...").
 -- ============================================================================
 local UI = BT.UI
 local L = BT.L
@@ -46,6 +53,7 @@ local STATE_HEX = { "|cff66ff66", "|cffffd100", "|cffff6666" }
 local KEEP_PAST = 3 * 86400           -- a finished voyage stays listed this long
 local MAX_AHEAD = 400 * 86400
 local REMIND = 3600                   -- banner this long before the start
+local MAX_UNCHECKED, PER_MEMBER = 30, 25   -- members' Guilds of WoW events not checked yet
 local TITLE_MAX, DESC_MAX = 36, 90    -- bytes (the wire message must stay under 250)
 local MAX_EVENTS = 60              -- stored voyages per guild (nobody can fill the saved data)
 local MAX_GONE = 200               -- remembered deletions
@@ -170,6 +178,7 @@ function V.Save(id, t, kind, title, desc, src)
   local e = old or { rsvp = {} }
   e.id, e.t, e.kind, e.title, e.desc = vid, vt, vk, vtitle, vdesc
   e.src = src or e.src or "bt"
+  e.unchecked = nil                                   -- (an officer's word: checked)
   e.by = BT.Short(BT.me or "")
   e.rev = math.max(BT.Now(), (old and old.rev or 0) + 1)
   s.events[vid] = e
@@ -177,6 +186,35 @@ function V.Save(id, t, kind, title, desc, src)
   sendEvent(e)
   changed()
   return true, vid
+end
+
+-- a member's Guilds of WoW event: kept and sent as "not yet checked by an officer"
+local function uncheckedRoom(s, who, id)
+  if s.gone[id] then return false end                       -- (an officer removed it: never back)
+  local old = s.events[id]
+  if old then return old.unchecked == true end             -- (never over an officer's voyage)
+  local n, mine = 0, 0
+  for _, e in pairs(s.events) do
+    if e.unchecked then n = n + 1; if e.by == who then mine = mine + 1 end end
+  end
+  return n < MAX_UNCHECKED and mine < PER_MEMBER and count(s) < MAX_EVENTS
+end
+
+function V.SaveUnchecked(id, t, kind, title, desc)
+  local s = store()
+  if not s or not BT.InGuild() then return false end
+  if type(id) ~= "string" or not id:match("^g%w+$") then return false end
+  local vid, vt, vk, vtitle, vdesc = valid(id, t, kind, title, desc)
+  if not vid or not uncheckedRoom(s, me(), vid) then return false end
+  local old = s.events[vid]
+  local e = old or { rsvp = {} }
+  e.id, e.t, e.kind, e.title, e.desc = vid, vt, vk, vtitle, vdesc
+  e.src, e.by, e.unchecked = "gow", me(), true
+  e.rev = math.max(BT.Now(), (old and old.rev or 0) + 1)
+  s.events[vid] = e
+  BT.Comms.Broadcast("VU", e.id, e.rev, e.t, e.kind, e.title, e.desc or "")
+  changed()
+  return true
 end
 
 function V.Delete(id)
@@ -226,9 +264,33 @@ BT.Comms.On("VE", function(sender, dist, gk, id, rev, t, kind, src, title, desc)
   local e = old or { rsvp = {} }
   e.id, e.rev, e.t, e.kind, e.title, e.desc = vid, rev, vt, vk, vtitle, vdesc
   e.src = (src == "gow") and "gow" or "bt"
+  e.unchecked = nil                                   -- (an officer's word: checked)
   e.by = BT.Short(sender)
   s.events[vid] = e
   s.gone[vid] = nil
+  changed()
+end)
+
+BT.Comms.On("VU", function(sender, dist, gk, id, rev, t, kind, title, desc)
+  if dist ~= "GUILD" then return end
+  local who = BT.Short(sender)
+  if not BT.roster[who] or BT.IsMe(who) then return end                    -- guild members only
+  local s = store()
+  if not s then return end
+  if not BT.Security.Budget("voy_u:" .. who, 30, 600) then return end
+  rev = tonumber(rev) or 0
+  if rev > BT.Now() + 300 then return end
+  if type(id) ~= "string" or not id:match("^g%w+$") then return end         -- (Guilds of WoW's ids only)
+  local vid, vt, vk, vtitle, vdesc = valid(id, t, kind, title, desc)
+  if not vid then return end
+  local old = s.events[vid]
+  if old and old.unchecked and old.by ~= who and rev <= (old.rev or 0) then return end
+  if not old then prune() end
+  if not uncheckedRoom(s, who, vid) then return end
+  local e = old or { rsvp = {} }
+  e.id, e.rev, e.t, e.kind, e.title, e.desc = vid, rev, vt, vk, vtitle, vdesc
+  e.src, e.by, e.unchecked = "gow", who, true
+  s.events[vid] = e
   changed()
 end)
 
@@ -262,7 +324,19 @@ end)
 
 -- login: ask the guild for the voyages; officers answer (one of them is enough)
 BT.Comms.On("VQ", function(sender, dist)
-  if dist ~= "GUILD" or not BT.IsOfficerSelf() then return end
+  if dist ~= "GUILD" then return end
+  if not BT.IsOfficerSelf() then
+    -- a member: my own Guilds of WoW events not checked yet, for whoever was away
+    if BT.IsMe(BT.Short(sender)) or not BT.Security.Allow("voy_qu", BT.Short(sender), 60) then return end
+    local s, now, n = store(), BT.Now(), 0
+    for _, e in pairs(s and s.events or {}) do
+      if e.unchecked and e.by == me() and e.t >= now and n < PER_MEMBER then
+        n = n + 1
+        BT.After(3 + 0.5 * n, function() BT.Comms.Broadcast("VU", e.id, e.rev, e.t, e.kind, e.title, e.desc or "") end)
+      end
+    end
+    return
+  end
   if not BT.Security.Allow("voy_q", BT.Short(sender), 30) then return end
   local asked = GetTime()
   BT.After(2 + math.random() * 8, function()
@@ -324,7 +398,7 @@ C_Timer.NewTicker(60, function()
   local now = BT.Now()
   for _, e in ipairs(V.List()) do
     local left = e.t - now
-    if left > 0 and left <= REMIND and not reminded[e.id] and V.MyState(e) ~= 3 then
+    if left > 0 and left <= REMIND and not reminded[e.id] and V.MyState(e) ~= 3 and not e.unchecked then
       reminded[e.id] = true
       BT.Alerts.Push({
         title = L.voy_alert_title,
@@ -641,7 +715,7 @@ end
 -- ---------------------------------------------------------------------------
 function V.ImportGoW(verbose, confirmed)
   local function say(msg) if verbose then BT.Print(msg) end end
-  if not BT.IsOfficerSelf() then say(L.voy_err_officer) return 0 end
+  local officer = BT.IsOfficerSelf()
   if not V.HasGoW() then say(L.voy_gow_none) return 0 end
   local ev = gowEvents()
   if not ev then say(L.voy_gow_nolist) return 0 end
@@ -667,7 +741,7 @@ function V.ImportGoW(verbose, confirmed)
             -- the officer sees what would go to the whole guild, and says yes first
             n = n + 1
             say(BT.Lf("voy_gow_item", date("%d/%m %H:%M", t), BT.SafeName(g.title, TITLE_MAX)))
-          elseif V.Save(id, t, 5, g.title, desc, "gow") then
+          elseif (officer and V.Save(id, t, 5, g.title, desc, "gow")) or (not officer and V.SaveUnchecked(id, t, 5, g.title, desc)) then
             n = n + 1
           end
         end
@@ -676,7 +750,7 @@ function V.ImportGoW(verbose, confirmed)
   end
   if not confirmed then
     if n == 0 then say(BT.Lf("voy_gow_done", 0)) return 0 end
-    UI.Menu(BT.Lf("voy_gow_confirm", n), {
+    UI.Menu(BT.Lf(officer and "voy_gow_confirm" or "voy_gow_confirm_member", n), {
       { text = L.yes, onClick = function() V.ImportGoW(verbose, true) end },
       { text = L.no },
     })
@@ -712,6 +786,8 @@ local function current() return sel and V.Get(sel) or nil end
 local function officerItems(items)
   if not BT.IsOfficerSelf() then return end
   items[#items + 1] = { text = "|cffffd100" .. L.voy_new .. "|r", onClick = function() V.OpenForm() end }
+end
+local function gowItem(items)
   if V.HasGoW() then items[#items + 1] = { text = L.voy_gow, onClick = function() V.ImportGoW(true) end } end
 end
 
@@ -720,6 +796,7 @@ local function respondMenu()
   if not e then
     local items = {}
     officerItems(items)
+    gowItem(items)
     if #items == 0 then return end
     items[#items + 1] = { text = L.cancel }
     UI.Menu(L.voy_title, items)
@@ -739,7 +816,13 @@ local function respondMenu()
         })
       end }
   end
+  -- an officer checks a member's Guilds of WoW event (it becomes an officer's voyage), or removes it
+  if e.unchecked and BT.IsOfficerSelf() then
+    items[#items + 1] = { text = "|cff66dd66" .. L.voy_check .. "|r", onClick = function() V.Save(e.id, e.t, e.kind, e.title, e.desc, "gow") end }
+    items[#items + 1] = { text = L.voy_remove_unchecked, onClick = function() V.Delete(e.id) end }
+  end
   officerItems(items)
+  gowItem(items)
   items[#items + 1] = { text = L.cancel }
   UI.Menu(e.title, items)
 end
@@ -754,6 +837,7 @@ local function refreshDetail()
   local from = (e.src == "gow" and L.voy_from_gow) or (e.src == "cal" and L.voy_from_cal) or nil
   D.kind:SetText(kindName(e.kind) .. (from and ("  |cffbbbbbb- " .. from .. "|r") or ""))
   D.by:SetText(e.by and BT.Lf("voy_by", BT.PlayerTag(e.by, { noLevel = true })) or "")
+  if e.unchecked then D.by:SetText(BT.Lf("voy_unchecked_by", BT.PlayerTag(e.by or "?", { noLevel = true }))) end
   D.desc:SetText((e.desc and e.desc ~= "") and e.desc or L.voy_no_desc)
   local y, m, n = V.Counts(e)
   D.counts:SetText(STATE_HEX[1] .. L.voy_yes .. " " .. y .. "|r   " .. STATE_HEX[2] .. L.voy_maybe .. " " .. m .. "|r   " ..
@@ -787,7 +871,7 @@ function V.Refresh()
   list:Refresh()
   local officer = BT.IsOfficerSelf()
   D.new:SetShown(officer)
-  D.gow:SetShown(officer and V.HasGoW())
+  D.gow:SetShown(V.HasGoW())                     -- (a member's import arrives "not yet checked by an officer")
   refreshDetail()
 end
 
@@ -818,7 +902,7 @@ function V.Build(parent)
     local st = V.MyState(e)
     row.cols[1]:SetText(whenText(e.t))
     row.cols[1]:SetTextColor(past and C.dim[1] or C.accent[1], past and C.dim[2] or C.accent[2], past and C.dim[3] or C.accent[3])
-    row.cols[2]:SetText(e.title)
+    row.cols[2]:SetText(e.title .. (e.unchecked and ("  |cff999999" .. L.voy_unchecked_tag .. "|r") or ""))
     if st == 1 then row.cols[2]:SetTextColor(0.4, 1, 0.4)
     elseif st == 2 then row.cols[2]:SetTextColor(1, 0.82, 0)
     elseif st == 3 then row.cols[2]:SetTextColor(1, 0.4, 0.4)

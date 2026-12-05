@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.3.0-beta4 (beta)
+- **Voyages: any member with Guilds of WoW can import its events**, not only officers. A member's import shows as "not checked by an officer yet" (who imported it is named) until an officer confirms it (it becomes an officer's voyage) or removes it for the whole guild. Such an event never replaces an officer's voyage, never brings back one an officer removed, gives no reminder banner, and is capped (25 per member, 30 in all, Guilds of WoW's events only).
 - **Bounty notices on the minimap:** the Blacktide button counts the bounties you haven't read (new ones, claimed ones); click to read the newest, Shift-click to mark all read, its tooltip lists them; it glows red a while when a wanted player is near.
 - **New bounties in guild chat** for guildmates without the addon (no banner for them): one member with the addon says '[Bounty] Name - 50g - posted by X: reason', and a kill once it was witnessed. Your guild's own bounties only, at most 6 lines in 10 minutes; addon users don't see them.
 - **Whisper Messenger:** a 'Fleet' panel in its window with both ships' chat, each line under its real author (its own Guild conversation can't be changed). Display only; off in Rigging > Chat.

@@ -114,6 +114,7 @@ local function buildOptions()
     cycle("emblemBubbleSize", "opt_emblem_bubble_size", EMBLEM_SIZES, function(v) return L["esize_" .. tostring(v or BT.db.emblemSize)] end),
     toggle("communityChat", "opt_community_chat"),
     toggle("shareGuildChat", "opt_share_chat"),
+    toggle("chatShowVia", "opt_chat_via"),
 
     header("opt_sec_map"),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),

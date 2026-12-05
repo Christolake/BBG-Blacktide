@@ -855,7 +855,8 @@ function N.ShowChat(gname, sender, class, full, text, via, unverified)
   local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. sender .. "|r]|h"
   if full and full ~= "" and full ~= sender then link = link .. " |cffbbbbbb\"" .. full .. "\"|r" end
   if BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
-  if via then link = link .. " |cff999999" .. BT.Lf("chat_via", via) .. "|r" end
+  -- who passed it on: only if the player asked to see it (Rigging > Chat; /bt bridge tells it too)
+  if via and BT.db.chatShowVia then link = link .. " |cff999999" .. BT.Lf("chat_via", via) .. "|r" end
   if unverified then link = link .. " |cffff9933(?)|r" end
   local ok, processed = pcall(BT.Emblem.Process, text)
   if ok and processed then text = processed end

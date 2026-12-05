@@ -15,6 +15,7 @@
 - Fixed: a newer beta was not recognised as newer than an older beta of the same version.
 - The signed officer list can be signed by an officer of either ship of the Fleet who holds the authority key (it took a Blacktide officer); the Armada list still takes Blacktide.
 - Fixed: an error when hovering an entry of the bank log (and the guild log).
+- Lines of members without the addon no longer show "(via Name)" by default; Rigging > Chat can show it again (/bt bridge also says who passes them on).
 - Fixed: the Fleet and Armada channels could hear nothing: the addon took them out of every chat window, and on WoW: Forever a channel in no chat window gets no addon messages (it worked only for players who ticked the channel in their chat settings). They now stay in the main chat window, their lines hidden as before. Found by our Guild Master.
 - Fixed: when an officer of the other ship logged off in the middle of the officers' sync, the chat filled with "No player named ... is currently playing" (one per message still waiting). What waits for someone who went offline is now dropped, and those answers to the addon's own whispers are hidden.
 - Fixed: in menus, a question that wraps to several lines ran under the first choice (credit: Josh Reeves, #22).

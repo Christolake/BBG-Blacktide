@@ -27,7 +27,7 @@ C_Timer = {
 CreateFrame = function() return setmetatable({}, { __index = function() return function() end end }) end
 GetItemInfo = function(id) return "Item" .. id, "|cffffffff|Hitem:" .. id .. "|h[Item" .. id .. "]|h|r" end
 math.randomseed(1)
-FLEET_OFF, AUTH = nil, nil
+FLEET_OFF, ARMADA_OFF, AUTH = nil, nil, nil
 
 function run(seconds)
   local stop = clock + seconds
@@ -166,6 +166,7 @@ function makeClient(me, guild, roster, rankMine)
       for _, c in ipairs(clients) do if c ~= BTc.client and c.guild == guild then deliver(c.me, kind, "GUILD", me, f) end end
     end,
     Community = function(kind, ...)
+      if ARMADA_OFF then return false end                 -- (a guild that does not hold the Armada channel)
       local f = table.pack(...)
       for _, c in ipairs(clients) do if c ~= BTc.client then deliver(c.me, kind, "CHANNEL", me, f, { guild = guild, own = c.guild == guild }) end end
     end,

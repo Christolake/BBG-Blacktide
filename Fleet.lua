@@ -3,15 +3,17 @@ local ADDON, BT = ...
 -- ============================================================================
 --  The Fleet's own channel (1.3.0-beta3). The Fleet (Blacktide and The Tide
 --  Rises) shares guild chat, alt claims and officer traffic; none of it goes
---  on the BBG Armada channel, which every allied guild shares. It travels on
---  a channel of its own, with its own name and password:
+--  on the BBG Armada channel, which every allied guild shares (but the
+--  officers' hello, which carries no data: Ledger.lua). It travels on a
+--  channel of its own, with its own name and password:
 --    * made by an officer of the Fleet (automatically by a Blacktide officer
 --      when the Fleet has none yet, or /bt fleet new to replace it);
 --    * passed to the officer's guild on the GUILD channel (FK, from an officer
 --      on the roster), and to the other ship's officers by whisper - only to
 --      and from officers on the signed list (Officers.CompanyOfficerGuild),
 --      who pass it to their own guild;
---    * newest wins, so two made at once settle on one.
+--    * newest wins; at the same revision the name that sorts first, so two
+--      made at once settle on one.
 --  The password keeps the Fleet's talk inside the Fleet; anyone in the Fleet
 --  can read it, as anyone in a guild can read guild chat.
 --
@@ -21,7 +23,8 @@ local ADDON, BT = ...
 --  other ship's roster has arrived, its members are "unverified".
 --
 --    FK   rev name password   (GUILD from an officer / whisper between Fleet officers)
---    FKQ  rev                 (GUILD) "send me the Fleet channel"
+--    FKQ  rev mark            (GUILD) "send me the Fleet channel" (mark: a short
+--                             number made from the name of the one I hold)
 --    FKS  rev                 (GUILD, 1.3.0-beta4) a guildmate's signal: "a newer one
 --                             exists" - never the details, only a notice (see F.Ask)
 -- ============================================================================
@@ -82,7 +85,7 @@ end
 -- ---------------------------------------------------------------------------
 --  Passing it on
 -- ---------------------------------------------------------------------------
-local fkSeen = 0
+local fkSeen, mineSeen = 0, 0
 local function broadcast()
   local d = data()
   if d and d.name and BT.InGuild() then
@@ -157,7 +160,8 @@ end
 -- same revision); not the name, and of no use without the password anyway
 local function tag(name)
   local h = 0
-  for i = 1, #(name or "") do h = (h * 31 + name:byte(i)) % 65521 end
+  if type(name) ~= "string" then return h end
+  for i = 1, #name do h = (h * 31 + name:byte(i)) % 65521 end
   return h
 end
 
@@ -185,9 +189,23 @@ BT.Comms.On("FK", function(sender, dist, gk, rev, name, pw)
       store(name, pw, r, BT.Short(sender))
       F.Updated()
     else
-      -- the very channel I hold, from an officer: confirmed
-      local d = data()
-      if d and d.name == name and d.rev == wholeRev(rev) then d.confirmed = BT.Now(); F.Updated() end
+      local d, theirs = data(), wholeRev(rev)
+      if d and d.name == name and d.rev == theirs then
+        -- the very channel I hold, from an officer: confirmed
+        d.confirmed = BT.Now(); mineSeen = GetTime(); F.Updated()
+      elseif d and d.name and theirs and validName(name) and BT.RealOfficerSelf() and newer(d.rev or 0, d.name, theirs, name) then
+        -- an officer of my guild holds one that does not stand (older, or the
+        -- one that lost at the same revision): the guild hears the one that
+        -- does - from one officer, at most every 30 seconds
+        local heard = GetTime()
+        BT.After(1 + math.random() * 4, function()
+          local now = data()
+          if mineSeen >= heard or not now or now.name ~= d.name or now.rev ~= d.rev then return end
+          if not Sec.Allow("fleet_mend", "me", 30) then return end
+          mineSeen = GetTime()
+          broadcast()
+        end)
+      end
     end
   elseif dist == "WHISPER" then
     -- an officer of the other ship on the signed list, to me (an officer)
@@ -200,10 +218,12 @@ BT.Comms.On("FK", function(sender, dist, gk, rev, name, pw)
       store(name, pw, r, BT.Short(sender))
       broadcast()                                         -- (my guild gets it from me)
     else
-      -- theirs is the older one: they get mine (F.OfficerMet: once per officer
-      -- in 5 minutes, so two officers never go back and forth)
+      -- theirs does not stand: they get mine - only an officer I am in touch
+      -- with (their hello or mine, Officers.Expected: never to a whisper out
+      -- of nowhere), and once per officer in 5 minutes (F.OfficerMet)
       local d, theirs = data(), wholeRev(rev)
-      if d and d.name and theirs and validName(name) and newer(d.rev or 0, d.name, theirs, name) then
+      if d and d.name and theirs and validName(name) and newer(d.rev or 0, d.name, theirs, name)
+        and BT.Officers.Expected(sender) then
         F.OfficerMet(BT.WhisperTarget(sender))
       end
     end

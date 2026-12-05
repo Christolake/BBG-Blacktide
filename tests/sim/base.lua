@@ -46,9 +46,30 @@ end
 clients, byName = {}, {}
 WMETER, WMAX, PACEDQ, SEQ = {}, 0, {}, 0
 maxLen = 0
+-- what each way in may carry: read from the real Comms.lua, so a kind the
+-- addon would drop on arrival is dropped here too
+local function kindsOf(src, list)
+  local body = src:match("local " .. list .. " = (%b{})")
+  assert(body, "Comms.lua: " .. list .. " not found")
+  local out = {}
+  for line in body:gmatch("[^\n]+") do
+    for k in line:gsub("%-%-.*$", ""):gmatch("([%w_]+)%s*=%s*true") do out[k] = true end
+  end
+  return out
+end
+do
+  local fh = assert(io.open("Comms.lua", "r"))
+  local src = fh:read("*a")
+  fh:close()
+  KINDS = { WHISPER = kindsOf(src, "WHISPER_KINDS"), community = kindsOf(src, "COMMUNITY_KINDS"), fleet = kindsOf(src, "FLEET_KINDS") }
+end
+DROPPED = {}
+
 function deliver(to, kind, dist, sender, fields, chan)
   local c = byName[to]
   if not c then return end
+  local way = dist == "WHISPER" and "WHISPER" or (dist == "CHANNEL" and (chan and chan.ch or "community")) or nil
+  if way and not KINDS[way][kind] then DROPPED[kind .. "@" .. way] = true return end
   local fn = c.handlers[kind]
   if not fn then return end
   local BTc = c.BT
@@ -151,7 +172,10 @@ function makeClient(me, guild, roster, rankMine)
     Fleet = function(kind, ...)
       if FLEET_OFF then return false end
       local f = table.pack(...)
-      for _, c in ipairs(clients) do if c ~= BTc.client then deliver(c.me, kind, "CHANNEL", me, f, { guild = guild, own = c.guild == guild, ch = "fleet" }) end end
+      -- (a channel reaches those who are on it: two clients that hold different Fleet channels don't hear each other)
+      local mine = BTc.db.fleetChan and BTc.db.fleetChan.name
+      local function on(c) local theirs = c.BT.db.fleetChan and c.BT.db.fleetChan.name; return not mine or not theirs or mine == theirs end
+      for _, c in ipairs(clients) do if c ~= BTc.client and on(c) then deliver(c.me, kind, "CHANNEL", me, f, { guild = guild, own = c.guild == guild, ch = "fleet" }) end end
       return true
     end,
   }

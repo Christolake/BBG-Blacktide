@@ -215,7 +215,7 @@ BT.roster = {}
 --  runs twice: with realm names and without (WoW Forever has no realms).
 -- ---------------------------------------------------------------------------
 for _, realm in ipairs({ true, false }) do
-  for _, name in ipairs({ "links", "ledger", "crew", "fleet", "fleetask" }) do
+  for _, name in ipairs({ "links", "ledger", "crew", "fleet", "fleetask", "fleetmeet" }) do
     SIM_REALM, SIM_NAME = realm, name .. (realm and " (realm)" or " (no realm)")
     dofile("tests/sim/base.lua")
     dofile("tests/sim/" .. name .. ".lua")

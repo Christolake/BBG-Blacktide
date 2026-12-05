@@ -145,12 +145,33 @@ local function wholeRev(rev)
 end
 F.WholeRev = wholeRev
 
+-- of two channels, which one stands: the higher revision; at the same
+-- revision (two officers made one in the same second) the name that sorts
+-- lower, so everyone settles on the same one without another message
+local function newer(rev, name, thanRev, thanName)
+  if rev ~= thanRev then return rev > thanRev end
+  return type(name) == "string" and type(thanName) == "string" and name < thanName
+end
+
+-- a short mark of a channel's name (FKQ: "is yours the one I hold?" at the
+-- same revision); not the name, and of no use without the password anyway
+local function tag(name)
+  local h = 0
+  for i = 1, #(name or "") do h = (h * 31 + name:byte(i)) % 65521 end
+  return h
+end
+
 local function accept(rev, name, pw)
   rev = wholeRev(rev)
   if not rev then return false end
-  local d = data()
-  if rev <= ((d and d.rev) or 0) or rev > BT.Now() + 300 then return false end
   if not validName(name) or not validPw(pw) then return false end
+  local d = data()
+  if rev > BT.Now() + 300 then return false end
+  if d and d.name then
+    if not newer(rev, name, d.rev or 0, d.name) then return false end
+  elseif rev <= ((d and d.rev) or 0) then
+    return false
+  end
   return rev
 end
 
@@ -178,15 +199,27 @@ BT.Comms.On("FK", function(sender, dist, gk, rev, name, pw)
     if r then
       store(name, pw, r, BT.Short(sender))
       broadcast()                                         -- (my guild gets it from me)
+    else
+      -- theirs is the older one: they get mine (F.OfficerMet: once per officer
+      -- in 5 minutes, so two officers never go back and forth)
+      local d, theirs = data(), wholeRev(rev)
+      if d and d.name and theirs and validName(name) and newer(d.rev or 0, d.name, theirs, name) then
+        F.OfficerMet(BT.WhisperTarget(sender))
+      end
     end
   end
 end)
 
-BT.Comms.On("FKQ", function(sender, dist, gk, rev)
+BT.Comms.On("FKQ", function(sender, dist, gk, rev, mark)
   if dist ~= "GUILD" or not BT.roster[sender] then return end
   if not BT.RealOfficerSelf() then F.Signal(sender, rev) return end
   local d = data()
-  if not d or (d.rev or 0) <= (wholeRev(rev) or 0) then return end
+  if not d or not d.name then return end
+  rev = wholeRev(rev) or 0
+  -- answered: an older channel; or, at my revision, another one than mine
+  -- (the two made in the same second: the asker may hold the one that lost)
+  local other = rev == (d.rev or 0) and tonumber(mark) ~= nil and tonumber(mark) ~= tag(d.name)
+  if (d.rev or 0) <= rev and not other then return end
   local asked = GetTime()
   BT.After(1 + math.random() * 4, function()
     if fkSeen >= asked - 30 then return end
@@ -381,7 +414,7 @@ function F.Ask(manual)
   local d = data()
   local asked = GetTime()
   askedAt, newerSeen = asked, false
-  BT.Comms.Broadcast("FKQ", (d and d.rev) or 0)
+  BT.Comms.Broadcast("FKQ", (d and d.rev) or 0, (d and d.name) and tag(d.name) or nil)
   BT.After(30, function()
     if askedAt ~= asked or fkSeen >= asked or BT.RealOfficerSelf() then return end
     waiting = true                                          -- (ask again when an officer comes online)

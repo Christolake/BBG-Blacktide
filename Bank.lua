@@ -683,7 +683,7 @@ function K.OpenLog()
     lList.onEnter = function(row, e)
       local r = e.r
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-      GameTooltip:SetText(whoText(r.who) .. " - " .. kindText(r), 1, 1, 1, true)
+      GameTooltip:SetText(whoText(r.who) .. " - " .. kindText(r), 1, 1, 1, 1, true)          -- (r, g, b, alpha, wrap: alpha is a number)
       GameTooltip:AddLine(e.bank .. "  |  " .. date("%d/%m/%Y %H:00", r.t), 0.7, 0.7, 0.7)
       if K.IsLarge(r) then GameTooltip:AddLine(L.bank_large_tip, 1, 0.4, 0.33, true) end
       if r.src then GameTooltip:AddLine(BT.Lf("bank_read_by", BT.Short(r.src)), 0.6, 0.6, 0.6) end

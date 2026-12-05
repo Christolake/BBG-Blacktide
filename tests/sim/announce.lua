@@ -10,6 +10,7 @@ CreateFrame = function() return setmetatable({}, { __index = function() return f
 local handlers, pushed, chat = {}, {}, {}
 local noop = function() end
 BT = setmetatable({
+  U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = {}, roster = {},
   Config = { guilds = {
     blacktide = { key = "blacktide", displayName = "Blacktide", nameMatch = { "blacktide" }, company = "blacktide", officerMaxRank = 3 },

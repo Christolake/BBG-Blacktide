@@ -267,7 +267,7 @@ local function unitName(unit) return BT.UnitFullName(unit) end
 function B.FindUnit(name)
   if not name or name == "" then return nil end
   local function match(u)
-    return UnitExists(u) and UnitIsPlayer(u) and unitName(u) == name
+    return BT.U(UnitExists, u) and BT.U(UnitIsPlayer, u) and unitName(u) == name
   end
   for _, u in ipairs({ "target", "mouseover", "focus", "targettarget" }) do
     if match(u) then return u end
@@ -281,18 +281,21 @@ function B.FindUnit(name)
   return nil
 end
 
+-- (a "secret" value - see BT.U in Core.lua - is never kept: it reads as unknown)
+local function plain(v) if issecretvalue and issecretvalue(v) then return nil end return v end
 local function infoFromUnit(unit)
   local _, raceFile, raceID = UnitRace(unit)
-  raceFile = B.RaceKey(raceFile, raceID)
+  raceFile = B.RaceKey(plain(raceFile), plain(raceID))
   local _, classFile = UnitClass(unit)
   local guild, rank = nil, nil
   if GetGuildInfo then guild, rank = GetGuildInfo(unit) end
+  guild, rank = plain(guild), plain(rank)
   -- the other faction? (Rivals.lua counts deaths to enemy players only)
-  local theirs, ours = UnitFactionGroup and UnitFactionGroup(unit), UnitFactionGroup and UnitFactionGroup("player")
+  local theirs, ours = plain(UnitFactionGroup and UnitFactionGroup(unit)), plain(UnitFactionGroup and UnitFactionGroup("player"))
   local enemy = nil
   if type(theirs) == "string" and type(ours) == "string" then enemy = theirs ~= ours end
   return {
-    race = raceFile, class = classFile, level = UnitLevel(unit), sex = UnitSex(unit),
+    race = raceFile, class = plain(classFile), level = BT.U(UnitLevel, unit), sex = BT.U(UnitSex, unit),
     guild = guild or "", rank = rank or "", t = BT.Now(), zone = zoneText(), enemy = enemy,
   }
 end
@@ -481,6 +484,7 @@ function B.Save(f, id)
   local now = BT.Now()
   local b = id and db()[id]
   local isNew = not b
+  if isNew and type(BT.BountyPay) == "table" and BT.BountyPay.Locked(BT.me) then return nil, "bounty_err_debt" end   -- (owes: pay first)
   if isNew then
     local other = B.ForTarget(target)
     if other then return nil, "bounty_err_exists" end
@@ -642,6 +646,7 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
   if target == "?" then return end
   local wasBank = b and b.payer == B.GUILDBANK
   if not b and from ~= "guild" and BT.Comms.fromVerified == false then return end   -- (a first contact never puts one on the board)
+  if not b and from == "guild" and type(BT.BountyPay) == "table" and BT.BountyPay.Locked(by) then return end   -- (its poster owes for 3+ days: pay first)
   b = b or getOrCreate(id, sender)
   if not b then return end
   local knownBy = (b.by and b.by ~= "") and b.by or nil
@@ -851,6 +856,9 @@ end
 local syncPendingC, syncTokenC = false, 0
 BT.Comms.On("BQ", function(sender, dist, gk)
   if not guildOnly(dist) then return end
+  if dist == "GUILD" and type(BT.BountyPay) == "table" and not BT.IsMe(BT.Short(sender)) and Sec.Allow("bounty_pay_say", BT.Short(sender), 120) then
+    BT.After(4 + math.random() * 10, BT.BountyPay.SayMine)          -- (my shares, payments and receipts)
+  end
   local community = (dist == "CHANNEL")
   if community and BT.Comms.fromOwn then return end   -- my guild already syncs on the guild channel
   local list = syncPayload()
@@ -1059,11 +1067,11 @@ end
 
 -- a corpse found later is not a witness: I must have seen it alive just before
 local function deadUnit(unit)
-  if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
-  if not maybeWanted(UnitName(unit)) then return end
+  if not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) or BT.U(UnitIsUnit, unit, "player") then return end
+  if not maybeWanted(BT.U(UnitName, unit)) then return end
   local name = unitName(unit)
   if not name then return end
-  if UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit) then
+  if BT.U(UnitIsDeadOrGhost, unit) then
     local b = recentFor(name)
     if b and BT.Now() - (lastAlive[b.target] or 0) <= WITNESS_WINDOW then noteDeath(name) end
   else
@@ -1083,7 +1091,7 @@ BT.On("UNIT_HEALTH", function(_, unit)
 end)
 
 local function rememberUnit(unit)
-  if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
+  if not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) or BT.U(UnitIsUnit, unit, "player") then return end
   if watching() then deadUnit(unit) end
   local name = unitName(unit)
   if not name or BT.roster[name] then return end
@@ -1237,11 +1245,11 @@ end)
 
 -- Deaths: the last hostile player who had you targeted.
 local function watchUnit(unit)
-  if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) then return end
-  if not (UnitCanAttack and UnitCanAttack(unit, "player")) then return end
-  if UnitIsUnit(unit .. "target", "player") then
+  if not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) then return end
+  if not BT.U(UnitCanAttack, unit, "player") then return end
+  if BT.U(UnitIsUnit, unit .. "target", "player") then
     local n = BT.UnitFullName(unit)
-    if n then lastAttacker = { name = n, guid = UnitGUID(unit), t = GetTime() } end
+    if n then lastAttacker = { name = n, guid = BT.U(UnitGUID, unit), t = GetTime() } end
   end
 end
 B.WatchUnit = watchUnit
@@ -1430,7 +1438,7 @@ function B.LookProbe()
   BT.Print("|cffffd100Likeness probe|r - " .. (UnitName(u) or "?"))
   local _, raceFile, raceID = UnitRace(u)
   say("race / sex", tostring(raceFile) .. " (" .. tostring(raceID) .. ") / " .. tostring(UnitSex(u)))
-  say("enemy", UnitIsEnemy and UnitIsEnemy("player", u))
+  say("enemy", BT.U(UnitIsEnemy, "player", u))
   local okI, can = pcall(CanInspect or function() return nil end, u)
   say("CanInspect", okI and can)
   local m = CreateFrame("DressUpModel", nil, UIParent)

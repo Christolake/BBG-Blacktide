@@ -39,6 +39,7 @@ Professions.lua
 Network.lua
 Nameplates.lua
 Bounty.lua
+BountyPay.lua
 Rivals.lua
 GrudgeLink.lua
 Recruit.lua

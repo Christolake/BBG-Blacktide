@@ -13,6 +13,7 @@ C_ChatInfo = { SendAddonMessage = function(prefix, msg, dist, target) sent[#sent
 ChatFrame_AddMessageEventFilter = function(ev, fn) filters[ev] = fn end
 local function tick(n) for _ = 1, n do for _, t in ipairs(tickers) do if not t.dead then t.fn() end end; clock = clock + 0.4 end end
 BT = setmetatable({
+  U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = { versions = {} }, roster = {},
   Config = { addonPrefix = "BLKT", version = "1.3.0-beta4", community = { lobby = "BBGLobby" } },
   L = setmetatable({}, { __index = function(_, k) return k end }),

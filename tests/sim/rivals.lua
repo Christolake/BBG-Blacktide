@@ -42,6 +42,7 @@ C_DeathRecap = { GetRecapEvents = function(id) return recap end }
 local events, handlers, sent, fleetSent, whispers, killed, witnessed = {}, {}, {}, {}, {}, {}, {}
 local officer = false
 BT = setmetatable({
+  U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = { seen = { Grimgor = { guild = "Bloodfang", enemy = true, class = "ROGUE" }, ["Red Hand"] = { guild = "Bloodfang", enemy = true, class = "WARRIOR", level = 60 },
                   ["Friend Ly"] = { guild = "Blue", enemy = false } } },
   roster = { Me = { rankIndex = 7 }, Mem = { rankIndex = 7 }, Boss = { rankIndex = 0 } },
@@ -284,4 +285,11 @@ for _, a in ipairs(audit) do if a.name == "Mem" then am = a end end
 check(am and am.flags.farm and am.flags.burst and am.flagged and audit[1].flagged, "audit: farming and bursts are flagged, flagged members first")
 officer = true
 check(R.Void("Mem", 24) == true and sent[#sent][1] == "RX", "void: an officer voids and tells the Fleet")
+-- 12. the leaderboard: only witnessed kills and verified bounties score
+BT.db.bounties = { bb = { id = "bb", target = "X", status = "slain", verified = true, slainBy = "Mem", slainAt = NOW + clock, reward = 100 } }
+local lb = R.Leaderboard(0)
+local mem
+for _, r in ipairs(lb) do if r.name == "Mem" then mem = r end end
+check(mem and mem.bounties == 1 and mem.points == mem.killsV * R.POINTS.kill + R.POINTS.bounty and mem.kills >= mem.killsV, "leaderboard: points = witnessed kills and verified bounties only")
+check(lb[1].points >= lb[#lb].points and lb[1].rank == 1, "leaderboard: sorted by points")
 BT = nil

@@ -193,7 +193,7 @@ end
 
 local function inGroup(name)
   if not (IsInGroup and IsInGroup()) then return false end
-  return (UnitInParty and UnitInParty(name)) or (UnitInRaid and UnitInRaid(name)) and true or false
+  return (BT.U(UnitInParty, name) or BT.U(UnitInRaid, name)) and true or false
 end
 
 local function onEnter(pin)

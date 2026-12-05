@@ -93,7 +93,7 @@ BT.defaults = {
   seen = {},
   bountyShot = true,
   guildMap = true,
-  grudgeLink = true,          -- work with Grudgekeeper (GrudgeLink.lua)
+  grudgeLink = false,         -- work with Grudgekeeper (GrudgeLink.lua): off - the guild's bounties are Blacktide's own
   bountyNotices = true,       -- unread bounties on the minimap button (Main.lua)
   bountySay = true,
   wmPanel = true,             -- a "Fleet" panel in Whisper Messenger, when it is installed (WhisperLink.lua)           -- new bounties in guild chat for members without the addon (Network.lua)
@@ -270,6 +270,17 @@ end
 
 function BT.Trim(s)
   return ((tostring(s or "")):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- WoW: Forever can hand addons "secret" values (in combat, for nameplates and
+-- the like): testing or comparing one raises an error. BT.U calls a unit
+-- function and returns its answer only when it is a plain value (a secret, or
+-- an error, gives nil: "don't know" counts as no).
+function BT.U(fn, ...)
+  if type(fn) ~= "function" then return nil end
+  local ok, v = pcall(fn, ...)
+  if not ok or (issecretvalue and issecretvalue(v)) then return nil end
+  return v
 end
 
 -- Text from other players, for names: no escape codes / control characters.

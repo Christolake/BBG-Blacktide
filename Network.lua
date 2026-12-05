@@ -658,7 +658,7 @@ end
 -- the guild the GAME shows for a visible player (kept only for players that
 -- matter: already known senders, or members of an allied guild)
 local function verifyUnit(unit)
-  if not BT.db or not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
+  if not BT.db or not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) or BT.U(UnitIsUnit, unit, "player") then return end
   local name = BT.UnitFullName(unit)
   if not name or name == "?" then return end
   local _, realm = UnitName(unit)

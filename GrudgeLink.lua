@@ -57,7 +57,11 @@ local MAX_ORDERS, PER_POSTER, MAX_DAYS, MAX_REWARD = 200, 10, 14, 100000000   --
 local PROTO_FRESH = 7 * 86400          -- we write F only if we heard their format this recently
 local STATES = { o = true, d = true, p = true, x = true, e = true }
 
-local function on() return BT.db and BT.db.grudgeLink ~= false end
+local function on() return BT.db and BT.db.grudgeLink == true end
+-- (1.3.0-beta4 had it on by default: off once for everybody; Rigging turns it back on)
+BT.On("PLAYER_LOGIN", function()
+  if BT.db and not BT.db.grudgeLinkReset then BT.db.grudgeLinkReset, BT.db.grudgeLink = true, false end
+end)
 function G.Enabled() return on() end
 
 local function db()

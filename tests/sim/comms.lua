@@ -10,6 +10,7 @@ local IDS = { BBGArmada = 5, BBGLobby = 6, BBGFleet1 = 7 }
 GetChannelName = function(n) return IDS[n] or 0 end
 local events, got = {}, {}
 BT = setmetatable({
+  U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = { versions = {} },
   roster = { Alice = { rankIndex = 0 }, Mem = { rankIndex = 7 } },
   Config = { addonPrefix = "BLKT", version = "1.3.0-beta4", community = { lobby = "BBGLobby" } },

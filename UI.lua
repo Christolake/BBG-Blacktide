@@ -558,11 +558,59 @@ function UI.Box(parent, bg, border)
   return f
 end
 
+-- Secure buttons and combat: the game locks every frame that holds (or is
+-- anchored to) a secure button while in combat, so a window with one could not
+-- be closed (X, Escape) or moved in a fight. Just before combat starts (still
+-- allowed then) each secure button is hidden and taken out of its window; it
+-- goes back, where it was, when the fight ends. (It does nothing in combat.)
+local secureButtons = {}
+local detached = false
+local function detachSecure()
+  if detached then return end
+  detached = true
+  for _, b in ipairs(secureButtons) do
+    local ok = pcall(function()
+      b.btHome = { parent = b:GetParent(), shown = b:IsShown(), points = {} }
+      for i = 1, b:GetNumPoints() do b.btHome.points[i] = { b:GetPoint(i) } end
+      b:Hide()
+      b:ClearAllPoints()
+      b:SetParent(UIParent)
+    end)
+    if not ok then b.btHome = nil end
+  end
+end
+local function reattachSecure()
+  if not detached or InCombatLockdown() then return end
+  detached = false
+  for _, b in ipairs(secureButtons) do
+    local home = b.btHome
+    if home then
+      b.btHome = nil
+      pcall(function()
+        b:SetParent(home.parent)
+        b:ClearAllPoints()
+        for _, p in ipairs(home.points) do b:SetPoint(unpack(p)) end
+        if home.shown then b:Show() end
+      end)
+    end
+  end
+end
+UI.DetachSecure, UI.ReattachSecure = detachSecure, reattachSecure
+do
+  local ev = CreateFrame("Frame")
+  ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+  ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+  ev:SetScript("OnEvent", function(_, e)
+    if e == "PLAYER_REGEN_DISABLED" then detachSecure() else reattachSecure() end
+  end)
+end
+
 -- secureName: a SECURE button (SecureActionButtonTemplate) with that global
 -- name and our look; it runs what its attributes say (a macro), so onClick is
 -- not used (the caller sets its PreClick).
 function UI.Button(parent, w, h, key, onClick, secureName)
   local b = CreateFrame("Button", secureName, parent, secureName and "SecureActionButtonTemplate,BackdropTemplate" or "BackdropTemplate")
+  if secureName and parent ~= UIParent then secureButtons[#secureButtons + 1] = b end
   b:SetSize(w, h)
   b:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 10,
                   insets = { left = 2, right = 2, top = 2, bottom = 2 } })

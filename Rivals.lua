@@ -263,7 +263,7 @@ local function groupmateOf(guid)
     for i = 1, 4 do units[#units + 1] = { "party" .. i, "partypet" .. i } end
   end
   for _, u in ipairs(units) do
-    if UnitExists(u[1]) and (UnitGUID(u[1]) == guid or (UnitExists(u[2]) and UnitGUID(u[2]) == guid)) then
+    if BT.U(UnitExists, u[1]) and (BT.U(UnitGUID, u[1]) == guid or (BT.U(UnitExists, u[2]) and BT.U(UnitGUID, u[2]) == guid)) then
       return BT.UnitFullName and BT.UnitFullName(u[1]) or BT.Short(UnitName(u[1]))
     end
   end
@@ -325,7 +325,7 @@ end
 local function isMine(guid)
   if type(guid) ~= "string" then return false end
   if guid == UnitGUID("player") then return true end
-  return UnitExists("pet") and guid == UnitGUID("pet") or false
+  return BT.U(UnitExists, "pet") and guid == BT.U(UnitGUID, "pet") or false
 end
 
 -- PARTY_KILL: mine (or my pet's) - a kill, and a bounty claimed; a groupmate's - I witness it
@@ -751,6 +751,62 @@ function R.Audit(days)
   return out
 end
 
+-- ---------------------------------------------------------------------------
+--  Hunters: the Fleet's leaderboard. Points only for what can't be made up
+--  alone: a WITNESSED kill 3, a bounty collected with a verified kill 5 (and
+--  the gold of it). Unwitnessed kills are listed, never scored. Farming is
+--  out already (3 a day per enemy), voided events too.
+--  row = { name, ship, kills, killsV, deaths, bounties, gold, points, streak, nemesis = {name, n}, last }
+-- ---------------------------------------------------------------------------
+R.POINTS = { kill = 3, bounty = 5 }
+function R.Leaderboard(days)
+  local by = {}
+  local function row(name, ship)
+    local k = name:lower()
+    by[k] = by[k] or { name = name, ship = ship, kills = 0, killsV = 0, deaths = 0, bounties = 0, gold = 0, points = 0,
+                       streak = 0, best = 0, foes = {}, last = 0 }
+    return by[k]
+  end
+  for _, e in ipairs(counted(days, false)) do                -- (oldest first: the streaks read in order)
+    local r = row(e.m, e.s)
+    if e.t > r.last then r.last = e.t end
+    if e.k == "K" then
+      r.kills = r.kills + 1
+      if R.Verified(e) then r.killsV = r.killsV + 1; r.points = r.points + R.POINTS.kill end
+      r.streak = r.streak + 1
+      if r.streak > r.best then r.best = r.streak end
+    else
+      r.deaths = r.deaths + 1
+      r.streak = 0
+      r.foes[e.e] = (r.foes[e.e] or 0) + 1
+    end
+  end
+  -- bounties collected: a verified kill on one of the guild's bounties
+  local from = since(days)
+  local Pay = type(BT.BountyPay) == "table" and BT.BountyPay or nil
+  for _, b in pairs(BT.db and BT.db.bounties or {}) do
+    if type(b) == "table" and not b.from and b.status == "slain" and b.verified and b.slainBy and (b.slainAt or 0) >= from then
+      local r = row(BT.Short(b.slainBy), BT.GuildName())
+      r.bounties = r.bounties + 1
+      r.gold = r.gold + ((Pay and Pay.Total(b)) or b.reward or 0)
+      r.points = r.points + R.POINTS.bounty
+    end
+  end
+  local out = {}
+  for _, r in pairs(by) do
+    for foe, n in pairs(r.foes) do if not r.nemesis or n > r.nemesis.n then r.nemesis = { name = foe, n = n } end end
+    r.foes = nil
+    out[#out + 1] = r
+  end
+  table.sort(out, function(a, b)
+    if a.points ~= b.points then return a.points > b.points end
+    if a.killsV ~= b.killsV then return a.killsV > b.killsV end
+    return a.name < b.name
+  end)
+  for i, r in ipairs(out) do r.rank = i end
+  return out
+end
+
 -- a bounty on one of them, the form filled in (Roleplay.lua's): the reason
 -- says only what was VERIFIED
 function R.OfferBounty(p, g)
@@ -772,6 +828,7 @@ BT.On("PLAYER_LOGIN", function()
   BT.After(60, function() if R.Tracked() and BT.RealOfficerSelf() and Sec.Allow("rivals_rt", "me", 300) then R.SendTrack() end end)
 end)
 BT.On("PLAYER_LOGOUT", function() if BT.db then BT.db.rivalsLast = BT.Now() end end)
+BT.On("PLAYER_LOGIN", function() if BT.BountyPay then BT.BountyPay.OnChange(function() if R.Refresh then R.Refresh() end end) end end)
 
 -- ============================================================================
 --  The window: every rival guild, one guild "versus" the Fleet, or (officers)
@@ -779,8 +836,8 @@ BT.On("PLAYER_LOGOUT", function() if BT.db then BT.db.rivalsLast = BT.Now() end 
 -- ============================================================================
 local UI = BT.UI
 local C = UI.colors
-local win, list, pList, aList, period, current, mode, onlyVerified = nil, nil, nil, nil, 2, nil, "guilds", false
-local perBtn, backBtn, markBtn, bountyBtn, verBtn, auditBtn
+local win, list, pList, aList, hList, uList, period, current, mode, onlyVerified = nil, nil, nil, nil, nil, nil, 2, nil, "guilds", false
+local perBtn, backBtn, markBtn, bountyBtn, verBtn, auditBtn, huntersBtn, unpaidBtn
 
 local function ago(t) return (BT.Bounty and BT.Bounty.Ago and BT.Bounty.Ago(t)) or "" end
 local function guildName(g) return (g and g ~= "") and g or L.rivals_no_guild end
@@ -802,10 +859,16 @@ local function showOnly(which)
   list.frame:SetShown(which == "guilds")
   pList.frame:SetShown(which == "versus")
   aList.frame:SetShown(which == "audit")
+  hList.frame:SetShown(which == "hunters")
+  uList.frame:SetShown(which == "unpaid")
   win.headG:SetShown(which == "guilds")
   win.headP:SetShown(which == "versus")
   win.headA:SetShown(which == "audit")
+  win.headH:SetShown(which == "hunters")
+  win.headU:SetShown(which == "unpaid")
   backBtn:SetShown(which ~= "guilds")
+  huntersBtn:SetShown(which == "guilds")
+  unpaidBtn:SetShown(which == "guilds")
 end
 
 function R.Refresh()
@@ -816,6 +879,24 @@ function R.Refresh()
   auditBtn:SetShown(officer and mode == "guilds")
   markBtn:Hide()
   bountyBtn:Hide()
+  if mode == "hunters" then
+    showOnly("hunters")
+    win.title:SetText(L.hunters_title)
+    local rows = R.Leaderboard(days())
+    hList:SetData(rows, true)
+    win.note:SetText(BT.Lf("hunters_note", R.POINTS.kill, R.POINTS.bounty))
+    win.empty:SetShown(#rows == 0)
+    return
+  end
+  if mode == "unpaid" then
+    showOnly("unpaid")
+    win.title:SetText(L.unpaid_title)
+    local rows = BT.BountyPay and BT.BountyPay.Unpaid() or {}
+    uList:SetData(rows, true)
+    win.note:SetText(L.unpaid_note)
+    win.empty:SetShown(#rows == 0)
+    return
+  end
   if mode == "audit" then
     showOnly("audit")
     win.title:SetText(L.rivals_audit_title)
@@ -896,8 +977,12 @@ function R.Open(g)
     verBtn:SetPoint("RIGHT", perBtn, "LEFT", -6, 0)
     backBtn = UI.Button(c, 150, 24, "rivals_all", function() show("guilds", nil) end)
     backBtn:SetPoint("TOPLEFT", 0, 0)
-    auditBtn = UI.Button(c, 120, 24, "rivals_audit", function() show("audit", nil) end)
-    auditBtn:SetPoint("TOPLEFT", 0, 0)
+    huntersBtn = UI.Button(c, 120, 24, "hunters_button", function() show("hunters", nil) end)
+    huntersBtn:SetPoint("TOPLEFT", 0, 0)
+    unpaidBtn = UI.Button(c, 110, 24, "unpaid_button", function() show("unpaid", nil) end)
+    unpaidBtn:SetPoint("LEFT", huntersBtn, "RIGHT", 6, 0)
+    auditBtn = UI.Button(c, 110, 24, "rivals_audit", function() show("audit", nil) end)
+    auditBtn:SetPoint("LEFT", unpaidBtn, "RIGHT", 6, 0)
     markBtn = UI.Button(c, 150, 24, nil, function()
       local tr = R.Tracked()
       if tr and current and tr:lower() == current:lower() then R.Track("") else R.Track(current) end
@@ -1013,6 +1098,64 @@ function R.Open(g)
     end
     aList.onLeave = function() GameTooltip:Hide() end
 
+    -- Hunters: the leaderboard
+    win.headH = heads({ { "hunters_col_rank", 8 }, { "rivals_col_member", 40 }, { "hunters_col_kills", 260, 100 }, { "rivals_col_deaths", 370, 70 },
+                        { "hunters_col_bounties", 450, 90 }, { "hunters_col_points", 560, 80 } })
+    hList = UI.VList(c, {
+      rows = 15, rowH = 26, width = 720,
+      cols = { { x = 8, w = 30 }, { x = 40, w = 216 }, { x = 260, w = 100, justify = "RIGHT" }, { x = 370, w = 70, justify = "RIGHT" },
+               { x = 450, w = 90, justify = "RIGHT" }, { x = 560, w = 80, justify = "RIGHT" } },
+    })
+    hList.frame:SetPoint("TOPLEFT", 0, -72)
+    hList.render = function(row, r)
+      local medal = r.rank == 1 and "|cffffd100" or r.rank == 2 and "|cffd8d8d8" or r.rank == 3 and "|cffe0904a" or "|cffbbbbbb"
+      row.cols[1]:SetText(medal .. r.rank .. ".|r")
+      row.cols[2]:SetText((BT.IsMe(r.name) and "|cff66dd66" or "|cffffffff") .. r.name .. "|r" .. (r.ship and r.ship ~= BT.GuildName() and (" |cffbbbbbb(" .. r.ship .. ")|r") or ""))
+      row.cols[3]:SetText(r.kills .. " |cff88cc88(" .. r.killsV .. ")|r")
+      row.cols[4]:SetText(tostring(r.deaths))
+      row.cols[5]:SetText(tostring(r.bounties))
+      row.cols[6]:SetText("|cffffd100" .. r.points .. "|r")
+    end
+    hList.onEnter = function(row, r)                        -- the profile card
+      GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+      GameTooltip:SetText(BT.Lf("hunters_profile", r.rank, r.name), 1, 0.82, 0)
+      GameTooltip:AddLine(BT.Lf("hunters_tip_kills", r.kills, r.killsV, r.deaths), 0.9, 0.9, 0.9, true)
+      GameTooltip:AddLine(BT.Lf("hunters_tip_bounties", r.bounties, BT.Bounty and BT.Bounty.Money and BT.Bounty.Money(r.gold) or tostring(r.gold)), 0.9, 0.9, 0.9, true)
+      GameTooltip:AddLine(BT.Lf("hunters_tip_streak", r.best), 0.9, 0.9, 0.9, true)
+      if r.nemesis then GameTooltip:AddLine(BT.Lf("hunters_tip_nemesis", r.nemesis.name, r.nemesis.n), 1, 0.45, 0.4, true) end
+      GameTooltip:AddLine(BT.Lf("hunters_tip_last", ago(r.last)), 0.6, 0.6, 0.6, true)
+      GameTooltip:Show()
+    end
+    hList.onLeave = function() GameTooltip:Hide() end
+
+    -- Unpaid: bounty gold owed for more than 3 days (BountyPay.lua)
+    win.headU = heads({ { "rivals_col_member", 8 }, { "unpaid_col_amount", 250, 120 }, { "unpaid_col_count", 390, 90 } })
+    uList = UI.VList(c, {
+      rows = 15, rowH = 26, width = 720,
+      cols = { { x = 8, w = 238 }, { x = 250, w = 120, justify = "RIGHT" }, { x = 390, w = 90, justify = "RIGHT" } },
+    })
+    uList.frame:SetPoint("TOPLEFT", 0, -72)
+    uList.render = function(row, r)
+      row.cols[1]:SetText("|cffff7766" .. r.name .. "|r")
+      row.cols[2]:SetText(BT.Bounty.Money(r.amount))
+      row.cols[3]:SetText(tostring(#r.debts))
+    end
+    local function unpaidMenu(r)
+      local items = {}
+      for _, d in ipairs(r.debts) do
+        items[#items + 1] = { text = BT.Lf("unpaid_debt_line", BT.Bounty.Money(d.amount), d.to, BT.Bounty.Display(d.b)) }
+        if BT.IsOfficerSelf() then
+          items[#items + 1] = { text = "  " .. BT.Lf("pay_forgive", d.payer), onClick = function() BT.BountyPay.Forgive(d.b.id, d.payer); R.Refresh() end }
+        end
+      end
+      items[#items + 1] = { text = L.cancel }
+      UI.Menu(r.name, items)
+    end
+    uList.onActivate = unpaidMenu
+    uList.onClick = function(r, _, button) if button == "LeftButton" then unpaidMenu(r) end end
+    hList.frame:Hide()
+    uList.frame:Hide()
+
     win.empty = UI.Text(c, "GameFontDisable")
     win.empty:SetPoint("TOP", 0, -170)
     win.empty:SetWidth(640)
@@ -1025,11 +1168,12 @@ function R.Open(g)
       if action == "LEFT" then cycle(-1) return end
       if action == "RIGHT" then cycle(1) return end
       if action == "ALT2" then onlyVerified = not onlyVerified; R.Refresh() return end
-      local l = mode == "versus" and pList or (mode == "audit" and aList or list)
+      local l = (mode == "versus" and pList) or (mode == "audit" and aList) or (mode == "hunters" and hList) or (mode == "unpaid" and uList) or list
       l:HandleAction(action)
     end
   end
-  if g then mode, current = "versus", g else mode, current = "guilds", nil end
+  if g == "hunters" or g == "unpaid" then mode, current = g, nil
+  elseif g then mode, current = "versus", g else mode, current = "guilds", nil end
   win:Show()
   win:Raise()
   R.Refresh()

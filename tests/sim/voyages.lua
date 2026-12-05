@@ -8,6 +8,7 @@ local NOW = 1800000000
 local handlers, sent = {}, {}
 local officer = false
 BT = setmetatable({
+  U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = {}, roster = { Me = {}, Mem = {}, Boss = {}, Spam = {} }, me = "Me",
   L = setmetatable({}, { __index = function(_, k) return k end }),
   Lf = function(k) return k end,

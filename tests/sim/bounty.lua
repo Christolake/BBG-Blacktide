@@ -8,6 +8,7 @@ GetRealmName = function() return SIM_REALM and "Realm" or "" end
 local NOW = 1800000000
 local officer = "Lakynn Timesong"                -- (two words: WoW Forever names)
 BT = setmetatable({
+  U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = { bounties = {} },
   roster = { [officer] = { rankIndex = 1 }, Mem = { rankIndex = 7 } },
   Config = { bounty = {} },

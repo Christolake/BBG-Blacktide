@@ -11,6 +11,7 @@ hooksecurefunc = noop
 local NOW = 1800000000
 local officer = "Lakynn Timesong"
 BT = setmetatable({
+  U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = { communityByGuild = { Blacktide = { rev = 0, by = "", allies = {}, chan = { name = "BBGold", pw = "pw", rev = NOW + 999999 } } } },
   roster = { [officer] = { rankIndex = 1 }, Mem = { rankIndex = 7 } },
   Config = { community = { lobby = "BBGLobby", legacyChannels = {} } },

@@ -225,7 +225,7 @@ local function decorate(unit, retry)
   local plate = getPlate(unit)
   if not plate then return end
   local d = plate.btDeco
-  if not BT.db or not BT.db.plateTags or not UnitIsPlayer(unit) or not UnitIsFriend("player", unit) then
+  if not BT.db or not BT.db.plateTags or not BT.U(UnitIsPlayer, unit) or not BT.U(UnitIsFriend, "player", unit) then
     if d then d:Hide() end
     return
   end

@@ -29,6 +29,7 @@ end
 local me = "Bridger"
 local events, handlers, fleetSent = {}, {}, {}
 BT = setmetatable({
+  U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = { versions = { Bridger = "1.3.0-beta4", Zed = "1.3.0-beta4", Old = "1.2.2" }, versionAt = {} },
   roster = { Bridger = { rankIndex = 7, online = true }, Zed = { rankIndex = 7, online = true },
              NoAddon = { rankIndex = 7, online = true }, Old = { rankIndex = 7, online = false } },

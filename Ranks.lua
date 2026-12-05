@@ -756,7 +756,7 @@ function K.OpenQueue()
     qApply:SetActive(true)
     qApply:SetPadKey("PAD3")
     local clr = UI.Button(c, 180, 30, "rk_clear_queue", clearAll)
-    clr:SetPoint("LEFT", qApply, "RIGHT", 10, 0)
+    clr:SetPoint("BOTTOMLEFT", 210, 4)
     clr:SetPadKey("PAD4")
     qwin.ctx.secure = { ALT = "BlacktideRankApplyQ" }   -- X: apply the next change
     qwin.ctx.onAction = function(action)

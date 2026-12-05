@@ -558,6 +558,32 @@ function UI.Box(parent, bg, border)
   return f
 end
 
+local secureInWindows = {}
+local secureHolder
+BT.On("PLAYER_REGEN_DISABLED", function()
+  if InCombatLockdown() then return end
+  secureHolder = secureHolder or CreateFrame("Frame", nil, UIParent)
+  secureHolder:Hide()
+  for _, b in ipairs(secureInWindows) do
+    if not b.homeParent then
+      b.homeParent = b:GetParent()
+      b.homePoints = {}
+      for i = 1, b:GetNumPoints() do b.homePoints[i] = { b:GetPoint(i) } end
+      b:ClearAllPoints()
+      b:SetParent(secureHolder)
+    end
+  end
+end)
+BT.On("PLAYER_REGEN_ENABLED", function()
+  for _, b in ipairs(secureInWindows) do
+    if b.homeParent then
+      b:SetParent(b.homeParent)
+      for _, p in ipairs(b.homePoints) do b:SetPoint(unpack(p)) end
+      b.homeParent, b.homePoints = nil, nil
+    end
+  end
+end)
+
 -- secureName: a SECURE button (SecureActionButtonTemplate) with that global
 -- name and our look; it runs what its attributes say (a macro), so onClick is
 -- not used (the caller sets its PreClick).
@@ -584,6 +610,8 @@ function UI.Button(parent, w, h, key, onClick, secureName)
   b:SetScript("OnLeave", function(s) s:SetBackdropColor(unpack(s.bgColor)) end)
   if not secureName then
     b:SetScript("OnClick", function(s, btn) if onClick then onClick(s, btn) end end)
+  elseif parent ~= UIParent then
+    secureInWindows[#secureInWindows + 1] = b
   end
   function b:SetLabel(t) self.label:SetText(t) end
   -- the controller button that does the same, shown in the button before its

@@ -15,6 +15,7 @@
 - Fixed: a newer beta was not recognised as newer than an older beta of the same version.
 - The signed officer list can be signed by an officer of either ship of the Fleet who holds the authority key (it took a Blacktide officer); the Armada list still takes Blacktide.
 - Fixed: an error when hovering an entry of the bank log (and the guild log).
+- Fixed: when an officer of the other ship logged off in the middle of the officers' sync, the chat filled with "No player named ... is currently playing" (one per message still waiting). What waits for someone who went offline is now dropped, and those answers to the addon's own whispers are hidden.
 - Fixed: in menus, a question that wraps to several lines ran under the first choice (credit: Josh Reeves, #22).
 - Fixed: the Fleet channel passed between the two ships' officers was dropped on arrival, so it crossed only with an officer who has characters on both ships.
 - Fixed: after a replacement that one ship missed, the two ships' officers could no longer find each other. The officers' hello now always goes out on the Armada channel as well as the Fleet channel, and when two officers of different ships meet, the one holding the older Fleet channel is sent the newer one (one whisper each way at most in 5 minutes).

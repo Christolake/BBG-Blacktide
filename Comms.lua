@@ -38,11 +38,28 @@ local function rawSend(dist, target, msg)
   pcall(send, PREFIX, msg, dist, target)
 end
 
+-- Whispers to someone who went offline: the game answers each one with "No
+-- player named X is currently playing" (an officers' sync can have hundreds
+-- waiting). The first such answer drops what is still queued for them, nothing
+-- more goes to them for a minute, and the answers to OUR whispers are hidden.
+local whisperedAt, goneAt = {}, {}
+local GONE_FOR, OURS_FOR = 60, 30
+local function lname(n) return type(n) == "string" and n:lower() or "" end
+local function isGone(target) local t = goneAt[lname(target)]; return t ~= nil and GetTime() - t < GONE_FOR end
+Comms.IsGone = isGone
+
 local function pump()
   local n = 0
   while #queue > 0 and n < 2 do
     local item = table.remove(queue, 1)
-    rawSend(item.dist, item.target, item.msg)
+    if item.dist == "WHISPER" then
+      if not isGone(item.target) then
+        whisperedAt[lname(item.target)] = GetTime()
+        rawSend(item.dist, item.target, item.msg)
+      end
+    else
+      rawSend(item.dist, item.target, item.msg)
+    end
     n = n + 1
   end
   if #queue == 0 and ticker then
@@ -116,7 +133,7 @@ function Comms.Broadcast(kind, ...)
 end
 
 function Comms.Whisper(target, kind, ...)
-  if not target then return end
+  if not target or isGone(target) then return end
   enqueue("WHISPER", target, build(kind, ...))
 end
 
@@ -141,13 +158,58 @@ local function pacedPump()
   if #paced == 0 and pacedTicker then pacedTicker:Cancel(); pacedTicker = nil end
 end
 function Comms.Paced(target, prio, kind, ...)
-  if not target or #paced >= MAX_PACED then return false end
+  if not target or #paced >= MAX_PACED or isGone(target) then return false end
   pacedSeq = pacedSeq + 1
   paced[#paced + 1] = { to = target, prio = prio or 3, seq = pacedSeq, msg = build(kind, ...) }
   if not pacedTicker then pacedTicker = C_Timer.NewTicker(PACE, pacedPump) end
   return true
 end
 function Comms.PacedCount() return #paced end
+
+-- the game said this player is not online: drop what waits for them
+function Comms.Gone(target)
+  local k = lname(target)
+  if k == "" then return end
+  goneAt[k] = GetTime()
+  for i = #paced, 1, -1 do if lname(paced[i].to) == k then table.remove(paced, i) end end
+  for i = #queue, 1, -1 do if queue[i].dist == "WHISPER" and lname(queue[i].target) == k then table.remove(queue, i) end end
+end
+
+-- "No player named '%s' is currently playing." (the game's own text, any language)
+local notFound
+local function notFoundName(msg)
+  if notFound == nil then
+    notFound = false
+    local fmt = _G.ERR_CHAT_PLAYER_NOT_FOUND_S
+    if type(fmt) == "string" and fmt:find("%s", 1, true) then
+      local a, b = fmt:match("^(.-)%%s(.*)$")
+      local esc = function(s) return (s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")) end
+      notFound = "^" .. esc(a) .. "(.-)" .. esc(b) .. "$"
+    end
+  end
+  return notFound and msg:match(notFound) or nil
+end
+
+-- true when that answer was to one of OUR whispers (it is then hidden)
+function Comms.OnNotFound(msg)
+  if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return false end
+  local name = notFoundName(msg)
+  if not name then return false end
+  local k = lname(name)
+  local at = whisperedAt[k]
+  if not at or GetTime() - at > OURS_FOR then return false end
+  Comms.Gone(name)
+  return true
+end
+BT.On("CHAT_MSG_SYSTEM", function(_, msg) Comms.OnNotFound(msg) end)
+if ChatFrame_AddMessageEventFilter then
+  pcall(ChatFrame_AddMessageEventFilter, "CHAT_MSG_SYSTEM", function(_, _, msg)
+    local name = type(msg) == "string" and not (issecretvalue and issecretvalue(msg)) and notFoundName(msg)
+    if not name then return false end
+    local at = whisperedAt[lname(name)]
+    return at ~= nil and GetTime() - at <= OURS_FOR            -- (answers to our own addon whispers only)
+  end)
+end
 -- messages of that kind (and first field) still waiting for that target
 function Comms.PacedTo(target, kind, first)
   local n, head = 0, kind .. SEP

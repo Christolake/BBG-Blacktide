@@ -336,6 +336,7 @@ function R.OnPartyKill(attacker, victim)
   if isMine(attacker) then
     R.RecordKill(name, victim)
     if BT.Bounty and BT.Bounty.KillDetected then BT.Bounty.KillDetected(name) end
+    if type(BT.GrudgeLink) == "table" and BT.GrudgeLink.OnMyKill then BT.GrudgeLink.OnMyKill(name, victim) end
     return
   end
   if BT.Bounty and BT.Bounty.NoteDeath then BT.Bounty.NoteDeath(name) end

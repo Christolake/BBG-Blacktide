@@ -652,6 +652,16 @@ local function claimFrom(sender, dist, b, killer)
   return "pending"
 end
 
+-- a claim another addon reported (GrudgeLink.lua): never closes the bounty by
+-- itself - a witness, the poster or an officer confirms it
+function B.ClaimUnconfirmed(b, killer, zone, label)
+  if not b or b.status ~= "active" or (b.claim and b.claim.by == killer) then return false end
+  b.claim = { by = BT.Short(killer), at = BT.Now(), zone = clean(zone, 60), guild = clean(label or "?", 30) }
+  if B.CheckWitness then B.CheckWitness(b) end
+  changed()
+  return true
+end
+
 local function pendingClaim(b, killer, zone)
   if b.claim and b.claim.by == killer then return end
   b.claim = { by = killer, at = BT.Now(), zone = clean(zone, 60), guild = BT.Comms.fromGuild }

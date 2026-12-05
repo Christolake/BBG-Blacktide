@@ -93,6 +93,7 @@ BT.defaults = {
   seen = {},
   bountyShot = true,
   guildMap = true,
+  grudgeLink = true,          -- work with Grudgekeeper (GrudgeLink.lua)
   guildMapMini = true,       -- guild pins on the minimap (needs guildMap on)
   gmapStyle = "emblem",      -- guild map pins: "emblem" (guild tabard in class color) or "dot"
   plateGuilds = "allies",    -- guild names on friendly nameplates: "all", "allies" (mine + allied), "own"           -- guild members on my map / minimap (and share my position with my guild)         -- screenshot when a wanted player dies in front of me

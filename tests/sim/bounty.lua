@@ -57,4 +57,9 @@ BT.Comms.fromOwn, BT.Comms.fromGuild, BT.Comms.fromVerified = false, "Sea Wolves
 handlers.B1("NewWolf", "CHANNEL", "x", "b3", 1, "Other", "Orc", "ROGUE", 30, 2, "Reds", "Grunt", "NewWolf", NOW - 100, 0, 50, "NewWolf")
 BT.Comms.fromOwn, BT.Comms.fromGuild, BT.Comms.fromVerified = true, nil, true
 check(BT.Bounty.Get("b3") == nil, "bounty: none from a first contact (not verified)")
+-- a kill another addon reported (Grudgekeeper): a claim waiting for confirmation, the bounty stays open
+local b9 = BT.Bounty.Get("b1")
+b9.status = "active"
+BT.Bounty.ClaimUnconfirmed(b9, "Zedra", "Hillsbrad", "Grudgekeeper")
+check(b9.status == "active" and b9.claim and b9.claim.by == "Zedra" and b9.claim.guild == "Grudgekeeper", "bounty: a kill reported by Grudgekeeper waits for confirmation, never closes it")
 BT = nil

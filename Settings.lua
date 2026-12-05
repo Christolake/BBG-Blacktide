@@ -133,6 +133,7 @@ local function buildOptions()
     toggle("voyagesOn", "opt_voyages", function() if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end end),
     toggle("bountyAlerts", "opt_bounty_alerts"),
     toggle("bountyWarn", "opt_bounty_warn"),
+    toggle("grudgeLink", "opt_grudge_link"),
     toggle("bountyShot", "opt_bounty_shot"),
     cycle("autoBounty", "opt_auto_bounty", { 0, 2, 3, 4, 5 }, function(v)
       return (v or 0) == 0 and L.off or BT.Lf("n_deaths", v)

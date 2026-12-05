@@ -242,7 +242,7 @@ for _, realm in ipairs({ true, false }) do
     dofile("tests/sim/base.lua")
     dofile("tests/sim/" .. name .. ".lua")
   end
-  for _, name in ipairs({ "announce", "officername", "bounty", "channel", "comms", "bridge", "rivals", "gone" }) do
+  for _, name in ipairs({ "announce", "officername", "bounty", "channel", "comms", "bridge", "rivals", "gone", "grudge" }) do
     SIM_REALM, SIM_NAME = realm, name .. (realm and " (realm)" or " (no realm)")
     dofile("tests/sim/" .. name .. ".lua")
   end

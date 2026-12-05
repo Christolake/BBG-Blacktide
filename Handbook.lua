@@ -38,6 +38,7 @@ local ACTIONS = {
   fleet_new        = { "hb_a_fleet_new", function() BT.Fleet.New() end },
   fleet_sync       = { "hb_a_fleet_sync", function() BT.Fleet.Status() end },
   rivals           = { "hb_a_rivals", function() BT.Rivals.Open() end },
+  grudges          = { "hb_a_grudges", function() BT.GrudgeLink.Show() end },
 }
 
 local SECTIONS = { "fleet", "officers", "announce", "bank", "links", "armada", "chars", "crew", "rivals", "chat" }
@@ -68,6 +69,7 @@ local ENTRIES = {
   { id = "crew",         section = "crew",     who = "member", cmd = "/bt crew", actions = { "crew" } },
   { id = "chat",         section = "chat",     who = "both" },
   { id = "rivals",       section = "rivals",     who = "both", cmd = "/bt rivals", actions = { "rivals" } },
+  { id = "grudgekeeper", section = "rivals",     who = "both", cmd = "/bt grudges", actions = { "grudges" } },
 }
 local byId = {}
 for _, e in ipairs(ENTRIES) do byId[e.id] = e end

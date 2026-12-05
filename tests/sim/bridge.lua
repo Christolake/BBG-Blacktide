@@ -158,4 +158,56 @@ BT.Fleet.Id = function() return 7 end
 N.BridgeStatus()
 local all = table.concat(said, " / ")
 check(all:find("joined", 1, true) and all:find("heard", 1, true) and all:find("bridged by me", 1, true) and all:find("not received", 1, true), "bridge: /bt bridge reports channel, lines heard, roster and the bridge")
+
+-- 13. bounties in guild chat for guildmates without the addon
+BT.Bounty = {}
+BT.Bounty.DECIDE = "@decide"
+BT.Lf = function(k, ...) local t = {} for i = 1, select("#", ...) do t[i] = tostring((select(i, ...))) end return k .. ":" .. table.concat(t, ",") end
+local function say(b, kind) local n0 = #sent; N.SayBounty(b, kind); run(5); return #sent > n0 and sent[#sent].text or nil end
+BT.roster.NoAddon.online = true
+local line = say({ id = "x1", target = "Grimgor Bloodfang", reward = 505000, by = "Dale", reason = "camps |cffff0000the docks|r" }, "new")
+check(line and line:find("^%[Bounty%] ") and line:find("Grimgor Bloodfang", 1, true) and line:find("50g 50s", 1, true) and not line:find("|", 1, true),
+  "bounty say: a new bounty of my guild is said in guild chat, plain text (" .. tostring(line) .. ")")
+check(say({ id = "x2", target = "Wolfy", reward = 1, by = "Wolf", from = "Sea Wolves" }, "new") == nil, "bounty say: never an allied guild's bounty")
+check(say({ id = "x3", target = "Grimgor Bloodfang", slainBy = "Lakhae" }, "slain") == nil, "bounty say: never a kill nobody witnessed")
+check(say({ id = "x3", target = "Grimgor Bloodfang", slainBy = "Lakhae", verified = true }, "slain") ~= nil, "bounty say: a witnessed kill is said")
+check(say({ id = "x1", target = "Grimgor Bloodfang", reward = 505000, by = "Dale" }, "new") == nil, "bounty say: each thing once")
+check(filter(nil, "CHAT_MSG_GUILD", "[Bounty] Anything", "Zed") == true and filter(nil, "CHAT_MSG_GUILD", "[Bounty] Anything", "NoAddon") == false,
+  "bounty say: hidden for addon users (they had the banner), never a line a person typed")
+BT.roster.NoAddon.online = false
+check(say({ id = "x4", target = "Somebody", reward = 1, by = "Dale" }, "new") == nil, "bounty say: nothing when everybody online has the addon")
+BT.roster.NoAddon.online = true
+BT.db.bountySay = false
+check(say({ id = "x5", target = "Somebody", reward = 1, by = "Dale" }, "new") == nil, "bounty say: off in the settings")
+BT.db.bountySay = nil
+
+-- 14. the Fleet's chat as one list (Whisper Messenger's panel), without the addon's own copies
+N.fleetLog = {}
+events.CHAT_MSG_GUILD(nil, "hello from home", "NoAddon")
+events.CHAT_MSG_GUILD(nil, "[TTR] Tess: hola a todos", "Zed")
+events.CHAT_MSG_GUILD(nil, "[Bounty] Grimgor Bloodfang - 1g - posted by Dale", "Zed")
+gp("Tess", true, "desde el otro barco")
+local texts = {}
+for _, e in ipairs(N.fleetLog) do texts[#texts + 1] = e.author .. ":" .. e.text end
+local joined = table.concat(texts, " / ")
+check(joined:find("NoAddon:hello from home", 1, true) and joined:find("Tess:desde el otro barco", 1, true) and not joined:find("[TTR]", 1, true) and not joined:find("[Bounty]", 1, true),
+  "fleet log: both ships' lines under their real authors, never the addon's copies (" .. joined .. ")")
+-- the panel in Whisper Messenger
+local registered, refreshed = nil, 0
+_G.WhisperMessengerAPI = { Connect = function(who) return {
+  RegisterPanel = function(id, p) registered = { id = id, p = p } return true end,
+  RefreshPanelBadge = function() refreshed = refreshed + 1 return true end } end }
+local lines = {}
+CreateFrame = function(kind) local f = setmetatable({}, { __index = function() return noop end })
+  if kind == "ScrollingMessageFrame" then f.AddMessage = function(_, t) lines[#lines + 1] = t end; f.Clear = function() lines = {} end end
+  return f end
+BT.db.wmPanel = true
+assert(loadfile("WhisperLink.lua"))("Blacktide", BT)
+BT.WhisperLink.Setup()
+check(registered and registered.id == "blacktide_fleet" and registered.p.title == "wm_fleet_title", "whisper messenger: the Fleet panel is registered through its API")
+gp("Tess", true, "una nueva")
+check(registered.p.badge() == 1 and refreshed > 0, "whisper messenger: a new line counts as unread on its badge")
+registered.p.onShow(setmetatable({}, { __index = function() return noop end }))
+check(registered.p.badge() == 0 and #lines >= 2 and lines[#lines]:find("una nueva", 1, true) and lines[#lines]:find("[TTR]", 1, true), "whisper messenger: opening the panel shows the lines with their ship, and clears the badge")
+_G.WhisperMessengerAPI = nil
 BT = nil

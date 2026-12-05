@@ -62,4 +62,21 @@ local b9 = BT.Bounty.Get("b1")
 b9.status = "active"
 BT.Bounty.ClaimUnconfirmed(b9, "Zedra", "Hillsbrad", "Grudgekeeper")
 check(b9.status == "active" and b9.claim and b9.claim.by == "Zedra" and b9.claim.guild == "Grudgekeeper", "bounty: a kill reported by Grudgekeeper waits for confirmation, never closes it")
+-- unread bounties (the minimap's count): someone else's, read when opened
+BT.db.bountyUnread = nil
+local mine = BT.Bounty.Get("b1")
+mine.status = "active"
+BT.IsMe = function(n) return n == "Me" end
+BT.Bounty.Notice(mine, "new")
+check(#BT.Bounty.Unread() == 1, "notices: a new bounty of someone else is unread")
+BT.Bounty.Notice(BT.Bounty.Get("b2"), "new")
+check(#BT.Bounty.Unread() == 1, "notices: an allied guild's bounty doesn't count")
+BT.Bounty.MarkRead(mine.id)
+check(#BT.Bounty.Unread() == 0, "notices: read once opened")
+local own = { id = "own", target = "X", by = "Me", status = "active" }
+BT.Bounty.Notice(own, "new")
+check(#BT.Bounty.Unread() == 0, "notices: my own bounty is never unread for me")
+BT.Bounty.Notice(mine, "claimed")
+BT.Bounty.MarkAllRead()
+check(#BT.Bounty.Unread() == 0, "notices: all marked read at once")
 BT = nil

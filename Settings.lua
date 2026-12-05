@@ -115,6 +115,7 @@ local function buildOptions()
     toggle("communityChat", "opt_community_chat"),
     toggle("shareGuildChat", "opt_share_chat"),
     toggle("chatShowVia", "opt_chat_via"),
+    toggle("wmPanel", "opt_wm_panel", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
 
     header("opt_sec_map"),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
@@ -134,6 +135,8 @@ local function buildOptions()
     toggle("bountyAlerts", "opt_bounty_alerts"),
     toggle("bountyWarn", "opt_bounty_warn"),
     toggle("grudgeLink", "opt_grudge_link"),
+    toggle("bountyNotices", "opt_bounty_notices", function() if BT.Main and BT.Main.UpdateBountyAlert then BT.Main.UpdateBountyAlert() end end),
+    toggle("bountySay", "opt_bounty_say"),
     toggle("bountyShot", "opt_bounty_shot"),
     cycle("autoBounty", "opt_auto_bounty", { 0, 2, 3, 4, 5 }, function(v)
       return (v or 0) == 0 and L.off or BT.Lf("n_deaths", v)

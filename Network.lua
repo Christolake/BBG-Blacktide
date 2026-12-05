@@ -852,6 +852,7 @@ end
 -- on; "(?)" when the Fleet could not verify the speaker yet (Fleet.Vouch).
 function N.ShowChat(gname, sender, class, full, text, via, unverified)
   N.MarkShown(gname, sender, text)
+  if BT.IsSisterGuild(gname) then N.AddFleetLine(gname, sender, class, text, unverified) end
   local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. sender .. "|r]|h"
   if full and full ~= "" and full ~= sender then link = link .. " |cffbbbbbb\"" .. full .. "\"|r" end
   if BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
@@ -897,6 +898,17 @@ end
 --    GP  part total class full text author relayed
 -- ---------------------------------------------------------------------------
 N.gpStats = { heard = 0, verified = 0, unverified = 0, senders = {} }    -- (/bt bridge)
+-- the Fleet's guild chat, both ships, in one list (this session only, in memory)
+N.fleetLog = {}
+local logListeners = {}
+function N.OnFleetLog(fn) logListeners[#logListeners + 1] = fn end
+function N.AddFleetLine(g, author, class, text, unverified)
+  if not BT.HasSisterGuild() or type(text) ~= "string" or text == "" then return end
+  local log = N.fleetLog
+  log[#log + 1] = { t = GetTime(), at = BT.Now(), g = g, author = author, class = class, text = text, unverified = unverified and true or nil }
+  if #log > 200 then table.remove(log, 1) end
+  for _, fn in ipairs(logListeners) do pcall(fn, log[#log]) end
+end
 N.relayStats = { sent = 0 }
 local COMPANY_MIN = "1.3.0-beta3"           -- the first version that sends its own GP lines on the Fleet channel
 local function sendsOwnGP(name)
@@ -923,6 +935,10 @@ end
 BT.On("CHAT_MSG_GUILD", function(_, text, author)
   if type(text) ~= "string" or (issecretvalue and (issecretvalue(text) or issecretvalue(author))) then return end
   local who = BT.Short(author)
+  if BT.HasSisterGuild() and not (N.IsRelayCopy and N.IsRelayCopy(text, who)) then
+    local m = BT.roster[who]
+    N.AddFleetLine(BT.GuildName(), who, m and m.class, BT.Security.CleanChat(text), false)
+  end
   if BT.IsMe(who) and N.BridgedByMe(text) then return end      -- (a line I wrote for the other ship's members)
   if BT.IsMe(who) then
     local _, class = UnitClass("player")
@@ -1104,7 +1120,7 @@ N.bridgeStats = { sent = 0, asked = 0 }
 local function pump()
   local item = table.remove(bridgeQ, 1)
   if not item then bridgeBusy = false return end
-  if not fresh(bridgeSeen, item.key, 60) and N.IBridge() and SendChatMessage then
+  if not fresh(bridgeSeen, item.key, 60) and (item.check or N.IBridge)() and SendChatMessage then
     bridgedOut[item.line] = GetTime()
     prune(bridgedOut, 120)
     local ok, err = pcall(SendChatMessage, item.line, "GUILD")
@@ -1134,10 +1150,89 @@ function N.Bridge(g, who, text, kind)
   end
 end
 
+-- ---------------------------------------------------------------------------
+--  Bounties in guild chat, for guildmates WITHOUT the addon (they see no banner):
+--      [Bounty] Grimgor Bloodfang - 50g - posted by Dale: camps the docks
+--      [Bounty] Grimgor Bloodfang slain by Lakhae (witnessed)
+--  * my guild's own bounties only (never an allied guild's), as the board took
+--    them (a poster on the roster, Bounty.lua's checks); a kill only once it
+--    was WITNESSED or confirmed - never on a bare claim;
+--  * ONE member says it: the online one with a version that does, first by
+--    name, and only while someone without the addon is online; a line another
+--    member already said is not said again;
+--  * plain text (the reason without escapes, 80 characters), the same queue as
+--    the chat bridge (a line a second), at most 6 a 10 minutes;
+--  * members with the addon don't see it (they had the banner).
+--  Rigging > Bounty board: "Announce bounties in guild chat" (bountySay).
+-- ---------------------------------------------------------------------------
+local BOUNTY_TAG = "[Bounty] "              -- (the same in every language: the filter below knows it)
+
+local function iAnnounce()
+  if not BT.db or BT.db.bountySay == false or not BT.InGuild() then return false end
+  local best, needed = nil, false
+  for nm, m in pairs(BT.roster or {}) do
+    if m.online or BT.IsMe(nm) then
+      if bridges(nm) and (not best or nm < best) then best = nm end
+      if m.online and not BT.IsMe(nm) and not BT.HasAddon(nm) then needed = true end
+    end
+  end
+  return needed and best ~= nil and BT.IsMe(best)
+end
+N.IAnnounceBounties = iAnnounce
+
+local function plainMoney(c)
+  c = math.floor(tonumber(c) or 0)
+  local g, s = math.floor(c / 10000), math.floor((c % 10000) / 100)
+  if g > 0 then return g .. "g" .. (s > 0 and (" " .. s .. "s") or "") end
+  return s .. "s"
+end
+
+local saidBounty = {}
+function N.SayBounty(b, kind)
+  if not b or not b.id or b.from or type(b.target) ~= "string" then return end      -- (my guild's only)
+  if kind == "slain" and not b.verified then return end
+  if not iAnnounce() then return end
+  local key = b.id .. "|" .. kind
+  if saidBounty[key] then return end
+  saidBounty[key] = true
+  if not BT.Security.Budget("bounty_say", 6, 600) then return end
+  local target = N.PlainText(b.target)
+  local line
+  if kind == "new" then
+    local reason = N.PlainText(b.reason or "")
+    if #reason > 80 then reason = clipUtf8(reason, 80) end
+    local reward = (b.payer == (BT.Bounty and BT.Bounty.DECIDE)) and "?" or plainMoney(b.reward)
+    line = BOUNTY_TAG .. BT.Lf("bounty_say_new", target, reward, N.PlainText(b.by or "?")) .. (reason ~= "" and (": " .. reason) or "")
+  else
+    line = BOUNTY_TAG .. BT.Lf("bounty_say_slain", target, N.PlainText(b.slainBy or "?"))
+  end
+  line = clipUtf8(line, 255)
+  if #bridgeQ >= 20 then return end
+  bridgeQ[#bridgeQ + 1] = { line = line, key = line, check = iAnnounce }
+  if not bridgeBusy then
+    bridgeBusy = true
+    BT.After(1 + math.random() * 3, pump)                   -- (another member may say it first)
+  end
+end
+
+-- a line in my guild chat that the addon wrote (a bridge copy, a bounty line):
+-- not a guildmate's own words
+function N.IsRelayCopy(text, author)
+  if type(text) ~= "string" or not bridges(author or "") then return false end
+  if text:sub(1, #BOUNTY_TAG) == BOUNTY_TAG then return true end
+  local tag = text:match("^%[([^%]]+)%] [^:]-: ")
+  return tag ~= nil and guildOfTag(tag) ~= nil
+end
+
 -- what a member with the addon sees: a bridged copy of a line already shown
 -- is hidden; anything else (a person typing, a copy of a line I missed) shows
 function N.BridgeFilter(_, _, text, author)
   if type(text) ~= "string" or type(author) ~= "string" then return false end
+  -- a bounty line for guildmates without the addon: I had the banner
+  if text:sub(1, #BOUNTY_TAG) == BOUNTY_TAG and bridges(BT.Short(author)) then
+    bridgeSeen[text] = GetTime()                               -- (said: nobody says it again)
+    return true
+  end
   local tag, who, body = text:match("^%[([^%]]+)%] ([^:]-): (.*)$")
   if not tag then return false end
   local g = guildOfTag(tag)

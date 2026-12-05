@@ -380,7 +380,60 @@ local function sendAll(b) send1(b); send2(b); send3(b); send4(b); if B.SendLook 
 -- ---------------------------------------------------------------------------
 --  Banners
 -- ---------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------
+--  Unread bounties: the minimap's count (Main.lua). New ones posted by someone
+--  else, and claimed ones killed by someone else; read once their scroll is
+--  opened (or all at once). Local only - nothing is sent.
+-- ---------------------------------------------------------------------------
+local function unreadDb()
+  BT.db.bountyUnread = BT.db.bountyUnread or {}
+  return BT.db.bountyUnread
+end
+local function noticesChanged() if B.OnNotice then pcall(B.OnNotice) end end
+
+local function notice(b, kind)
+  if not b or not b.id or not BT.db or b.from then return end           -- (my guild's bounties)
+  if kind == "new" and b.by and BT.IsMe(b.by) then return end
+  if kind == "claimed" and b.slainBy and BT.IsMe(b.slainBy) then return end
+  local u = unreadDb()
+  u[b.id] = { k = kind, t = BT.Now() }
+  local n, oldest, oldKey = 0, nil, nil
+  for id, x in pairs(u) do
+    n = n + 1
+    if not oldest or (x.t or 0) < oldest then oldest, oldKey = x.t or 0, id end
+  end
+  if n > 30 and oldKey then u[oldKey] = nil end
+  noticesChanged()
+end
+B.Notice = notice                     -- (tests)
+
+-- the unread ones, newest first: { { b = bounty, kind = "new" | "claimed" } }
+function B.Unread()
+  local out, u = {}, unreadDb()
+  for id, x in pairs(u) do
+    local b = db()[id]
+    -- gone, taken down, or a "new" one that is no longer open (expired): nothing to read
+    if not b or b.status == "removed" or (x.k == "new" and not B.IsActive(b)) then
+      u[id] = nil
+    else
+      out[#out + 1] = { b = b, kind = x.k, t = x.t or 0 }
+    end
+  end
+  table.sort(out, function(a, c) return a.t > c.t end)
+  return out
+end
+
+function B.MarkRead(id)
+  if id and unreadDb()[id] then unreadDb()[id] = nil; noticesChanged() end
+end
+
+function B.MarkAllRead()
+  if next(unreadDb()) then BT.db.bountyUnread = {}; noticesChanged() end
+end
+
 local function bannerNew(b)
+  notice(b, "new")
+  if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "new") end
   if not BT.db.bountyAlerts then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_new,
@@ -395,6 +448,7 @@ local function bannerNew(b)
 end
 
 local function bannerClaimed(b, force)
+  notice(b, "claimed")
   if not BT.db.bountyAlerts and not force then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_claimed,
@@ -522,6 +576,7 @@ function B.ConfirmKill(id)
   local b = db()[id]
   if not b or b.status ~= "slain" or b.verified or not B.CanManage(b) or BT.IsMe(b.slainBy) then return false end
   b.verified, b.verifiedBy = true, BT.me
+  if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
   send3(b)
   changed()
   return true
@@ -867,6 +922,7 @@ local function sighted(name)
     send3(b)
     changed()
   end
+  if B.OnNear then pcall(B.OnNear, b) end                         -- (the minimap glows red a while)
   if BT.db.bountyWarn and now - (lastWarn[b.id] or 0) >= (cfg().warnEvery or 300) then
     lastWarn[b.id] = now
     BT.Print(BT.Lf("bounty_nearby", b.target, B.Money(b.reward)))
@@ -914,6 +970,7 @@ local function acceptPending(b, witness)
   b.claim = nil
   b.verified, b.verifiedBy = true, witness
   B.lastSlainAt = GetTime()
+  if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
 end
 
 -- I saw the death close enough to someone else's claim: tell the others
@@ -953,6 +1010,7 @@ BT.Comms.On("BV", function(sender, dist, gk, id, t, claimer)
     acceptPending(b, sender)
   else
     b.verified, b.verifiedBy = true, sender
+    if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
   end
   if BT.db.bountyAlerts then
     BT.Print(BT.Lf("bounty_verified", B.Display(b), BT.FullName(b.slainBy), BT.FullName(sender)))

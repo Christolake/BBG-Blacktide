@@ -57,3 +57,4 @@ Ranks.lua
 Quarterdeck.lua
 BugReport.lua
 Main.lua
+WhisperLink.lua

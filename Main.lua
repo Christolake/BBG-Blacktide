@@ -202,11 +202,35 @@ end)
 
 -- a tab's "something is waiting" glow and count (0 hides it); the minimap
 -- button shows the Quarterdeck's too
+-- the minimap button's count: the Quarterdeck's (officers) + unread bounties;
+-- red a while when a wanted player is near
+M.qdAlert, M.bountyAlert, M.nearUntil = 0, 0, 0
+local function paintMinimap()
+  M.minimapAlert = (M.qdAlert or 0) + (M.bountyAlert or 0)
+  local red = GetTime() < (M.nearUntil or 0)
+  if M.minimapBtn and M.minimapBtn.SetAlert then M.minimapBtn:SetAlert(M.minimapAlert, red) end
+  if M.minimapAlert <= 0 and swirl then swirl:Hide(); swirl.target = nil end
+end
+M.PaintMinimap = paintMinimap
+
+function M.UpdateBountyAlert()
+  M.bountyAlert = (BT.Bounty and BT.Bounty.Unread and BT.db and BT.db.bountyNotices ~= false) and #BT.Bounty.Unread() or 0
+  paintMinimap()
+end
+
+-- a wanted player is near: the button goes red for 30 seconds
+function M.BountyNear()
+  if not BT.db or BT.db.bountyNotices == false then return end
+  M.nearUntil = GetTime() + 30
+  M.nearName = nil
+  paintMinimap()
+  BT.After(31, paintMinimap)
+end
+
 function M.SetTabAlert(key, n)
   if key == "announce" then
-    M.minimapAlert = n
-    if M.minimapBtn and M.minimapBtn.SetAlert then M.minimapBtn:SetAlert(n) end
-    if (n or 0) <= 0 and swirl then swirl:Hide(); swirl.target = nil end
+    M.qdAlert = n or 0
+    paintMinimap()
   end
   if not win then return end
   for i, d in ipairs(TAB_DEFS) do
@@ -397,12 +421,34 @@ local function buildMinimap()
   btn:SetScript("OnMouseUp", function() icon:SetAllPoints() end)
 
   btn:SetScript("OnClick", function(_, button)
-    if button == "RightButton" then M.Open(#TAB_DEFS) else M.Toggle() end
+    if button == "RightButton" then M.Open(#TAB_DEFS) return end
+    -- unread bounties: Shift-click marks them all read; a click opens the newest
+    local unread = (M.bountyAlert or 0) > 0 and BT.Bounty.Unread() or {}
+    if IsShiftKeyDown and IsShiftKeyDown() and #unread > 0 then BT.Bounty.MarkAllRead() return end
+    if #unread > 0 and BT.Roleplay and BT.Roleplay.ShowBounty then
+      BT.Roleplay.ShowBounty(unread[1].b.id)
+      BT.Bounty.MarkRead(unread[1].b.id)
+      return
+    end
+    M.Toggle()
   end)
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("Blacktide", 0.98, 0.86, 0.6)
     GameTooltip:AddLine("/bt", 1, 1, 1)
+    local unread = (M.bountyAlert or 0) > 0 and BT.Bounty.Unread() or {}
+    if #unread > 0 then
+      GameTooltip:AddLine(" ")
+      GameTooltip:AddLine(BT.Lf("bounty_notice_head", #unread), 1, 0.82, 0)
+      for i, u in ipairs(unread) do
+        if i > 6 then break end
+        local b = u.b
+        GameTooltip:AddLine((u.kind == "claimed" and BT.Lf("bounty_notice_claimed", BT.Bounty.Display(b), b.slainBy or "?")
+          or BT.Lf("bounty_notice_new", BT.Bounty.Display(b), BT.Bounty.Money(b.reward), b.by or "?")), 0.9, 0.9, 0.9)
+      end
+      GameTooltip:AddLine(L.bounty_notice_hint, 0.6, 0.6, 0.6, true)
+    end
+    if GetTime() < (M.nearUntil or 0) then GameTooltip:AddLine(L.bounty_notice_near, 1, 0.3, 0.25, true) end
     GameTooltip:Show()
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -422,6 +468,12 @@ end
 BT.On("PLAYER_LOGIN", function()
   BT.After(0.5, function()
     if not btn then buildMinimap() end
+    -- unread bounties and "wanted player near" on the minimap button (Bounty.lua)
+    if BT.Bounty then
+      BT.Bounty.OnNotice = M.UpdateBountyAlert
+      BT.Bounty.OnNear = function() M.BountyNear() end
+    end
+    M.UpdateBountyAlert()
   end)
 end)
 

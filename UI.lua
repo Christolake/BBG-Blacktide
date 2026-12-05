@@ -1326,11 +1326,15 @@ function UI.AddAlert(f, around, pad)
   n:SetPoint("CENTER", 0, 0)
   n:SetTextColor(1, 1, 1)
   bf:Hide()
-  function f:SetAlert(count)
+  -- red: a warning (a wanted player near) - the glow and the rim go red, "!" when no count
+  function f:SetAlert(count, red)
     count = tonumber(count) or 0
-    if count > 0 then
+    border:SetVertexColor(red and 1 or 1, red and 0.2 or 0.85, red and 0.15 or 0.3)
+    border2:SetVertexColor(red and 1 or 1, red and 0.1 or 0.6, red and 0.05 or 0.1)
+    rim:SetVertexColor(red and 1 or 0.95, red and 0.25 or 0.75, red and 0.2 or 0.25)
+    if count > 0 or red then
       gf:Show(); ag:Play()
-      n:SetText(count > 9 and "9+" or tostring(count))
+      n:SetText(count > 9 and "9+" or (count > 0 and tostring(count) or "!"))
       bf:Show()
     else
       ag:Stop(); gf:Hide(); bf:Hide()

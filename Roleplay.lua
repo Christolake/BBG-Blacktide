@@ -533,6 +533,7 @@ function R.RefreshDetail()
   if not detail or not detail:IsVisible() then return end
   local b = current()
   if not b then setView("board") return end
+  BT.Bounty.MarkRead(b.id)                      -- (the minimap's unread count)
 
   local unit = BT.Bounty.FindUnit(b.target)
   if unit then
@@ -841,6 +842,16 @@ end
 
 function R.RefreshHub()
   if hubList and panel and panel:IsVisible() and view == "hub" then hubList:SetData(hubItems(), true) end
+end
+
+-- one bounty's scroll, whatever the board's filter was (the minimap's notice)
+function R.ShowBounty(id)
+  R.OpenBoard()
+  if not panel or not board then return end
+  for i, f in ipairs(FILTERS) do if f == "all" then filterIdx = i end end
+  R.RefreshBoard()
+  for i, x in ipairs(boardData) do if x.id == id then boardSel = i end end
+  if boardData[boardSel] and boardData[boardSel].id == id then setView("detail") end
 end
 
 function R.OpenBoard()

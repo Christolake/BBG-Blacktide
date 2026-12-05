@@ -70,6 +70,7 @@ local ENTRIES = {
   { id = "chat",         section = "chat",     who = "both" },
   { id = "rivals",       section = "rivals",     who = "both", cmd = "/bt rivals", actions = { "rivals" } },
   { id = "grudgekeeper", section = "rivals",     who = "both", cmd = "/bt grudges", actions = { "grudges" } },
+  { id = "bountynews",   section = "rivals",     who = "both", cmd = "/bt bounty" },
 }
 local byId = {}
 for _, e in ipairs(ENTRIES) do byId[e.id] = e end

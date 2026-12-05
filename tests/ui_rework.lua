@@ -1,0 +1,116 @@
+-- UI branch smoke test: execute the real UI, Roleplay and Professions Lua with
+-- mock WoW frames. This checks callbacks and displayed data, not game rendering.
+local noop=function() end
+local frames={}
+local methods={}
+local function make(kind,parent)
+  local f=setmetatable({kind=kind,parent=parent,visible=true,w=100,h=16,value="",scripts={}}, {__index=function(t,k) return methods[k] or noop end})
+  frames[#frames+1]=f
+  return f
+end
+function methods:CreateAnimationGroup() return make("AnimationGroup",self) end
+function methods:CreateAnimation() return make("Animation",self) end
+function methods:CreateTexture() return make("Texture",self) end
+function methods:CreateFontString() return make("FontString",self) end
+function methods:SetSize(w,h) self.w,self.h=w,h end
+function methods:SetWidth(w) self.w=w end
+function methods:SetHeight(h) self.h=h end
+function methods:GetWidth() return self.w end
+function methods:GetHeight() return self.h end
+function methods:GetFrameLevel() return 1 end
+function methods:GetParent() return rawget(self,"parent") end
+function methods:SetParent(p) self.parent=p end
+function methods:SetText(v) self.value=v end
+function methods:GetText() return self.value end
+function methods:GetStringHeight() return 70 end
+function methods:SetShown(v) self.visible=not not v end
+function methods:Hide() self.visible=false end
+function methods:Show() self.visible=true end
+function methods:IsShown() return self.visible end
+function methods:IsVisible() return self.visible and (not rawget(self,"parent") or self.parent:IsVisible()) end
+function methods:GetVerticalScrollRange() return 100 end
+function methods:GetVerticalScroll() return rawget(self,"scroll") or 0 end
+function methods:SetVerticalScroll(v) self.scroll=v end
+function methods:SetScript(e,fn) self.scripts[e]=fn end
+function methods:GetScript(e) return self.scripts[e] end
+function methods:Click(btn) if self.scripts.OnClick then self.scripts.OnClick(self,btn or "LeftButton") end end
+function methods:GetHighlightTexture() return nil end
+function methods:SetFont() return true end
+function methods:HasFocus() return false end
+function methods:GetTop() return 1 end
+function methods:GetCenter() return 0,0 end
+function methods:GetEffectiveScale() return 1 end
+CreateFrame=function(kind,_,parent) return make(kind,parent) end
+STANDARD_TEXT_FONT="font"
+SetPortraitTexture=nil
+C_Texture=nil
+RACE_ICON_TCOORDS=nil
+C_Item=nil
+C_TradeSkillUI=nil
+GameTooltip=nil
+CreateColor=function() return {} end
+time=os.time
+local bounties={{id="a",target="Enemy",class="ROGUE",reason="test",reward=50000,by="Member",posted=1,expires=0},{id="b",target="OtherEnemy",class="MAGE",reason="Second reason",reward=90000,by="Member",posted=1,expires=0}}
+local errors={}
+local BT={
+  db={prof={Member={[171]={ids={101,102},rank=300,max=300,name="Alchemy"}},Other={[171]={ids={101},rank=200,max=300,name="Alchemy"}}},recipes={},notes={},favorites={},favoriteCrafters={},collapsed={}},
+  me="Member",roster={Member={online=true,class="MAGE"},Other={online=false,class="ROGUE"}},rosterCount=2,
+  L=setmetatable({prof_171="Alchemy"},{__index=function(_,k) return k end}),
+  Lf=function(k,...) return k end, On=noop, After=noop, FullName=function(n) return n end,
+  Err=function(w,e) errors[#errors+1]=w..": "..tostring(e) end,
+  ClassHex=function() return "|cff00ff00" end, SetClassIcon=function() return false end,
+  GuildEmblem=function() return "crest" end,GuildName=function() return "Blacktide" end,
+  GamePad={UIActive=function() return false end}, RequestRoster=noop, Comms={On=noop,Broadcast=noop},
+  Players={OpenMenu=noop},Bank={OpenBoard=noop},Rivals={Open=noop},
+  Bounty={List=function() return {unpack(bounties)} end,Enabled=function() return true end,OnChange=noop,
+    Display=function(b) return b.target end,FindUnit=function() return nil end,Date=function() return "date" end,
+    Ago=function() return "ago" end,Money=function(m) return tostring(m) end,
+    PayerText=function() return "payer" end,State=function() return "active" end,IsActive=function() return true end,
+    CanManage=function() return true end,Hunters=function() return {} end,MarkRead=noop,
+    RACE_ID={},RACES={},CLASSES={},RaceName=function() return "" end,ClassName=function() return "Rogue" end
+  },
+  Voyages={Build=function(parent) return make("Frame",parent) end,On=function() return false end,OnChange=noop},
+}
+C_Spell={GetSpellName=function(id) return "Recipe "..id end}
+local function button(label)
+  for _,f in ipairs(frames) do
+    if f.kind=="Button" and type(rawget(f,"label"))=="table" and f.label:GetText()==label and f:IsVisible() then return f end
+  end
+  error("button not found: "..label)
+end
+local function hasText(needle)
+  for _, f in ipairs(frames) do if f.kind=="FontString" and f:IsVisible() and tostring(f:GetText()):find(needle,1,true) then return true end end
+  return false
+end
+assert(loadfile("UI.lua"))("Blacktide",BT)
+assert(loadfile("Roleplay.lua"))("Blacktide",BT)
+assert(loadfile("Professions.lua"))("Blacktide",BT)
+local board=BT.Roleplay.Build()
+BT.Roleplay.OpenBoard()
+assert(hasText("Enemy"),"list target displayed")
+assert(hasText("50000"),"list reward displayed")
+board.onAction("DOWN")
+assert(hasText("Second reason"),"list focus selects the second preview")
+board.onAction("UP")
+button("bounty_view_grid"):Click()
+assert(BT.db.bountyBoardView=="grid" and hasText("Enemy"),"grid displayed")
+button("bounty_view_list"):Click()
+assert(BT.db.bountyBoardView=="list" and hasText("Enemy"),"list restored")
+board.onAction("ACCEPT")
+assert(board.canBack(),"detail open")
+board.onBack()
+assert(hasText("Enemy"),"back to list")
+bounties = {}
+BT.Roleplay.RefreshBoard()
+assert(hasText("bounty_empty"),"empty list has an empty state")
+board:Hide()
+local workshop=BT.Professions.Build()
+workshop.OnShowTab()
+assert(hasText("Member") and hasText("Recipe 101"),"artisan recipes shown")
+button("workshop_recipes"):Click()
+assert(hasText("Recipe 101") and hasText("Member"),"recipe crafters shown")
+workshop.onAction("RIGHT")
+workshop.onAction("DOWN")
+assert(hasText("Recipe 102"),"second recipe displayed")
+assert(#errors==0,table.concat(errors,"\n"))
+print("UI smoke OK")

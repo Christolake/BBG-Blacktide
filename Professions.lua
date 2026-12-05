@@ -393,12 +393,12 @@ local function buildRows()
   return rows, nUniq, nOnline
 end
 
+-- The Workshop presenter is built below. Its data remains the existing guild
+-- index; refreshing does not send messages or change recipe ownership.
+local refreshWorkshop
 function P.Refresh()
-  if not panel or not panel:IsVisible() then return end
-  local rows, nUniq, nOnline = buildRows()
-  countText:SetText(BT.Lf("prof_count_line", nUniq, nOnline))
-  favBtn:SetActive(view.favOnly)
-  list:SetData(rows, true)
+  if not panel or not panel:IsVisible() or not refreshWorkshop then return end
+  refreshWorkshop()
 end
 UI.OnRefresh(function() P.Refresh() end)
 
@@ -651,155 +651,297 @@ end
 
 function P.Build()
   panel = CreateFrame("Frame")
-
-  local lbl = UI.Text(panel, "GameFontNormal", "search_label")
-  lbl:SetPoint("TOPLEFT", 0, -8)
-  lbl:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  search = UI.EditBox(panel, 340, 26)
-  search:SetPoint("TOPLEFT", 64, -4)
+  local mode, zone, barIndex = "artisans", 1, 1
+  local chosenProf, chosenCrafter, chosenRecipe
+  local professions, middle, right, bars = nil, nil, nil, {}
+  local titleMid, titleRight, profile, profileNote
+  local artisanBtn, recipesBtn
+  local function header(x, key)
+    local fs = UI.Text(panel, "GameFontNormalSmall", key)
+    fs:SetPoint("TOPLEFT", x, -70)
+    fs:SetTextColor(unpack(C.accent))
+    return fs
+  end
+  local function selectIndex(vlist, data, field, wanted)
+    local idx = 1
+    for i, entry in ipairs(data) do if entry[field] == wanted then idx = i; break end end
+    local old = vlist.data[vlist.sel]
+    local changed = not old or not data[idx] or old[field] ~= data[idx][field]
+    vlist.sel = idx
+    vlist:SetData(data, true)
+    if changed and #data > 0 then vlist:EnsureVisible(); vlist:Refresh() end
+    return data[idx]
+  end
+  local function setZone(n)
+    zone = n
+    for i, b in ipairs(bars) do b:SetFocused(zone == 0 and barIndex == i) end
+    for i, v in ipairs({professions, middle, right}) do
+      v.showSel = zone == i
+      v:Refresh()
+    end
+  end
+  local function setMode(m)
+    mode = m
+    chosenCrafter, chosenRecipe = nil, nil
+    artisanBtn:SetActive(m == "artisans")
+    recipesBtn:SetActive(m == "recipes")
+    P.Refresh()
+  end
+  artisanBtn = UI.Button(panel, 132, 26, "workshop_artisans", function() setMode("artisans") end)
+  artisanBtn:SetPoint("TOPLEFT", 0, 0)
+  recipesBtn = UI.Button(panel, 132, 26, "workshop_recipes", function() setMode("recipes") end)
+  recipesBtn:SetPoint("LEFT", artisanBtn, "RIGHT", 6, 0)
+  artisanBtn:SetActive(true)
+  local refresh = UI.Button(panel, 110, 26, "refresh_btn", function() P.RequestSync() end)
+  refresh:SetPoint("TOPRIGHT", 0, 0)
+  favBtn = UI.Button(panel, 110, 26, "favorites_btn", function() view.favOnly = not view.favOnly; P.Refresh() end)
+  favBtn:SetPoint("RIGHT", refresh, "LEFT", -6, 0)
+  search = UI.EditBox(panel, 430, 26)
+  search:SetPoint("TOPLEFT", 0, -34)
   UI.Placeholder(search, "prof_search_ph")
   search:SetScript("OnTextChanged", function(s)
     view.search = (s:GetText() or ""):lower()
     P.Refresh()
   end)
+  countText = UI.Text(panel, "GameFontHighlightSmall")
+  countText:SetPoint("TOPRIGHT", 0, -42)
+  bars = { artisanBtn, recipesBtn, refresh, favBtn, search }
+  for _, b in ipairs(bars) do UI.AddFocus(b, 2) end
+  header(4, "workshop_professions")
+  titleMid = header(177, "workshop_artisans")
+  titleRight = header(416, "workshop_recipes")
 
-  local refresh = UI.Button(panel, 110, 26, "refresh_btn", function() P.RequestSync() end)
-  refresh:SetPoint("TOPRIGHT", 0, -4)
-  favBtn = UI.Button(panel, 110, 26, "favorites_btn", function()
-    view.favOnly = not view.favOnly
-    P.Refresh()
-  end)
-  favBtn:SetPoint("RIGHT", refresh, "LEFT", -8, 0)
+  local function pane(x, w)
+    local f = UI.Box(panel, {0.10,0.064,0.04,0.84}, C.borderDim)
+    f:SetPoint("TOPLEFT", x, -88)
+    f:SetSize(w, 324)
+    return f
+  end
+  local leftPane, midPane, rightPane = pane(0, 170), pane(174, 236), pane(414, 326)
+  professions = UI.VList(leftPane, { rows = 10, rowH = 32, width = 168,
+    cols = {{x=35,w=119,font="GameFontHighlightSmall"}} })
+  professions.frame:SetPoint("TOPLEFT", 1, -1)
+  professions.render = function(row, e)
+    row.icon:SetTexture(PROF_ICON[e.pid] or DEFAULT_PROF_ICON)
+    row.icon:Show()
+    row.cols[1]:SetText(e.name .. " (" .. #e.members .. ")")
+    row.cols[1]:SetTextColor(unpack(C.accent))
+  end
+  local function buildCraftRow(row)
+    row.online = row:CreateTexture(nil,"OVERLAY",nil,1)
+    row.online:SetSize(10,10)
+    row.online:SetPoint("BOTTOMRIGHT",row.icon,"BOTTOMRIGHT",0,0)
+    row.skillBg = row:CreateTexture(nil,"ARTWORK",nil,1)
+    row.skillBg:SetPoint("TOPLEFT",row.cols[2],"TOPLEFT",-1,2)
+    row.skillBg:SetPoint("BOTTOMRIGHT",row.cols[2],"BOTTOMRIGHT",1,-2)
+    row.skillBg:SetColorTexture(0.04,0.03,0.02,0.9)
+    row.skillFill = row:CreateTexture(nil,"ARTWORK",nil,2)
+    row.skillFill:SetPoint("TOPLEFT",row.skillBg,"TOPLEFT",1,-1)
+    row.skillFill:SetPoint("BOTTOMLEFT",row.skillBg,"BOTTOMLEFT",1,1)
+    row.skillFill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    row.skillFill:SetVertexColor(0.86,0.66,0.12,1)
+  end
+  middle = UI.VList(midPane, { rows = 10, rowH = 32, width = 234,
+    cols = {{x=32,w=138,font="GameFontHighlightSmall"},{x=171,w=47,justify="CENTER",font="GameFontHighlightSmall"}}, buildRow=buildCraftRow })
+  middle.frame:SetPoint("TOPLEFT", 1, -1)
+  local function crafterText(row, e)
+    local m = BT.roster[e.who]
+    if not (m and BT.SetClassIcon(row.icon,m.class)) then
+      row.icon:SetTexture(PROF_ICON[chosenProf] or DEFAULT_PROF_ICON)
+      row.icon:SetTexCoord(0,1,0,1)
+    end
+    row.icon:Show()
+    row.online:SetTexture((m and m.online or e.who == BT.me) and "Interface\\COMMON\\Indicator-Green" or "Interface\\COMMON\\Indicator-Gray")
+    row.online:Show()
+    row.skillBg:Show(); row.skillFill:Show()
+    local max = e.d.max or 0
+    row.skillFill:SetWidth(math.max(1,(row.cols[2]:GetWidth()-2)*(max>0 and math.min(1,(e.d.rank or 0)/max) or 0)))
+    row.cols[1]:SetText((BT.db.favoriteCrafters[e.who] and "|cffffd100*|r " or "") .. BT.ClassHex(m and m.class) .. BT.FullName(e.who) .. "|r")
+    row.cols[2]:SetText(tostring(e.d.rank or 0))
+  end
+  local function recipeText(row, e)
+    row.online:Hide(); row.skillBg:Hide(); row.skillFill:Hide()
+    local ic = recipeIcon(e.rid)
+    if ic then row.icon:SetTexCoord(0,1,0,1); row.icon:SetTexture(ic); row.icon:Show() end
+    row.cols[1]:SetText((BT.db.favorites[e.rid] and "|cffffd100*|r " or "") .. e.name)
+    if row.cols[2] then row.cols[2]:SetText(tostring(#e.crafters)) end
+  end
+  middle.render = function(row, e) if mode == "artisans" then crafterText(row, e) else recipeText(row, e) end end
 
-  local heads = { { "col_player", 44 }, { "col_skill", 290 }, { "col_makes", 398 } }
-  for _, h in ipairs(heads) do
-    local fs = UI.Text(panel, "GameFontNormalSmall", h[1])
-    fs:SetPoint("TOPLEFT", h[2], -42)
-    fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+  profile = UI.Text(rightPane, "GameFontNormal")
+  profile:SetPoint("TOPLEFT", 8, -8)
+  profile:SetPoint("RIGHT", -8, 0)
+  profile:SetJustifyH("LEFT")
+  profileNote = UI.Text(rightPane, "GameFontHighlightSmall")
+  profileNote:SetPoint("TOPLEFT", 8, -31)
+  profileNote:SetPoint("RIGHT", -8, 0)
+  profileNote:SetJustifyH("LEFT")
+  profileNote:SetWordWrap(false)
+  right = UI.VList(rightPane, { rows = 10, rowH = 26, width = 324,
+    cols = {{x=28,w=235,font="GameFontHighlightSmall"},{x=266,w=41,justify="CENTER",font="GameFontHighlightSmall"}}, buildRow=buildCraftRow })
+  right.frame:SetPoint("TOPLEFT", 1, -60)
+  right.render = function(row, e)
+    if mode == "artisans" then recipeText(row, e) else crafterText(row, e) end
   end
 
-  list = UI.VList(panel, {
-    rows = 14, rowH = 24, width = 730,
-    cols = { { x = 44, w = 212 }, { x = 262, w = 104, justify = "CENTER" }, { x = 380, w = 330 } },
-    buildRow = function(r)
-      -- online dot (the game's round green / grey indicators)
-      r.dot = r:CreateTexture(nil, "ARTWORK")
-      r.dot:SetSize(12, 12)
-      r.dot:SetPoint("LEFT", 26, 0)
-      -- skill bar: the game's status bar texture in gold, the number on it
-      r.barBG = r:CreateTexture(nil, "ARTWORK")
-      r.barBG:SetSize(104, 16)
-      r.barBG:SetPoint("LEFT", 262, 0)
-      r.barBG:SetColorTexture(0.06, 0.04, 0.02, 0.85)
-      r.barFill = r:CreateTexture(nil, "ARTWORK", nil, 1)
-      r.barFill:SetHeight(14)
-      r.barFill:SetPoint("LEFT", r.barBG, "LEFT", 1, 0)
-      r.barFill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
-      r.barFill:SetVertexColor(0.86, 0.66, 0.12, 1)
-      r.barShine = r:CreateTexture(nil, "ARTWORK", nil, 2)
-      r.barShine:SetPoint("TOPLEFT", r.barFill, "TOPLEFT", 0, 0)
-      r.barShine:SetPoint("BOTTOMRIGHT", r.barFill, "RIGHT", 0, 0)
-      r.barShine:SetColorTexture(1, 0.95, 0.6, 0.18)
-      r.cols[2]:SetDrawLayer("OVERLAY", 3)
-      r.cols[2]:SetFontObject("GameFontHighlightSmall")
-      r.cols[2]:SetShadowOffset(1, -1)
-      -- profession header: fold button + the profession's icon
-      r.fold = r:CreateTexture(nil, "ARTWORK", nil, 2)
-      r.fold:SetSize(14, 14)
-      r.fold:SetPoint("LEFT", 4, 0)
-    end,
-  })
-  list.frame:SetPoint("TOPLEFT", 0, -60)
-  list.render = function(row, e)
-    if e.kind == "head" then
-      row.headBg:Show()
-      row.headBg:SetColorTexture(0.42, 0.30, 0.08, 0.45)       -- a gold band, as the game's headers
-      row.dot:Hide()
-      row.barBG:Hide()
-      row.barFill:Hide()
-      row.barShine:Hide()
-      row.fold:SetTexture(e.collapsed and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
-      row.fold:Show()
-      row.icon:SetTexture(PROF_ICON[e.pid] or DEFAULT_PROF_ICON)
-      row.icon:ClearAllPoints()
-      row.icon:SetPoint("LEFT", 22, 0)
-      row.icon:SetSize(18, 18)
-      row.icon:Show()
-      row.cols[1]:SetText(e.name)
-      row.cols[1]:SetTextColor(1, 0.82, 0)
-      row.cols[3]:SetJustifyH("RIGHT")
-      row.cols[3]:SetText(BT.Lf("prof_crafters_count", e.count))
-      row.cols[3]:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-    else
-      local m = BT.roster[e.who]
-      local online = (m and m.online) or (e.who == BT.me)
-      row.fold:Hide()
-      row.dot:Show()
-      row.dot:SetTexture(online and "Interface\\COMMON\\Indicator-Green" or "Interface\\COMMON\\Indicator-Gray")
-      row.barBG:Show()
-      row.barFill:Show()
-      row.barShine:Show()
-      local star = BT.db.favoriteCrafters[e.who] and "|cffffd100*|r " or ""
-      -- online: class color; offline: grey (as the game's guild list)
-      row.cols[1]:SetText(star .. (online and BT.ClassHex(m and m.class) or "|cff8c8c8c") .. BT.FullName(e.who) .. "|r")
-      local rank, max = e.d.rank or 0, e.d.max or 0
-      row.cols[2]:SetText(rank)
-      local frac = (max > 0) and math.min(1, rank / max) or 0
-      row.barFill:SetWidth(math.max(1, 102 * frac))
-      row.cols[3]:SetJustifyH("LEFT")
-      row.cols[3]:SetText(BT.db.notes[e.who] or "")
-      row.cols[3]:SetTextColor(C.text[1], C.text[2], C.text[3])
-      row.cols[1]:SetAlpha(1)
+  local function pickProfession(e)
+    if not e then return end
+    if chosenProf ~= e.pid then chosenCrafter, chosenRecipe = nil, nil end
+    chosenProf = e.pid
+    P.Refresh()
+  end
+  local function pickMiddle(e)
+    if not e then return end
+    if mode == "artisans" then chosenCrafter = e.who else chosenRecipe = e.rid end
+    P.Refresh()
+  end
+  local function openMiddle(e)
+    pickMiddle(e)
+    if mode == "recipes" and e then P.OpenDetail(e) else setZone(3) end
+  end
+  local function flipRecipe(e)
+    if not e then return end
+    BT.db.favorites[e.rid] = not BT.db.favorites[e.rid] or nil
+    P.Refresh()
+  end
+  professions.onSelect = pickProfession
+  professions.onActivate = function(e) pickProfession(e); setZone(2) end
+  professions.onClick = function(e) setZone(1); pickProfession(e) end
+  middle.onSelect = pickMiddle
+  middle.onActivate = openMiddle
+  middle.onClick = function(e, _, btn)
+    setZone(2); pickMiddle(e)
+    if btn == "RightButton" then
+      if mode == "artisans" then BT.Players.OpenMenu(e.who) else P.OpenDetail(e) end
     end
   end
-  local function activate(e)
-    if e.kind == "head" then toggleCollapsed(e.pid) else P.OpenRecipes(e.who, e.pid) end
+  middle.onAlt = function(e) if mode == "artisans" then toggleFavCrafter(e.who) else flipRecipe(e) end end
+  right.onSelect = function(e)
+    if mode == "artisans" then chosenRecipe = e.rid else chosenCrafter = e.who end
   end
-  list.onActivate = activate
-  list.onClick = function(e, idx, btn)
-    if btn == "RightButton" and e.kind == "who" then BT.Players.OpenMenu(e.who) else activate(e) end
+  right.onActivate = function(e)
+    if mode == "artisans" then P.OpenDetail(e) else BT.Players.OpenMenu(e.who) end
   end
-  list.onAlt = function(e)
-    if e.kind == "head" then toggleCollapsed(e.pid) else toggleFavCrafter(e.who) end
+  right.onClick = function(e, _, btn)
+    right.onSelect(e); setZone(3)
+    if btn == "RightButton" and mode == "artisans" then flipRecipe(e) else right.onActivate(e) end
   end
-  list.onAlt2 = function()
-    view.favOnly = not view.favOnly
-    P.Refresh()
+  right.onAlt = function(e) if mode == "artisans" then flipRecipe(e) else toggleFavCrafter(e.who) end end
+
+  refreshWorkshop = function()
+    local rows, n, online = buildRows()
+    local groups = {}
+    -- buildRows honours favorites/search; folded headers are a legacy UI
+    -- preference, so use the same matching predicates without collapsing.
+    local by = {}
+    for who, t in pairs(BT.db.prof) do
+      if memberKnown(who) then
+        for pid, d in pairs(t) do
+          if not GATHERING[pid] then
+            local name = profName(pid, d.name)
+            local matches = view.search ~= "" and name:lower():find(view.search, 1, true) ~= nil
+            if crafterMatches(who, d, matches, view.search) and (not view.favOnly or isFavoriteCrafter(who, d)) then
+              local g = by[pid]
+              if not g then g = {pid=pid,name=name,members={}}; by[pid]=g; groups[#groups+1]=g end
+              g.members[#g.members+1] = {who=who,d=d}
+            end
+          end
+        end
+      end
+    end
+    table.sort(groups, function(a,b) return a.name < b.name end)
+    for _,g in ipairs(groups) do
+      table.sort(g.members,function(a,b) if a.d.rank ~= b.d.rank then return (a.d.rank or 0) > (b.d.rank or 0) end return a.who < b.who end)
+    end
+    local g = selectIndex(professions, groups, "pid", chosenProf)
+    chosenProf = g and g.pid
+    local index = P.BuildIndex()
+    local recipeMap = g and index[g.pid] and index[g.pid].recipes or {}
+    local recipes, members = {}, g and g.members or {}
+    local function addRecipe(rid)
+      local r = recipeMap[rid]
+      if r then recipes[#recipes+1] = {rid=rid,name=recipeName(rid),crafters=r.crafters} end
+    end
+    titleMid:SetText(mode == "artisans" and L.workshop_artisans or L.workshop_recipes)
+    titleRight:SetText(mode == "artisans" and L.workshop_recipes or L.workshop_artisans)
+    if mode == "artisans" then
+      local selected = selectIndex(middle, members, "who", chosenCrafter)
+      chosenCrafter = selected and selected.who
+      if selected then
+        profile:SetText(BT.ClassHex(BT.roster[selected.who] and BT.roster[selected.who].class) .. BT.FullName(selected.who) .. "|r  " .. (selected.d.rank or 0) .. "/" .. (selected.d.max or 0))
+        profileNote:SetText(BT.db.notes[selected.who] or "")
+        for _,rid in ipairs(selected.d.ids) do addRecipe(rid) end
+      else profile:SetText(L.workshop_no_results); profileNote:SetText("") end
+      table.sort(recipes,function(a,b) return a.name < b.name end)
+      local r = selectIndex(right, recipes, "rid", chosenRecipe)
+      chosenRecipe = r and r.rid
+    else
+      for rid in pairs(recipeMap) do
+        local name = recipeName(rid)
+        if (view.search == "" or name:lower():find(view.search,1,true) or (g and g.name:lower():find(view.search,1,true))) and (not view.favOnly or BT.db.favorites[rid]) then addRecipe(rid) end
+      end
+      table.sort(recipes,function(a,b) return a.name < b.name end)
+      local selected = selectIndex(middle, recipes, "rid", chosenRecipe)
+      chosenRecipe = selected and selected.rid
+      local crafters = {}
+      if selected then
+        profile:SetText(selected.name)
+        profileNote:SetText(BT.Lf("prof_crafters_count", #selected.crafters))
+        for _,c in ipairs(selected.crafters) do
+          local d = BT.db.prof[c.name] and BT.db.prof[c.name][g.pid]
+          if d then crafters[#crafters+1] = {who=c.name,d=d} end
+        end
+        table.sort(crafters,function(a,b) return a.who < b.who end)
+      else profile:SetText(L.workshop_no_results); profileNote:SetText("") end
+      local r = selectIndex(right,crafters,"who",chosenCrafter)
+      chosenCrafter = r and r.who
+    end
+    countText:SetText(BT.Lf("prof_count_line",n,online))
+    favBtn:SetActive(view.favOnly)
+    setZone(zone)
   end
 
-  -- footer: my note + counters + help
   local noteLbl = UI.Text(panel, "GameFontNormal", "my_note")
-  noteLbl:SetPoint("BOTTOMLEFT", 0, 50)
-  noteLbl:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  local noteHelp = UI.Text(panel, "GameFontHighlightSmall", "my_note_help")
-  noteHelp:SetPoint("LEFT", noteLbl, "RIGHT", 8, 0)
-  noteHelp:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-  countText = UI.Text(panel, "GameFontHighlightSmall")
-  countText:SetPoint("BOTTOMRIGHT", 0, 52)
-  countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-
-  noteBox = UI.EditBox(panel, 730, 26)
-  noteBox:SetPoint("BOTTOMLEFT", 0, 20)
+  noteLbl:SetPoint("BOTTOMLEFT",0,50)
+  local noteHelp = UI.Text(panel,"GameFontHighlightSmall","my_note_help")
+  noteHelp:SetPoint("LEFT",noteLbl,"RIGHT",8,0)
+  noteBox = UI.EditBox(panel, 740, 26)
+  noteBox:SetPoint("BOTTOMLEFT",0,20)
   noteBox:SetMaxLetters(60)
-  noteBox:SetScript("OnEnterPressed", function(s)
+  noteBox:SetScript("OnEnterPressed",function(s)
     s:ClearFocus()
     BT.db.notes[BT.me] = s:GetText() or ""
-    BT.Comms.Broadcast("N", BT.db.notes[BT.me])
+    BT.Comms.Broadcast("N",BT.db.notes[BT.me])
     P.Refresh()
   end)
-
-  local help = UI.Text(panel, "GameFontHighlightSmall", "prof_help")
-  help:SetPoint("BOTTOMLEFT", 0, 2)
-  help:SetWidth(730)
+  local help = UI.Text(panel,"GameFontHighlightSmall","workshop_help")
+  help:SetPoint("BOTTOMLEFT",0,1)
+  help:SetWidth(620)
   help:SetJustifyH("LEFT")
-  help:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-
+  bars[#bars+1]=noteBox; UI.AddFocus(noteBox,2)
   panel.OnShowTab = function()
     BT.RequestRoster()
     noteBox:SetText(BT.db.notes[BT.me] or "")
     P.Refresh()
   end
-  panel.onAction = function(action) list:HandleAction(action) end
-  panel.hintKey = "hint_professions"
+  panel.onAction = function(action)
+    if action == "ALT2" then view.favOnly = not view.favOnly; P.Refresh(); return end
+    if zone == 0 then
+      if action == "LEFT" then barIndex = math.max(1,barIndex-1)
+      elseif action == "RIGHT" then barIndex = math.min(#bars,barIndex+1)
+      elseif action == "DOWN" then setZone(1); return
+      elseif action == "ACCEPT" then
+        local b=bars[barIndex]
+        if b == search or b == noteBox then b:SetFocus() else b:Click() end
+      end
+      setZone(0); return
+    end
+    local v=({professions,middle,right})[zone]
+    if action == "LEFT" then setZone(math.max(0,zone-1))
+    elseif action == "RIGHT" then setZone(math.min(3,zone+1))
+    elseif action == "UP" and v.sel == 1 then setZone(0)
+    else v:HandleAction(action) end
+  end
+  panel.hintKey = "hint_workshop"
   return panel
 end

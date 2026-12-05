@@ -29,6 +29,8 @@ local PER_PAGE = COLS * ROWS
 local FILTERS = { "active", "closed", "all" }
 
 local panel, hub, board, detail, voy
+local boardList, listPreview, gridWood, boardInfo, listModeBtn, gridModeBtn
+local refreshListPreview
 local view = "hub"
 
 -- ---------------------------------------------------------------------------
@@ -131,8 +133,7 @@ local function setPortrait(tex, b)
   local unit = BT.Bounty.FindUnit(b.target)
   if unit and SetPortraitTexture then
     tex:SetTexCoord(0, 1, 0, 1)
-    SetPortraitTexture(tex, unit)
-    return unit
+    if pcall(SetPortraitTexture, tex, unit) then return unit end
   end
   local race, sex = raceOf(b)
   if setRaceAtlas(tex, race, sex) then return nil end
@@ -184,6 +185,8 @@ local function shownOnly(list)
   return out
 end
 
+local function isListMode() return BT.db.bountyBoardView ~= "grid" end
+
 local function updateZones()
   for i, b in ipairs(barBtns) do b:SetFocused(view == "board" and boardZone == "bar" and i == barIdx) end
   local shown = shownOnly(detailBtns)
@@ -192,6 +195,7 @@ local function updateZones()
   if view == "detail" and detailZone == "buttons" and shown[detailIdx] then shown[detailIdx]:SetFocused(true) end
   if panel then
     if view == "board" and boardZone == "bar" then panel.hintKey = "hint_board_bar"
+    elseif view == "board" then panel.hintKey = "hint_board"
     elseif view == "detail" and detailZone == "buttons" then panel.hintKey = "hint_bounty_buttons" end
     if BT.Main then BT.Main.UpdateHint() end
   end
@@ -268,6 +272,14 @@ end
 local cards = {}
 local boardData, boardSel, filterIdx = {}, 1, 1
 local filterBtn, countText, huntersText, pageText
+local function chooseMode(mode)
+  BT.db.bountyBoardView = mode
+  if mode == "list" and boardList then
+    boardList.sel = boardSel
+    boardList:EnsureVisible()
+  end
+  R.RefreshBoard()
+end
 
 local function boardPage() return math.floor((boardSel - 1) / PER_PAGE) end
 
@@ -277,7 +289,7 @@ local function renderCard(card, b)
   card:Show()
   local live = setPortrait(card.portrait, b)
   card.live:SetShown(live ~= nil)
-  card.name:SetText(BT.Bounty.Display(b))
+  card.name:SetText(BT.ClassHex(b.class) .. BT.Bounty.Display(b) .. "|r")
   card.who:SetText(whoLine(b))
   card.guild:SetText(guildLine(b))
   local total = (BT.BountyPay and not b.gk) and BT.BountyPay.Total(b) or (b.reward or 0)
@@ -298,10 +310,14 @@ end
 
 function R.RefreshBoard()
   if not board or not board:IsVisible() then return end
+  local previous = boardData[boardSel]
   boardData = BT.Bounty.List(FILTERS[filterIdx])
   -- guildmates' Grudgekeeper kill orders, read only (GrudgeLink.lua)
   if FILTERS[filterIdx] ~= "closed" and BT.GrudgeLink and BT.GrudgeLink.BoardItems then
     for _, x in ipairs(BT.GrudgeLink.BoardItems()) do boardData[#boardData + 1] = x end
+  end
+  if previous then
+    for i, b in ipairs(boardData) do if b.id == previous.id then boardSel = i; break end end
   end
   if boardSel > #boardData then boardSel = #boardData end
   if boardSel < 1 then boardSel = 1 end
@@ -314,10 +330,24 @@ function R.RefreshBoard()
     if focus and not card.wasFocus then R.SwayCard(card) end
     card.wasFocus = focus
   end
+  local listMode = isListMode()
+  gridWood:SetShown(not listMode)
+  boardInfo:SetShown(not listMode)
+  boardList.frame:SetShown(listMode)
+  listPreview.frame:SetShown(listMode)
+  listModeBtn:SetActive(listMode)
+  gridModeBtn:SetActive(not listMode)
+  if listMode then
+    boardList.sel = boardSel
+    boardList.showSel = boardZone == "cards"
+    boardList:SetData(boardData, true)
+    if boardList.sel ~= boardSel then boardList.sel = boardSel end
+    refreshListPreview(boardData[boardSel])
+  end
   filterBtn:SetLabel(L["filter_" .. FILTERS[filterIdx]])
   countText:SetText(BT.Lf("bounty_count", #boardData))
   local pages = math.max(1, math.ceil(#boardData / PER_PAGE))
-  pageText:SetText(pages > 1 and BT.Lf("page_n", boardPage() + 1, pages) or "")
+  pageText:SetText(not listMode and pages > 1 and BT.Lf("page_n", boardPage() + 1, pages) or "")
   board.empty:SetShown(#boardData == 0)
   local h = BT.Bounty.Hunters()
   if #h > 0 then
@@ -337,7 +367,9 @@ end
 
 local function cycleFilter()
   filterIdx = filterIdx % #FILTERS + 1
+  boardData = {}
   boardSel = 1
+  if boardList then boardList.offset = 0 end
   R.RefreshBoard()
 end
 
@@ -431,6 +463,9 @@ local function buildCard(parent, i)
   card.live:SetText(L.live)
 
   card.name = text(s, 14, MORPHEUS)
+  font(card.name, MORPHEUS, 14, "OUTLINE")
+  card.name:SetShadowColor(0, 0, 0, 1)
+  card.name:SetShadowOffset(1, -1)
   card.name:SetPoint("TOP", 0, -80)
   card.name:SetWidth(156)
   card.name:SetWordWrap(false)
@@ -477,21 +512,32 @@ local function buildBoard()
   filterBtn = UI.Button(board, 130, 24, nil, cycleFilter)
   filterBtn:SetPoint("TOPLEFT", 0, 0)
   countText = UI.Text(board, "GameFontHighlightSmall")
-  countText:SetPoint("LEFT", filterBtn, "RIGHT", 12, 0)
+  countText:SetPoint("LEFT", filterBtn, "RIGHT", 6, 0)
+  countText:SetWidth(110)
+  countText:SetJustifyH("LEFT")
+  countText:SetWordWrap(false)
   countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   local post = UI.Button(board, 150, 24, "bounty_post", function() R.OpenForm() end)
   post:SetPoint("TOPRIGHT", 0, 0)
-  -- the enemy guilds that kill the Fleet (Rivals.lua)
-  local rivals = UI.Button(board, 110, 24, "rivals_button", function() BT.Rivals.Open() end)
-  rivals:SetPoint("RIGHT", post, "LEFT", -6, 0)
-  barBtns = { filterBtn, rivals, post }
+  listModeBtn = UI.Button(board, 74, 24, "bounty_view_list", function() chooseMode("list") end)
+  listModeBtn:SetPoint("TOPLEFT", 252, 0)
+  gridModeBtn = UI.Button(board, 96, 24, "bounty_view_grid", function() chooseMode("grid") end)
+  gridModeBtn:SetPoint("LEFT", listModeBtn, "RIGHT", 4, 0)
+  local rivals = UI.Button(board, 100, 24, "rivals_button", function() BT.Rivals.Open() end)
+  rivals:SetPoint("BOTTOMLEFT", 0, 2)
+  local slayers = UI.Button(board, 100, 24, "hunters_button", function() BT.Rivals.Open("hunters") end)
+  slayers:SetPoint("LEFT", rivals, "RIGHT", 6, 0)
+  local unpaid = UI.Button(board, 110, 24, "unpaid_button", function() BT.Rivals.Open("unpaid") end)
+  unpaid:SetPoint("LEFT", slayers, "RIGHT", 6, 0)
+  barBtns = { filterBtn, listModeBtn, gridModeBtn, post, rivals, slayers, unpaid }
   for _, b in ipairs(barBtns) do UI.AddFocus(b, 2) end
   pageText = UI.Text(board, "GameFontHighlightSmall")
-  pageText:SetPoint("RIGHT", rivals, "LEFT", -12, 0)
+  pageText:SetPoint("RIGHT", post, "LEFT", -10, 0)
   pageText:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
   -- how bounties work (above the board)
   local info = UI.Box(board, { 0.10, 0.06, 0.03, 0.85 }, { 0.55, 0.40, 0.20, 1 })
+  boardInfo = info
   info:SetPoint("TOPLEFT", 0, -30)
   info:SetPoint("TOPRIGHT", 0, -30)
   info:SetHeight(78)
@@ -504,6 +550,7 @@ local function buildBoard()
 
   -- cork / wood board
   local wood = UI.Box(board, WOOD, { 0.35, 0.20, 0.10, 1 })
+  gridWood = wood
   wood:SetPoint("TOPLEFT", 0, -112)
   wood:SetPoint("BOTTOMRIGHT", 0, 28)
   local grain = wood:CreateTexture(nil, "BORDER")
@@ -520,11 +567,134 @@ local function buildBoard()
   board.empty:SetTextColor(PARCH[1], PARCH[2], PARCH[3])
 
   huntersText = UI.Text(board, "GameFontHighlightSmall")
-  huntersText:SetPoint("BOTTOMLEFT", 0, 6)
+  huntersText:SetPoint("BOTTOMLEFT", 0, 29)
   huntersText:SetPoint("RIGHT", board, "RIGHT", -110, 0)          -- (room for Back)
   huntersText:SetJustifyH("LEFT")
   huntersText:SetWordWrap(false)
   huntersText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+
+  boardList = UI.VList(board, {
+    rows = 7, rowH = 53, width = 292,
+    cols = { { x = 51, w = 137 }, { x = 190, w = 72, justify = "RIGHT" } },
+    buildRow = function(r)
+      local paper = r:CreateTexture(nil, "BACKGROUND", nil, 2)
+      paper:SetPoint("TOPLEFT", 5, -4)
+      paper:SetPoint("BOTTOMRIGHT", -4, 4)
+      paper:SetTexture(PAPER)
+      for _, side in ipairs({ "LEFT", "RIGHT" }) do
+        local roll = r:CreateTexture(nil, "ARTWORK", nil, 1)
+        roll:SetSize(9, 45)
+        roll:SetPoint(side, side == "LEFT" and 3 or -3, 0)
+        gradient(roll, "HORIZONTAL", {0.33,0.19,0.08,1}, {0.91,0.74,0.43,1})
+      end
+      r.icon:SetSize(36, 36)
+      r.icon:ClearAllPoints()
+      r.icon:SetPoint("LEFT", 12, 0)
+      for _, fs in ipairs(r.cols) do
+        font(fs, STANDARD_TEXT_FONT, 12, "OUTLINE")
+        fs:SetShadowColor(0, 0, 0, 1)
+        fs:SetShadowOffset(1, -1)
+      end
+      r.selTex:SetDrawLayer("OVERLAY", 2)
+      r.selTex:SetColorTexture(1, 0.73, 0.14, 0.18)
+      UI.AddFocus(r, 1)
+    end,
+  })
+  boardList.frame:SetPoint("TOPLEFT", 0, -36)
+  boardList.render = function(row, b)
+    setPortrait(row.icon, b)
+    row.icon:SetDesaturated(not BT.Bounty.IsActive(b))
+    row.icon:Show()
+    row.cols[1]:SetText(BT.ClassHex(b.class) .. BT.Bounty.Display(b) .. "|r")
+    local total = BT.BountyPay and not b.gk and BT.BountyPay.Total(b) or (b.reward or 0)
+    row.cols[2]:SetText(b.payer == BT.Bounty.DECIDE and total == 0 and L.reward_tbd or BT.Bounty.Money(total))
+    row.cols[2]:SetTextColor(1, 0.86, 0.50)
+    row:SetFocused(boardZone == "cards" and row.dataIndex == boardSel)
+  end
+  local function selectBounty(b, i)
+    boardSel = i
+    boardZone = "cards"
+    BT.Bounty.MarkRead(b.id)
+    boardList:Refresh()
+    refreshListPreview(b)
+    updateZones()
+  end
+  boardList.onClick = function(b, i, btn)
+    selectBounty(b, i)
+    if btn == "RightButton" then openSelected() end
+  end
+  boardList.onSelect = selectBounty
+  boardList.onActivate = function() openSelected() end
+
+  local preview = makeScroll(board, 16)
+  preview:SetPoint("TOPLEFT", 310, -40)
+  preview:SetPoint("BOTTOMRIGHT", -6, 63)
+  listPreview = { frame = preview }
+  local title = text(preview, 26, MORPHEUS, true)
+  title:SetPoint("TOP", 0, -9)
+  title:SetText(L.wanted)
+  local portrait = preview:CreateTexture(nil, "ARTWORK")
+  portrait:SetSize(78, 78)
+  portrait:SetPoint("TOPLEFT", 12, -45)
+  local name = text(preview, 18, MORPHEUS, false, "LEFT")
+  name:SetPoint("TOPLEFT", portrait, "TOPRIGHT", 10, -4)
+  name:SetPoint("RIGHT", preview, "RIGHT", -10, 0)
+  name:SetWordWrap(false)
+  font(name, MORPHEUS, 18, "OUTLINE")
+  local who = text(preview, 12, nil, false, "LEFT")
+  who:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -5)
+  who:SetPoint("RIGHT", preview, "RIGHT", -10, 0)
+  local sc = CreateFrame("ScrollFrame", nil, preview)
+  sc:SetPoint("TOPLEFT", 12, -132)
+  sc:SetPoint("BOTTOMRIGHT", -12, 38)
+  local body = CreateFrame("Frame", nil, sc)
+  body:SetSize(392, 1)
+  sc:SetScrollChild(body)
+  local desc = text(body, 12, nil, false, "LEFT")
+  desc:SetPoint("TOPLEFT")
+  desc:SetWidth(386)
+  desc:SetJustifyV("TOP")
+  local function scroll(delta)
+    sc:SetVerticalScroll(math.max(0, math.min(sc:GetVerticalScrollRange(), sc:GetVerticalScroll() + delta * 24)))
+  end
+  sc:EnableMouseWheel(true)
+  sc:SetScript("OnMouseWheel", function(_, d) scroll(-d) end)
+  UI.RegisterScroller(sc, scroll, function() return listModeBtn:IsShown() and sc:GetVerticalScrollRange() > 0 end)
+  local open = UI.Button(preview, 166, 24, "bounty_open_scroll", openSelected)
+  open:SetPoint("BOTTOMLEFT", 10, 8)
+  local gold = UI.Button(preview, 120, 24, "pay_button", function()
+    local b = boardData[boardSel]
+    if b and R.MoneyMenu then R.MoneyMenu(b) end
+  end)
+  gold:SetPoint("BOTTOMRIGHT", -10, 8)
+  -- Gold remains accessible from the full scroll for the gamepad as well.
+  local empty = text(preview, 13)
+  empty:SetPoint("CENTER")
+  empty:SetText(L.bounty_empty)
+  local previousId
+  refreshListPreview = function(b)
+    portrait:SetShown(b ~= nil); name:SetShown(b ~= nil); who:SetShown(b ~= nil)
+    sc:SetShown(b ~= nil); open:SetShown(b ~= nil); empty:SetShown(b == nil)
+    gold:SetShown(b ~= nil and BT.BountyPay ~= nil and not b.gk and not b.from)
+    if not b then previousId = nil; return end
+    setPortrait(portrait, b)
+    portrait:SetDesaturated(not BT.Bounty.IsActive(b))
+    name:SetText(BT.ClassHex(b.class) .. BT.Bounty.Display(b) .. "|r")
+    who:SetText(whoLine(b) .. "\n" .. guildLine(b))
+    local total = BT.BountyPay and not b.gk and BT.BountyPay.Total(b) or (b.reward or 0)
+    local reward = b.payer == BT.Bounty.DECIDE and total == 0 and L.reward_tbd or BT.Lf("detail_reward", BT.Bounty.Money(total), BT.Bounty.PayerText(b))
+    local seen = b.seen and b.seen ~= "" and BT.Lf("detail_seen", b.seen, BT.Bounty.Ago(b.seenAt), b.seenBy or "?") or L.detail_seen_never
+    local status = stampText(b)
+    if b.gk then status = L.gk_detail
+    elseif BT.Bounty.State(b) == "slain" then
+      status = BT.Lf("detail_slain", b.slainBy or "?", BT.Bounty.Date(b.slainAt), b.slainZone or "") .. "\n" .. (b.verified and BT.Lf("detail_verified", b.verifiedBy or "?") or L.bounty_unverified)
+    elseif b.claim then status = BT.Lf("detail_claim_pending", b.claim.by, b.claim.guild or "?") end
+    desc:SetText(L.wanted_for .. "\n" .. (b.reason or "") .. "\n\n" .. reward .. "\n" ..
+      BT.Lf("detail_posted", BT.FullName(b.by), BT.Bounty.Date(b.posted)) .. "\n" ..
+      ((b.expires or 0) > 0 and BT.Lf("detail_until", BT.Bounty.Date(b.expires)) or (L.detail_active .. " " .. L.until_slain)) .. "\n" .. seen .. "\n" .. (status or ""))
+    body:SetHeight(math.max(1, desc:GetStringHeight() + 8))
+    if previousId ~= b.id then sc:SetVerticalScroll(0); previousId = b.id end
+  end
 end
 
 -- ============================================================================
@@ -800,6 +970,13 @@ function R.Build()
       elseif action == "DOWN" then boardZone = "cards"; setView("board")
       elseif action == "ALT" then R.OpenForm()
       elseif action == "ALT2" then cycleFilter() end
+    elseif view == "board" and isListMode() then
+      if action == "UP" and boardList.sel == 1 then
+        boardZone = "bar"; R.RefreshBoard(); updateZones()
+      elseif action == "ALT" then R.OpenForm()
+      elseif action == "ALT2" then cycleFilter()
+      elseif action == "RIGHT" then openSelected()
+      else boardList:HandleAction(action) end
     elseif view == "board" then
       if action == "LEFT" then moveSel(-1)
       elseif action == "RIGHT" then moveSel(1)
@@ -857,6 +1034,9 @@ function R.Build()
     if not panel:IsVisible() then return end
     if view == "hub" then hubList:SetData(hubItems(), true) else liveRefresh() end
   end)
+  if BT.BountyPay then
+    BT.BountyPay.OnChange(function() if panel:IsVisible() then liveRefresh() end end)
+  end
   UI.OnRefresh(function()
     if panel:IsVisible() then panel.OnShowTab() end
   end)
@@ -933,7 +1113,11 @@ function R.ShowBounty(id)
   for i, f in ipairs(FILTERS) do if f == "all" then filterIdx = i end end
   R.RefreshBoard()
   for i, x in ipairs(boardData) do if x.id == id then boardSel = i end end
-  if boardData[boardSel] and boardData[boardSel].id == id then setView("detail") end
+  if boardData[boardSel] and boardData[boardSel].id == id then
+    if isListMode() then
+      boardList.sel = boardSel; boardList:EnsureVisible(); R.RefreshBoard(); BT.Bounty.MarkRead(id)
+    else setView("detail") end
+  end
 end
 
 function R.OpenBoard()

@@ -248,6 +248,7 @@ for _, realm in ipairs({ true, false }) do
   end
 end
 SIM_NAME = nil
+dofile("tests/ui_rework.lua")
 
 -- ---------------------------------------------------------------------------
 print(string.format("%d passed, %d failed", passed, failed))

@@ -624,7 +624,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.GrudgeLink.Show()                        -- Grudgekeeper's kill orders, read only
   elseif cmd == "bridge" then
     BT.Network.BridgeStatus()                   -- why the other ship's chat does (not) reach guildmates without the addon
-  elseif cmd == "hunters" or cmd == "leaderboard" then
+  elseif cmd == "hunters" or cmd == "slayers" or cmd == "leaderboard" then
     BT.Rivals.Open("hunters")                   -- the Fleet's leaderboard
   elseif cmd == "unpaid" then
     BT.Rivals.Open("unpaid")                    -- bounty gold owed for more than 3 days

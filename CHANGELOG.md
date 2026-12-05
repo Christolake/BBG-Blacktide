@@ -13,6 +13,7 @@
 - **Fleet guilds: officer ranks are fixed** by the Fleet's leadership (Blacktide 0-3, The Tide Rises 0-2); Captain's Cabin shows them and says they can't be changed there.
 - Profession banners name the profession in your own language, from the game's id (herbalism, skinning and fishing too); a name the addon doesn't know is not shown.
 - Fixed: a newer beta was not recognised as newer than an older beta of the same version.
+- The signed officer list can be signed by an officer of either ship of the Fleet who holds the authority key (it took a Blacktide officer); the Armada list still takes Blacktide.
 - Fixed: an error when hovering an entry of the bank log (and the guild log).
 - Fixed: in menus, a question that wraps to several lines ran under the first choice (credit: Josh Reeves, #22).
 - Fixed: the Fleet channel passed between the two ships' officers was dropped on arrival, so it crossed only with an officer who has characters on both ships.

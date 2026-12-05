@@ -396,7 +396,7 @@ local busy = false
 local sign                -- (below; not exposed: only through the confirmed Publish)
 function O.Publish(done)
   done = done or function() end
-  if not Sec.CanRule() then BT.Print(BT.L.officers_no_key) done(false, "not_authority") return end
+  if not Sec.CanSignOfficers() then BT.Print(BT.L.officers_no_key) done(false, "not_authority") return end
   if busy then done(false, "busy") return end
   capture()
   local guilds, notes, from = proposal()
@@ -421,7 +421,7 @@ end
 
 function sign(guilds, done)
   done = done or function() end
-  if not Sec.CanRule() or busy then done(false, "busy") return end
+  if not Sec.CanSignOfficers() or busy then done(false, "busy") return end
   busy = true
   local version = math.max(BT.Now(), O.Version() + 1)
   local text = canonical(version, guilds)

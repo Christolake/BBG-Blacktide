@@ -446,6 +446,18 @@ function S.CanRule()
   return S.HasKey() and S.IsAuthorityGuild(BT.GuildName()) and BT.IsOfficerSelf()
 end
 
+-- The signed list of Fleet officers: an officer of ANY ship of the Fleet
+-- holding the key (the Armada's own list stays with the authority guild).
+-- The key is what counts - a check here only keeps the button from a
+-- character that has no business signing.
+function S.CanSignOfficers()
+  if not S.HasKey() or not BT.IsOfficerSelf() then return false end
+  local g = BT.GuildName()
+  if S.IsAuthorityGuild(g) then return true end
+  local fleet = BT.CompanyOf and BT.CompanyOf(g)
+  return fleet ~= nil and fleet == BT.CompanyOf(authority().guild)
+end
+
 -- Removing a guild from the whole BBG Armada: on top of that, only the real
 -- guild ranks 0 and 1 (Guild Master, Warchief) - not every officer rank.
 function S.CanRemoveGuild()

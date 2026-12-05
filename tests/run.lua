@@ -211,6 +211,28 @@ check(#BT.db.officerSnap["blacktide"].names == 3, "a roster without its Guild Ma
 BT.roster = {}
 
 -- ---------------------------------------------------------------------------
+--  Who may sign the Fleet officers list: an officer of either ship with the key
+-- ---------------------------------------------------------------------------
+do
+  local realHasKey, realCompany, realOfficer = S.HasKey, BT.CompanyOf, BT.IsOfficerSelf
+  BT.CompanyOf = function(g) if g == "Blacktide" or g == "The Tide Rises" then return "blacktide" end end
+  S.HasKey = function() return true end
+  BT.IsOfficerSelf = function() return true end
+  BT_GUILD = "The Tide Rises"
+  check(S.CanSignOfficers() and not S.CanRule(), "signing: an officer of The Tide Rises with the key may sign the officer list (not the Armada list)")
+  BT_GUILD = "Sea Wolves"
+  check(not S.CanSignOfficers(), "signing: an officer of a guild outside the Fleet may not")
+  BT_GUILD = "Blacktide"
+  check(S.CanSignOfficers() and S.CanRule(), "signing: a Blacktide officer with the key may sign both")
+  BT.IsOfficerSelf = function() return false end
+  check(not S.CanSignOfficers(), "signing: a member with the key may not")
+  S.HasKey = function() return false end
+  BT.IsOfficerSelf = function() return true end
+  check(not S.CanSignOfficers(), "signing: an officer without the key may not")
+  S.HasKey, BT.CompanyOf, BT.IsOfficerSelf = realHasKey, realCompany, realOfficer
+end
+
+-- ---------------------------------------------------------------------------
 --  Simulations (tests/sim): several clients talking to each other. Each one
 --  runs twice: with realm names and without (WoW Forever has no realms).
 -- ---------------------------------------------------------------------------

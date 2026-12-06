@@ -1,0 +1,99 @@
+"""Desktop integration: drive real Tk widgets with disposable inputs only.
+
+Dialog automation substitutes only user responses, not signing/verification.
+Run under an available local display (xvfb-run on headless Linux).
+"""
+from pathlib import Path
+import tempfile
+import tkinter as tk
+from unittest import mock
+import unittest
+
+import test_bst_console as fixtures
+from test_bst_console import c
+import bst_console as ui
+
+
+class DesktopTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixtures.ConsoleTests.setUpClass()
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.addCleanup(self.root.destroy)
+        self.app = ui.Console(self.root)
+        self.root.update()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name)
+        self.fixture = fixtures.ConsoleTests
+        for guild, raw in self.fixture.rosters.items():
+            self.app.rosters[guild].insert("1.0", raw)
+            name, public = self.fixture.delegates[guild]
+            self.app.delegate_names[guild].set(name)
+            document = self.path / (guild + ".txt")
+            document.write_text(public, encoding="ascii")
+            self.app.delegate_public[guild].set(str(document))
+        self.app.first.set(True)
+        patcher = mock.patch.object(c, "anchors", return_value=self.fixture.keys)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_compact_layout_and_tabs(self):
+        self.root.geometry("710x480")
+        self.root.update()
+        self.assertEqual(len(self.app.tabs.tabs()), 3)
+        for content in (self.app.company, self.app.emergency, self.app.delegates):
+            self.app.tabs.select(content.master.master)
+            self.root.update()
+            self.assertGreater(content.winfo_height(), 0)
+            canvas = content.master
+            canvas.yview_moveto(1)
+            self.root.update()
+            self.assertAlmostEqual(canvas.yview()[1], 1.0, places=2)
+
+    def seal(self, private, approve=True):
+        with mock.patch.object(ui.messagebox, "askyesno", return_value=approve), \
+             mock.patch.object(ui.filedialog, "askdirectory", return_value=str(self.path)), \
+             mock.patch.object(self.app, "choose_private", return_value=(None, private)), \
+             mock.patch.object(ui.messagebox, "showinfo") as info, \
+             mock.patch.object(ui.messagebox, "showerror") as error:
+            self.app.guard(self.app.seal)()
+            return info.called, error.called
+
+    def test_seal_review_and_renewal(self):
+        self.assertEqual(self.seal(self.fixture.gm_d, approve=False), (False, False))
+        self.assertFalse((self.path / "Company-Seal-1").exists())
+        self.assertEqual(self.seal(self.fixture.backup_d), (False, True))
+        self.assertFalse((self.path / "Company-Seal-1").exists())
+        self.assertEqual(self.seal(self.fixture.gm_d), (True, False))
+        first = self.path / "Company-Seal-1"
+        docs = {f.name: f.read_text(encoding="utf-8") for f in first.iterdir()}
+        self.assertEqual(len(docs), 3)
+        self.assertEqual(c.policy_version(docs["01-company-policy.txt"], 0, self.fixture.gm_n), 2)
+        for value in docs.values():
+            self.assertNotIn(self.fixture.gm_d, value)
+        self.app.previous.set(str(first / "01-company-policy.txt"))
+        self.app.first.set(False)
+        self.assertEqual(self.seal(self.fixture.gm_d), (True, False))
+        self.assertTrue((self.path / "Company-Seal-2").exists())
+
+    def test_recovery_review(self):
+        self.app.first_recovery.set(True)
+        with mock.patch.object(ui.messagebox, "askyesno", return_value=True), \
+             mock.patch.object(ui.filedialog, "askdirectory", return_value=str(self.path)), \
+             mock.patch.object(self.app, "unlock", return_value=(self.fixture.new_n, self.fixture.new_d)), \
+             mock.patch.object(self.app, "choose_private", return_value=(None, self.fixture.backup_d)), \
+             mock.patch.object(ui.messagebox, "showinfo") as info, \
+             mock.patch.object(ui.messagebox, "showerror") as error:
+            self.app.guard(self.app.recover)()
+            self.assertTrue(info.called)
+            self.assertFalse(error.called)
+        doc = (self.path / "Company-Recovery-1" / "00-recovery.txt").read_text(encoding="utf-8")
+        self.assertEqual(c.recovery_state(doc, self.fixture.keys), (1, self.fixture.new_n))
+        self.assertNotIn(self.fixture.backup_d, doc)
+
+
+if __name__ == "__main__":
+    unittest.main()

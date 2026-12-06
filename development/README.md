@@ -75,3 +75,15 @@ fixture. Use invented text only (maximum 60 bytes, no pipes/semicolons).
   The arguments follow `/btdev sim`. Do not use real credentials in the input.
 - This is a two-client QA harness, not validation of the live Company channel,
   production synchronization, or GM/Officer credential distribution.
+
+## Single-pass onboarding / renewal visual QA
+
+Use one generated sandbox on both clients; authenticate locally with the
+test credential. On Lakhae, try `/btdev bst preview primary` and walk through
+all pages, including Prepare roster, fictional Verify document and Finish
+later. Repeat with `/btdev bst preview officer`. Next open
+`/btdev bst renewpreview` and `/btdev bst renewpreview broken`; check the
+countdown, warning, simulated action, back/close and gamepad navigation.
+No real private credential or signed document is needed for these previews.
+Check that the normal addon remains disabled and sandbox data stays separate.
+These visual checks do not prove real document import or live synchronization.

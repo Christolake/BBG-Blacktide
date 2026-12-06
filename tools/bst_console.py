@@ -17,8 +17,8 @@ class Console:
     def __init__(self, root):
         self.root = root
         root.title("Blacktide Security Console | Offline")
-        root.geometry("900x870")
-        root.minsize(710, 760)
+        root.geometry(f"{min(900, root.winfo_screenwidth()-40)}x{min(870, root.winfo_screenheight()-100)}")
+        root.minsize(710, 480)
         root.configure(bg=BG)
         style = ttk.Style(root)
         style.theme_use("clam")
@@ -38,15 +38,26 @@ class Console:
         ttk.Label(head, text="OFFLINE ONLY  •  No network, telemetry or saved legacy keys", foreground=MUTED).pack(anchor="w")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=12, pady=12)
-        self.company = ttk.Frame(self.tabs, padding=16)
-        self.emergency = ttk.Frame(self.tabs, padding=16)
-        self.tabs.add(self.company, text="The Warchief's Seal")
-        self.tabs.add(self.emergency, text="The Last Oath")
-        self.delegates = ttk.Frame(self.tabs, padding=16)
-        self.tabs.add(self.delegates, text="Delegated authority")
+        self.company = self.scroll_tab("The Warchief's Seal")
+        self.emergency = self.scroll_tab("The Last Oath")
+        self.delegates = self.scroll_tab("Delegated authority")
         self.company_tab()
         self.recovery_tab()
         self.delegate_tab()
+
+    def scroll_tab(self, name):
+        page = ttk.Frame(self.tabs)
+        self.tabs.add(page, text=name)
+        canvas = tk.Canvas(page, bg=PANEL, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(page, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        content = ttk.Frame(canvas, padding=16)
+        item = canvas.create_window((0, 0), window=content, anchor="nw")
+        content.bind("<Configure>", lambda event: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda event: canvas.itemconfigure(item, width=event.width))
+        return content
 
     def caption(self, parent, heading, message):
         ttk.Label(parent, text=heading, font=("Georgia", 15, "bold"), foreground=GOLD).pack(anchor="w")
@@ -293,7 +304,28 @@ class Console:
                             "Never share the Backup key.", parent=self.root)
 
 
+def check_build():
+    """Non-interactive startup check; no real private credentials or output."""
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from bst_console_core import modulus
+    for name in ("Guild Master", "Backup (offline)"):
+        modulus(anchors()[name])
+    # Exercise the frozen cryptography backend using a disposable key.
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    assert key.key_size == 2048
+    root = tk.Tk()
+    try:
+        root.withdraw()
+        Console(root)
+        root.update_idletasks()
+    finally:
+        root.destroy()
+
+
 def main():
+    if sys.argv[1:] == ["--check-build"]:
+        check_build()
+        return
     root = tk.Tk()
     root.withdraw()
     if not messagebox.askyesno("Blacktide Security Console",

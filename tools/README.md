@@ -47,3 +47,19 @@ Local tests:
 The suite generates disposable keys and independently verifies all signatures.
 If Lua is available, it also imports the resulting documents into the actual
 addon verifier. No production keys are needed.
+
+### Native QA builds
+
+The separate **Console QA packages** workflow builds disposable QA artifacts for
+Windows x64, macOS Intel, macOS Apple Silicon and Linux x64. It does not create
+a tag, release or CurseForge upload. Each target must pass core tests, desktop
+UI tests and a frozen application startup check before producing an archive
+and SHA-256 checksum. macOS/Linux archives preserve native bundle permissions
+and links. These artifacts are unsigned QA builds, **not approved for real keys**.
+Download and extract the complete native archive from a successful Actions run.
+For release, review dependencies, sign/notarize when appropriate, and repeat
+the offline checks on the actual delivery packages.
+
+Local desktop test: `python tests/test_bst_console_ui.py` (requires a display).
+For the local build, after building with `build_console.py`, use
+`python tools/package_console_qa.py <build-directory> <new-output-directory>`.

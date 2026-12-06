@@ -35,6 +35,7 @@ Fleet.lua
 Emblem.lua
 UI.lua
 GamePad.lua
+TrustSetup.lua
 Alerts.lua
 Players.lua
 Professions.lua

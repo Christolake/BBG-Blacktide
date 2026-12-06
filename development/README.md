@@ -12,6 +12,13 @@ for synthetic trust and cross-guild scenarios.
 Do not package or distribute the sandbox. No developer authorization is
 available in the normal addon.
 
+## Officer onboarding preview
+
+After local authentication, use `/btdev bst preview primary` or
+`/btdev bst preview officer` to walk through the two onboarding paths.
+All data and actions in this preview are fictional; no real keys or documents
+are required.
+
 ## Security Test Center
 
 After authenticating locally, open `/btdev security`. The development-only

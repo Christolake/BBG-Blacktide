@@ -46,8 +46,23 @@ for line in toc.splitlines():
             needle="local function pump()\n"
             if needle not in text: raise RuntimeError("Bridge pump changed; sandbox build stopped")
             text=text.replace(needle,needle+"  if true then return end -- sandbox never writes guild chat\n")
+        if line=="TrustSetup.lua":
+            # Visual walkthrough only. It cannot use the real importer/exporter,
+            # alter trust state, enroll guilds or grant an officer rank.
+            text=text.replace('local W = {}','local W = {}\nlocal previewRole')
+            text=text.replace('function W.Role()\n','function W.Role()\n  if previewRole and BT.DevAuthenticated() then return previewRole end\n')
+            text=text.replace('function W.State()\n','function W.State()\n  if previewRole then return {policy=true,own=true,channel=false,ready=false,guilds={{name="Blacktide",admitted=true,active=true},{name="The Tide Rises",admitted=true,active=false}}} end\n')
+            text=text.replace('  win.title:SetText(l.title)','  win.title:SetText(previewRole and ("[QA PREVIEW] "..l.title) or l.title)')
+            text=text.replace('..BT.GuildName().."  |  "..l[role]','..(previewRole and (previewRole=="primary" and "Blacktide" or "The Tide Rises") or BT.GuildName()).."  |  "..l[role]')
+            text=text.replace('  body:SetText(msg)','  if previewRole then notice:SetText("[QA ONLY] Fictional documents; nothing is sent or saved.") end\n  body:SetText(msg)')
+            text=text.replace('page==4 and BT.Trust.Enabled()', 'page==4 and (previewRole or BT.Trust.Enabled())')
+            text=text.replace('page~=4 or BT.Trust.Enabled()', 'page~=4 or previewRole~=nil or BT.Trust.Enabled()')
+            text=text.replace('  if page==2 then\n    local raw=', '  if previewRole then\n    if page==2 then entry:SetText("ROSTER1\\n0|Example Warchief\\n1|Example Officer");notice:SetText("[QA ONLY] Sample roster")\n    elseif page==4 then clear();notice:SetText("[QA ONLY] simulated verification; no documents installed")\n    elseif page==5 then render() end\n    return\n  end\n  if page==2 then\n    local raw=')
+            text=text.replace('win:HookScript("OnHide",clear)','win:HookScript("OnHide",function() clear();previewRole=nil end)')
+            text+='\nfunction W.Preview(role)\n  if not BT.DevAuthenticated() then BT.Print("[QA ONLY] Authenticate with /btdev dev first.");return end\n  previewRole=role=="primary" and "primary" or "officer"\n  if not W.Open() then previewRole=nil end\nend\n'
         if line=="Main.lua":
             text=text.replace('"/bt"','"/btdev"').replace('"/blacktide"','"/blacktidedev"').replace("SLASH_BLACKTIDE","SLASH_BLACKTIDEDEV").replace('SlashCmdList["BLACKTIDE"]','SlashCmdList["BLACKTIDEDEV"]')
+            text=text.replace('  elseif cmd == "bst" then','  elseif cmd == "bst" and rest:lower():match("^%s*preview") then\n    BT.TrustSetup.Preview(rest:lower():match("preview%s+(%w+)"))\n  elseif cmd == "bst" then')
             needle='  elseif cmd=="dev" and BT.ToggleDevOfficer() then'
             if needle not in text: raise RuntimeError("Local command hook changed")
             text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')

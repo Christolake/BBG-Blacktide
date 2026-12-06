@@ -609,7 +609,9 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif sub == "clear" then BT.Network.ClearChannel()
     else BT.Print(L.help_channel) end
   elseif cmd == "bst" then
-    if rest:lower():match("^%s*status%s*$") then BT.Trust.PrintStatus() else BT.Trust.OpenImport() end
+    if rest:lower():match("^%s*status%s*$") then BT.Trust.PrintStatus()
+    elseif rest:lower():match("^%s*setup%s*$") then BT.TrustSetup.Open()
+    else BT.Trust.OpenImport() end
   elseif cmd == "authority" then
     if BT.Trust.Enabled() then BT.Trust.OpenImport() else BT.Security.OpenKeyWindow() end
   elseif cmd == "chat" then
@@ -653,6 +655,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
                          "help_lang", "help_gamepad", "help_bounty", "help_musters", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
+      if k=="help_bst" then DEFAULT_CHAT_FRAME:AddMessage("  "..BT.TrustSetup.Help()) end
     end
   end
 end

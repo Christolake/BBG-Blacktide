@@ -82,10 +82,11 @@ for _, e in ipairs(ENTRIES) do byId[e.id] = e end
 --  What needs doing now: { text, entry id, action }
 -- ---------------------------------------------------------------------------
 local DAY = 86400
+local function bst() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
 function H.Pending(officer)
   local out = {}
   local O = BT.Officers
-  if officer and BT.HasSisterGuild() then
+  if officer and BT.HasSisterGuild() and not bst() then
     if not O.HasList() then
       out[#out + 1] = { text = L.hb_p_no_list, entry = "sign" }
     else
@@ -143,6 +144,7 @@ local mode = "member"
 
 -- officers see everything; members their own topics
 local function visible(e)
+  if bst() and (e.id=="sign" or e.id=="renew" or e.id=="resign" or e.id=="key") then return false end
   if mode == "officer" or e.who == "both" then return true end
   return e.who == "member"
 end

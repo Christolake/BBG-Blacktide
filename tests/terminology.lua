@@ -5,6 +5,7 @@ local function called(s) calls[#calls+1] = s end
 local T = { db = { emblemChat = false }, UI = { OnRefresh = noop }, On = noop, After = noop,
   Print = function(s) messages[#messages+1] = s end,
   Err = function(_, e) error(e) end,
+  TrustSetup = { Open = function() called("bst setup") end, Help = function() return "/bt bst setup - guide" end },
   Fleet = { Show = function() called("chat") end, New = function() called("chat new") end },
   Crew = { Open = function() called("members") end },
   Voyages = { Slash = function(sub) called("musters " .. sub) end },
@@ -18,7 +19,7 @@ assert(loadfile("Locale_frCA.lua"))("Blacktide", T)
 assert(loadfile("Locale_ptBR.lua"))("Blacktide", T)
 assert(loadfile("Main.lua"))("Blacktide", T)
 local slash = SlashCmdList.BLACKTIDE
-for _, pair in ipairs({{"chat","chat"},{"chat new","chat new"},{"members","members"},{"muster","musters "},{"musters gow","musters gow"}}) do
+for _, pair in ipairs({{"chat","chat"},{"chat new","chat new"},{"members","members"},{"muster","musters "},{"musters gow","musters gow"},{"bst setup","bst setup"}}) do
   slash(pair[1]); check(calls[#calls] == pair[2], "renamed command: " .. pair[1])
 end
 slash("logo"); check(T.db.emblemChat == true, "logo toggles existing preference")

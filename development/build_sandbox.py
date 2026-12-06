@@ -50,7 +50,7 @@ for line in toc.splitlines():
             text=text.replace('"/bt"','"/btdev"').replace('"/blacktide"','"/blacktidedev"').replace("SLASH_BLACKTIDE","SLASH_BLACKTIDEDEV").replace('SlashCmdList["BLACKTIDE"]','SlashCmdList["BLACKTIDEDEV"]')
             needle='  elseif cmd=="dev" and BT.ToggleDevOfficer() then'
             if needle not in text: raise RuntimeError("Local command hook changed")
-            text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
+            text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
         (out/line).write_text(text,encoding="utf-8")
 shutil.copytree(root/"Media",out/"Media")
 if (root/"Bindings.xml").exists() and not (out/"Bindings.xml").exists():
@@ -60,10 +60,11 @@ sandbox=(root/"development/Sandbox.lua").read_text(encoding="utf-8").replace("__
 toc=toc.replace("BlacktideDB","BlacktideDevDB").replace("Security.lua\n","Security.lua\nSandbox.lua\n")
 (out/"TestFactories.lua").write_text(factories(root),encoding="utf-8")
 (out/"TestFixtures.lua").write_text(fixtures(root),encoding="utf-8")
-for name in ("TestEngine.lua","TestCenter.lua","TestNetwork.lua","TestSimulation.lua","TestMVP.lua"):
+for name in ("TestEngine.lua","TestCenter.lua","TestNetwork.lua","TestSimulation.lua","TestMVP.lua","TestPilot.lua"):
     shutil.copy2(root/"development"/name,out/name)
-toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\nTestNetwork.lua\nTestSimulation.lua\nTestMVP.lua\n"
+toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\nTestNetwork.lua\nTestSimulation.lua\nTestMVP.lua\nTestPilot.lua\n"
 toc=toc.replace("Blacktide|r","BlacktideDev (LOCAL TEST)|r")
+toc=toc.replace("## Version: 1.3.0-beta5","## Version: 1.3.0-rc1-dev")
 (out/"BlacktideDev.toc").write_text(toc,encoding="utf-8")
 print("Local sandbox created. Disable production Blacktide before loading it.")
 print("Save this temporary local credential in your personal vault:",token)
@@ -71,4 +72,4 @@ print("Use /btdev dev in the local Artissanus test guild or on a TTR officer. Ne
 
 print("Open /btdev security after authenticating locally.")
 
-print("For two-client tests copy this SAME generated build to both clients; use /btdev net, then /btdev sim or /btdev mvp.")
+print("For two-client tests copy this SAME generated build to both clients; use /btdev net, then /btdev sim or /btdev mvp. For the native pilot use /btdev pilot status.")

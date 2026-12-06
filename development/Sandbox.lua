@@ -24,6 +24,7 @@ function BT.DevOfficer() return BT.DevAuthenticated() and isolated() end
 local function logout()
   active=false;authenticatedSide=nil
   if BT.DevNetwork then BT.DevNetwork.Stop() end
+  if BT.DevPilot then BT.DevPilot.Stop() end
   if BT.DevTestCenter then BT.DevTestCenter.Close() end
 end
 -- Use an addon-owned dialog, not Blizzard's StaticPopup manager or its
@@ -43,6 +44,7 @@ local function acceptLogin()
   active=side~=nil and side==expectedSide and type(token)=="string" and BT.Security.SHA256(token)==HASH
   authenticatedSide=active and side or nil
   if active and BT.DevNetwork then BT.DevNetwork.Start(token) end
+  if active and BT.DevPilot then BT.DevPilot.Start(token) end
   BT.Print(active and "Sandbox preview enabled." or "Sandbox credential rejected.")
   if BT.Main and BT.Main.RefreshLocks then BT.Main.RefreshLocks() end
 end

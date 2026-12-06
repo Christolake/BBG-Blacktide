@@ -284,3 +284,96 @@ mvp(a,"report");mvp(b,"report")
 assert(seen("Alice Test:[MVP QA] Local: 10/10 passed | peer: 10/10 passed") and seen("Bob Test:[MVP QA] Local: 10/10 passed | peer: 10/10 passed"),table.concat(logs,"\n"))
 assert(not seen(" | peer: FAIL") and sentinel.db==db)
 print("One-command batch: both clients, guild-local applications, cross-guild applications and BST fixture suite passed")
+
+-- Native custom-channel contract: API calls are mocked here; in-game QA
+-- uses the real JoinTemporaryChannel / CHAT_MSG_ADDON transport.
+local function pilotTest(countClients)
+  local allNames={"Lakhae Sunblight","Other Officer","Test Leader"}
+  local active,handlers,joined,queue,pending,output={}, {}, {}, {}, {}, {}
+  local now,exec=1000,nil
+  local joinCalls,leaveCalls,sends=0,0,0
+  GetTime=function() return now end
+  local function channelName(name)
+    local v=joined[exec]
+    return v and v.name==name and v.id or 0
+  end
+  GetChannelName=channelName
+  JoinTemporaryChannel=function(name,password)
+    assert(name:match("^BTQAPilot[0-9a-f]+$") and #password==18)
+    for _,v in pairs(joined) do assert(v.name==name and v.password==password,"group channel mismatch") end
+    joinCalls=joinCalls+1;joined[exec]={name=name,password=password,id=100+joinCalls}
+  end
+  LeaveChannelByName=function(name)
+    if joined[exec] and joined[exec].name==name then joined[exec]=nil;leaveCalls=leaveCalls+1 end
+  end
+  local captured
+  C_ChatInfo={
+    RegisterAddonMessagePrefix=function(prefix) assert(prefix=="BTDEVPILOT1");return true end,
+    SendAddonMessage=function(prefix,msg,dist,target)
+      assert(prefix=="BTDEVPILOT1" and dist=="CHANNEL" and joined[exec] and joined[exec].id==target and #msg<=255)
+      sends=sends+1
+      for i,v in pairs(joined) do
+        queue[#queue+1]={i,prefix,msg,dist,allNames[exec],v.name,v.id}
+        if msg:find("|CHAT|",1,true) then
+          queue[#queue+1]={i,prefix,msg,dist,allNames[exec],v.name,v.id} -- transport replay
+        end
+      end
+      captured={prefix,msg,dist,allNames[exec]}
+      return true
+    end}
+  local function flushPilot()
+    local previous=exec
+    while #queue>0 do
+      local q=table.remove(queue,1);exec=q[1]
+      handlers[exec].CHAT_MSG_ADDON(nil,q[2],q[3],q[4],q[5],q[6],nil,q[7],q[6])
+    end
+    exec=previous
+  end
+  for i=1,countClients do
+    local idx=i
+    active[i]=true;handlers[i]={}
+    local b={me=allNames[i],db={marker="isolated"},DevAuthenticated=function()return active[idx] end,
+      DevTestSide=function()return idx==3 and "A" or "T" end,
+      DevTestFactories=sentinel.DevTestFactories,DevTestEngine=E,
+      On=function(event,fn) handlers[idx][event]=fn end,
+      After=function(delay,fn) pending[#pending+1]={idx,now+delay,fn} end,
+      Print=function(msg) output[#output+1]=idx..":"..msg end,
+      Alerts={Push=function(alert) assert(alert.test and alert.title=="PILOT QA | WAR HORN") end}}
+    sentinel["pilot"..i]=b
+    sentinel.DevTestFactories.Security("BlacktideDev",b,{GetTime=GetTime,Realm=function()return nil end})
+    assert(loadfile("development/TestPilot.lua"))("BlacktideDev",b)
+    exec=i;b.DevPilot.Command("join Other Officer")
+    assert(not joined[i],"unauthenticated session entered channel")
+    b.DevPilot.Start(token)
+    local names={}
+    for j=1,countClients do if j~=i then names[#names+1]=allNames[j] end end
+    b.DevPilot.Command("join "..table.concat(names,", "))
+    assert(joined[i])
+  end
+  exec=1;sentinel.pilot1.DevPilot.Command("all");flushPilot()
+  -- The sender cannot be substituted, even if the packet itself is genuine.
+  exec=2;local v=joined[2]
+  handlers[2].CHAT_MSG_ADDON(nil,captured[1],captured[2],captured[3],"Outside Person",v.name,nil,v.id,v.name)
+  local n=0
+  while #pending>0 do
+    table.sort(pending,function(a,b)return a[2]<b[2] end)
+    local t=table.remove(pending,1)
+    exec=t[1];now=t[2];t[3]();flushPilot()
+    n=n+1;assert(n<250,"pilot timer runaway")
+  end
+  local pass={}
+  for _,line in ipairs(output) do
+    local idx=line:match("^(%d+):%[PILOT QA%] PILOT COMPLETE: ALL PASS$")
+    if idx then pass[idx]=true end
+  end
+  for i=1,countClients do assert(pass[tostring(i)],table.concat(output,"\n")) end
+  assert(joinCalls==countClients*2-1 and leaveCalls==countClients-1 and sends>0)
+  for i=1,countClients do
+    exec=i;active[i]=false;handlers[i].GUILD_ROSTER_UPDATE()
+    assert(not joined[i] and sentinel["pilot"..i].db.marker=="isolated")
+  end
+  assert(next(joined)==nil)
+  print("Native channel pilot contract passed with "..countClients.." clients")
+end
+pilotTest(2)
+pilotTest(3)

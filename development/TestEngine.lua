@@ -63,6 +63,30 @@ function E.SimulateTrust(action)
     ttr=t.IsAdmitted("The Tide Rises") and true or false,
     roster=t.RosterNames("The Tide Rises")~=nil,version=t.Status().version}
 end
+-- Stateful, signed public fixtures for the native-channel pilot.
+-- The fixture private keys were discarded; the game never signs a real policy.
+function E.NewPilotTrust()
+  local b=context("Blacktide")
+  local t=b.Trust
+  if not t.ImportSigned(F.p1.envelope) or not t.ImportSigned(F.roster) then return nil end
+  local stage="active"
+  local P={}
+  function P.Admitted() return t.IsAdmitted("The Tide Rises") and t.RosterNames("The Tide Rises")~=nil end
+  function P.DenyOfficer()
+    return stage=="active" and not t.ImportSigned(F.officerPolicy.envelope) and P.Admitted()
+  end
+  function P.Revoke()
+    if stage~="active" or not t.ImportSigned(F.p2.envelope) or P.Admitted() then return false end
+    stage="revoked";return true
+  end
+  function P.Recover()
+    if stage~="revoked" or not t.ImportSigned(F.recovery.envelope) or t.Status().active
+      or not t.ImportSigned(F.newPolicy.envelope) or not t.ImportSigned(F.newRoster)
+      or not P.Admitted() or t.ImportSigned(F.p1.envelope) then return false end
+    stage="recovered";return true
+  end
+  return P
+end
 local groups={}
 E.Groups={"ranks","credentials","sync"}
 local function result(results,id,label,ok)

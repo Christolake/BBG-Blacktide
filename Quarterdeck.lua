@@ -12,7 +12,7 @@ local ADDON, BT = ...
 --    BBG Armada      the Armada channel, how to link guilds
 --  The announcement / guild / bank / Armada screens are the old Quarterdeck
 --  list (Settings.lua), one section each.
---  Icons: Media/quarterdeck (our own art, 128 x 128).
+--  War Council: original 256px transparent illustrations under Media/quarterdeck/warCouncil.
 -- ============================================================================
 local UI = BT.UI
 local L = BT.L
@@ -20,23 +20,23 @@ local C = UI.colors
 local Q = {}
 BT.Quarterdeck = Q
 
-local ICON = "Interface\\AddOns\\Blacktide\\Media\\quarterdeck\\"
+local ICON = "Interface\\AddOns\\Blacktide\\Media\\quarterdeck\\warCouncil\\"
 local ITEMS = {
-  { key = "announce", icon = ICON .. "fleetDispatch", title = "qd_announce", sub = function() return L.qd_announce_sub end },
-  { key = "crew",     icon = ICON .. "officersMuster", title = "qd_crew",     sub = function() return BT.Ranks.CrewSummary() end },
+  { key = "announce", icon = ICON .. "warHorn", title = "qd_announce", sub = function() return L.qd_announce_sub end },
+  { key = "crew",     icon = ICON .. "rankRoster", title = "qd_crew",     sub = function() return BT.Ranks.CrewSummary() end },
   { key = "rules",    icon = ICON .. "rankRegulations", title = "qd_rules",    sub = function() return BT.Ranks.RulesSummary() end },
-  { key = "stats",    icon = ICON .. "crewLedger", title = "qd_stats",    sub = function()
+  { key = "stats",    icon = ICON .. "guildLedger", title = "qd_stats",    sub = function()
       local users, total = BT.AddonUsers()
       local online = 0
       for _, m in pairs(BT.roster) do if m.online then online = online + 1 end end
       return BT.Lf("qd_stats_sub", total, online, users)
     end },
-  { key = "guild",    icon = ICON .. "captainsCabin", title = "qd_guild",    sub = function() return BT.Lf("qd_guild_sub", BT.Recruit.Count()) end,
-    alert = function() return BT.Recruit.Count() end },              -- join requests waiting: the card glows
-  { key = "bank",     icon = ICON .. "shipsTreasury", title = "qd_bank",     sub = function() return BT.Bank.Summary() end },
-  { key = "intel", icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = "qd_intel", sub = function() return L.fi_hub end },
-  -- the Officer's Handbook: how to do things, and what needs doing now (it glows)
-  { key = "handbook", icon = "Interface\\Icons\\INV_Misc_Book_09", title = "qd_handbook", sub = function()
+  { key = "guild",    icon = ICON .. "warchiefsTent", title = "qd_guild",    sub = function() return BT.Lf("qd_guild_sub", BT.Recruit.Count()) end,
+    alert = function() return BT.Recruit.Count() end },              -- join requests waiting: the card badge
+  { key = "bank",     icon = ICON .. "coffers", title = "qd_bank",     sub = function() return BT.Bank.Summary() end },
+  { key = "intel", icon = ICON .. "companyIntelligence", title = "qd_intel", sub = function() return L.fi_hub end },
+  -- the Officer's Handbook: how to do things, and what needs doing now (badge)
+  { key = "handbook", icon = ICON .. "officersHandbook", title = "qd_handbook", sub = function()
       local n = BT.Handbook.PendingCount()
       return n > 0 and BT.Lf("qd_handbook_sub", n) or L.hb_all_good
     end, alert = function() return BT.Handbook.PendingCount() end },
@@ -121,8 +121,11 @@ function Q.Build()
   hub = CreateFrame("Frame", nil, panel)
   hub:SetAllPoints()
   -- the hub: a grid of cards (4 x 2)
-  hubList = UI.Grid(hub, { cols = 4, cardW = 176, cardH = 176, gap = 10, max = 8 })
-  hubList.frame:SetPoint("TOP", 0, -10)
+  -- Main content is 740 x 482 at its reference size; reserve space above
+  -- both rows for the floating art, and below for the window hints.
+  hubList = UI.Grid(hub, { cols = 4, cardW = 174, cardH = 202,
+    gap = 12, gapY = 32, max = 8, artOverhang = 30, iconSize = 108 })
+  hubList.frame:SetPoint("TOP", 0, -35)
   hubList.onActivate = function(it)
     if not it then return end
     if it.key == "handbook" then BT.Handbook.Open(true) return end      -- (its own window)

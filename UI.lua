@@ -1348,7 +1348,7 @@ end
 -- "Something is waiting here" (join requests...): a pulsing gold glow round
 -- an icon and a count in its corner. UI.AddAlert(frame, iconRegion) ->
 -- frame:SetAlert(n) (0 / nil hides it).
-function UI.AddAlert(f, around, pad)
+function UI.AddAlert(f, around, pad, badgeOnly)
   pad = pad or 14                                  -- how far the glow reaches out of the icon (px)
   -- the glow: two layers (a bright gold border and an inner shine), pulsing fast
   local gf = CreateFrame("Frame", nil, f)
@@ -1383,7 +1383,11 @@ function UI.AddAlert(f, around, pad)
   -- the count: white bold number on a black disc with a gold rim (a notification badge)
   local bf = CreateFrame("Frame", nil, f)
   bf:SetSize(22, 22)
-  bf:SetPoint("CENTER", around, "TOPRIGHT", -1, -1)
+  if badgeOnly then
+    bf:SetPoint("TOPRIGHT", f, "TOPRIGHT", -7, -7)
+  else
+    bf:SetPoint("CENTER", around, "TOPRIGHT", -1, -1)
+  end
   bf:SetFrameLevel(f:GetFrameLevel() + 8)
   bf:EnableMouse(false)
   local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
@@ -1413,7 +1417,7 @@ function UI.AddAlert(f, around, pad)
     border2:SetVertexColor(red and 1 or 1, red and 0.1 or 0.6, red and 0.05 or 0.1)
     rim:SetVertexColor(red and 1 or 0.95, red and 0.25 or 0.75, red and 0.2 or 0.25)
     if count > 0 or red then
-      gf:Show(); ag:Play()
+      if not badgeOnly then gf:Show(); ag:Play() end
       n:SetText(count > 9 and "9+" or (count > 0 and tostring(count) or "!"))
       bf:Show()
     else
@@ -1573,37 +1577,55 @@ function UI.Grid(parent, opt)
   local self = setmetatable({ cols = opt.cols or 3, sel = 1, data = {}, cards = {} }, Grid)
   self.cardW, self.cardH, self.gap = opt.cardW or 230, opt.cardH or 150, opt.gap or 12
   self.maxCards = opt.max or 9
+  self.gapY = opt.gapY or self.gap
+  self.artOverhang = opt.artOverhang
   local rows = math.ceil(self.maxCards / self.cols)
   local f = CreateFrame("Frame", nil, parent)
-  f:SetSize(self.cols * self.cardW + (self.cols - 1) * self.gap, rows * self.cardH + (rows - 1) * self.gap)
+  f:SetSize(self.cols * self.cardW + (self.cols - 1) * self.gap, rows * self.cardH + (rows - 1) * self.gapY)
   self.frame = f
   for i = 1, self.maxCards do
     local c = CreateFrame("Button", nil, f, "BackdropTemplate")
     c:SetSize(self.cardW, self.cardH)
     local col, row = (i - 1) % self.cols, math.floor((i - 1) / self.cols)
-    c:SetPoint("TOPLEFT", col * (self.cardW + self.gap), -row * (self.cardH + self.gap))
+    c:SetPoint("TOPLEFT", col * (self.cardW + self.gap), -row * (self.cardH + self.gapY))
     c:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 12,
                     insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    -- (our own painted icons: they bring their own frame, no ring around them)
+    -- Only the War Council opts into the floating, unframed art layout.
+    -- Preserve the existing Campfire grid and button/action semantics.
+    local art = self.artOverhang
     c.icon = c:CreateTexture(nil, "ARTWORK")
-    c.icon:SetSize(64, 64)
-    c.icon:SetPoint("TOP", 0, -10)
-    c.title = c:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    c.title:SetPoint("TOP", c.icon, "BOTTOM", 0, -8)
+    local iconSize = opt.iconSize or 64
+    c.icon:SetSize(iconSize, iconSize)
+    c.icon:SetPoint("TOP", 0, art or -10)
+    c.title = c:CreateFontString(nil, "OVERLAY", art and "GameFontNormal" or "GameFontNormalLarge")
+    c.title:SetPoint("TOP", c.icon, "BOTTOM", 0, art and -4 or -8)
     c.title:SetWidth(self.cardW - 16)
-    c.title:SetWordWrap(false)
-    -- what the place is for (a smaller line under the name)
+    c.title:SetWordWrap(art ~= nil)
     c.desc = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     c.desc:SetPoint("TOP", c.title, "BOTTOM", 0, -2)
     c.desc:SetWidth(self.cardW - 16)
-    c.desc:SetWordWrap(false)
-    -- the live line (counts, state)
+    c.desc:SetWordWrap(art ~= nil)
     c.sub = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    c.sub:SetPoint("TOP", c.desc, "BOTTOM", 0, -6)
+    c.sub:SetPoint("TOP", c.desc, "BOTTOM", 0, art and -4 or -6)
     c.sub:SetWidth(self.cardW - 20)
     c.sub:SetJustifyV("TOP")
-    c.sub:SetHeight(self.cardH - 122)
-    UI.AddAlert(c, c.icon, 18)
+    if art then
+      -- Two fixed lines per localized title and description prevent changing
+      -- text from pushing the live counts into the next row.
+      c.title:SetHeight(30)
+      c.desc:SetHeight(28)
+      c.title:SetJustifyV("MIDDLE")
+      c.desc:SetJustifyV("MIDDLE")
+      if c.title.SetMaxLines then c.title:SetMaxLines(2); c.desc:SetMaxLines(2) end
+      c.sub:SetHeight(self.cardH - (iconSize - art + 4 + 30 + 2 + 28 + 4) - 6)
+      c.sub:SetWordWrap(true)
+      -- Mouse can also activate the protruding illustration; the row gap
+      -- reserves that exact area, so neighboring cards cannot overlap.
+      if c.SetHitRectInsets then c:SetHitRectInsets(0, 0, -art, 0) end
+    else
+      c.sub:SetHeight(self.cardH - 122)
+    end
+    UI.AddAlert(c, c.icon, 18, art ~= nil)
     c.hl = c:CreateTexture(nil, "HIGHLIGHT")
     c.hl:SetPoint("TOPLEFT", 3, -3)
     c.hl:SetPoint("BOTTOMRIGHT", -3, 3)
@@ -1614,8 +1636,23 @@ function UI.Grid(parent, opt)
       self:Refresh()
       if self.onActivate then self.onActivate(c.item) end
     end)
-    c:SetScript("OnEnter", function() if self.onEnter and c.item then self.onEnter(c, c.item) end end)
-    c:SetScript("OnLeave", function() if self.onLeave then self.onLeave(c) end end)
+    c:SetScript("OnEnter", function()
+      if self.onEnter and c.item then self.onEnter(c, c.item)
+      elseif art and c.item and GameTooltip then
+        GameTooltip:SetOwner(c, "ANCHOR_RIGHT")
+        GameTooltip:SetText(c.item.title or "", 1, 0.82, 0.35)
+        if c.item.desc and c.item.desc ~= "" then GameTooltip:AddLine(c.item.desc, 0.85, 0.78, 0.62, true) end
+        if c.item.sub and c.item.sub ~= "" then GameTooltip:AddLine(c.item.sub, 1, 1, 1, true) end
+        GameTooltip:Show()
+      end
+    end)
+    c:SetScript("OnLeave", function()
+      if self.onLeave then self.onLeave(c)
+      elseif art and GameTooltip and GameTooltip:IsOwned(c) then GameTooltip:Hide() end
+    end)
+    if art then c:HookScript("OnHide", function()
+      if GameTooltip and GameTooltip:IsOwned(c) then GameTooltip:Hide() end
+    end) end
     self.cards[i] = c
   end
   return self
@@ -1637,7 +1674,7 @@ function Grid:Refresh()
       c:Show()
       local selected = i == self.sel
       c:SetBackdropColor(unpack(selected and C.sel or C.panel))
-      c:SetBackdropBorderColor(unpack(selected and C.border or C.borderDim))
+      c:SetBackdropBorderColor(unpack(selected and (self.artOverhang and C.accent or C.border) or C.borderDim))
       c.icon:SetTexture(it.icon)
       c.icon:SetDesaturated(it.dim and true or false)
       c.title:SetText(it.title or "")

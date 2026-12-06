@@ -13,6 +13,11 @@ function methods:CreateAnimation() return make("Animation",self) end
 function methods:CreateTexture() return make("Texture",self) end
 function methods:CreateFontString() return make("FontString",self) end
 function methods:SetSize(w,h) self.w,self.h=w,h end
+function methods:SetPoint(...) self.point={...} end
+function methods:SetTexture(texture) self.texture=texture end
+function methods:SetWordWrap(wrap) self.wrap=wrap end
+function methods:SetHitRectInsets(...) self.hitInsets={...} end
+function methods:SetBackdropBorderColor(...) self.borderColor={...} end
 function methods:SetWidth(w) self.w=w end
 function methods:SetHeight(h) self.h=h end
 function methods:GetWidth() return self.w end
@@ -162,4 +167,76 @@ workshop.onAction("RIGHT")
 workshop.onAction("DOWN")
 assert(hasText("Recipe 102"),"second recipe displayed")
 assert(#errors==0,table.concat(errors,"\n"))
+-- War Council: actual hub, all eight approved images, floating geometry,
+-- tooltip, keyboard/gamepad movement, mouse activation and return to hub.
+workshop:Hide()
+local openedHub, grid, openedView
+local realGrid=BT.UI.Grid
+BT.UI.Grid=function(parent,opt)
+  grid=realGrid(parent,opt)
+  return grid
+end
+local function viewFrame(parent)
+  local f=make("Frame",parent); f.onAction=noop; return f
+end
+BT.Recruit={Count=function() return 2 end,OnChange=noop}
+BT.Ranks={CrewSummary=function()return "Roster" end,RulesSummary=function()return "Rules" end,
+  BuildCrew=viewFrame,BuildRules=viewFrame,BuildStats=viewFrame,
+  ResetCrewZone=noop,RefreshCrew=noop,RefreshRules=noop,RefreshStats=noop,
+  CrewZone=function()return "list" end,OnChange=noop}
+BT.Settings={BuildAnnounce=function()return viewFrame(nil) end,ShowSection=function(v)openedView=v end}
+BT.Intelligence={Build=viewFrame,CanView=function()return true end,RequestHistory=noop}
+BT.Handbook={PendingCount=function()return 1 end,Open=function(fromHub)openedHub=fromHub end}
+BT.AddonUsers=function()return 1,2 end
+BT.Bank.Summary=function() return "Bank" end
+BT.IsOfficerSelf=function()return true end
+assert(loadfile("Quarterdeck.lua"))("Blacktide",BT)
+local council=BT.Quarterdeck.Build()
+council.OnShowTab()
+assert(#grid.data==8 and grid.cols==4 and grid.frame:GetWidth()==732 and grid.frame:GetHeight()==436)
+assert(grid.gapY>=grid.artOverhang and grid.frame.point[3]==-35 and 35+grid.frame:GetHeight()<=482)
+assert(grid.cards[1].icon:GetWidth()==108 and grid.cards[1].icon.point[3]==30)
+assert(grid.cards[1].hitInsets[3]==-30 and grid.cards[5].point[3]==-234)
+local filenames={"warHorn","rankRoster","rankRegulations","guildLedger","warchiefsTent","coffers","companyIntelligence","officersHandbook"}
+for i,name in ipairs(filenames) do
+  local card=grid.cards[i]
+  assert(card.icon.texture:match("warCouncil\\"..name.."$"))
+  assert(card.title.wrap and card.desc.wrap and card.title:GetHeight()==30 and card.desc:GetHeight()==28)
+  assert(card.sub.wrap and card.sub:GetHeight()==50)
+  local asset=assert(io.open("Media/quarterdeck/warCouncil/"..name..".tga","rb"))
+  local h=asset:read(18)
+  assert(h:byte(3)==2 and h:byte(13)==0 and h:byte(14)==1 and h:byte(15)==0 and h:byte(16)==1 and h:byte(17)==32)
+  asset:close()
+end
+assert(grid.data[5].alert==2 and grid.data[8].alert==1)
+local tooltipOwner,tooltipText
+GameTooltip={SetOwner=function(_,owner)tooltipOwner=owner end,SetText=function(_,v)tooltipText=v end,
+  AddLine=noop,Show=noop,IsOwned=function(_,owner)return tooltipOwner==owner end,Hide=function()tooltipOwner=nil end}
+grid.cards[1].scripts.OnEnter()
+assert(tooltipOwner==grid.cards[1] and tooltipText==grid.data[1].title)
+grid.cards[1].scripts.OnLeave()
+assert(tooltipOwner==nil)
+GameTooltip=nil
+council.onAction("RIGHT");council.onAction("RIGHT");council.onAction("RIGHT");council.onAction("RIGHT")
+assert(grid.sel==4,"no row wrapping")
+council.onAction("DOWN");assert(grid.sel==8)
+council.onAction("ACCEPT");assert(openedHub and not council.canBack(),"Handbook opens from gamepad")
+grid.cards[1]:Click()
+assert(openedView=="announce" and council.canBack() and grid.sel==1)
+local oldFocus=GetCurrentKeyBoardFocus
+GetCurrentKeyBoardFocus=nil
+assert(council.onBack() and not council.canBack())
+GetCurrentKeyBoardFocus=oldFocus
+for i,key in pairs({[2]="crew",[3]="rules",[4]="stats",[5]="guild",[6]="bank",[7]="intel"}) do
+  grid.cards[i]:Click()
+  assert(council.titleKey=="qd_"..key and council.canBack())
+  council.OnShowTab()
+  local oldFocus=GetCurrentKeyBoardFocus;GetCurrentKeyBoardFocus=nil
+  assert(council.onBack());GetCurrentKeyBoardFocus=oldFocus
+end
+-- Campfire still uses the original compact layout.
+local compact=realGrid(make("Frame"),{cols=3,cardW=232,cardH=176,gap=12,max=3})
+assert(compact.cards[1].icon:GetWidth()==64 and not compact.cards[1].title.wrap)
+BT.UI.Grid=realGrid
+print("War Council: eight transparent assets, layout, badges, hover, mouse and controller smoke OK")
 print("UI smoke OK")

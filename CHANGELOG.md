@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0-rc1 (development)
+
+- War Council: eight original Blacktide illustrations, floating artwork, room for localized card titles and live summaries, clearer controller selection and separate notification badges.
+
 ## 1.3.0-beta5 (development beta)
 
 - Includes the reworked UI and its existing feature improvements.

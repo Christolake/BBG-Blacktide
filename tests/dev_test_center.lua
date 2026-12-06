@@ -41,7 +41,7 @@ local pkg=assert(io.open(".pkgmeta")):read("*a")
 assert(pkg:find("  - development",1,true) and pkg:find("  - tests",1,true))
 print(p.." Security Test Center scenarios passed; isolation, export and access checks passed")
 
--- Exercise the actual local login callbacks with both client frame layouts.
+-- Exercise the actual addon-owned login UI without the native popup manager.
 local g="Artissanus Gherræ"
 local testGuild={key="artissanus",nameMatch={g:lower()}}
 local session={Config={guilds={artissanus=testGuild,blacktide={}},authority={keys={"production"}},trust={enabled=true}},db={}}
@@ -54,43 +54,58 @@ end
 session.On=function(_,fn) update=fn end
 session.Print=function(msg) notice=msg end
 session.Security={SHA256=function(token) return token=="test only" and "__LOCAL_TOKEN_HASH__" or "wrong" end}
-local popup
-StaticPopupDialogs={}
-StaticPopup_Show=function(key) popup=StaticPopupDialogs[key] end
+local nativeDialogs={}
+StaticPopupDialogs=nativeDialogs
+StaticPopup_Show=function() error("native popup used") end
+local dialog,field,buttons
+local function frame()
+  local f={scripts={},shown=false,value=""}
+  for _,name in ipairs({"SetSize","SetPoint","SetFrameStrata","EnableMouse","SetMaxLetters","SetPassword","SetAutoFocus","ClearFocus","SetLabel"}) do f[name]=function() end end
+  f.SetScript=function(self,event,fn) self.scripts[event]=fn end
+  f.SetText=function(self,text) self.value=text end
+  f.GetText=function(self) return self.value end
+  f.Show=function(self) self.shown=true end
+  f.Hide=function(self) self.shown=false;if self.scripts.OnHide then self.scripts.OnHide(self) end end
+  f.IsShown=function(self) return self.shown end
+  return f
+end
+session.UI={Box=function() dialog=frame();buttons={};return dialog end,Text=frame,
+  EditBox=function() field=frame();return field end,
+  Button=function(_,_,_,_,fn) local b=frame();b.click=fn;buttons[#buttons+1]=b;return b end}
 assert(loadfile("development/Sandbox.lua"))("BlacktideDev",session)
 assert(not session.DevOfficer() and next(session.Config.authority.keys)==nil)
 current="Blacktide"
-assert(not session.ToggleDevOfficer() and popup==nil)
+assert(not session.ToggleDevOfficer() and dialog==nil)
 current=g
-local nativeDialogs=StaticPopupDialogs
-StaticPopupDialogs=nil
-assert(not session.ToggleDevOfficer() and StaticPopupDialogs==nil and not session.DevAuthenticated())
-StaticPopupDialogs=nativeDialogs
-assert(session.ToggleDevOfficer() and popup and StaticPopupDialogs==nativeDialogs)
-for _,field in ipairs({"editBox","EditBox"}) do
-  local value=""
-  local box={SetMaxLetters=function()end,SetPassword=function()end,SetText=function(_,v)value=v end,GetText=function()return value end}
-  local dialog={[field]=box}
-  popup.OnShow(dialog)
-  value="wrong";popup.OnAccept(dialog)
-  assert(not session.DevOfficer() and value=="")
-  value="test only";popup.OnAccept(dialog)
-  assert(session.DevOfficer() and value=="")
-  assert(session.ToggleDevOfficer() and not session.DevOfficer())
-end
+assert(session.ToggleDevOfficer() and dialog:IsShown())
+field:SetText("wrong");buttons[1].click()
+assert(not session.DevOfficer() and field:GetText()=="" and not dialog:IsShown())
 assert(session.ToggleDevOfficer())
-popup.OnAccept({EditBox={GetText=function()return "test only" end,SetText=function()end}})
+field:SetText("test only");buttons[2].click()
+assert(not session.DevOfficer() and field:GetText()=="" and not dialog:IsShown())
+assert(session.ToggleDevOfficer())
+field:SetText("test only");field.scripts.OnEscapePressed()
+assert(not session.DevOfficer() and field:GetText()=="" and not dialog:IsShown())
+assert(session.ToggleDevOfficer())
+field:SetText("test only");field.scripts.OnEnterPressed()
+assert(session.DevOfficer() and field:GetText()=="" and not dialog:IsShown())
+assert(session.ToggleDevOfficer() and not session.DevOfficer())
+assert(session.ToggleDevOfficer())
+field:SetText("test only");buttons[1].click()
 assert(session.DevOfficer())
 current="The Tide Rises";update()
 assert(not session.DevOfficer())
-print("Local authentication, popup compatibility and guild boundary passed")
+assert(StaticPopupDialogs==nativeDialogs and next(nativeDialogs)==nil)
+print("Local authentication, private dialog and guild boundary passed")
 -- TTR is test-network eligible by real officer rank but never gets the
 -- development override or live configuration.
-current="The Tide Rises"
 local testRank=2
 GetGuildInfo=function() return current,"Officer",testRank end
 assert(session.ToggleDevOfficer())
-popup.OnAccept({EditBox={GetText=function()return "test only" end,SetText=function()end}})
+field:SetText("test only");testRank=3;update()
+assert(not dialog:IsShown() and field:GetText()=="" and not session.DevAuthenticated())
+testRank=2;assert(session.ToggleDevOfficer())
+field:SetText("test only");buttons[1].click()
 assert(session.DevAuthenticated() and not session.DevOfficer() and session.DevTestSide()=="T")
 testRank=3;update()
 assert(not session.DevAuthenticated() and not session.DevOfficer())

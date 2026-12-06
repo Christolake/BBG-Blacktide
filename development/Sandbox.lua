@@ -26,33 +26,68 @@ local function logout()
   if BT.DevNetwork then BT.DevNetwork.Stop() end
   if BT.DevTestCenter then BT.DevTestCenter.Close() end
 end
+-- Use an addon-owned dialog, not Blizzard's StaticPopup manager or its
+-- gamepad focus stack. The text field is deliberately not auto-focused.
+local login,loginField,loginSide
+local function closeLogin()
+  if loginField then loginField:SetText("");loginField:ClearFocus() end
+  if login then login:Hide() end
+  loginSide=nil
+end
+local function acceptLogin()
+  if not login or not login:IsShown() or not loginSide then return end
+  local token=loginField:GetText()
+  local side=BT.DevTestSide()
+  local expectedSide=loginSide
+  closeLogin()
+  active=side~=nil and side==expectedSide and type(token)=="string" and BT.Security.SHA256(token)==HASH
+  authenticatedSide=active and side or nil
+  if active and BT.DevNetwork then BT.DevNetwork.Start(token) end
+  BT.Print(active and "Sandbox preview enabled." or "Sandbox credential rejected.")
+  if BT.Main and BT.Main.RefreshLocks then BT.Main.RefreshLocks() end
+end
+local function buildLogin()
+  local U=BT.UI
+  if not U or not U.Box or not U.EditBox or not U.Button or not U.Text then return false end
+  login=U.Box(UIParent)
+  login:SetSize(440,150)
+  login:SetPoint("CENTER")
+  login:SetFrameStrata("DIALOG")
+  login:EnableMouse(true)
+  login:Hide()
+  local title=U.Text(login,"GameFontNormal")
+  title:SetPoint("TOP",0,-15);title:SetText("BlacktideDev | Local test login")
+  local hint=U.Text(login,"GameFontHighlight")
+  hint:SetPoint("TOP",0,-38);hint:SetText("Development credential (not the recovery key).")
+  loginField=U.EditBox(login,396,28)
+  loginField:SetPoint("TOP",0,-65)
+  loginField:SetMaxLetters(64);loginField:SetPassword(true)
+  loginField:SetAutoFocus(false)
+  loginField:SetScript("OnEnterPressed",acceptLogin)
+  loginField:SetScript("OnEscapePressed",closeLogin)
+  local ok=U.Button(login,128,25,nil,acceptLogin)
+  ok:SetPoint("BOTTOM",login,"BOTTOM",-72,12);ok:SetLabel(ACCEPT or "OK")
+  local cancel=U.Button(login,128,25,nil,closeLogin)
+  cancel:SetPoint("BOTTOM",login,"BOTTOM",72,12);cancel:SetLabel(CANCEL or "Cancel")
+  login:SetScript("OnHide",function()
+    loginField:SetText("");loginField:ClearFocus();loginSide=nil
+  end)
+  return true
+end
 function BT.ToggleDevOfficer()
-  if not BT.DevTestSide() then BT.Print("Sandbox: use Artissanus Gherræ or an eligible TTR officer.");return false end
+  local side=BT.DevTestSide()
+  if not side then closeLogin();BT.Print("Sandbox: use Artissanus Gherræ or an eligible TTR officer.");return false end
   if active then logout();BT.Print("Sandbox preview disabled.");return true end
-  -- Never assign Blizzard's global table, even when it already exists.
-  if type(StaticPopupDialogs)~="table" or type(StaticPopup_Show)~="function" then
-    BT.Print("Sandbox: login dialog unavailable.");return false
-  end
-  local function box(self) return self.editBox or self.EditBox end
-  StaticPopupDialogs.BLACKTIDE_DEV_LOGIN={
-    text="Local development credential (not the recovery key).",button1=ACCEPT,button2=CANCEL,
-    hasEditBox=true,timeout=0,whileDead=true,hideOnEscape=true,
-    OnShow=function(self) local e=box(self);if not e then BT.Print("Sandbox: login field unavailable.");self:Hide();return end;e:SetMaxLetters(64);e:SetPassword(true);e:SetText("") end,
-    OnAccept=function(self)
-      local e=box(self);if not e then return end
-      local token=e:GetText();e:SetText("")
-      active=BT.DevTestSide()~=nil and BT.Security.SHA256(token)==HASH
-      authenticatedSide=active and BT.DevTestSide() or nil
-      if active and BT.DevNetwork then BT.DevNetwork.Start(token) end
-      BT.Print(active and "Sandbox preview enabled." or "Sandbox credential rejected.")
-      if BT.Main and BT.Main.RefreshLocks then BT.Main.RefreshLocks() end
-    end,
-    OnHide=function(self) local e=box(self);if e then e:SetText("") end end,
-  }
-  StaticPopup_Show("BLACKTIDE_DEV_LOGIN")
+  if not login and not buildLogin() then BT.Print("Sandbox: login dialog unavailable.");return false end
+  loginSide=side
+  loginField:SetText("")
+  login:Show()
   return true
 end
 -- No production addon messages, even if another guild somehow becomes active.
-local function recheck() if active and not BT.DevAuthenticated() then logout() end end
+local function recheck()
+  if active and not BT.DevAuthenticated() then logout() end
+  if loginSide and loginSide~=BT.DevTestSide() then closeLogin() end
+end
 BT.On("PLAYER_GUILD_UPDATE",recheck)
 BT.On("GUILD_ROSTER_UPDATE",recheck)

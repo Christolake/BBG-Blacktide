@@ -39,3 +39,43 @@ assert(not toc:find("TestCenter",1,true) and not toc:find("Sandbox.lua",1,true))
 local pkg=assert(io.open(".pkgmeta")):read("*a")
 assert(pkg:find("  - development",1,true) and pkg:find("  - tests",1,true))
 print(p.." Security Test Center scenarios passed; isolation, export and access checks passed")
+
+-- Exercise the actual local login callbacks with both client frame layouts.
+local g="Artissanus Gherræ"
+local testGuild={key="artissanus",nameMatch={g:lower()}}
+local session={Config={guilds={artissanus=testGuild,blacktide={}},authority={keys={"production"}},trust={enabled=true}},db={}}
+local current=g
+local update
+session.GuildName=function() return current end
+session.GuildCfgByName=function(n)
+  if type(n)=="string" and n:lower()==g:lower() then return testGuild end
+end
+session.On=function(_,fn) update=fn end
+session.Print=function(msg) notice=msg end
+session.Security={SHA256=function(token) return token=="test only" and "__LOCAL_TOKEN_HASH__" or "wrong" end}
+local popup
+StaticPopupDialogs={}
+StaticPopup_Show=function(key) popup=StaticPopupDialogs[key] end
+assert(loadfile("development/Sandbox.lua"))("BlacktideDev",session)
+assert(not session.DevOfficer() and next(session.Config.authority.keys)==nil)
+current="Blacktide"
+assert(not session.ToggleDevOfficer() and popup==nil)
+current=g
+assert(session.ToggleDevOfficer() and popup)
+for _,field in ipairs({"editBox","EditBox"}) do
+  local value=""
+  local box={SetMaxLetters=function()end,SetPassword=function()end,SetText=function(_,v)value=v end,GetText=function()return value end}
+  local dialog={[field]=box}
+  popup.OnShow(dialog)
+  value="wrong";popup.OnAccept(dialog)
+  assert(not session.DevOfficer() and value=="")
+  value="test only";popup.OnAccept(dialog)
+  assert(session.DevOfficer() and value=="")
+  assert(session.ToggleDevOfficer() and not session.DevOfficer())
+end
+assert(session.ToggleDevOfficer())
+popup.OnAccept({EditBox={GetText=function()return "test only" end,SetText=function()end}})
+assert(session.DevOfficer())
+current="The Tide Rises";update()
+assert(not session.DevOfficer())
+print("Local authentication, popup compatibility and guild boundary passed")

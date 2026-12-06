@@ -19,7 +19,7 @@ if out.exists(): p.error("destination already exists")
 if root==out.resolve() or root in out.resolve().parents: p.error("choose a directory outside the repository")
 out.mkdir(parents=True)
 token=secrets.token_hex(32)
-toc=(root/"Blacktide.toc").read_text()
+toc=(root/"Blacktide.toc").read_text(encoding="utf-8")
 for line in toc.splitlines():
     if line.endswith((".lua",".xml")) and not line.startswith("#"):
         src=root/line
@@ -43,12 +43,12 @@ for line in toc.splitlines():
             text=text.replace('"/bt"','"/btdev"').replace('"/blacktide"','"/blacktidedev"').replace("SLASH_BLACKTIDE","SLASH_BLACKTIDEDEV").replace('SlashCmdList["BLACKTIDE"]','SlashCmdList["BLACKTIDEDEV"]')
             needle='  elseif cmd=="dev" and BT.ToggleDevOfficer() then'
             if needle not in text: raise RuntimeError("Local command hook changed")
-            text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n'+needle)
+            text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
         (out/line).write_text(text,encoding="utf-8")
 shutil.copytree(root/"Media",out/"Media")
 if (root/"Bindings.xml").exists() and not (out/"Bindings.xml").exists():
     shutil.copy2(root/"Bindings.xml",out/"Bindings.xml")
-sandbox=(root/"development/Sandbox.lua").read_text().replace("__LOCAL_TOKEN_HASH__",hashlib.sha256(token.encode()).hexdigest())
+sandbox=(root/"development/Sandbox.lua").read_text(encoding="utf-8").replace("__LOCAL_TOKEN_HASH__",hashlib.sha256(token.encode()).hexdigest())
 (out/"Sandbox.lua").write_text(sandbox,encoding="utf-8")
 toc=toc.replace("BlacktideDB","BlacktideDevDB").replace("Security.lua\n","Security.lua\nSandbox.lua\n")
 (out/"TestFactories.lua").write_text(factories(root),encoding="utf-8")
@@ -60,6 +60,6 @@ toc=toc.replace("Blacktide|r","BlacktideDev (LOCAL TEST)|r")
 (out/"BlacktideDev.toc").write_text(toc,encoding="utf-8")
 print("Local sandbox created. Disable production Blacktide before loading it.")
 print("Save this temporary local credential in your personal vault:",token)
-print("Use /btdev dev in Artissanus Gherræ. Never use your backup private key.")
+print("Use /btdev dev in the local Artissanus test guild. Never use your backup private key.")
 
 print("Open /btdev security after authenticating locally.")

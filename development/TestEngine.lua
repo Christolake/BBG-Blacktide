@@ -128,6 +128,21 @@ function E.Run(group)
   if not ok then result(results,group.."-runtime","Scenario execution error (details withheld)",false) end
   return results
 end
+-- Yield between groups, as in the interactive Test Center; the game
+-- can impose a per-callback execution budget. The caller owns cancellation.
+function E.RunAsync(groups,after,active,onGroup,done)
+  local results={}
+  local function step(i)
+    if not active() then return end
+    local group=groups[i]
+    if not group then done(results);return end
+    local rows=E.Run(group)
+    for _,row in ipairs(rows) do results[#results+1]=row end
+    if onGroup then onGroup(group,rows,results) end
+    after(.05,function() step(i+1) end)
+  end
+  after(.05,function() step(1) end)
+end
 function E.Report(results)
   local passed,failed=0,0
   local lines={"BlacktideDev | Security Test Center","Synthetic local fixtures only | No live validation"}

@@ -22,6 +22,23 @@ assert(loadfile("Officers.lua"))("Blacktide",BT)
 local T,O=BT.Trust,BT.Officers
 local function policy(k) return T.InstallPolicy(F[k].raw,F[k].sig,"gm") end
 local function install(k) return T.InstallOfficerRoster(F[k].record,F[k].sig) end
+-- Provisioning is read-only and available before activation.
+local exporter=true
+BT.RealOfficerSelf=function() return exporter end
+BT.rosterGuild=guild;BT.rosterCount=3
+BT.roster={["GM Test"]={rankIndex=0},["Officer Test"]={rankIndex=3},["Member Test"]={rankIndex=4}}
+check(T.ExportOwnRoster()=="ROSTER1\n0|GM Test\n3|Officer Test","primary can prepare unsigned roster before activation")
+guild="The Tide Rises"
+check(not T.ExportOwnRoster(),"stale guild roster cannot be exported")
+BT.rosterGuild=guild
+check(T.ExportOwnRoster()=="ROSTER1\n0|GM Test","secondary uses its own rank ceiling")
+exporter=false
+check(not T.ExportOwnRoster(),"member cannot prepare officer roster")
+exporter=true;guild="Artissanus Gherræ"
+check(not T.ExportOwnRoster(),"outside guild cannot prepare Company roster")
+guild="Blacktide";BT.rosterGuild=guild;BT.roster["GM Test"]=nil
+check(not T.ExportOwnRoster(),"incomplete roster cannot be exported")
+BT.roster={}
 -- Simulate a valid legacy document, independently of the actual BST RSA checks.
 BT.Security.VerifyAuthority=function() return true end
 BT.db.officerDoc={version=now,guilds={{g="The Tide Rises",names={"OldOfficer"}}},sig="legacy"}

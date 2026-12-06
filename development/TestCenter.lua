@@ -32,14 +32,12 @@ local function run(groups)
   if not authorized() or running then return end
   reset();running=true;refresh()
   local token=generation
-  local function step(i)
-    if token~=generation or not authorized() or not window:IsShown() then return end
-    if not groups[i] then running=false;refresh();return end
-    for _,r in ipairs(E.Run(groups[i])) do results[#results+1]=r end
-    refresh()
-    BT.After(.05,function() step(i+1) end)
-  end
-  BT.After(.05,function() step(1) end)
+  local function active() return token==generation and authorized() and window:IsShown() end
+  E.RunAsync(groups,BT.After,active,function(_,_,all)
+    results=all;refresh()
+  end,function(all)
+    results=all;running=false;refresh()
+  end)
 end
 local function build()
   local f=BT.UI.Window("BlacktideDevSecurityWindow",760,530,nil,{plaqueW=360})

@@ -40,6 +40,25 @@ assert(not toc:find("TestCenter",1,true) and not toc:find("Sandbox.lua",1,true))
 local pkg=assert(io.open(".pkgmeta")):read("*a")
 assert(pkg:find("  - development",1,true) and pkg:find("  - tests",1,true))
 print(p.." Security Test Center scenarios passed; isolation, export and access checks passed")
+-- Each group must execute in a separate scheduled callback, including completion.
+local callbacks,groupCount,done={},0,false
+local active=true
+E.RunAsync(E.Groups,function(_,fn) callbacks[#callbacks+1]=fn end,function() return active end,
+  function(_,rows) assert(#rows>0);groupCount=groupCount+1 end,
+  function(rows) local _,p,f=E.Report(rows);assert(p==78 and f==0);done=true end)
+assert(#callbacks==1 and groupCount==0)
+for i=1,3 do
+  table.remove(callbacks,1)()
+  assert(groupCount==i and #callbacks==1 and not done)
+end
+table.remove(callbacks,1)()
+assert(done and #callbacks==0)
+done=false
+E.RunAsync(E.Groups,function(_,fn) callbacks[#callbacks+1]=fn end,function() return active end,nil,function() done=true end)
+active=false;table.remove(callbacks,1)()
+assert(not done and #callbacks==0)
+print("Frame-separated BST runner and cancellation passed")
+
 
 -- Exercise the actual addon-owned login UI without the native popup manager.
 local g="Artissanus Gherræ"

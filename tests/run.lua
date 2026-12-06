@@ -268,6 +268,7 @@ end
 SIM_NAME = nil
 dofile("tests/ui_rework.lua")
 dofile("tests/terminology.lua")
+dofile("tests/migration.lua")
 dofile("tests/trust.lua")
 dofile("tests/bst_roster.lua")
 dofile("tests/bst_sync.lua")

@@ -745,6 +745,7 @@ function BT.RebuildRoster()
   BT.roster = r
   BT.rosterFull = full
   BT.rosterCount = n
+  BT.rosterGuild = BT.GuildName()
   trackFirstSeen(r)
 end
 

@@ -307,7 +307,7 @@ function M.RunBatch()
       local ok=pcall(fn);if not ok then x.failed=true;say("Batch step could not complete.") end
     end end)
   end
-  say("Batch started: keep both clients online for 45 seconds.")
+  say("Batch started: keep both clients online until BATCH COMPLETE (about 45 seconds).")
   later(2,function() M.Command("chat");M.Command("chat") end)
   later(6,function()
     test(1,function()
@@ -327,13 +327,23 @@ function M.RunBatch()
     test(8,function() return musters(x) end)
     test(9,function() return workshop(x) end)
   end)
+  local function finish()
+    if not x.batch.appDone or not x.batch.bstDone or x.batch.done then return end
+    local flags={};for i=1,#labels do flags[i]=r[i] and "P" or "F" end
+    x.batch.done=true
+    N.SendSimulation("MVP;RESULT;"..table.concat(flags))
+    M.Report()
+  end
   later(38,function()
-    test(10,function()
-      local all={}
-      for _,group in ipairs(BT.DevTestEngine.Groups) do
-        for _,item in ipairs(BT.DevTestEngine.Run(group)) do all[#all+1]=item end
-      end
-      local _,p,f=BT.DevTestEngine.Report(all);return p==78 and f==0
+    local engine=BT.DevTestEngine
+    engine.RunAsync(engine.Groups,BT.After,x.alive,function(group,rows)
+      local _,p,f=engine.Report(rows)
+      say(string.format("BST %s: %d passed / %d failed",group,p,f))
+    end,function(all)
+      local _,p,f=engine.Report(all)
+      r[10]=p==78 and f==0
+      x.batch.bstDone=true
+      finish()
     end)
   end)
   later(45,function()
@@ -351,9 +361,7 @@ function M.RunBatch()
       local p=b.Links.Player("Tia")
       return p and p.main=="Alice" and #p.members==2 and p.direct and #b.Crew.Players()==3
     end)
-    local flags={};for i=1,#labels do flags[i]=r[i] and "P" or "F" end
-    x.batch.done=true
-    N.SendSimulation("MVP;RESULT;"..table.concat(flags))
-    M.Report()
+    x.batch.appDone=true
+    finish()
   end)
 end

@@ -494,23 +494,51 @@ function T.ImportSigned(raw)
   return false
 end
 
+-- The roster can be prepared by a real Company officer before activation.
+-- It is only unsigned input for offline approval; no policy is installed.
+function T.ExportOwnRoster()
+  if not T.Domain() or not BT.RealOfficerSelf() or BT.rosterGuild~=BT.GuildName() then return nil end
+  local cap=BT.CompanyOfficerMaxRank(BT.MyGuildCfg())
+  if cap==nil then return nil end
+  local names,seen,masters,count={}, {}, 0,0
+  for n,m in pairs(BT.roster or {}) do
+    count=count+1
+    local rank=m.rankIndex
+    if type(rank)~="number" or rank<0 or rank~=math.floor(rank) then return nil end
+    if rank<=cap then
+      local name=BT.Officers.Full(n)
+      if not name or seen[name:lower()] then return nil end
+      seen[name:lower()]=true
+      names[#names+1]={name=name,rank=rank}
+      if rank==0 then masters=masters+1 end
+    end
+  end
+  if count~=BT.rosterCount or masters~=1 or #names>40 then return nil end
+  table.sort(names,function(a,b) return a.name:lower()<b.name:lower() end)
+  local rows={"ROSTER1"}
+  for _,v in ipairs(names) do rows[#rows+1]=tostring(v.rank).."|"..v.name end
+  return table.concat(rows,"\n")
+end
+
 -- Public document importer. Never paste a private key into this window.
-local importWindow
+local importWindow,importButton,exportButton,importInfo
 function T.OpenImport()
-  if not T.Enabled() then BT.Print(BT.L.bst_inactive);return end
   if not T.Domain() then BT.Print(BT.L.bst_unavailable);return end
+  if not T.Enabled() and not BT.RealOfficerSelf() then BT.Print(BT.L.bst_inactive);return end
   if not importWindow then
     local w=BT.UI.Window("BlacktideTrustImport",560,340,"bst_title")
     importWindow=w
     local content=w.content
     local info=BT.UI.Text(content,"GameFontHighlight")
     info:SetPoint("TOPLEFT",0,0);info:SetWidth(510);info:SetJustifyH("LEFT")
-    info:SetText(BT.L.bst_import_info)
+    importInfo=info
     local entry=BT.UI.EditBox(content,510,200)
     entry:SetPoint("TOPLEFT",0,-36);entry:SetMultiLine(true);entry:SetMaxLetters(25024)
     local button=CreateFrame("Button",nil,content,"UIPanelButtonTemplate")
     button:SetPoint("TOPLEFT",0,-245);button:SetSize(140,30);button:SetText(BT.L.bst_import)
+    importButton=button
     button:SetScript("OnClick",function()
+      if not T.Enabled() or not T.Domain() then return end
       local raw=entry:GetText()
       entry:SetText("");entry:ClearFocus()
       local ok=T.ImportSigned(raw)
@@ -519,29 +547,16 @@ function T.OpenImport()
     end)
     local capture=CreateFrame("Button",nil,content,"UIPanelButtonTemplate")
     capture:SetPoint("LEFT",button,"RIGHT",10,0);capture:SetSize(165,30);capture:SetText(BT.L.bst_export)
+    exportButton=capture
     capture:SetScript("OnClick",function()
-      if not BT.RealOfficerSelf() then return end
-      local names={}
-      local cfg=BT.MyGuildCfg()
-      local cap=BT.CompanyOfficerMaxRank(cfg)
-      if cap==nil then return end
-      local masters=0
-      for n,m in pairs(BT.roster or {}) do
-        local rank=m.rankIndex
-        if type(rank)=="number" and rank>=0 and rank<=cap and rank==math.floor(rank) then
-          local name=BT.Officers.Full(n)
-          if not name then return end
-          names[#names+1]={name=name,rank=rank}
-          if rank==0 then masters=masters+1 end
-        end
-      end
-      if masters~=1 or #names>40 then return end
-      table.sort(names,function(a,b) return a.name:lower()<b.name:lower() end)
-      local rows={"ROSTER1"}
-      for _,v in ipairs(names) do rows[#rows+1]=tostring(v.rank).."|"..v.name end
-      entry:SetText(table.concat(rows,"\n"));entry:SetFocus();entry:HighlightText()
+      local raw=T.ExportOwnRoster()
+      if not raw then BT.Print(BT.L.bst_unavailable);return end
+      entry:SetText(raw);entry:SetFocus();entry:HighlightText()
     end)
     w:HookScript("OnHide",function() entry:SetText("") end)
   end
+  importButton:SetEnabled(T.Enabled())
+  exportButton:SetEnabled(BT.RealOfficerSelf())
+  importInfo:SetText((not T.Enabled() and BT.L.bst_inactive.." | " or "")..BT.L.bst_import_info)
   importWindow:Show()
 end

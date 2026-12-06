@@ -179,7 +179,39 @@ directory, run `python development/war_council_layers.py SOURCE OUTPUT --preview
 icons should use their own approved semantic masks rather than these
 eight hard-coded regions.
 
-## 9. Acceptance checklist
+## 9. Registered dynamic heraldry (pilot)
+
+For illustrations bearing a guild emblem, reserve a material surface free
+of any baked insignia. The base/fill pair remains separate. The actual guild
+emblem is a third logical layer, with a fine adaptive outline, offset thread
+shadow and highlight, and local brightness to suggest raised stitching.
+
+- Supply normalized or 256-canvas surface geometry: a quad for rigid
+  objects, a small number of shared-edge strips for folded cloth.
+- Keep the silhouette, fixed materials and fill alignment unchanged.
+- Tint only the emblem with its tabard emblem color, independently of the
+  officer-selected fill color. Never invent a different guild's insignia.
+- Use small local contrast outlines, not a heavy luminous border. Preserve
+  the badge silhouette and allow a light edge on dark embroidery.
+- The renderer uses the local player's game-provided tabard style and
+  color. No dispatch, permissions, signing, or saved-variable changes.
+  If tabard data is missing or invalid, leave the surface blank. When
+  vertex offsets are unavailable, use a smaller flat emblem in the
+  reserved surface. No displacements or custom shaders are assumed.
+- The first pilot is Warchief's Tent (three strips) and Officer's Handbook
+  (one perspective quad). Original full-color icons stay available as
+  reference; the two pilot cards use their clean `Heraldry.tga` and
+  `HeraldryFill.tga` variants. The other six are unchanged pending review.
+- Generate clean surfaces from the original masters with
+  `python development/heraldry_icon_assets.py SOURCE OUTPUT`
+  (Pillow, NumPy and SciPy). For new artwork, render the base without an
+  insignia from the start and author the surface geometry explicitly.
+- [Pilot visual comparison](visual-reference/war-council-heraldry-pilot.jpg)
+  uses representative local pin emblems, not a captured game tabard.
+  Confirm exact tabard appearance, seams, contrast, and frame performance
+  in the real WoW Forever client before expanding the renderer to Houses.
+
+## 10. Acceptance checklist
 
 - [ ] Matches the approved materials, palette, lighting and illustrated depth.
 - [ ] Can be recognized without its text at small size.

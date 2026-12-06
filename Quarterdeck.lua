@@ -31,12 +31,12 @@ local ITEMS = {
       for _, m in pairs(BT.roster) do if m.online then online = online + 1 end end
       return BT.Lf("qd_stats_sub", total, online, users)
     end },
-  { key = "guild",    icon = ICON .. "warchiefsTent", title = "qd_guild",    sub = function() return BT.Lf("qd_guild_sub", BT.Recruit.Count()) end,
+  { key = "guild",    icon = ICON .. "warchiefsTent", heraldry = "warchiefsTent", title = "qd_guild",    sub = function() return BT.Lf("qd_guild_sub", BT.Recruit.Count()) end,
     alert = function() return BT.Recruit.Count() end },              -- join requests waiting: the card badge
   { key = "bank",     icon = ICON .. "coffers", title = "qd_bank",     sub = function() return BT.Bank.Summary() end },
   { key = "intel", icon = ICON .. "companyIntelligence", title = "qd_intel", sub = function() return L.fi_hub end },
   -- the Officer's Handbook: how to do things, and what needs doing now (badge)
-  { key = "handbook", icon = ICON .. "officersHandbook", title = "qd_handbook", sub = function()
+  { key = "handbook", icon = ICON .. "officersHandbook", heraldry = "officersHandbook", title = "qd_handbook", sub = function()
       local n = BT.Handbook.PendingCount()
       return n > 0 and BT.Lf("qd_handbook_sub", n) or L.hb_all_good
     end, alert = function() return BT.Handbook.PendingCount() end },
@@ -51,7 +51,7 @@ local function hubData()
   local out = {}
   for _, it in ipairs(ITEMS) do
     local ok, s = pcall(it.sub)
-    out[#out + 1] = { key = it.key, icon = it.icon, iconFill = it.icon .. "Fill", title = L[it.title], desc = L[it.title .. "_desc"], sub = ok and s or "",
+    out[#out + 1] = { key = it.key, icon = it.icon, iconFill = it.icon .. "Fill", heraldry = it.heraldry, title = L[it.title], desc = L[it.title .. "_desc"], sub = ok and s or "",
                       alert = it.alert and it.alert() or 0 }
   end
   return out

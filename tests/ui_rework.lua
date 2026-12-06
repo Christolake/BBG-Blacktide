@@ -3,6 +3,7 @@
 local noop=function() end
 local frames={}
 local methods={}
+local vertexAvailable=true
 local function make(kind,parent)
   local f=setmetatable({kind=kind,parent=parent,visible=true,w=100,h=16,value="",scripts={}}, {__index=function(t,k) return methods[k] or noop end})
   frames[#frames+1]=f
@@ -10,10 +11,19 @@ local function make(kind,parent)
 end
 function methods:CreateAnimationGroup() return make("AnimationGroup",self) end
 function methods:CreateAnimation() return make("Animation",self) end
-function methods:CreateTexture() return make("Texture",self) end
+function methods:CreateTexture()
+  local tex=make("Texture",self)
+  if not vertexAvailable then tex.SetVertexOffset=false end
+  return tex
+end
 function methods:CreateFontString() return make("FontString",self) end
 function methods:SetSize(w,h) self.w,self.h=w,h end
 function methods:SetPoint(...) self.point={...} end
+function methods:SetTexCoord(...) self.texCoord={...} end
+function methods:SetVertexOffset(i,x,y)
+  local vertices=rawget(self,"vertices") or {}
+  vertices[i]={x,y};self.vertices=vertices
+end
 function methods:SetTexture(texture) self.texture=texture end
 function methods:SetVertexColor(...) self.vertexColor={...} end
 function methods:SetAllPoints(anchor) self.allPoints=anchor end
@@ -204,18 +214,19 @@ assert(grid.cards[1].hitInsets[3]==-30 and grid.cards[5].point[3]==-234)
 local filenames={"warHorn","rankRoster","rankRegulations","guildLedger","warchiefsTent","coffers","companyIntelligence","officersHandbook"}
 for i,name in ipairs(filenames) do
   local card=grid.cards[i]
-  assert(card.icon.texture:match("warCouncil\\"..name.."$"))
-  assert(card.iconFill.texture:match("warCouncil\\"..name.."Fill$"))
+  local suffix=(i==5 or i==8) and "Heraldry" or ""
+  assert(card.icon.texture:match("warCouncil\\"..name..suffix.."$"))
+  assert(card.iconFill.texture:match("warCouncil\\"..name..suffix.."Fill$"))
   assert(card.iconFill.allPoints==card.icon and card.iconFill:IsShown())
   assert(rawget(card.icon,"vertexColor")==nil,"base artwork must not be tinted")
   assert(math.abs(card.iconFill.vertexColor[1]-166/255)<0.0001)
   assert(card.title.wrap and card.desc.wrap and card.title:GetHeight()==30 and card.desc:GetHeight()==28)
   assert(card.sub.wrap and card.sub:GetHeight()==50)
-  local asset=assert(io.open("Media/quarterdeck/warCouncil/"..name..".tga","rb"))
+  local asset=assert(io.open("Media/quarterdeck/warCouncil/"..name..suffix..".tga","rb"))
   local h=asset:read(18)
   assert(h:byte(3)==2 and h:byte(13)==0 and h:byte(14)==1 and h:byte(15)==0 and h:byte(16)==1 and h:byte(17)==32)
   asset:close()
-  local fill=assert(io.open("Media/quarterdeck/warCouncil/"..name.."Fill.tga","rb"))
+  local fill=assert(io.open("Media/quarterdeck/warCouncil/"..name..suffix.."Fill.tga","rb"))
   local fh=fill:read(18)
   assert(fh:byte(3)==2 and fh:byte(13)==0 and fh:byte(14)==1 and fh:byte(15)==0 and fh:byte(16)==1 and fh:byte(17)==32)
   local raw=fill:read("*a");fill:close()
@@ -237,6 +248,36 @@ end
 selectedColor="invalid"
 BT.UI.RefreshLabels()
 assert(math.abs(grid.cards[1].iconFill.vertexColor[1]-166/255)<0.0001)
+-- The live pilot uses only the player's own tabard. No data = clean art,
+-- and no emblem from another guild. Valid atlas style/color = registered
+-- book quad plus three shared-boundary cloth strips with subpixel contours.
+assert(not grid.cards[5].artHeraldry and not grid.cards[8].artHeraldry)
+local tabard={style=37,ec="d5f5ff"}
+BT.Plates={MyTabard=function() return tabard end}
+BT.UI.RefreshLabels()
+local tent,book=grid.cards[5].artHeraldry,grid.cards[8].artHeraldry
+assert(#tent==21 and #book==7)
+assert(tent[21]:IsShown() and book[7]:IsShown())
+assert(tent[19].texCoord[2]==tent[20].texCoord[1] and tent[20].texCoord[2]==tent[21].texCoord[1])
+assert(tent[19].vertices[1] and book[7].vertices[4])
+assert(book[7].texture:match("GuildEmblemsLG_01$"))
+assert(math.abs(book[7].vertexColor[1]-213/255*.91)<.0001)
+assert(book[2].vertexColor[1]==.10)
+local prev=book[7].texCoord[1]
+tabard={style=55,ec="101010"}
+BT.UI.RefreshLabels()
+assert(book[7].texCoord[1]~=prev and book[2].vertexColor[1]==.83,"contrasting edge")
+assert(grid.cards[5].artHeraldry==tent and grid.cards[8].artHeraldry==book,"no texture churn")
+tabard={style=256,ec="ffffff"}
+BT.UI.RefreshLabels()
+assert(not tent[21]:IsShown() and not book[7]:IsShown())
+tabard={style=2,ec="oops"}
+BT.UI.RefreshLabels()
+assert(not book[7]:IsShown())
+BT.Plates.MyTabard=function() error("no tabard API") end
+BT.UI.RefreshLabels()
+assert(not book[7]:IsShown())
+BT.Plates=nil
 assert(grid.data[5].alert==2 and grid.data[8].alert==1)
 local tooltipOwner,tooltipText
 GameTooltip={SetOwner=function(_,owner)tooltipOwner=owner end,SetText=function(_,v)tooltipText=v end,
@@ -266,6 +307,15 @@ end
 -- Campfire still uses the original compact layout.
 local compact=realGrid(make("Frame"),{cols=3,cardW=232,cardH=176,gap=12,max=3})
 assert(compact.cards[1].icon:GetWidth()==64 and not compact.cards[1].title.wrap and not rawget(compact.cards[1],"iconFill"))
+-- A client without vertex offsets still receives the correct flat badge.
+vertexAvailable=false
+BT.Plates={MyTabard=function() return {style=10,ec="ffeecc"} end}
+local flat=realGrid(make("Frame"),{cols=1,max=1,layeredArt=true,iconSize=108})
+flat:SetData({{icon="book",iconFill="bookFill",heraldry="officersHandbook"}})
+assert(#flat.cards[1].artHeraldry==7 and flat.cards[1].artHeraldry[7]:IsShown())
+assert(not rawget(flat.cards[1].artHeraldry[7],"vertices"))
+vertexAvailable=true
+BT.Plates=nil
 BT.UI.Grid=realGrid
-print("War Council: eight registered base/fill assets, live guild tint, layout, badges, hover, mouse and controller smoke OK")
+print("War Council: eight registered base/fill assets, live guild tint and heraldry, layout, badges, hover, mouse and controller smoke OK")
 print("UI smoke OK")

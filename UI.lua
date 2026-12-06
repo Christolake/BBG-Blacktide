@@ -1586,6 +1586,121 @@ end
 local Grid = {}
 Grid.__index = Grid
 
+-- Registered emblem surfaces on a 256x256 art canvas. Each adjacent
+-- column shares its boundary with the next: a single quad on the book,
+-- three subtly bent strips on the cloth. Coordinates are local artwork,
+-- never data received over the network.
+local HERALDRY_SURFACES = {
+  officersHandbook = {
+    columns = {{106,62,130,157},{175,46,199,141}}, shade = { .91 },
+    relief = .38,
+  },
+  warchiefsTent = {
+    columns = {{48,53,44,87},{58,50,54,92},{69,53,65,88},{79,50,75,83}},
+    shade = { .88, .71, .96 }, relief = .28,
+  },
+}
+local EMBLEM_SHEET = "Interface\\GuildFrame\\GuildEmblemsLG_01"
+local function artTabard()
+  if not (BT.Plates and BT.Plates.MyTabard) then return end
+  local ok, t = pcall(BT.Plates.MyTabard)
+  if not ok or type(t) ~= "table" then return end
+  local style = tonumber(t.style)
+  local color = hexRGB(t.ec)
+  if not style or style < 0 or style > 255 or style ~= math.floor(style) or not color then return end
+  return style, color
+end
+
+local function hideArtHeraldry(card)
+  for _, tex in ipairs(card.artHeraldry or {}) do tex:Hide() end
+end
+
+-- Draw the same cropped guild emblem onto differently shaped surfaces.
+-- Vertex offsets move the geometry rather than rotating atlas UVs, avoiding
+-- sampling neighboring emblems. On a client without this API, a flat
+-- rectangle within the surface still shows the correct tabard.
+local function renderArtHeraldry(card, surface, style, color, dim)
+  if not surface or style == nil or not color then
+    hideArtHeraldry(card)
+    card.artKey = false
+    return
+  end
+  local size = card.icon:GetWidth() / 256
+  local key = table.concat({tostring(surface),style,color[1],color[2],color[3],size,dim and 1 or 0},":")
+  if card.artKey == key then return end
+  hideArtHeraldry(card)
+  card.artKey = false
+  local layers = card.artHeraldry or {}
+  card.artHeraldry = layers
+  local function layer(i, depth)
+    local tex = layers[i]
+    if not tex then
+      tex = card:CreateTexture(nil, "ARTWORK", nil, depth)
+      layers[i] = tex
+      if tex.SetSnapToPixelGrid then tex:SetSnapToPixelGrid(false) end
+      if tex.SetTexelSnappingBias then tex:SetTexelSnappingBias(0) end
+    end
+    return tex
+  end
+  local first = layer(1, 2)
+  local warp = type(first.SetVertexOffset) == "function"
+  local cols = surface.columns
+  if not warp then
+    -- A bounded, centered flat fallback; do not stretch into adjacent art.
+    local a, b = cols[1], cols[#cols]
+    local left, right = math.max(a[1],a[3]), math.min(b[1],b[3])
+    local top, bottom = math.max(a[2],b[2]), math.min(a[4],b[4])
+    cols = {{left,top,left,bottom},{right,top,right,bottom}}
+  end
+  local strips = #cols - 1
+  local lum = color[1]*.3 + color[2]*.59 + color[3]*.11
+  local edge = lum < .36 and .83 or .10
+  local step = surface.relief
+  -- Four close outline copies, a dark lower-right thread shadow, an
+  -- upper-left thread highlight, and the actual emblem. The contour is subpixel-sized at the card's normal scale.
+  local passes = {
+    {step,-step,0,0,0,.69,2},
+    {-step,0,edge,edge,edge,.64,3},
+    {step,0,edge,edge,edge,.64,3},
+    {0,step,edge,edge,edge,.64,3},
+    {0,-step,edge,edge,edge,.64,3},
+    {-step*.7,step*.7,.75+.25*color[1],.75+.25*color[2],.75+.25*color[3],.40,3},
+    {0,0,color[1],color[2],color[3],1,4},
+  }
+  local x,y = (style%16)/16,math.floor(style/16)/16
+  local inset, span = .5/1024,63/1024
+  local i = 0
+  for _, pass in ipairs(passes) do
+    for j=1,strips do
+      i=i+1
+      local tex=layer(i,pass[7])
+      local a,b=cols[j],cols[j+1]
+      local minX,minY=math.min(a[1],a[3],b[1],b[3]),math.min(a[2],a[4],b[2],b[4])
+      local maxX,maxY=math.max(a[1],a[3],b[1],b[3]),math.max(a[2],a[4],b[2],b[4])
+      local w,h=(maxX-minX)*size,(maxY-minY)*size
+      tex:ClearAllPoints()
+      tex:SetPoint("TOPLEFT",card.icon,"TOPLEFT",minX*size+pass[1],-minY*size+pass[2])
+      tex:SetSize(w,h)
+      tex:SetTexture(EMBLEM_SHEET)
+      tex:SetTexCoord(x+inset+span*(j-1)/strips,x+inset+span*j/strips,y+inset,y+inset+span)
+      if warp then
+        local ok=pcall(function()
+          tex:SetVertexOffset(1,(a[1]-minX)*size,(minY-a[2])*size)
+          tex:SetVertexOffset(2,(a[3]-minX)*size,(maxY-a[4])*size)
+          tex:SetVertexOffset(3,(b[1]-maxX)*size,(minY-b[2])*size)
+          tex:SetVertexOffset(4,(b[3]-maxX)*size,(maxY-b[4])*size)
+        end)
+        if not ok then hideArtHeraldry(card); return end
+      end
+      local shade=pass[7]==4 and (warp and surface.shade[j] or .9) or 1
+      tex:SetVertexColor(pass[3]*shade,pass[4]*shade,pass[5]*shade,pass[6])
+      tex:SetDesaturated(dim and true or false)
+      tex:Show()
+    end
+  end
+  card.artKey = key
+end
+
 function UI.Grid(parent, opt)
   local self = setmetatable({ cols = opt.cols or 3, sel = 1, data = {}, cards = {} }, Grid)
   self.cardW, self.cardH, self.gap = opt.cardW or 230, opt.cardH or 150, opt.gap or 12
@@ -1608,6 +1723,7 @@ function UI.Grid(parent, opt)
     -- Preserve the existing Campfire grid and button/action semantics.
     local art = self.artOverhang
     c.icon = c:CreateTexture(nil, "ARTWORK")
+    c.artHeraldry, c.artKey = false, false
     local iconSize = opt.iconSize or 64
     c.icon:SetSize(iconSize, iconSize)
     c.icon:SetPoint("TOP", 0, art or -10)
@@ -1684,6 +1800,8 @@ function Grid:SetData(items)
 end
 
 function Grid:Refresh()
+  local style, color
+  if self.layeredArt then style, color = artTabard() end
   for i, c in ipairs(self.cards) do
     local it = self.data[i]
     c.item, c.index = it, i
@@ -1694,16 +1812,18 @@ function Grid:Refresh()
       local selected = i == self.sel
       c:SetBackdropColor(unpack(selected and C.sel or C.panel))
       c:SetBackdropBorderColor(unpack(selected and (self.artOverhang and C.accent or C.border) or C.borderDim))
-      c.icon:SetTexture(it.icon)
+      local surface = it.heraldry and HERALDRY_SURFACES[it.heraldry]
+      c.icon:SetTexture(surface and it.icon .. "Heraldry" or it.icon)
       c.icon:SetDesaturated(it.dim and true or false)
       if self.layeredArt then
         c.iconFill:SetShown(it.iconFill ~= nil)
         if it.iconFill then
-          c.iconFill:SetTexture(it.iconFill)
+          c.iconFill:SetTexture(surface and it.icon .. "HeraldryFill" or it.iconFill)
           c.iconFill:SetVertexColor(UI.ArtAccent())
           c.iconFill:SetDesaturated(it.dim and true or false)
         end
       end
+      if surface or c.artHeraldry then renderArtHeraldry(c, surface, style, color, it.dim) end
       c.title:SetText(it.title or "")
       local tc = it.dim and C.dim or C.accent
       c.title:SetTextColor(tc[1], tc[2], tc[3])

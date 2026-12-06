@@ -22,6 +22,14 @@ class IconTests(unittest.TestCase):
             make_icon(out)
             with Image.open(ARTWORK) as source:
                 self.assertEqual(source.mode, "RGBA")
+                # The desktop silhouette should use nearly the whole square,
+                # without relying on a few stray semi-transparent pixels.
+                left, top, right, bottom = source.getchannel("A").point(
+                    lambda a: 255 if a >= 128 else 0).getbbox()
+                self.assertGreaterEqual(right - left, 960)
+                self.assertGreaterEqual(bottom - top, 960)
+                self.assertTrue(0 < left < right < 1024)
+                self.assertTrue(0 < top < bottom < 1024)
                 master = source.copy()
                 master.putalpha(source.getchannel("A").point(lambda a: 255 if a >= 245 else a))
                 expected = master.resize((256, 256), Image.Resampling.LANCZOS)
@@ -37,7 +45,10 @@ class IconTests(unittest.TestCase):
                 self.assertEqual(ico.convert("RGBA").tobytes(), expected.tobytes())
                 for size in ICO_SIZES:
                     icon = ico.ico.getimage(size).convert("RGBA")
-                    self.assertEqual(icon.getpixel((0, 0))[3], 0)
+                    # Tight framing can yield a one-level Lanczos alpha fringe
+                    # at 16px. The empty corners must remain visually transparent.
+                    for corner in ((0, 0), (0, size[1]-1), (size[0]-1, size[1]-1)):
+                        self.assertLessEqual(icon.getpixel(corner)[3], 2)
                     self.assertEqual(icon.getpixel((size[0]//2, size[1]//2))[3], 255)
             with Image.open(out / "blacktide-console.icns") as icns:
                 self.assertEqual(icns.size, (1024, 1024))

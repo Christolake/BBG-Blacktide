@@ -67,10 +67,13 @@ Local desktop test: `python tests/test_bst_console_ui.py` (requires a display).
 For the local build, after building with `build_console.py`, use
 `python tools/package_console_qa.py <build-directory> <new-output-directory>`.
 
-Console uses the developer-approved black scroll, white Kraken and crimson
-quill artwork in `blacktide-console-art.jpg` (original reference). The transparent
-RGBA master `blacktide-console-art.png` is embedded in the native icon formats
-without a solid backdrop. The graphic is not a signing certificate.
+Console uses the static Blacktide black scroll, silver-white Kraken and crimson
+quill, with the revised War Council material finish and a close square composition
+for readability at desktop icon size. The original artwork remains in
+`blacktide-console-art.jpg` as historical reference. The current transparent RGBA
+master `blacktide-console-art.png` is used for PNG, ICO and ICNS native builds
+without a solid backdrop, and also for the header/window icon in source launches.
+The graphic is not a signing certificate.
 
 For integrated practice, use the generated disposable test kit described in
 development/README.md. Open Start-Practice.cmd on Windows (or launch Console

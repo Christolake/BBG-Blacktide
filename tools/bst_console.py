@@ -26,6 +26,12 @@ class Console:
         self.icon = None
         if icon_path.is_file():
             self.icon = tk.PhotoImage(file=str(icon_path))
+        elif not getattr(sys, "frozen", False):
+            # Source launches use the same static transparent master as native builds.
+            master = Path(__file__).resolve().with_name("blacktide-console-art.png")
+            if master.is_file():
+                self.icon = tk.PhotoImage(file=str(master)).subsample(4, 4)
+        if self.icon is not None:
             try:
                 root.iconphoto(True, self.icon)
             except tk.TclError:

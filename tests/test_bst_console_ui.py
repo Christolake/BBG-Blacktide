@@ -43,6 +43,9 @@ class DesktopTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_compact_layout_and_tabs(self):
+        self.assertIsNotNone(self.app.icon)
+        self.assertEqual((self.app.icon.width(), self.app.icon.height()), (256, 256))
+        self.assertEqual((self.app.header_icon.width(), self.app.header_icon.height()), (64, 64))
         self.root.geometry("710x480")
         self.root.update()
         self.assertEqual(len(self.app.tabs.tabs()), 3)

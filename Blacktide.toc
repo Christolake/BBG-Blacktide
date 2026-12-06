@@ -36,6 +36,7 @@ Emblem.lua
 UI.lua
 GamePad.lua
 TrustSetup.lua
+TrustRenewal.lua
 Alerts.lua
 Players.lua
 Professions.lua

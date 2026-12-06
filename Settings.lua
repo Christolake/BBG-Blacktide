@@ -248,6 +248,7 @@ local function annItems()
   elseif annSection == "guild" then
     if BT.TrustSetup and BT.TrustSetup.Role() then
       items[#items + 1] = { kind = "bstsetup", text = BT.TrustSetup.Label() }
+      if BT.Trust.Enabled() then items[#items+1]={kind="bstrenew",text=BT.TrustRenewal.Label()} end
     end
     items[#items + 1] = { kind = "motd", text = L.qd_motd_item }
     items[#items + 1] = { kind = "gcolor" }
@@ -415,6 +416,7 @@ function S.BuildAnnounce()
     elseif it.kind == "custom" then confirmSend(annBox:GetText())
     elseif it.kind == "requests" then BT.Recruit.OpenRequests()
     elseif it.kind == "bstsetup" then BT.TrustSetup.Open()
+    elseif it.kind == "bstrenew" then BT.TrustRenewal.Open()
     elseif it.kind == "motd" then
       local text = BT.Clip(BT.Trim(annBox:GetText() or ""), 128)
       if text == "" then

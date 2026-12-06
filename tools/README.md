@@ -34,10 +34,11 @@ new replacement key files are encrypted and saved only on explicit request.
 Keep the latest signed public policy and recovery documents for subsequent
 operations. Only import public signed documents into WoW.
 
-This version does not change the current trust protocol, validity limits, or
-activation status. The annual renewal and scoped in-game delegation design
-requires a separate implementation and review. Website synchronization is a
-future, separate process with no access to the security console or its keys.
+The graphical console prepares the annual Company seal and independent named
+delegations. Officers use the separate in-game renewal window for routine
+register updates; existing GM and Backup keys remain offline. BST remains
+disabled until leadership explicitly approves activation. Website sync remains
+a separate future application without access to private authorities.
 
 Local tests:
 

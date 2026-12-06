@@ -11,8 +11,8 @@ from bst_admin import anchors, checked_name, modulus, sign, STEP, EXP, PREFIX
 
 DOMAIN = "US:RPPVP:Horde:blacktide"
 GUILDS = {"blacktide": 3, "tiderises": 2}
-MAX_POLICY_DAYS = 30
-MAX_ROSTER_DAYS = 7
+MAX_POLICY_DAYS = 365
+MAX_ROSTER_DAYS = 90
 
 
 def verify(text, signature, public):
@@ -79,8 +79,8 @@ def policy_version(document, epoch, root):
     parts = document.split("\n", 3)
     if len(parts) != 4 or parts[:2] != ["P", "gm"] or not verify(parts[3], parts[2], root):
         raise ValueError("Previous policy is not signed by the active GM authority.")
-    # Console only renews the existing RC1 model; do not silently discard delegates.
-    m = re.fullmatch(r"BST2\|([^|]+)\|([1-9][0-9]{0,11})\|([0-9]+)\|([0-9]+)\|([a-z,]+)", parts[3])
+    header = parts[3].split("\n", 1)[0]
+    m = re.fullmatch(r"BST2\|([^|]+)\|([1-9][0-9]{0,11})\|([0-9]+)\|([0-9]+)\|([a-z,]+)", header)
     if not m or m[1] != DOMAIN or m[5] != ",".join(sorted(GUILDS)):
         raise ValueError("Unsupported policy. The console must not change membership or delegations.")
     v = int(m[2])
@@ -89,18 +89,40 @@ def policy_version(document, epoch, root):
     return v + 1
 
 
-def build_bundle(rosters, private, *, previous_policy=None, recovery=None, keys=None, now=None):
+def build_bundle(rosters, private, *, delegations=None, previous_policy=None, recovery=None, keys=None, now=None):
     """Initial seal or renewal of BOTH guilds; sign every document before writing."""
     if set(rosters) != set(GUILDS):
         raise ValueError("Both Company guilds must provide rosters.")
+    keys = anchors() if keys is None else keys
     epoch, root = recovery_state(recovery, keys)
     version = policy_version(previous_policy, epoch, root)
     now = int(time.time()) if now is None else int(now)
-    if not 0 < now < 10**12 - 30 * 86400:
+    if not 0 < now < 10**12 - MAX_POLICY_DAYS * 86400:
         raise ValueError("Invalid computer clock.")
     private = clean_private(private)
     parsed = {g: roster(raw, g) for g, raw in rosters.items()}
     policy = f"BST2|{DOMAIN}|{version}|{now}|{now+MAX_POLICY_DAYS*86400}|{','.join(sorted(GUILDS))}"
+    # Delegations are explicitly re-approved at each policy revision.
+    # An omitted delegate cannot survive the new revision.
+    if delegations is None:
+        if previous_policy and len(previous_policy.split("\n", 3)[3].splitlines()) > 1:
+            raise ValueError("Explicitly review delegations before renewing.")
+        # Legacy root-only provisioning stays supported by the command line,
+        # but does not acquire the annual model or long-lived roster.
+        raise ValueError("Both guilds need a named delegated authority.")
+    if set(delegations) != set(GUILDS):
+        raise ValueError("One independent delegated authority per guild is required.")
+    used = set(keys.values()) | {root}
+    rows = []
+    for guild in sorted(delegations):
+        name, public = delegations[guild]
+        public = modulus(public)
+        if public in used or not checked_name(name) or name not in [
+            x.partition("|")[2] for x in parsed[guild].splitlines()[1:]]:
+            raise ValueError("Delegate must be a current named officer with an independent key.")
+        used.add(public)
+        rows.append(f"roster-{guild}|officer-roster|{guild}|{name}|{now}|{now+MAX_POLICY_DAYS*86400}|{public}")
+    policy += "\n" + "\n".join(rows)
     documents = {"01-company-policy.txt": f"P\ngm\n{sign(policy, root, private)}\n{policy}"}
     for i, guild in enumerate(sorted(GUILDS), 2):
         head = f"{DOMAIN}|{version}|root-roster|officer-roster|{guild}|guild-master|{now}|{now+MAX_ROSTER_DAYS*86400}|1"

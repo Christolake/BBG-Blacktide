@@ -19,8 +19,8 @@ local words = {
     welcome="Blacktide and The Tide Rises march as one Company. We verify which guilds and officers may act in its name. You can leave this guide and return at any time.",
     roster="Prepare your guild's officer list. It contains character names and ranks, not officer notes. Send the list privately to Blacktide leadership.",
     sign="As Blacktide leadership, collect each guild's roster and use the offline signing tool supplied by the developer to sign the Company policy and officer lists. Distribute only the signed documents.",
-    receive="Your task is to prepare your roster and obtain the signed Company policy and officer lists from Blacktide leadership. You do not need a signing key.",
-    secrets="Never enter or share a GM, Officer or Backup private key here. Signing happens outside the game.",
+    receive="Your task is to prepare your roster and obtain the signed Company policy and officer lists from Blacktide leadership. Ordinary officers do not need a signing key. If leadership nominates you as a delegate, use /bt bst renew to maintain your guild's register.",
+    secrets="Never enter or share a GM, Officer or Backup private key here. The GM and Backup sign offline. Delegated roster signing has its own window.",
     paste="Paste one signed public document at a time: Company policy first, then the officer lists. Click Verify document for each one.",
     check="These checks reflect this character's actual state, not a simulation. They do not prove that the other guild has received the documents."
   },
@@ -39,8 +39,8 @@ local words = {
     welcome="Blacktide y The Tide Rises marchan como una sola Compañía. Verificamos qué hermandades y oficiales pueden actuar en su nombre. Podés salir y regresar a esta guía cuando quieras.",
     roster="Prepará la lista de oficiales de tu hermandad. Contiene nombres de personajes y rangos, no notas de oficiales. Enviala en privado al mando de Blacktide.",
     sign="Como mando de Blacktide, reuní las listas de cada hermandad y usá la herramienta de firma fuera del juego que entrega el desarrollador para firmar la política de la Compañía y las listas. Distribuí solo los documentos firmados.",
-    receive="Tu tarea es preparar tu lista y obtener la política y listas firmadas del mando de Blacktide. No necesitás una clave de firma.",
-    secrets="Nunca ingreses ni compartas aquí una clave privada GM, Officer o Backup. La firma se hace fuera del juego.",
+    receive="Tu tarea es preparar tu lista y obtener la política y listas firmadas del mando de Blacktide. Los oficiales ordinarios no necesitan clave de firma. Si el mando te designa delegado, usá /bt bst renew para mantener el registro de tu hermandad.",
+    secrets="Nunca ingreses ni compartas aquí una clave privada GM, Officer o Backup. GM y Backup firman fuera del juego. Los delegados firman registros en su propia ventana.",
     paste="Pegá un documento público firmado a la vez: primero la política de la Compañía y luego las listas de oficiales. Pulsá Verificar documento para cada uno.",
     check="Estas comprobaciones reflejan el estado real de este personaje, no una simulación. No demuestran que la otra hermandad haya recibido los documentos."
   },
@@ -59,8 +59,8 @@ local words = {
     welcome="Blacktide et The Tide Rises marchent dans une seule Compagnie. Nous vérifions quelles guildes et quels officiers peuvent agir en son nom. Tu peux revenir à ce guide en tout temps.",
     roster="Prépare la liste des officiers de ta guilde. Elle contient les noms des personnages et les rangs, sans notes d'officiers. Envoie-la en privé au commandement de Blacktide.",
     sign="Au commandement de Blacktide, rassemble les listes de chaque guilde et utilise l'outil de signature hors jeu fourni par le développeur pour signer la politique et les listes. Distribue seulement les documents signés.",
-    receive="Prépare ta liste et obtiens la politique et les listes signées du commandement de Blacktide. Aucune clé de signature n'est nécessaire.",
-    secrets="Ne saisis ni ne partage ici une clé privée GM, Officer ou Backup. La signature se fait hors jeu.",
+    receive="Prépare ta liste et obtiens la politique et les listes signées du commandement de Blacktide. Les officiers ordinaires n'ont pas besoin de clé. Si tu es délégué, utilise /bt bst renew pour maintenir le registre de ta guilde.",
+    secrets="Ne saisis ni ne partage ici une clé privée GM, Officer ou Backup. GM et Backup signent hors jeu. Les délégués signent les registres dans leur fenêtre.",
     paste="Colle un document public signé à la fois : la politique de la Compagnie, puis les listes d'officiers. Clique sur Vérifier le document pour chacun.",
     check="Ces vérifications montrent l'état réel de ce personnage, pas une simulation. Elles ne prouvent pas que l'autre guilde a reçu les documents."
   },
@@ -79,8 +79,8 @@ local words = {
     welcome="Blacktide e The Tide Rises marcham como uma só Companhia. Verificamos quais guildas e oficiais podem agir em seu nome. Você pode sair e voltar a este guia quando quiser.",
     roster="Prepare a lista de oficiais da sua guilda. Ela contém nomes e patentes dos personagens, sem notas de oficiais. Envie-a em privado ao comando da Blacktide.",
     sign="Como comando da Blacktide, reúna as listas de cada guilda e use a ferramenta de assinatura fora do jogo fornecida pelo desenvolvedor para assinar a política e as listas. Distribua apenas os documentos assinados.",
-    receive="Prepare sua lista e obtenha a política e as listas assinadas do comando da Blacktide. Você não precisa de uma chave de assinatura.",
-    secrets="Nunca digite nem compartilhe aqui uma chave privada GM, Officer ou Backup. A assinatura ocorre fora do jogo.",
+    receive="Prepare sua lista e obtenha a política e as listas assinadas do comando da Blacktide. Oficiais comuns não precisam de chave. Se for delegado, use /bt bst renew para manter o registro da guilda.",
+    secrets="Nunca digite nem compartilhe aqui uma chave privada GM, Officer ou Backup. GM e Backup assinam fora do jogo. Os delegados assinam registros em sua própria janela.",
     paste="Cole um documento público assinado por vez: primeiro a política da Companhia, depois as listas de oficiais. Clique em Verificar documento para cada um.",
     check="Estas verificações mostram o estado real deste personagem, não uma simulação. Elas não provam que a outra guilda recebeu os documentos."
   }

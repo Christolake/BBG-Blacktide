@@ -17,7 +17,8 @@ available in the normal addon.
 After local authentication, use `/btdev bst preview primary` or
 `/btdev bst preview officer` to walk through the two onboarding paths.
 All data and actions in this preview are fictional; no real keys or documents
-are required.
+are required. Use `/btdev bst renewpreview` or `/btdev bst renewpreview broken`
+for the renewal and roster-change windows.
 
 ## Security Test Center
 

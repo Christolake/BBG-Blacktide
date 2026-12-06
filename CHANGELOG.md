@@ -7,6 +7,7 @@
 - Escape compatibility: removed reassignments of Blizzard’s shared popup global in the bounty and development login dialogs.
 - UI testing refinements: textured Guild Ledger bars, clearer rank labels, filtered Workshop recipe previews, banner reset, and clearer recruitment and calendar status.
 - Security and Company architecture restructuring in preparation for the MVP; existing production credentials are unchanged. The new trust framework is not yet activated.
+- Prepared Company trust renewal, scoped officer administration and an offline desktop Security Console.
 - Added a guided first-time officer setup for Company trust, available from the War Council.
 - Expanded regression coverage and an isolated, local-only development test center (not included in the standard addon package).
 - Development-only, opt-in two-client synthetic communication probe and Company Simulation window; no production traffic or credentials.

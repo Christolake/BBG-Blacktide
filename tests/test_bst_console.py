@@ -24,12 +24,17 @@ class ConsoleTests(unittest.TestCase):
         cls.gm, cls.gm_n, cls.gm_d = pair()
         cls.backup, cls.backup_n, cls.backup_d = pair()
         cls.new, cls.new_n, cls.new_d = pair()
+        cls.bt_delegate, cls.bt_delegate_n, cls.bt_delegate_d = pair()
+        cls.ttr_delegate, cls.ttr_delegate_n, cls.ttr_delegate_d = pair()
+        cls.delegates = {"blacktide": ("Example Warchief", cls.bt_delegate_n),
+                         "tiderises": ("Example Officer", cls.ttr_delegate_n)}
         cls.keys = {"Guild Master": cls.gm_n, "Backup (offline)": cls.backup_n}
         cls.rosters = {"blacktide": "ROSTER1\n0|Example Warchief\n3|Example Guard",
                        "tiderises": "ROSTER1\n2|Example Officer\n0|Other Warchief"}
         cls.now = 1800000000
 
     def bundle(self, private=None, **kwargs):
+        kwargs.setdefault("delegations", self.delegates)
         return c.build_bundle(self.rosters, private or self.gm_d, keys=self.keys, now=self.now, **kwargs)
 
     def assert_signatures(self, documents, key):
@@ -53,6 +58,21 @@ class ConsoleTests(unittest.TestCase):
         for doc in docs.values():
             self.assertNotIn(self.gm_d, doc)
             self.assertNotIn(self.backup_d, doc)
+
+    def test_independent_delegation(self):
+        v, docs = self.bundle()
+        policy = docs["01-company-policy.txt"].split("\n",3)[3]
+        self.assertEqual(len(policy.splitlines()),3)
+        head = policy.splitlines()[0].split("|")
+        self.assertEqual(int(head[4])-int(head[3]),365*86400)
+        bad = dict(self.delegates)
+        bad["blacktide"] = ("Example Warchief", self.gm_n)
+        with self.assertRaises(ValueError): self.bundle(delegations=bad)
+        bad["blacktide"] = ("Wrong Name", self.bt_delegate_n)
+        with self.assertRaises(ValueError): self.bundle(delegations=bad)
+        bad["blacktide"] = ("Example Warchief", self.ttr_delegate_n)
+        with self.assertRaises(ValueError): self.bundle(delegations=bad)
+        with self.assertRaises(ValueError): self.bundle(delegations=None)
 
     def test_invalid_authority_and_tampering(self):
         with self.assertRaises(ValueError):
@@ -119,6 +139,7 @@ class ConsoleTests(unittest.TestCase):
             path = Path(tmp)
             (path / "gm.txt").write_text(self.gm_n)
             (path / "backup.txt").write_text(self.backup_n)
+            (path / "delegate-test-only.txt").write_text(self.bt_delegate_d)
             _, docs = self.bundle()
             c.write_bundle(path, "initial", docs)
             _, rec = c.create_recovery(self.new_n, self.new_d, self.backup_d, keys=self.keys)

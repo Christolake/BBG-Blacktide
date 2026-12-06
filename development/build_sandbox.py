@@ -60,9 +60,18 @@ for line in toc.splitlines():
             text=text.replace('  if page==2 then\n    local raw=', '  if previewRole then\n    if page==2 then entry:SetText("ROSTER1\\n0|Example Warchief\\n1|Example Officer");notice:SetText("[QA ONLY] Sample roster")\n    elseif page==4 then clear();notice:SetText("[QA ONLY] simulated verification; no documents installed")\n    elseif page==5 then render() end\n    return\n  end\n  if page==2 then\n    local raw=')
             text=text.replace('win:HookScript("OnHide",clear)','win:HookScript("OnHide",function() clear();previewRole=nil end)')
             text+='\nfunction W.Preview(role)\n  if not BT.DevAuthenticated() then BT.Print("[QA ONLY] Authenticate with /btdev dev first.");return end\n  previewRole=role=="primary" and "primary" or "officer"\n  if not W.Open() then previewRole=nil end\nend\n'
+        if line=="TrustRenewal.lua":
+            # Presentation-only renewal preview. No live signing or trust changes.
+            text=text.replace('local W={}', 'local W={}\nlocal preview')
+            text=text.replace('local function eligible() return', 'local function eligible() if preview and BT.DevAuthenticated() then return true end return')
+            text=text.replace('function W.Check()\n', 'function W.Check()\n  if preview then return end\n')
+            text=text.replace('  local change=T.LocalRosterChange()\n  win.title', '  if preview then\n    win.title:SetText("[QA PREVIEW] "..(preview=="broken" and L().broken or L().title))\n    body:SetText(L().note.."\\n\\n"..L().policy..": 15 "..L().days.."\\nBlacktide: 60 "..L().days.."\\nThe Tide Rises: 7 "..L().days.."\\n\\n"..(preview=="broken" and L().revoke or L().renew).."\\n[QA ONLY] No keys, real documents or signing.")\n    field:Hide();action:SetEnabled(true);action:SetLabel(L().sign);return\n  end\n  local change=T.LocalRosterChange()\n  win.title')
+            text=text.replace('local function sign()\n','local function sign()\n  if preview then if BT.DevAuthenticated() then status:SetText("[QA ONLY] Simulated update; no documents created.") end;return end\n')
+            text=text.replace('win:HookScript("OnHide",clear)','win:HookScript("OnHide",function() clear();preview=nil end)')
+            text+='\nfunction W.Preview(kind)\n  if not BT.DevAuthenticated() then BT.Print("[QA ONLY] Authenticate first.");return end\n  if InCombatLockdown and InCombatLockdown() then return end\n  preview=kind=="broken" and "broken" or "renew"\n  W.Open()\nend\n'
         if line=="Main.lua":
             text=text.replace('"/bt"','"/btdev"').replace('"/blacktide"','"/blacktidedev"').replace("SLASH_BLACKTIDE","SLASH_BLACKTIDEDEV").replace('SlashCmdList["BLACKTIDE"]','SlashCmdList["BLACKTIDEDEV"]')
-            text=text.replace('  elseif cmd == "bst" then','  elseif cmd == "bst" and rest:lower():match("^%s*preview") then\n    BT.TrustSetup.Preview(rest:lower():match("preview%s+(%w+)"))\n  elseif cmd == "bst" then')
+            text=text.replace('  elseif cmd == "bst" then','  elseif cmd == "bst" and rest:lower():match("^%s*preview") then\n    BT.TrustSetup.Preview(rest:lower():match("preview%s+(%w+)"))\n  elseif cmd == "bst" and rest:lower():match("^%s*renewpreview") then\n    BT.TrustRenewal.Preview(rest:lower():match("renewpreview%s+(%w+)"))\n  elseif cmd == "bst" then')
             needle='  elseif cmd=="dev" and BT.ToggleDevOfficer() then'
             if needle not in text: raise RuntimeError("Local command hook changed")
             text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')

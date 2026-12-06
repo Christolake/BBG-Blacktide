@@ -70,6 +70,17 @@ function S.Announce()
   end
 end
 
+-- Locally committed updates get an early offer, still subject to the
+-- existing pacing and bounded transfer rules.
+local announceDue=false
+function S.AnnounceSoon()
+  if not ready() or announceDue then return end
+  local delay=math.max(0,45-(now()-lastAnnounce))
+  if delay==0 then S.Announce();return end
+  announceDue=true
+  BT.After(delay+0.1,function() announceDue=false;S.Announce() end)
+end
+
 C.On("BTA",function(sender,dist,gk,kind,guild,policy,seq,hash,size,...)
   if not ready() or select("#",...)~=0 then return end
   local r=route(dist)

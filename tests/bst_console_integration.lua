@@ -27,6 +27,33 @@ assert(T.ImportSigned(read("initial/01-company-policy.txt")))
 assert(T.ImportSigned(read("initial/02-blacktide-officers.txt")))
 assert(T.ImportSigned(read("initial/03-tiderises-officers.txt")))
 assert(T.Status().active and T.RosterStatus("The Tide Rises").active)
+BT.RealOfficerSelf=function()return true end
+BT.me="Example Warchief"
+BT.rosterGuild=g
+BT.rosterCount=2
+BT.roster={["Example Warchief"]={rankIndex=0},["Example Guard"]={rankIndex=3}}
+assert(T.LocalDelegation().subject==BT.me)
+assert(T.LocalRosterChange()=="current")
+BT.roster["Example Guard"]=nil;BT.rosterCount=1
+assert(T.LocalRosterChange()=="revocation")
+local delayed
+BT.Security.SignAsync=function(_,_,_,done) delayed=done end
+local stale
+assert(T.SignOwnRoster(read("delegate-test-only.txt"),function(ok)stale=ok end))
+BT.roster["New Officer"]={rankIndex=2};BT.rosterCount=2
+delayed("invalid")
+assert(stale==false and #T.RosterNames("Blacktide")==2)
+BT.roster["New Officer"]=nil;BT.rosterCount=1
+local realSign=BT.Security.Sign
+BT.Security.SignAsync=function(msg,d,n,done) done(realSign(msg,d,n)) end
+local accepted
+assert(T.SignOwnRoster(read("delegate-test-only.txt"),function(ok)accepted=ok end))
+assert(accepted and #T.RosterNames("Blacktide")==1 and T.LocalRosterChange()=="current")
+assert(not T.ImportSigned(read("initial/02-blacktide-officers.txt")))
+BT.me="Other Officer"
+assert(not T.LocalDelegation())
+BT.me="Example Warchief";BT.RealOfficerSelf=function()return false end
+assert(not T.LocalDelegation())
 assert(T.ImportSigned(read("recovery/00-recovery.txt")))
 assert(not T.Status().active)
 assert(not T.ImportSigned(read("initial/01-company-policy.txt")))

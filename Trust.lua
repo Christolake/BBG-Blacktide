@@ -5,9 +5,9 @@ BT.Trust = T
 -- BST v1: independent verification and roster authorization.
 -- Transport only handles signed public documents; live signing is separate.
 local DAY = 86400
-local MAX_POLICY_AGE = 30 * DAY
+local MAX_POLICY_AGE = 365 * DAY
 local MAX_POLICY_BYTES, MAX_DELEGATES, MAX_PAYLOAD = 24000, 24, 4096
-local MAX_RECORD_AGE = 7 * DAY
+local MAX_RECORD_AGE = 90 * DAY
 local EXPONENT = "010001"
 local SCOPES = { ["officer-roster"] = true }
 local memo,recoveryMemo
@@ -87,7 +87,7 @@ local function parse(raw, domain)
     end
     if table.concat(keys,",")~=members or not doc.members.blacktide then return nil end
   end
-  local last, count = "", 0
+  local last, count, delegateKeys = "", 0, {}
   for line in tail:gmatch("[^\n]+") do
     local id, scope, guild, who, from, untilAt, n =
       line:match("^([^|]+)|([^|]+)|([^|]+)|([^|]+)|(%d+)|(%d+)|([^|]+)$")
@@ -97,7 +97,8 @@ local function parse(raw, domain)
       or untilAt > expires or untilAt <= from or not modulus(n)
       or (doc.members and not doc.members[guild]) then return nil end
     count = count + 1
-    if count > MAX_DELEGATES then return nil end
+    if count > MAX_DELEGATES or (cfg().requireMembership and delegateKeys[n]) then return nil end
+    delegateKeys[n]=true
     last = id
     doc.delegates[id] = { scope=scope, guild=guild, subject=who, issued=from, expires=untilAt, n=n }
   end
@@ -414,7 +415,14 @@ function T.SyncDocuments()
   local old=stored(domain)
   out[#out+1]= {kind="P",guild="-",policy=doc.version,sequence=0,
     raw=table.concat({"P",old.root,old.sig,old.raw},"\n")}
-  for guild in pairs(BT.Config.guilds) do
+  local guilds={}
+  for guild in pairs(BT.Config.guilds) do guilds[#guilds+1]=guild end
+  local own=BT.MyGuildCfg()
+  table.sort(guilds,function(a,b)
+    if own and (a==own.key or b==own.key) then return a==own.key and b~=own.key end
+    return a<b
+  end)
+  for _,guild in ipairs(guilds) do
     local x = verifiedSavedRoster(domain,guild)
     if x then
       local r = x.record
@@ -520,6 +528,89 @@ function T.ExportOwnRoster()
   return table.concat(rows,"\n")
 end
 
+-- Delegated signing is separate from GM/Backup and never keeps a private
+-- exponent in SavedVariables or in a session key. Only real local officers
+-- explicitly named by the current GM-signed delegation can use this UI.
+local function ownDelegate()
+  local domain=T.Enabled() and T.Domain()
+  local doc=domain and current(domain)
+  local c=domain and BT.MyGuildCfg()
+  if not doc or not c or not T.Status().active or not BT.RealOfficerSelf() then return end
+  local me=BT.Officers.Full(BT.me)
+  if not me then return end
+  local now=BT.Now()
+  local id,chosen
+  for key,d in pairs(doc.delegates) do
+    if d.guild==c.key and d.scope=="officer-roster" and d.subject==me
+      and d.issued<=now and now<d.expires and not forbiddenDelegate(d.n,domain) then
+      if not id or key<id then id,chosen=key,d end
+    end
+  end
+  if not chosen then return end
+  return domain,doc,c,id,chosen
+end
+function T.LocalDelegation()
+  local _,doc,c,id,d=ownDelegate()
+  if d then return {id=id,guild=c.key,subject=d.subject,expires=d.expires,policy=doc.version} end
+end
+function T.LocalRosterChange()
+  local domain=T.Enabled() and T.Domain()
+  local c=domain and BT.MyGuildCfg()
+  local payload=c and T.ExportOwnRoster()
+  if not payload or not T.Status().active then return nil end
+  local old=verifiedSavedRoster(domain,c.key)
+  local now=BT.Now()
+  if not old or old.record.expires<=now then return "missing",payload end
+  if old.record.payload~=payload then
+    local present={}
+    for name in payload:gmatch("\n%d|([^\n]+)") do present[name]=true end
+    for name in old.record.payload:gmatch("\n%d|([^\n]+)") do
+      if not present[name] then return "revocation",payload end
+    end
+    return "changed",payload
+  end
+  local _,doc=ownDelegate()
+  if old.record.expires-now<=15*DAY and (not doc or math.min(now+MAX_RECORD_AGE,doc.expires)>old.record.expires) then return "renewal",payload end
+  return "current",payload
+end
+local signing=false
+function T.SignOwnRoster(private,done)
+  if type(done)~="function" then return false end
+  local domain,doc,c,id,d=ownDelegate()
+  if not d or signing then done(false,"unavailable");return false end
+  local why,payload=T.LocalRosterChange()
+  if not payload or why=="current" then done(false,"unchanged");return false end
+  if type(private)~="string" or #private>1024 then done(false,"key");return false end
+  private=private:gsub("%s",""):lower()
+  if #private<1 or #private>512 or not private:match("^[0-9a-f]+$") then done(false,"key");return false end
+  local now=BT.Now()
+  local old=verifiedSavedRoster(domain,c.key)
+  local seq=old and old.record.sequence+1 or 1
+  if not integer(seq) or (old and old.record.issued>now) then done(false,"revision");return false end
+  local record={domain=domain,policy=doc.version,delegate=id,scope=d.scope,guild=c.key,subject=d.subject,
+    issued=now,expires=math.min(now+MAX_RECORD_AGE,d.expires,doc.expires),sequence=seq,payload=payload}
+  local names=rosterPayload(record)
+  local present=false
+  for _,name in ipairs(names or {}) do if name==d.subject then present=true;break end end
+  if not present then done(false,"roster");return false end
+  local msg=table.concat({"BST-RECORD-1",domain,string.format("%.0f",record.policy),id,d.scope,c.key,d.subject,
+    string.format("%.0f",record.issued),string.format("%.0f",record.expires),string.format("%.0f",seq),BT.Security.SHA256(payload)},"|")
+  signing=true
+  BT.Security.SignAsync(msg,private,d.n,function(sig)
+    signing=false
+    local dom,p,cc,key,deleg=ownDelegate()
+    if not sig or not deleg or dom~=domain or p.version~=record.policy or cc.key~=record.guild
+      or key~=id or deleg.n~=d.n or T.ExportOwnRoster()~=payload then done(false,"stale");return end
+    local ok=installRoster(record,sig,false)
+    if ok and BT.TrustSync then
+      if BT.TrustSync.AnnounceSoon then BT.TrustSync.AnnounceSoon() else BT.TrustSync.Announce() end
+    end
+    done(ok,ok and "accepted" or "rejected")
+  end)
+  private=nil
+  return true
+end
+
 -- Public status, no keys or document contents. Distinguish missing from
 -- expired credentials and make the renewal deadline visible to leadership.
 function T.RosterStatus(guild)
@@ -547,6 +638,7 @@ function T.PrintStatus()
 end
 local lastWarning
 function T.CheckRenewal()
+  if BT.TrustRenewal then return BT.TrustRenewal.Check() end
   if not T.Enabled() or not T.Domain() or not BT.RealOfficerSelf() then return end
   local state=T.Status()
   local warn=not state.active or state.expires-BT.Now()<72*3600

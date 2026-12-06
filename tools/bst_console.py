@@ -465,7 +465,7 @@ def main():
     root = tk.Tk()
     root.withdraw()
     practice_keys = None
-    if sys.argv[1:] == ["--practice"]:
+    if sys.argv[1:] == ["--practice"] or (getattr(sys, "frozen", False) and not sys.argv[1:]):
         path = filedialog.askopenfilename(parent=root, title="Choose QA-public-anchors.json",
                                            filetypes=[("QA public anchors", "*.json")])
         if not path:

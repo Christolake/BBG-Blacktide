@@ -97,7 +97,9 @@ local function store(name, r)
     table.sort(list, function(a, b) return a.t < b.t end)
     for i = 1, #list - MAX_REQUESTS do reqs()[list[i].n] = nil end
   end
-  if not old then notifyOfficer(name, r, true) end
+  if not old and BT.Security.Budget("join-notify:" .. BT.GuildName(), 5, 60) then
+    notifyOfficer(name, r, true)
+  end
   changed()
 end
 

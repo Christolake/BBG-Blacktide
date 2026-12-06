@@ -20,7 +20,7 @@ local function install(c)
   c.events.PLAYER_LOGIN[#c.events.PLAYER_LOGIN]()
 end
 for _,c in ipairs({A,M,T,X}) do install(c) end
-check(M.BT.Intelligence.DebugViewer() and M.BT.Intelligence.CanView() and not M.BT.RealOfficerSelf(),"Lakhae read-only exception, not officer")
+check(not M.BT.Intelligence.CanView() and not M.BT.RealOfficerSelf(),"developer name does not bypass production authorization")
 check(not X.BT.Intelligence.CanView(),"ordinary player cannot view")
 check(M.BT.Intelligence.Summary("own",7).observed==0,"before observation nothing is zero-filled")
 run(35)

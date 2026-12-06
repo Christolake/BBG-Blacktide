@@ -47,9 +47,8 @@ BT.Config = {
     e = "010001",
     -- RSA 2048-bit (since 0.8.4; lists signed with the old 1024-bit keys no
     -- longer count).
-    -- Key ring: a list signed with ANY of these keys is accepted, so losing
-    -- one key never locks the community. Each private key is a separate file
-    -- kept by the people below; if one leaks, delete its line here.
+    -- Explicit legacy signing capabilities; backup is recovery-only.
+    -- Private keys remain unchanged and offline when not in use.
     -- The oldest signed list this release accepts. Raise it to the new list's
     -- version (/bt registry) whenever a guild is REMOVED, so a fresh install can
     -- never be handed an older list that still had that guild (issue #15).
@@ -57,19 +56,19 @@ BT.Config = {
     -- The same for the signed list of Fleet officers (/bt officers): raise it
     -- to the new list's version whenever an officer is REMOVED from it, so a
     -- fresh install can't be handed an older list that still had them.
-    officersMinVersion = 0,
+    officersMinVersion = 0, -- set to the verified current list revision before legacy release
     keys = {
-      { name = "Guild Master",
+      { name = "Guild Master", role = "gm",
         n = "c9d62a5bfb4202aa224b41dbebd8eedf4451eae6a9f0db90047282a63fcae4f449787316ca71344959b3221b25186ca04a064203f7a5d7e543d28fd6dc4d89ed"
           .. "c0c41ccf64cb1358a1752e4ca813e46e37bea35b62161e175b3e401d9ee37bc7cd1cf978e7bb0f86189d261d2dc12350f6192775ad0ea0ecdac637d561ee6968"
           .. "cb90080d5f88fcc36ba4897241f9d06e19f6bed13bef71480ac56b7c15463b2f007be9762ff862779f9034b346bec6a58e11e939b73f3d957c014eacafa71278"
           .. "ed1f1f6e5b806ad4224bfe9acf110a7019eebebbd1517ba0eaab797c055949bbb79d606721481d7b028a664683220f0a20425c783128e065b6dcfc07d487205d" },
-      { name = "Backup (offline)",
+      { name = "Backup (offline)", role = "recovery",
         n = "a606f102b5458c5bb15ef07ea73d5005f60d4127c2eb54653e630e65cec1c6691680e2d673229d4430a2dec4e7fceee9901f21da270d93c02449dcd22ec5042c"
           .. "c67c3ef44d6f5c7ec840ec0dd20ea7ba5e3a469837a8a16590880b3ce6413d8e78953cb45a5c3da516e78b4d23fe18d1f02c06b5b373e328c99f7c22e1b5930e"
           .. "00fb2893e337be91d56015257283a30d43d6e8f3985f743048373483625b30b7ea6665970432946a260d23887e82482e6fccfcd2a13b086d461ebbafa8243544"
           .. "e1aa15b666e168f32e076b6534dfad032be764a65764a4df5b1a45c5c4452e4e4b829550ade2b0dec1057c55c9f16378bdf3124084edbc306f89ebe3ca2cf097" },
-      { name = "Officer",
+      { name = "Officer", role = "officer",
         n = "9806988a95dde16464ae0011ad93c9b2196e6c05370956081a59a25e3ca8eefb1cc58504ea6833847374abbdfa62b92ea67eeddae443f89d432c3f475c384188"
           .. "57a72246b3eade2fb8e0e553d9b5e2ef15d97ba866c8022f0a16b82bcc73f057b09aba3f9b0df05885e6b06c4080ef29928fb7630eea5b45bcf4bbc57c48c179"
           .. "4eeaf1eb26e912b476d59af23d95c8fd76882725f4dadcc78635b9681a1ae9125f77dbd6bd3fdc5ec333a476cda6681f3c69ee4d0de6ad90be77918db6e3012b"
@@ -83,9 +82,9 @@ BT.Config = {
     enabled = false,
     rootKeys = {},
     recoveryKey = nil,
-    recoveryMinEpoch = {},
+    recoveryMinEpoch = {}, -- explicitly provision the current epoch before activation
     requireMembership = true,
-    policyMinVersion = {},
+    policyMinVersion = {}, -- provision the approved policy revision before activation
   },
 
   -- Bounty board

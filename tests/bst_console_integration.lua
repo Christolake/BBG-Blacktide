@@ -11,7 +11,7 @@ local BT={db={},roster={},Now=function()return 1800000000 end,
   GuildName=function()return g end,Identity=function()return "US:RPPVP:Horde:blacktide" end,
   On=function()end,After=function()end,Comms={On=function()end}}
 assert(loadfile("Config.lua"))("Blacktide",BT)
-BT.Config.authority.keys={{name="Guild Master",n=read("gm.txt")},{name="Backup (offline)",n=read("backup.txt")}}
+BT.Config.authority.keys={{name="Guild Master",role="gm",n=read("gm.txt")},{name="Backup (offline)",role="recovery",n=read("backup.txt")}}
 BT.Config.trust.rootKeys.gm=read("gm.txt")
 BT.Config.trust.recoveryKey=read("backup.txt")
 BT.Config.trust.enabled=true

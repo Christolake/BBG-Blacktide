@@ -32,7 +32,7 @@ local BT = {
   db = {}, roster = {},
   Config = { guilds = { blacktide = { key = "blacktide", displayName = "Blacktide", nameMatch = { "blacktide" }, company = "blacktide", officerMaxRank = 3 },
                         tiderises = { key = "tiderises", displayName = "The Tide Rises", nameMatch = { "the tide rises" }, company = "blacktide", officerMaxRank = 2 } },
-             authority = { guild = "Blacktide", e = "010001", minVersion = 0, keys = { { name = "Test", n = F.n } } } },
+             authority = { guild = "Blacktide", e = "010001", minVersion = 0, keys = { { name = "Test", role="gm", n= F.n } } } },
   L = setmetatable({}, { __index = function(_, k) return k end }),
   Lf = function(k) return k end,
   Print = function() end, Err = function(w, e) print("ERR", w, e) end,
@@ -99,7 +99,7 @@ local flipped = F.sig:sub(1, -2) .. (F.sig:sub(-1) == "0" and "1" or "0")
 check(not S.Verify(F.msg, flipped, F.n, "010001"), "a changed signature fails")
 check(not S.Verify(F.msg, F.otherSig, F.n, "010001"), "a signature from another key fails")
 check(not S.Verify(F.msg, string.rep("0", #F.n), F.n, "010001"), "an all-zero signature fails")
-check(S.VerifyAuthority(F.msg, F.sig) == true, "the key ring accepts a signature from one of its keys")
+check(not S.VerifyAuthority(F.msg, F.sig), "unrecognized document types are not accepted")
 
 -- ---------------------------------------------------------------------------
 --  The signed community list (RD messages, Registry.lua)
@@ -115,6 +115,18 @@ end
 local function members() return table.concat(R.Members(), ",") end
 
 check(not R.IsSigned(), "a fresh install has no signed list")
+local fixtureKey = BT.Config.authority.keys[1]
+local registryText = "BBG-REGISTRY-1|" .. F.lists.v2.version .. "|" .. table.concat(F.lists.v2.names, ";")
+local officerText = "BBG-OFFICERS-1|" .. F.officers.v2.version .. "|" .. F.officers.v2.text
+fixtureKey.role = "officer"
+check(not S.VerifyAuthority(registryText, F.lists.v2.sig), "shared officer signature denied for registry")
+check(S.VerifyAuthority(officerText, F.officers.v2.sig), "shared officer signature accepted for officer list")
+send(F.lists.v2, "Officer")
+check(not R.IsSigned(), "registry transport refuses valid signature from wrong role")
+fixtureKey.role = "recovery"
+check(not S.VerifyAuthority(registryText, F.lists.v2.sig) and not S.VerifyAuthority(officerText, F.officers.v2.sig), "backup is not a legacy document issuer")
+fixtureKey.role = "gm"
+
 send(F.lists.v1, "Alice", nil, nil, string.rep("0", #F.n))
 check(not R.IsMember("Old Guild"), "an unsigned (wrongly signed) list is refused")
 send(F.lists.v1, "Alice", F.lists.v1.version + 5)
@@ -232,7 +244,10 @@ BT.roster = {}
 --  Who may sign the Fleet officers list: an officer of either ship with the key
 -- ---------------------------------------------------------------------------
 do
-  local realHasKey, realCompany, realOfficer = S.HasKey, BT.CompanyOf, BT.IsOfficerSelf
+  local realHasKey, realCompany, realOfficer, realRole, realGuildInfo = S.HasKey, BT.CompanyOf, BT.IsOfficerSelf, S.KeyRole, GetGuildInfo
+  local role, rank = "gm", 1
+  S.KeyRole = function() return role end
+  GetGuildInfo = function() return BT_GUILD, "", rank end
   BT.CompanyOf = function(g) if g == "Blacktide" or g == "The Tide Rises" then return "blacktide" end end
   S.HasKey = function() return true end
   BT.IsOfficerSelf = function() return true end
@@ -245,9 +260,16 @@ do
   BT.IsOfficerSelf = function() return false end
   check(not S.CanSignOfficers(), "signing: a member with the key may not")
   S.HasKey = function() return false end
+  role = nil
   BT.IsOfficerSelf = function() return true end
   check(not S.CanSignOfficers(), "signing: an officer without the key may not")
-  S.HasKey, BT.CompanyOf, BT.IsOfficerSelf = realHasKey, realCompany, realOfficer
+  role = "officer"
+  check(S.CanSignOfficers() and not S.CanRule() and not S.CanRemoveGuild(), "shared key cannot govern guild registry")
+  role = "recovery"
+  check(not S.CanSignOfficers() and not S.CanRule(), "backup is recovery-only")
+  role, rank = "gm", 2
+  check(not S.CanRule() and S.CanSignOfficers(), "GM credential does not grant governance to lower ranks")
+  S.HasKey, BT.CompanyOf, BT.IsOfficerSelf, S.KeyRole, GetGuildInfo = realHasKey, realCompany, realOfficer, realRole, realGuildInfo
 end
 
 -- ---------------------------------------------------------------------------

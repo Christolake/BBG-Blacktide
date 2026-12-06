@@ -59,11 +59,15 @@ BT.Registry = { IsMember = function(g) return g == "Sea Wolves" or g == "Blackti
 local ok, own, verified = N.Authenticate("Wolf", "Sea Wolves")
 check(ok and not own and verified == false, "armada: a first contact is believed but not verified")
 ok, own, verified = N.Authenticate("Wolf", "Sea Wolves")
-check(ok and verified == true, "armada: the same sender again: known")
+check(ok and verified == false, "community: repetition is not verification")
 check(not N.Authenticate("Wolf", "Blacktide"), "armada: a known sender claiming my guild: refused")
 check(not N.Authenticate("Wolf", "Other Guild"), "armada: a known sender claiming another guild: refused")
 check(N.SeenGuildOf("Wolf") == nil, "armada: a pin is not a guild the game showed")
-BT.db.senderGuild.Wolf.v = true
+check(BT.db.senderGuild.Wolf == nil, "unverified claims are not persisted")
+BT.db.senderGuild.Wolf = {g="Other Guild",t=NOW}
+check(N.Authenticate("Wolf", "Sea Wolves"), "legacy unverified binding is discarded")
+check(BT.db.senderGuild.Wolf == nil, "legacy binding removed")
+BT.db.senderGuild.Wolf = {g="Sea Wolves",v=true,t=NOW}
 check(N.SeenGuildOf("Wolf") == "Sea Wolves", "armada: seen in the world: the game's guild")
 
 -- ---------------------------------------------------------------------------

@@ -17,7 +17,7 @@ PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
 def anchors():
     src = (ROOT / "Config.lua").read_text(encoding="utf-8")
     result = {}
-    for name, body in re.findall(r'\{ name = "([^"]+)",\s*n = (.*?)\s*\}', src, re.S):
+    for name, body in re.findall(r'\{ name = "([^"]+)",\s*(?:role = "[a-z]+",\s*)?n = (.*?)\s*\}', src, re.S):
         result[name] = "".join(re.findall(r'"([a-f0-9]+)"', body))
     return result
 

@@ -404,11 +404,11 @@ function S.IsAuthorityGuild(g)
   return a ~= nil and g ~= nil and g:lower() == a:lower()
 end
 
--- The key ring: every public key that may sign community lists.
+-- Public keys with explicit capabilities. Unknown roles cannot sign documents.
 local function ring()
   local a = authority()
   if type(a.keys) == "table" then return a.keys end
-  if a.n then return { { name = "Authority", n = a.n } } end    -- (one key, old config)
+  if a.n then return { { name = "Authority", n = a.n, role = "gm" } } end    -- (one key, old config)
   return {}
 end
 S.Ring = ring
@@ -432,7 +432,7 @@ local function myKey()
   local k = sessionKey
   if type(k) == "table" and k.d and k.n then
     for _, r in ipairs(ring()) do
-      if r.n == k.n then return k end           -- still in the ring (not revoked)
+      if r.n == k.n then k.role = r.role; return k end           -- still in the ring (not revoked)
     end
   end
   return nil
@@ -440,12 +440,27 @@ end
 
 function S.HasKey() return myKey() ~= nil end
 function S.KeyName() local k = myKey(); return k and k.name end
+function S.KeyRole()
+  local k = myKey()
+  return k and k.role
+end
+
+local function documentRole(msg, role)
+  if type(msg) ~= "string" then return false end
+  if msg:match("^BBG%-REGISTRY%-1|") then return role == "gm" end
+  if msg:match("^BBG%-OFFICERS%-1|") then return role == "gm" or role == "officer" end
+  return false
+end
 
 -- may this character sign community lists? (key + officer of the authority guild)
 local function bst() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
 function S.CanRule()
   if bst() then return false end
-  return S.HasKey() and S.IsAuthorityGuild(BT.GuildName()) and BT.IsOfficerSelf()
+  if S.KeyRole() ~= "gm" or not S.IsAuthorityGuild(BT.GuildName()) or not BT.IsOfficerSelf() then return false end
+  if not GetGuildInfo then return false end
+  local _, _, rank = GetGuildInfo("player")
+  if issecretvalue and issecretvalue(rank) then return false end
+  return type(rank) == "number" and rank >= 0 and rank <= 1
 end
 
 -- The signed list of Fleet officers: an officer of ANY ship of the Fleet
@@ -454,7 +469,7 @@ end
 -- character that has no business signing.
 function S.CanSignOfficers()
   if bst() then return false end
-  if not S.HasKey() or not BT.IsOfficerSelf() then return false end
+  if (S.KeyRole() ~= "gm" and S.KeyRole() ~= "officer") or not BT.IsOfficerSelf() then return false end
   local g = BT.GuildName()
   if S.IsAuthorityGuild(g) then return true end
   local fleet = BT.CompanyOf and BT.CompanyOf(g)
@@ -469,11 +484,11 @@ function S.CanRemoveGuild()
   return rankIndex ~= nil and rankIndex <= 1
 end
 
--- valid when signed by ANY key of the ring; returns true, key name
+-- Verify the exact signed document type against the permitted key roles.
 function S.VerifyAuthority(msg, sigHex)
   local e = authority().e
   for _, r in ipairs(ring()) do
-    if type(sigHex) == "string" and #sigHex == #r.n and S.Verify(msg, sigHex, r.n, e) then
+    if documentRole(msg, r.role) and type(sigHex) == "string" and #sigHex == #r.n and S.Verify(msg, sigHex, r.n, e) then
       return true, r.name
     end
   end
@@ -483,7 +498,8 @@ end
 function S.SignAuthority(msg, done)
   if bst() then done(nil,"bst_offline_signing") return end
   local k = myKey()
-  if not k then done(nil, "no key") return end
+  if not k or not documentRole(msg, k.role) then done(nil, "not_authority") return end
+  if (msg:match("^BBG%-REGISTRY%-1|") and not S.CanRule()) or (msg:match("^BBG%-OFFICERS%-1|") and not S.CanSignOfficers()) then done(nil, "not_authority") return end
   S.SignAsync(msg, k.d, k.n, done)
 end
 
@@ -502,7 +518,7 @@ function S.ImportKey(dHex, done)
     if not r then done(false) return end
     S.SignAsync(test, dHex, r.n, function(sig)
       if sig and S.Verify(test, sig, r.n, e) then
-        sessionKey = { d = dHex, n = r.n, name = r.name }
+        sessionKey = { d = dHex, n = r.n, name = r.name, role = r.role }
         done(true, r.name)
       else
         try()

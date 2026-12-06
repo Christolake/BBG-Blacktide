@@ -16,7 +16,7 @@ BT = setmetatable({
     blacktide = { key = "blacktide", displayName = "Blacktide", nameMatch = { "blacktide" }, company = "blacktide", officerMaxRank = 3 },
     tiderises = { key = "tiderises", displayName = "The Tide Rises", nameMatch = { "the tide rises" }, company = "blacktide", officerMaxRank = 2 },
     other = { key = "other", displayName = "Sea Wolves", nameMatch = { "sea wolves" } } },
-    authority = { guild = "Blacktide", e = "010001", keys = { { name = "Test", n = F.n } } } },
+    authority = { guild = "Blacktide", e = "010001", keys = { { name = "Test", role="gm", n= F.n } } } },
   L = setmetatable({}, { __index = function(_, k) return k end }),
   Lf = function(k, a) return k .. ":" .. tostring(a) end,
   Now = function() return F.now end,

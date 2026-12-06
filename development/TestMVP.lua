@@ -87,7 +87,7 @@ local function build(side)
   local function load(k) F[k]("BlacktideDev",b,env) end
   load("Config")
   b.Config.trust.enabled=false
-  b.Config.authority.keys={{name="Fixture",n=fixture.n}}
+  b.Config.authority.keys={{name="Fixture",role="gm",n=fixture.n}}
   b.Config.fleetChatBridge=true
   b.GuildCfgByName=function(g) for _,c in pairs(b.Config.guilds) do if c.displayName==g then return c end end end
   b.MyGuildCfg=function() return b.GuildCfgByName(guild) end

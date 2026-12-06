@@ -99,7 +99,7 @@ function makeClient(me, guild, roster, rankMine)
     Config = { guilds = {
       blacktide = { key = "blacktide", displayName = "Blacktide", nameMatch = { "blacktide" }, company = "blacktide", officerMaxRank = 3 },
       tiderises = { key = "tiderises", displayName = "The Tide Rises", nameMatch = { "the tide rises" }, company = "blacktide", officerMaxRank = 2, altGuild = true } },
-      authority = { guild = "Blacktide", e = "010001", keys = { { name = "Test", n = F.n } } } },
+      authority = { guild = "Blacktide", e = "010001", keys = { { name = "Test", role="gm", n= F.n } } } },
     L = setmetatable({}, { __index = function(_, k) return k end }),
     Lf = function(k, ...) return k end,
     Now = function() return math.floor(NOW + clock) end,          -- (whole seconds, as the game's time())

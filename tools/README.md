@@ -56,6 +56,9 @@ a tag, release or CurseForge upload. Each target must pass core tests, desktop
 UI tests and a frozen application startup check before producing an archive
 and SHA-256 checksum. macOS/Linux archives preserve native bundle permissions
 and links. These artifacts are unsigned QA builds, **not approved for real keys**.
+Frozen executables open only in fictional practice mode; real credential
+operations remain source-only on a trusted offline computer until a signed
+production distribution has been reviewed and approved.
 Download and extract the complete native archive from a successful Actions run.
 For release, review dependencies, sign/notarize when appropriate, and repeat
 the offline checks on the actual delivery packages.

@@ -18,7 +18,7 @@ function P.New(role,store,anchors,clock,elapsed,after,send,printMessage,signAsyn
   local f=real.DevTestFactories
   local env={GetTime=elapsed,Realm=function()return nil end}
   f.Config("BlacktideDev",b,env)
-  b.Config.authority.keys={{name="Guild Master",n=anchors.gm},{name="Backup (offline)",n=anchors.backup}}
+  b.Config.authority.keys={{name="Guild Master",role="gm",n=anchors.gm},{name="Backup (offline)",role="recovery",n=anchors.backup}}
   b.Config.trust.rootKeys.gm=anchors.gm
   b.Config.trust.recoveryKey=anchors.backup
   b.Config.trust.enabled=true

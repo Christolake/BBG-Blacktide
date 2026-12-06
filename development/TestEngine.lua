@@ -18,7 +18,7 @@ local function context(guild)
     On=function() end,After=function() end,Comms={On=function() end}}
   loadModule("Config",b)
   b.Config.guilds.future={key="future",displayName=guildNames[3],company="blacktide",officerMaxRank=2}
-  b.Config.authority.keys={{name="GM",n=F.root},{name="Backup",n=F.backup},{name="Officer",n=F.officer}}
+  b.Config.authority.keys={{name="GM",role="gm",n=F.root},{name="Backup",role="recovery",n=F.backup},{name="Officer",role="officer",n=F.officer}}
   b.Config.trust.rootKeys.gm=F.root
   b.Config.trust.recoveryKey=F.backup
   b.Config.trust.enabled=true

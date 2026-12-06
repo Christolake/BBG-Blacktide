@@ -38,11 +38,7 @@ local function prune(d)
   for s in pairs(d) do if not int(s, first, last) or type(s) ~= "number" then d[s] = nil end end
 end
 
-function I.DebugViewer()
-  -- Temporary UI-only exception. Never used in any network/rank check.
-  return same(own(), "Blacktide") and BT.me == "Lakhae Sunblight"
-end
-function I.CanView() return own() ~= nil and (BT.RealOfficerSelf() or I.DebugViewer()) end
+function I.CanView() return own() ~= nil and BT.RealOfficerSelf() end
 
 local function save(g, slot, count, trust)
   local d = db(g, true)

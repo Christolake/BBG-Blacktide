@@ -610,17 +610,16 @@ end)
 --  BT.db.senderGuild[name] = { g = guild, v = true if read from the game, t }
 --    * verified: GetGuildInfo(unit) when the player was targeted, moused
 --      over, on a nameplate or in my group. Always wins over a claim.
---    * pinned: the first guild a never-seen sender claimed; a later claim of
---      another guild is refused. Pins expire after 7 days of silence.
+--    * unverified claims are not persisted; only game observations bind names.
 -- ---------------------------------------------------------------------------
-local PIN_KEEP, VERIFIED_KEEP, MAX_BINDINGS = 7 * 86400, 30 * 86400, 1000
+local VERIFIED_KEEP, MAX_BINDINGS = 30 * 86400, 1000
 
 local function bindings() return BT.db.senderGuild end
 
 local function liveBinding(name)
   local b = bindings()[name]
   if not b then return nil end
-  if BT.Now() - (b.t or 0) > (b.v and VERIFIED_KEEP or PIN_KEEP) then
+  if not b.v or BT.Now() - (b.t or 0) > VERIFIED_KEEP then
     bindings()[name] = nil
     return nil
   end
@@ -628,7 +627,7 @@ local function liveBinding(name)
 end
 
 -- Returns ok, isOwnGuild.
---   returns ok, own (my guild), verified (false only for a FIRST contact: a
+--   returns ok, own (my guild), verified (false for any unverified contact: a
 --   sender never heard before and never seen in the world - believed for now,
 --   shown as not verified, and never trusted to put a bounty on the board)
 function N.Authenticate(sender, gname)
@@ -641,11 +640,9 @@ function N.Authenticate(sender, gname)
   local b = liveBinding(sender)
   if b then
     if not BT.SameGuild(b.g, gname) then return false end
-    if not b.v then b.t = BT.Now() end
     return true, false, true
   end
-  bindings()[sender] = { g = gname, t = BT.Now() }
-  BT.Security.Cap(bindings(), MAX_BINDINGS, "t")
+  -- A repeated self-assertion never becomes game-verified.
   return true, false, false
 end
 

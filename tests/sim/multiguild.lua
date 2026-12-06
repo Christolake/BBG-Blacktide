@@ -19,7 +19,7 @@ for _,c in ipairs(all) do
   local B=c.BT
   B.Config.guilds.bt2={key="bt2",displayName="Blacktide 2",nameMatch={"blacktide 2"},company="blacktide",officerMaxRank=9}
   B.Config.guilds.tsr={key="tsr",displayName="Tides Still Rises",nameMatch={"tides still rises"},company="blacktide"}
-  B.Config.authority.keys={{name="Test multi",n=fixture.n}}
+  B.Config.authority.keys={{name="Test multi",role="gm", n=fixture.n}}
   B.db.officerDoc=nil
   local txt=fixture.text.."|"..fixture.sig
   local total=math.ceil(#txt/170)

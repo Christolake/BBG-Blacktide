@@ -7,7 +7,7 @@ assert(loadfile("Config.lua"))("Blacktide",BT)
 local ring=BT.Config.authority.keys
 check(BT.Config.trust.rootKeys.gm==ring[1].n and BT.Config.trust.recoveryKey==ring[2].n,"existing public keys retained with distinct roles")
 check(not BT.Config.trust.enabled,"BST production still disabled")
-BT.Config.authority.keys={{name="GM",n=F.root},{name="Backup",n=F.backup},{name="Officer",n=F.officer}}
+BT.Config.authority.keys={{name="GM",role="gm",n=F.root},{name="Backup",role="recovery",n=F.backup},{name="Officer",role="officer",n=F.officer}}
 BT.Config.trust.rootKeys.gm=F.root;BT.Config.trust.recoveryKey=F.backup;BT.Config.trust.enabled=true
 function BT.GuildCfgByName(g) for _,c in pairs(BT.Config.guilds) do if c.displayName==g then return c end end end
 BT.MyGuildCfg=function()return BT.GuildCfgByName(guild)end

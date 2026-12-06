@@ -12,6 +12,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import bst_console_core as c
 
 
+class IconTests(unittest.TestCase):
+    def test_approved_artwork_in_native_formats(self):
+        from PIL import Image, ImageChops
+        from console_icon import ARTWORK, ICO_SIZES, make_icon
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            make_icon(out)
+            with Image.open(ARTWORK) as source:
+                expected = source.convert("RGB").resize((256, 256), Image.Resampling.LANCZOS)
+            with Image.open(out / "blacktide-console.png") as png:
+                self.assertIsNone(ImageChops.difference(png.convert("RGB"), expected).getbbox())
+            with Image.open(out / "blacktide-console.ico") as ico:
+                self.assertEqual(ico.ico.sizes(), set(ICO_SIZES))
+                self.assertIsNone(ImageChops.difference(ico.convert("RGB"), expected).getbbox())
+            with Image.open(out / "blacktide-console.icns") as icns:
+                self.assertEqual(icns.size, (1024, 1024))
+                with Image.open(ARTWORK) as source:
+                    self.assertIsNone(ImageChops.difference(icns.convert("RGB"), source.convert("RGB")).getbbox())
+
+
 def pair():
     key = c.create_authority()
     numbers = key.private_numbers()

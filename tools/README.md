@@ -64,5 +64,6 @@ Local desktop test: `python tests/test_bst_console_ui.py` (requires a display).
 For the local build, after building with `build_console.py`, use
 `python tools/package_console_qa.py <build-directory> <new-output-directory>`.
 
-Console uses the existing Kraken insignia and a generated crimson scroll/quill icon.
-Native packages embed the icon; the graphic is not a signing certificate.
+Console uses the developer-approved black scroll, white Kraken and crimson
+quill artwork in `blacktide-console-art.jpg`. Native packages embed the same
+artwork in platform-specific icon formats; the graphic is not a signing certificate.

@@ -9,6 +9,7 @@ local outgoing,incoming=0,0
 local sent,received=0,0
 local budgetAt,budget=0,0
 local registered=false
+local generation=0
 local tags={CHAT="synthetic chat: Hello, Company!",HORN="synthetic officer announcement",
   ROSTER="synthetic roster: TestMember",LEDGER="synthetic ledger: 10g deposit",
   MUSTER="synthetic muster: Training",RECOVERY="synthetic recovery probe"}
@@ -32,11 +33,15 @@ local function allowed()
   return key and BT.DevAuthenticated() and side==BT.DevTestSide()
 end
 local function clearPeer()
+  generation=generation+1
   peer,peerTarget,nonce,remote,ready=nil,nil,nil,nil,false
   outgoing,incoming,sent,received=0,0,0,0
   budgetAt,budget=0,0
 end
-function N.Stop() key,side=nil,nil;clearPeer() end
+function N.Stop()
+  key,side=nil,nil;clearPeer()
+  if BT.DevSimulation then BT.DevSimulation.Clear() end
+end
 function N.Start(token)
   N.Stop()
   if not BT.DevAuthenticated() or type(token)~="string" or #token~=64 or not token:match("^[0-9a-f]+$") then return end
@@ -51,10 +56,11 @@ local function register()
   registered=ok and res~=false
   return registered
 end
-local function transmit(kind,to)
+local function transmit(kind,to,payload)
   if not allowed() or not peer or not register() then return false end
   outgoing=outgoing+1
   local body=table.concat({"1",side,nonce,to or "-",tostring(outgoing),kind},"|")
+  if payload then body=body.."|"..payload end
   local fn=C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
   if not fn then return false end
   local ok,res=pcall(fn,PREFIX,body.."|"..hmac(key,body),"WHISPER",peerTarget)
@@ -63,6 +69,12 @@ local function transmit(kind,to)
 end
 local function freshNonce()
   return BT.Security.SHA256(tostring(GetTime())..":"..tostring(math.random())..":"..tostring(math.random())..":"..tostring(BT.me or "")):sub(1,24)
+end
+function N.IsPaired() return allowed() and ready or false end
+function N.Generation() return generation end
+function N.SendSimulation(payload)
+  if not N.IsPaired() or type(payload)~="string" or #payload>100 or payload:find("[%c|]") then return false end
+  return transmit("SIM",remote,payload)
 end
 function N.Command(input)
   if not allowed() then say("Authenticate with /btdev dev on an eligible test character.");return end
@@ -91,7 +103,7 @@ end
 BT.On("CHAT_MSG_ADDON",function(_,prefix,msg,dist,sender)
   if prefix~=PREFIX or dist~="WHISPER" or not allowed() or not peer then return end
   if issecretvalue and (issecretvalue(msg) or issecretvalue(sender)) then return end
-  if cleanName(sender)~=peer or type(msg)~="string" or #msg>200 then return end
+  if cleanName(sender)~=peer or type(msg)~="string" or #msg>255 then return end
   local now=GetTime()
   if now-budgetAt>=5 then budgetAt,budget=now,0 end
   if budget>=20 then return end
@@ -99,6 +111,12 @@ BT.On("CHAT_MSG_ADDON",function(_,prefix,msg,dist,sender)
   local body,mac=msg:match("^(.*)|([0-9a-f]+)$")
   if not body or #mac~=64 or hmac(key,body)~=mac then return end
   local from,n,target,seq,kind=body:match("^1|([AT])|([0-9a-f]+)|([0-9a-f-]+)|(%d+)|([A-Z]+)$")
+  local payload
+  if not from then
+    from,n,target,seq,payload=body:match("^1|([AT])|([0-9a-f]+)|([0-9a-f]+)|(%d+)|SIM|([^|]+)$")
+    if not payload or #payload>100 or payload:find("[%c|]") then return end
+    kind="SIM"
+  end
   seq=tonumber(seq)
   if not from or from==side or #n~=24 or not seq or seq<1 or seq>1000000 then return end
   if kind=="HELLO" and target=="-" then
@@ -110,13 +128,16 @@ BT.On("CHAT_MSG_ADDON",function(_,prefix,msg,dist,sender)
   if target~=nonce then return end
   if kind=="ACK" then
     if ready and remote==n then return end
+    generation=generation+1
     remote,ready,incoming=n,true,seq
     transmit("ACK",n)
     say("Paired with the selected test character.")
     return
   end
-  if not ready or n~=remote or seq<=incoming or not tags[kind] then return end
+  if not ready or n~=remote or seq<=incoming or (not tags[kind] and kind~="SIM") then return end
   incoming=seq;received=received+1
-  say("Received "..tags[kind].." from selected test peer.")
+  if kind=="SIM" then
+    if payload and BT.DevSimulation then BT.DevSimulation.Receive(from,payload) end
+  else say("Received "..tags[kind].." from selected test peer.") end
 end)
 BT.On("PLAYER_GUILD_UPDATE",function() if not allowed() then N.Stop() end end)

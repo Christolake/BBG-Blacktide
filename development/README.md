@@ -41,3 +41,29 @@ A separate authenticated addon-whisper transport is used; no public channel,
 actual guild chat, roster, bank, calendar events or production credentials are
 transmitted. This validates live transport only, not production module
 synchronization or the actual Company's chat bridge.
+
+## Company Simulation (two clients)
+
+After pairing, open `/btdev sim` on both characters. The Artissanus
+client represents the **fictional Blacktide primary**; the TTR client
+represents the fictional secondary. Both may add chat, War Horn, recruits,
+10g deposits and muster titles. Only the fictional primary may change the BST
+fixture. Use invented text only (maximum 60 bytes, no pipes/semicolons).
+
+- Chat, roster, ledger and musters are an isolated in-memory model, not the
+  production modules or native calendar/bank/roster. War Horn also calls the
+  real test-banner renderer, subject to the local alert settings.
+- Reset BST, Expire roster, Revoke TTR, Recover BST exercise the real Trust
+  implementation against signed synthetic fixtures. Each button evaluates a
+  complete independent fixture scenario; no production policy is installed.
+  Revocation is a result in the fixture, not a disconnect or actual expulsion.
+- Stop the network on both clients, create a fictional record offline, pair
+  again and click Sync on either client. Each peer replays its own journal at
+  a bounded rate. Repeated Sync does not duplicate records or re-fire banners.
+  A journal is limited to 24 events per side. Log out of the sandbox or reload
+  to erase local state; a reload cannot recover one's own erased records.
+- Slash alternatives: `/btdev sim chat <fictional text>`, `horn`, `roster`,
+  `ledger`, `muster`, `bst reset|expire|revoke|recover`, `sync`, `status`.
+  The arguments follow `/btdev sim`. Do not use real credentials in the input.
+- This is a two-client QA harness, not validation of the live Company channel,
+  production synchronization, or GM/Officer credential distribution.

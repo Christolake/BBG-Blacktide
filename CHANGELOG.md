@@ -6,7 +6,7 @@
 - UI testing refinements: textured Guild Ledger bars, clearer rank labels, filtered Workshop recipe previews, banner reset, and clearer recruitment and calendar status.
 - Security and Company architecture restructuring in preparation for the MVP; existing production credentials are unchanged. The new trust framework is not yet activated.
 - Expanded regression coverage and an isolated, local-only development test center (not included in the standard addon package).
-- Development-only, opt-in two-client synthetic communication probe; no production traffic or credentials.
+- Development-only, opt-in two-client synthetic communication probe and Company Simulation window; no production traffic or credentials.
 
 - The addon now speaks as the guild does: Roster, War Council, Settings, The Campfire, the Company, War Horn, Warchief's Tent, The Coffers, Guild Ledger, Grunt's Guide, Rank & Roster and Musters. Commands: `/bt chat [new]`, `/bt members`, `/bt musters [gow]`, `/bt logo`; the previous naval commands and external alliance interface are retired. Existing data and channel identifiers are preserved.
 

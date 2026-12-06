@@ -144,3 +144,49 @@ command(b,"horn");flush();assert(seen("Alice Test:[QA ONLY] Received synthetic o
 command(a,"chat private guild text");assert(#wire==0,"arbitrary content transmitted")
 b.DevNetwork.Stop();command(a,"muster");flush();assert(not seen("Bob Test:[QA ONLY] Received synthetic muster"))
 print("Two-client QA handshake, transport, replay, isolation and logout passed")
+
+-- Simulation runs on the same paired whisper, but uses only in-memory data.
+local timers,banners={},{}
+for _,bt in ipairs({a,b}) do
+  bt.DevTestEngine=E
+  bt.After=function(delay,fn) timers[#timers+1]={bt,fn,delay} end
+  bt.Alerts={Push=function(alert) assert(alert.test and alert.title=="QA ONLY | WAR HORN");banners[#banners+1]=alert end}
+  assert(loadfile("development/TestSimulation.lua"))("BlacktideDev",bt)
+end
+local function sim(bt,cmd) currentSender=bt.me;bt.DevSimulation.Command(cmd);flush() end
+local function tick()
+  while #timers>0 do
+    local task=table.remove(timers,1)
+    currentSender=task[1].me;clock=clock+task[3];task[2]();flush()
+  end
+end
+local function equal(k,v) assert(a.DevSimulation.Snapshot()[k]==v and b.DevSimulation.Snapshot()[k]==v,k) end
+clock=clock+6
+a.DevNetwork.Start(token);b.DevNetwork.Start(token)
+command(a,"pair Bob Test");flush();command(b,"pair Alice Test");flush()
+assert(a.DevNetwork.IsPaired() and b.DevNetwork.IsPaired())
+sim(a,"chat Test alpha");sim(b,"chat Test beta");equal("chat",2)
+sim(a,"horn Test announcement");equal("horn",1);assert(#banners==2)
+sim(a,"roster");sim(b,"roster");equal("roster",2)
+sim(a,"ledger");sim(b,"ledger");equal("gold",20)
+sim(b,"muster Training");equal("muster",1)
+sim(b,"bst revoke");equal("bst","RESET")
+sim(a,"bst expire");equal("bst","EXPIRE")
+assert(not a.DevSimulation.Snapshot().trust.roster and not b.DevSimulation.Snapshot().trust.roster)
+sim(a,"bst revoke");equal("bst","REVOKE")
+assert(not a.DevSimulation.Snapshot().trust.ttr and a.DevSimulation.Snapshot().trust.primary)
+sim(a,"bst recover");equal("bst","RECOVER")
+assert(a.DevSimulation.Snapshot().trust.roster and b.DevSimulation.Snapshot().trust.roster)
+sim(a,"bst reset");equal("bst","RESET")
+sim(a,"chat bad|text");equal("chat",2)
+-- Reconnect preserves the journal, offline writes synchronize automatically on
+-- explicit Sync, but duplicate records / replayed horns must not re-apply.
+clock=clock+6
+command(a,"stop");command(b,"stop")
+sim(a,"ledger");assert(a.DevSimulation.Snapshot().gold==30 and b.DevSimulation.Snapshot().gold==20)
+command(a,"pair Bob Test");flush();command(b,"pair Alice Test");flush()
+sim(a,"sync");tick();equal("gold",30);equal("chat",2);equal("horn",1);assert(#banners==2)
+sim(b,"sync");tick();equal("gold",30);equal("roster",2);equal("bst","RESET")
+a.DevNetwork.Stop();assert(a.DevSimulation.Snapshot().chat==0)
+assert(b.DevSimulation.Snapshot().chat==2 and sentinel.db==db and db.marker=="unchanged")
+print("Company simulation: bidirectional records, test banner, BST fixtures, replay, recovery, and isolation passed")

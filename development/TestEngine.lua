@@ -47,6 +47,22 @@ function E.InspectRank(index,rank,skipAdmission)
   return {limit=bound,officer=bound~=nil and b.IsOfficerName("TestMember"),gm=index==1 and rank<=1,
     admittedByFixture=not skipAdmission and index<=2 and b.Trust.ImportSigned(F.p1.envelope) and b.Trust.IsAdmitted(guildNames[index]) or false}
 end
+-- Independent signed fixture state, never the live Trust instance.
+function E.SimulateTrust(action)
+  local b,setTime=context("Blacktide")
+  local t=b.Trust
+  if not t.ImportSigned(F.p1.envelope) or not t.ImportSigned(F.roster) then return end
+  if action=="EXPIRE" then setTime(F.now+301)
+  elseif action=="REVOKE" then
+    if not t.ImportSigned(F.p2.envelope) then return end
+  elseif action=="RECOVER" then
+    if not t.ImportSigned(F.p2.envelope) or not t.ImportSigned(F.recovery.envelope)
+      or not t.ImportSigned(F.newPolicy.envelope) or not t.ImportSigned(F.newRoster) then return end
+  elseif action~="RESET" then return end
+  return {action=action,primary=t.IsAdmitted("Blacktide") and true or false,
+    ttr=t.IsAdmitted("The Tide Rises") and true or false,
+    roster=t.RosterNames("The Tide Rises")~=nil,version=t.Status().version}
+end
 local groups={}
 E.Groups={"ranks","credentials","sync"}
 local function result(results,id,label,ok)

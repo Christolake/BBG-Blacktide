@@ -2,8 +2,8 @@ local ADDON, BT = ...
 local T = {}
 BT.Trust = T
 
--- BST v1: verification foundation, deliberately independent of legacy
--- authority keys. No network handler or privileged operation uses it yet.
+-- BST v1: independent verification and roster authorization.
+-- No network handler or live signing workflow is provided here.
 local DAY = 86400
 local MAX_POLICY_AGE = 30 * DAY
 local MAX_POLICY_BYTES, MAX_DELEGATES, MAX_PAYLOAD = 24000, 24, 4096
@@ -169,12 +169,12 @@ end
 -- Verify authenticity and authorization of a delegated record. Application
 -- modules must still validate payload schema, sequence/replay and provenance
 -- before using one. This is not a network receiver or an action dispatcher.
-function T.VerifyDelegated(record, sig)
+local function checkRecord(record, sig, historical, cache)
   if type(record) ~= "table" or cfg().enabled ~= true then return false,"inactive" end
   local domain = T.Domain()
   local doc = domain and current(domain)
   local now = BT.Now()
-  if not doc or now < doc.issued or now >= doc.expires then return false,"no_current_policy" end
+  if not doc or now < doc.issued or (not historical and now >= doc.expires) then return false,"no_current_policy" end
   if not token(record.delegate,40) then return false,"scope" end
   local d = doc.delegates[record.delegate]
   if not d or record.domain ~= domain or record.policy ~= doc.version
@@ -184,12 +184,101 @@ function T.VerifyDelegated(record, sig)
     if d.n == n then return false,"scope" end
   end
   if not integer(record.issued) or not integer(record.expires) or not integer(record.sequence)
-    or record.sequence == 0 or record.issued < d.issued or record.issued > now
-    or record.expires <= now or record.expires > d.expires
+    or record.sequence == 0 or record.issued < d.issued or (not historical and record.issued > now)
+    or (not historical and record.expires <= now) or record.expires > d.expires
     or record.expires <= record.issued or record.expires-record.issued > MAX_RECORD_AGE
     or type(record.payload) ~= "string" or #record.payload > MAX_PAYLOAD then return false,"freshness" end
   local signed = table.concat({"BST-RECORD-1",domain,string.format("%.0f",doc.version),record.delegate,
     d.scope,d.guild,d.subject,string.format("%.0f",record.issued),string.format("%.0f",record.expires),
     string.format("%.0f",record.sequence),BT.Security.SHA256(record.payload)}, "|")
-  return verify(signed,sig,d.n) == true
+  if cache and cache.signed == signed and cache.sig == sig and cache.n == d.n then return true end
+  if not verify(signed,sig,d.n) then return false,"signature" end
+  if cache then cache.signed,cache.sig,cache.n = signed,sig,d.n end
+  return true
+end
+
+function T.VerifyDelegated(record, sig)
+  return checkRecord(record,sig,false)
+end
+
+function T.Enabled() return cfg().enabled == true end
+
+-- Roster documents are whole snapshots, with ranks and strictly sorted names.
+-- No unsigned or expired roster is usable for authorization.
+local function rosterPayload(record)
+  if type(record) ~= "table" or record.scope ~= "officer-roster"
+    or not linked(record.guild) or type(record.payload) ~= "string"
+    or #record.payload > MAX_PAYLOAD then return nil end
+  local max = BT.CompanyOfficerMaxRank(BT.Config.guilds[record.guild])
+  if max == nil or not BT.Officers then return nil end
+  local raw = record.payload
+  if raw:sub(1,8) ~= "ROSTER1\n" or raw:sub(-1) == "\n"
+    or raw:find("\n\n",1,true) then return nil end
+  local names,last,masters = {}, "", 0
+  for line in raw:sub(9):gmatch("[^\n]+") do
+    local rank,name = line:match("^(%d)|(.+)$")
+    rank = tonumber(rank)
+    if not rank or rank > max or not subject(name) or BT.Officers.Full(name) ~= name
+      or name:lower() <= last or #names >= 40 then return nil end
+    last = name:lower()
+    names[#names+1] = name
+    if rank == 0 then masters = masters+1 end
+  end
+  if masters ~= 1 then return nil end
+  return names
+end
+
+local rosterCache = {}
+local function rosterStore(domain)
+  local all = BT.db and BT.db.bstRosters
+  local byDomain = type(all) == "table" and all[domain]
+  return type(byDomain) == "table" and byDomain or nil
+end
+local function cachedRoster(domain,guild)
+  if not rosterCache[domain] then rosterCache = {[domain]={}} end
+  local c = rosterCache[domain]
+  if not c[guild] then c[guild] = {} end
+  return c[guild]
+end
+
+function T.InstallOfficerRoster(record,sig)
+  if not T.Enabled() or not BT.db then return false,"inactive" end
+  local domain = T.Domain()
+  if not domain or not rosterPayload(record) then return false,"invalid_roster" end
+  local ok,why = checkRecord(record,sig,false)
+  if not ok then return false,why end
+  local byGuild = rosterStore(domain)
+  local old = byGuild and byGuild[record.guild]
+  -- Even an expired signed snapshot retains its high-water mark within a
+  -- policy revision. Never allow a prior signed list to restore officers.
+  if type(old) == "table" and type(old.record) == "table"
+    and old.record.guild == record.guild and old.record.policy == record.policy
+    and checkRecord(old.record,old.sig,true,cachedRoster(domain,record.guild)) then
+    if record.sequence == old.record.sequence and sig == old.sig then
+      return true,"unchanged"
+    end
+    if record.sequence <= old.record.sequence or record.issued < old.record.issued then
+      return false,"older_roster"
+    end
+  end
+  if type(BT.db.bstRosters) ~= "table" then BT.db.bstRosters = {} end
+  if not byGuild then byGuild = {}; BT.db.bstRosters[domain] = byGuild end
+  local saved = {}
+  for _,field in ipairs({"domain","policy","delegate","scope","guild","subject","issued","expires","sequence","payload"}) do
+    saved[field] = record[field]
+  end
+  byGuild[record.guild] = {record=saved,sig=sig}
+  return true
+end
+
+function T.RosterNames(guild)
+  if not T.Enabled() then return nil end
+  local domain = T.Domain()
+  local c = domain and BT.GuildCfgByName(guild)
+  if not c or not linked(c.key) then return nil end
+  local store = rosterStore(domain)
+  local old = store and store[c.key]
+  if type(old) ~= "table" or type(old.record) ~= "table" or old.record.guild ~= c.key then return nil end
+  if not checkRecord(old.record,old.sig,false,cachedRoster(domain,c.key)) then return nil end
+  return rosterPayload(old.record)
 end

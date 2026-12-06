@@ -1,6 +1,6 @@
 # Blacktide — Company Security
 
-**Status:** Security framework foundation in development; not activated or released.
+**Status:** Security framework and officer authorization in development; not activated or released.
 
 ## Overview
 
@@ -18,7 +18,7 @@ This branch is not a release candidate. Detailed security reviews and implementa
 
 ## Español
 
-**Estado:** Base del marco de seguridad en desarrollo; todavía no activada ni publicada.
+**Estado:** Marco de seguridad y autorización de oficiales en desarrollo; todavía no activados ni publicados.
 
 Esta rama prepara una reestructuración de seguridad y arquitectura de Blacktide sobre la UI rediseñada, antes de liberar el MVP 1.3.0.
 

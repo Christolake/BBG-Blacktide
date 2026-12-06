@@ -33,6 +33,7 @@ local ADDON, BT = ...
 local O = {}
 BT.Officers = O
 local Sec = BT.Security
+local function bst() return type(BT.Trust) == "table" and BT.Trust.Enabled() end
 
 local PREFIX = "BBG-OFFICERS-1|"
 local CHUNK = 170
@@ -113,6 +114,7 @@ end
 -- ---------------------------------------------------------------------------
 local checkedSig, checkedOk, index
 local function signedDoc()
+  if bst() then return nil end
   local d = BT.db and BT.db.officerDoc
   if type(d) ~= "table" or type(d.guilds) ~= "table" or not d.sig then return nil end
   if checkedSig ~= d.sig then
@@ -182,6 +184,10 @@ end
 
 function O.IsOfficer(guild, sender)
   if type(guild) ~= "string" or type(sender) ~= "string" or not linkedConfig(guild) then return false end
+  if bst() then
+    local g = O.GuildOf(sender)
+    return g ~= nil and BT.SameGuild(g,guild)
+  end
   local idx = officerIndex()
   local set = idx and idx[guild:lower()]
   local k = key(sender)
@@ -195,6 +201,7 @@ end
 -- (senders come as the roster names them: "Name", or "Name-Realm" from another realm)
 function O.CompanyOfficerGuild(name)
   if type(name) ~= "string" then return nil end
+  if bst() and not BT.Trust.Domain() then return nil end
   if BT.roster[name] then
     return BT.IsOfficerName(name) and BT.GuildName() or nil
   end
@@ -243,6 +250,14 @@ end
 -- the signed officers of a guild (names as the list writes them)
 function O.NamesOf(guild)
   if not linkedConfig(guild) then return {} end
+  if bst() then
+    local out = {}
+    for _,name in ipairs(BT.Trust.RosterNames(guild) or {}) do
+      local g = O.GuildOf(name)
+      if g and BT.SameGuild(g,guild) then out[#out+1] = name end
+    end
+    return out
+  end
   local d = activeDoc()
   if not d or type(guild) ~= "string" then return {} end
   for _, s in ipairs(d.guilds) do
@@ -253,6 +268,26 @@ end
 
 -- the guild (as the signed list writes it) where this name is a signed officer
 function O.GuildOf(sender)
+  if bst() then
+    local k = key(sender)
+    if not k or not BT.Trust.Domain() then return nil end
+    -- A member of the local guild is known to the game roster, not a remote snapshot.
+    for name in pairs(BT.roster or {}) do
+      if key(name) == k then return BT.IsOfficerName(name) and BT.GuildName() or nil end
+    end
+    local found
+    for _,c in pairs(BT.Config.guilds) do
+      if linkedConfig(c.displayName) and not BT.SameGuild(c.displayName,BT.GuildName()) then
+        for _,name in ipairs(BT.Trust.RosterNames(c.displayName) or {}) do
+          if key(name) == k then
+            if found and not BT.SameGuild(found,c.displayName) then return nil end
+            found = c.displayName
+          end
+        end
+      end
+    end
+    return found
+  end
   local d, k = activeDoc(), key(sender)
   if not d or not k then return nil end
   local found
@@ -376,7 +411,15 @@ function O.ChangedGuilds()
   end
   return out
 end
-function O.HasList() return signedDoc() ~= nil end
+function O.HasList()
+  if bst() then
+    for _,c in ipairs(companyCfgs()) do
+      if not BT.Trust.RosterNames(c.displayName) then return false end
+    end
+    return BT.Trust.Status().active
+  end
+  return signedDoc() ~= nil
+end
 
 -- ---------------------------------------------------------------------------
 --  Sending
@@ -384,6 +427,7 @@ function O.HasList() return signedDoc() ~= nil end
 local lastDump, dumpSeen = 0, {}
 
 function O.Announce()
+  if bst() then return end
   if not BT.db then return end
   if not Sec.Allow("officers", "announce", 10) then return end
   local v = O.Version()
@@ -424,6 +468,7 @@ local busy = false
 local sign                -- (below; not exposed: only through the confirmed Publish)
 function O.Publish(done)
   done = done or function() end
+  if bst() then done(false,"bst_enabled") return end
   if not Sec.CanSignOfficers() then BT.Print(BT.L.officers_no_key) done(false, "not_authority") return end
   if busy then done(false, "busy") return end
   capture()
@@ -449,13 +494,14 @@ end
 
 function sign(guilds, done)
   done = done or function() end
-  if not Sec.CanSignOfficers() or busy then done(false, "busy") return end
+  if bst() or not Sec.CanSignOfficers() or busy then done(false, "busy") return end
   busy = true
   local version = math.max(BT.Now(), O.Version() + 1)
   local text = canonical(version, guilds)
   BT.Print(BT.L.officers_signing)
   Sec.SignAuthority(text, function(sig, err)
     busy = false
+    if bst() then done(false,"bst_enabled") return end
     if not sig or not Sec.VerifyAuthority(text, sig) then
       BT.Print(BT.Lf("officers_failed", tostring(err or "sign_failed")))
       done(false, err or "sign_failed")
@@ -471,6 +517,15 @@ end
 
 -- /bt officers: what is signed, what this PC captured, what changed
 function O.Status()
+  if bst() then
+    local state = BT.Trust.Status()
+    BT.Print("BST: " .. state.reason)
+    for _,c in ipairs(companyCfgs()) do
+      local names = BT.Trust.RosterNames(c.displayName)
+      if names then BT.Print(BT.Lf("officers_guild",c.displayName,table.concat(names,", "))) end
+    end
+    return
+  end
   capture()
   local d = signedDoc()
   if d then
@@ -510,7 +565,7 @@ local function fromOk(dist)
 end
 
 BT.Comms.On("OV", function(sender, dist, gk, version)
-  if not fromOk(dist) then return end
+  if bst() or not fromOk(dist) then return end
   version = tonumber(version) or 0
   local mine = O.Version()
   if version < mine then dumpSoon()                  -- they are behind: send ours
@@ -519,7 +574,7 @@ end)
 
 local incoming = {}
 BT.Comms.On("OD", function(sender, dist, gk, idx, total, version, chunk)
-  if not fromOk(dist) then return end
+  if bst() or not fromOk(dist) then return end
   idx, total, version = tonumber(idx) or 1, math.min(tonumber(total) or 1, 30), tonumber(version) or 0
   if version <= O.Version() then dumpSeen[version] = GetTime() return end
   if version > BT.Now() + MAX_AHEAD or version < minVersion() then return end
@@ -554,7 +609,7 @@ BT.On("PLAYER_LOGIN", function()
   BT.After(18, O.Announce)
   C_Timer.NewTicker(600, function() pcall(O.Announce) end)
   BT.After(40, function()
-    if not BT.HasSisterGuild() or not Sec.IsAuthorityGuild(BT.GuildName()) then return end
+    if bst() or not BT.HasSisterGuild() or not Sec.IsAuthorityGuild(BT.GuildName()) then return end
     local _, _, rankIndex = GetGuildInfo("player")
     if not rankIndex or rankIndex > 1 then return end       -- (Guild Master and rank 1)
     capture()

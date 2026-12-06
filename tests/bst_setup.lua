@@ -16,7 +16,9 @@ local b={Config={guilds=configs},db={},me="Two Names",On=noop,ResolveLang=functi
     IsAdmitted=function(g)return policy and (g~="Future Guild" or rosters[g]) end,
     RosterStatus=function(g)return {active=rosters[g]} end,
     RosterNames=function(g)return rosters[g] and {"Two Names"} or nil end,
-    ImportSigned=function()imported=imported+1;return true end},
+    ImportPasted=function(raw,allowRecovery)
+      if raw:sub(1,2)~="P\n" and raw:sub(1,2)~="R\n" and not (allowRecovery and raw:sub(1,2)=="K\n") then return false end
+      imported=imported+1;return true end},
   Officers={Full=function(n)return n end},
   TrustSync={Announce=function()announced=announced+1 end},
   Fleet={TrustStamp=function()return channel and "stamp" or nil end,Id=function()return channel and 1 or nil end}}

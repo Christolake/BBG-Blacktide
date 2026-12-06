@@ -488,11 +488,13 @@ function T.ImportSigned(raw)
   if raw:sub(1,2)=="K\n" then
     local _,body=raw:match("^K\n([^\n]+)\n(.+)$")
     local d=body and parseRecovery(body,T.Domain())
-    return d and T.ImportDocument(raw,"K","-",d.epoch,0) or false
+    if not d then return false,"invalid_envelope" end
+    return T.ImportDocument(raw,"K","-",d.epoch,0)
   elseif raw:sub(1,2)=="P\n" then
     local _,_,body=raw:match("^P\n([^\n]+)\n([^\n]+)\n(.+)$")
     local d=body and parse(body,T.Domain())
-    return d and T.ImportDocument(raw,"P","-",d.version,0) or false
+    if not d then return false,"invalid_envelope" end
+    return T.ImportDocument(raw,"P","-",d.version,0)
   elseif raw:sub(1,2)=="R\n" then
     local head=raw:match("^R\n([^\n]+)\n")
     if not head then return false end
@@ -500,6 +502,28 @@ function T.ImportSigned(raw)
     return T.ImportDocument(raw,"R",g,number(p),number(seq))
   end
   return false
+end
+
+-- Local clipboard input only. Keep the network/signature verifier strict.
+-- WoW edit boxes can escape pipes; a single-line hex envelope also survives
+-- clients that change multiline clipboard text. Every decoded document still
+-- goes through exactly the same signature and policy validation.
+function T.ImportPasted(raw, allowRecovery)
+  if type(raw)~="string" or #raw>(MAX_POLICY_BYTES+1024)*2+8 then return false,"clipboard_size" end
+  raw=raw:gsub("^\239\187\191",""):gsub("\r\n","\n"):gsub("\r","\n"):gsub("\n+$","")
+  if raw:sub(1,8)=="BSTHEX1:" then
+    local hex=raw:sub(9)
+    if #hex==0 or #hex%2~=0 or hex:find("[^0-9a-fA-F]") then return false,"clipboard_encoding" end
+    raw=hex:gsub("..",function(pair)return string.char(tonumber(pair,16))end)
+  end
+  local kind=raw:sub(1,2)
+  if kind~="P\n" and kind~="R\n" and not (allowRecovery and kind=="K\n") then return false,"clipboard_type" end
+  local ok,reason=T.ImportSigned(raw)
+  if not ok and raw:find("||",1,true) then
+    raw=raw:gsub("||","|")
+    ok,reason=T.ImportSigned(raw)
+  end
+  return ok,reason
 end
 
 -- The roster can be prepared by a real Company officer before activation.
@@ -670,7 +694,7 @@ function T.OpenImport()
     info:SetPoint("TOPLEFT",0,0);info:SetWidth(510);info:SetJustifyH("LEFT")
     importInfo=info
     local entry,viewport=BT.UI.ScrollEditBox(content,510,200)
-    viewport:SetPoint("TOPLEFT",0,-36);entry:SetMaxLetters(25024)
+    viewport:SetPoint("TOPLEFT",0,-36);entry:SetMaxLetters(50056)
     local button=CreateFrame("Button",nil,content,"UIPanelButtonTemplate")
     button:SetPoint("TOPLEFT",0,-245);button:SetSize(140,30);button:SetText(BT.L.bst_import)
     importButton=button
@@ -678,7 +702,7 @@ function T.OpenImport()
       if not T.Enabled() or not T.Domain() then return end
       local raw=entry:GetText()
       entry:SetText("");entry:ClearFocus()
-      local ok=T.ImportSigned(raw)
+      local ok=T.ImportPasted(raw,true)
       BT.Print(ok and BT.L.bst_accepted or BT.L.bst_rejected)
       if ok and BT.TrustSync then BT.TrustSync.Announce() end
     end)

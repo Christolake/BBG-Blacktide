@@ -133,7 +133,7 @@ local function build()
   end
   status=text(0);hint=text(-130)
   field,viewport=U.ScrollEditBox(c,630,116);viewport:SetPoint("TOPLEFT",12,-165)
-  field:SetMaxLetters(25024);field:SetAutoFocus(false)
+  field:SetMaxLetters(50056);field:SetAutoFocus(false)
   local function button(label,x,y,fn)
     local b=U.Button(c,145,29,nil,function()if allowed()then fn()end end)
     b:SetPoint("BOTTOMLEFT",x,y);b:SetLabel(label);return b
@@ -144,9 +144,9 @@ local function build()
   end)
   button("Add public file",167,76,function()
     if secretField then clear();notice("Use the public file field, not a private key.");return end
-    local raw=field:GetText():gsub("\r\n","\n"):gsub("^\239\187\191",""):gsub("\n+$","")
+    local raw=field:GetText()
     clear()
-    local ok,reason=context.Trust.ImportSigned(raw)
+    local ok,reason=context.Trust.ImportPasted(raw,true)
     if ok then
       notice("Public document accepted.")
     else
@@ -158,6 +158,8 @@ local function build()
         or "Check that this file was signed with the same practice kit and imported in order."
       notice("Public document refused. "..why)
       if reason then say("Verifier: "..tostring(reason)) end
+      say("Clipboard: "..#raw.." bytes | SHA256 "..context.Security.SHA256(raw):sub(1,12)..
+        " | game time "..tostring(context.Now()))
     end
     refresh()
   end)

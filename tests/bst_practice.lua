@@ -46,8 +46,20 @@ end
 local function sync(source)
   for _=1,4 do source.TrustSync.Announce();advance(90) end
 end
-assert(not a.Trust.ImportSigned(read("initial/01-company-policy.txt").."x"))
-importAll(a.Trust,"initial")
+local policy=read("initial/01-company-policy.txt")
+local function hex(raw)
+  return "BSTHEX1:"..raw:gsub(".",function(c)return string.format("%02x",string.byte(c))end)
+end
+assert(not a.Trust.ImportSigned(policy.."x"))
+assert(not a.Trust.ImportPasted(hex(policy.."x"),true))
+assert(not a.Trust.ImportPasted("BSTHEX1:xyz",true))
+assert(a.Trust.ImportPasted((policy:gsub("|","||")),false))
+-- Escaped/normalized paste and portable one-line encoding must verify the
+-- original signatures, never bypass the strict signed document import.
+assert(a.Trust.Status().active)
+assert(a.Trust.ImportPasted(hex(read("initial/02-blacktide-officers.txt")),false))
+assert(a.Trust.ImportPasted("\239\187\191"..read("initial/03-tiderises-officers.txt"):gsub("\n","\r\n").."\r\n",false))
+
 assert(not b.Trust.Status().active)
 sync(a)
 assert(b.Trust.Status().active and b.Trust.RosterStatus("Blacktide").active and b.Trust.RosterStatus("The Tide Rises").active)

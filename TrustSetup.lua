@@ -122,8 +122,7 @@ function W.State()
 end
 function W.ImportPublic(raw)
   if not W.Role() or not BT.Trust.Enabled() or type(raw)~="string" then return false end
-  if raw:sub(1,2)~="P\n" and raw:sub(1,2)~="R\n" then return false end
-  local ok=BT.Trust.ImportSigned(raw)
+  local ok=BT.Trust.ImportPasted(raw,false)
   if ok and BT.TrustSync then BT.TrustSync.Announce() end
   return ok
 end
@@ -202,7 +201,7 @@ local function build()
   heading=line("GameFontNormalLarge",-27)
   body=line("GameFontHighlight",-60)
   notice=line("GameFontHighlightSmall",-305)
-  entry,entryScroll=UI.ScrollEditBox(c,586,105);entryScroll:SetPoint("TOPLEFT",12,-188);entry:SetMaxLetters(25024)
+  entry,entryScroll=UI.ScrollEditBox(c,586,105);entryScroll:SetPoint("TOPLEFT",12,-188);entry:SetMaxLetters(50056)
   back=UI.Button(c,105,30,nil,function() if page>1 then page=page-1;render() end end)
   back:SetPoint("BOTTOMLEFT",12,0)
   later=UI.Button(c,155,30,nil,function() win:Hide() end);later:SetPoint("LEFT",back,"RIGHT",7,0)

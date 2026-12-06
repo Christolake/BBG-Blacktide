@@ -273,6 +273,7 @@ dofile("tests/bst_roster.lua")
 dofile("tests/bst_sync.lua")
 dofile("tests/bst_governance.lua")
 dofile("tests/gamepad_isolation.lua")
+dofile("tests/blizzard_globals.lua")
 
 -- ---------------------------------------------------------------------------
 print(string.format("%d passed, %d failed", passed, failed))

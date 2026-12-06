@@ -29,7 +29,10 @@ end
 function BT.ToggleDevOfficer()
   if not BT.DevTestSide() then BT.Print("Sandbox: use Artissanus Gherræ or an eligible TTR officer.");return false end
   if active then logout();BT.Print("Sandbox preview disabled.");return true end
-  StaticPopupDialogs=StaticPopupDialogs or {}
+  -- Never assign Blizzard's global table, even when it already exists.
+  if type(StaticPopupDialogs)~="table" or type(StaticPopup_Show)~="function" then
+    BT.Print("Sandbox: login dialog unavailable.");return false
+  end
   local function box(self) return self.editBox or self.EditBox end
   StaticPopupDialogs.BLACKTIDE_DEV_LOGIN={
     text="Local development credential (not the recovery key).",button1=ACCEPT,button2=CANCEL,

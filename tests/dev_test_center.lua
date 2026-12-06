@@ -62,7 +62,11 @@ assert(not session.DevOfficer() and next(session.Config.authority.keys)==nil)
 current="Blacktide"
 assert(not session.ToggleDevOfficer() and popup==nil)
 current=g
-assert(session.ToggleDevOfficer() and popup)
+local nativeDialogs=StaticPopupDialogs
+StaticPopupDialogs=nil
+assert(not session.ToggleDevOfficer() and StaticPopupDialogs==nil and not session.DevAuthenticated())
+StaticPopupDialogs=nativeDialogs
+assert(session.ToggleDevOfficer() and popup and StaticPopupDialogs==nativeDialogs)
 for _,field in ipairs({"editBox","EditBox"}) do
   local value=""
   local box={SetMaxLetters=function()end,SetPassword=function()end,SetText=function(_,v)value=v end,GetText=function()return value end}

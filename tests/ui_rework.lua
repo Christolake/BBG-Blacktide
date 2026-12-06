@@ -83,7 +83,11 @@ local function hasText(needle)
   return false
 end
 assert(loadfile("UI.lua"))("Blacktide",BT)
+local originalDialogs=StaticPopupDialogs
+local nativeDialogs={}
+StaticPopupDialogs=nativeDialogs
 assert(loadfile("Roleplay.lua"))("Blacktide",BT)
+assert(StaticPopupDialogs==nativeDialogs and next(nativeDialogs)==nil,"bounty dialog must not register at addon load")
 assert(loadfile("Professions.lua"))("Blacktide",BT)
 local board=BT.Roleplay.Build()
 BT.Roleplay.OpenBoard()
@@ -104,6 +108,21 @@ bounties = {}
 BT.Roleplay.RefreshBoard()
 assert(hasText("bounty_empty"),"empty list has an empty state")
 board:Hide()
+-- Register only the addon-owned dialog when the user actually requests it.
+local oldMenu,oldShow=BT.UI.Menu,StaticPopup_Show
+local items,opened,contributed
+BT.UI.Menu=function(_,entries) items=entries end
+BT.Short=function(n) return n end
+BT.BountyPay={Debts=function() return {} end,Back=function(id,amount) contributed={id,amount};return true end}
+StaticPopup_Show=function(key) opened=key end
+BT.Roleplay.MoneyMenu({id="test-pot",target="Enemy"})
+assert(items and items[1].text=="pot_add")
+items[1].onClick()
+assert(opened=="BLACKTIDE_BOUNTY_POT" and StaticPopupDialogs==nativeDialogs)
+nativeDialogs.BLACKTIDE_BOUNTY_POT.OnAccept({EditBox={GetText=function() return "10" end}})
+assert(contributed[1]=="test-pot" and contributed[2]==100000)
+BT.UI.Menu,StaticPopup_Show=oldMenu,oldShow
+StaticPopupDialogs=originalDialogs
 local workshop=BT.Professions.Build()
 workshop.OnShowTab()
 assert(hasText("Member") and hasText("Recipe 101"),"artisan recipes shown")

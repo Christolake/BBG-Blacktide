@@ -609,7 +609,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif sub == "clear" then BT.Network.ClearChannel()
     else BT.Print(L.help_channel) end
   elseif cmd == "bst" then
-    BT.Trust.OpenImport()
+    if rest:lower():match("^%s*status%s*$") then BT.Trust.PrintStatus() else BT.Trust.OpenImport() end
   elseif cmd == "authority" then
     if BT.Trust.Enabled() then BT.Trust.OpenImport() else BT.Security.OpenKeyWindow() end
   elseif cmd == "chat" then

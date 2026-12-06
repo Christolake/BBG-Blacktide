@@ -1100,6 +1100,9 @@ end)
 
 BT.Comms.On("A", function(sender, dist, gk, text)
   if dist ~= "GUILD" or not BT.IsOfficerName(sender) or not text or text == "" then return end
+  local lim=BT.Config.announceLimit or {}
+  if not BT.Security.Budget("announce_local:"..sender,(tonumber(lim.count) or 3)+2,tonumber(lim.window) or 600) then return end
+  text=BT.Clip(text:gsub("%c"," "):gsub("|","/"),180)
   A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer", verified = true })   -- (the roster says officer)
 end)
 

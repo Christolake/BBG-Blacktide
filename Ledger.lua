@@ -189,23 +189,127 @@ end
 -- ---------------------------------------------------------------------------
 --  Receiving
 -- ---------------------------------------------------------------------------
+-- Reconcile content, including multiplicity, rather than only period totals.
+-- The canonical fingerprint excludes observer/provenance fields.
+local function grouped(bank)
+  local buckets={}
+  local d=K.Data(bank)
+  for _,log in ipairs({"money","items"}) do
+    for _,r in ipairs(d and d[log] or {}) do
+      local wire=encode(log,r)
+      if wire then
+        local canonical=wire:gsub(",[^,]*$","")
+        local wk=weekKey(log,r.t)
+        local b=buckets[wk] or {};buckets[wk]=b
+        local item=b[canonical]
+        if item then item.n=item.n+1
+        else b[canonical]={n=1,wire=wire,log=log} end
+      end
+    end
+  end
+  local hashes={}
+  for wk,b in pairs(buckets) do
+    local keys={}
+    for k,v in pairs(b) do keys[#keys+1]=k..":"..v.n end
+    table.sort(keys)
+    hashes[wk]=Sec.SHA256(table.concat(keys,";"))
+  end
+  return buckets,hashes
+end
+local function summary2(to,bank,reply)
+  local _,hashes=grouped(bank)
+  local tokens={}
+  for k,h in pairs(hashes) do tokens[#tokens+1]=k.."="..h end
+  table.sort(tokens)
+  local chunks=pack(tokens,",")
+  for i,c in ipairs(chunks) do queue(to,"LS2",reply,bank,i,#chunks,c) end
+end
+local cursors={}
+local function missing2(to,bank,theirs)
+  if BT.Comms.PacedTo(to,"LD2",bank)>0 then return end
+  local buckets,hashes=grouped(bank)
+  local rows={}
+  for wk,b in pairs(buckets) do
+    if hashes[wk]~=theirs[wk] then
+      for k,v in pairs(b) do rows[#rows+1]={key=wk..":"..k,v=v} end
+    end
+  end
+  table.sort(rows,function(a,b) return a.key<b.key end)
+  if #rows==0 then return end
+  local id=to.."|"..bank
+  local cursor=cursors[id] or 0
+  if cursor>=#rows then cursor=0 end
+  -- Cycle through large divergent histories rather than forever sending the
+  -- first page. Each item is independently idempotent.
+  local last=math.min(cursor+MAX_SEND,#rows)
+  for i=cursor+1,last do
+    local v=rows[i].v
+    queue(to,"LD2",bank,v.log=="money" and "m" or "i",v.n,v.wire)
+  end
+  cursors[id]=last<#rows and last or nil
+  stats.sent=stats.sent+last-cursor
+end
+local ls2Buf,ld2Quota={},{}
+local function bstLedger() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
+BT.Comms.On("LS2",function(sender,dist,gk,reply,bank,part,total,payload)
+  if dist~="WHISPER" or not iAmOfficer() or not Lg.OfficerGuildOf(sender)
+    or not BT.Officers.Expected(sender) or not K.IsCompanyBank(bank)
+    or (reply~="0" and reply~="1") or type(payload)~="string" or #payload>PAYLOAD then return end
+  part,total=int(part,1,120),int(total,1,120)
+  if not part or not total or part>total then return end
+  local key=sender.."|"..bank:lower().."|"..reply
+  local b=ls2Buf[key]
+  if not b or GetTime()-b.t>120 then
+    b={parts={},n=0,total=total,t=GetTime()};ls2Buf[key]=b;Sec.Cap(ls2Buf,20,"t")
+  end
+  if b.total~=total or b.parts[part] then return end
+  b.parts[part]=payload;b.n=b.n+1
+  if b.n~=total then return end
+  ls2Buf[key]=nil
+  if not Sec.Budget("ledger_ls2:"..sender,8,600) then return end
+  local theirs={}
+  for k,h in table.concat(b.parts,","):gmatch("([miMI]%d+)=([0-9a-f]+)") do
+    if #h==64 then theirs[k]=h end
+  end
+  stats.peers[sender]=GetTime()
+  missing2(target(sender),bank,theirs)
+  if reply=="0" then summary2(target(sender),bank,"1") end
+end)
+BT.Comms.On("LD2",function(sender,dist,gk,bank,log,count,payload)
+  if dist~="WHISPER" or not iAmOfficer() or not Lg.OfficerGuildOf(sender)
+    or not BT.Officers.Expected(sender) or not K.IsCompanyBank(bank)
+    or type(payload)~="string" or #payload>PAYLOAD then return end
+  log=LOGS[log or ""];count=int(count,1,3000)
+  if not log or not count or not Sec.Budget("ledger_ld2:"..sender,1500,600) then return end
+  local e=decode(log,payload,BT.Short(sender))
+  if not e then return end
+  local q=ld2Quota[sender]
+  if not q or GetTime()-q.t>=600 then
+    q={t=GetTime(),n=0};ld2Quota[sender]=q;Sec.Cap(ld2Quota,100,"t")
+  end
+  local added=K.MergeCount(bank,log,e,count,6000-q.n)
+  q.n=q.n+added
+  stats.got,stats.last=stats.got+added,BT.Now()
+  if added>0 then Lg.BoardDirty() end
+end)
+
 local function hello()
   if not iAmOfficer() or not BT.db then return end
   if not Sec.Allow("ledger_hello", "me", 60) then return end
   BT.Officers.SaidHello()                          -- (officers answering it may whisper me now)
-  BT.Comms.Broadcast("LH")
+  BT.Comms.Broadcast("LH","2")
   -- the rest of the Fleet: on the Fleet channel AND the Armada channel (no data
   -- in LH - it is how officers of two ships meet and pass the Fleet channel
   -- on, Fleet.OfficerMet). Both, always: after a replacement one ship missed,
   -- the two hold different Fleet channels and would never hear each other there.
   if BT.HasSisterGuild() then
-    BT.Comms.Fleet("LH")
-    BT.Comms.Community("LH")
+    BT.Comms.Fleet("LH","2")
+    BT.Comms.Community("LH","2")
   end
 end
 Lg.Hello = hello
 
-BT.Comms.On("LH", function(sender, dist, gk)
+BT.Comms.On("LH", function(sender, dist, gk, capability)
   if not iAmOfficer() then return end
   local g = Lg.OfficerGuildOf(sender)
   if not g then return end
@@ -221,7 +325,10 @@ BT.Comms.On("LH", function(sender, dist, gk)
   if not Sec.Allow("ledger_peer", sender, 300) then return end
   BT.After(1 + math.random() * 5, function()
     if not iAmOfficer() or not BT.SameGuild(Lg.OfficerGuildOf(sender),g) then return end
-    for _, bank in ipairs(K.CompanyBanks()) do sendSummary(target(sender), bank, "0") end
+    for _, bank in ipairs(K.CompanyBanks()) do
+      if capability=="2" then summary2(target(sender),bank,"0")
+      elseif not bstLedger() then sendSummary(target(sender),bank,"0") end
+    end
     -- officers of the two guilds also swap the main / alt claims they heard (Links.lua)
     if not BT.SameGuild(g, BT.GuildName()) and BT.Links then BT.Links.OfficerMet(target(sender)) end
     -- and their guilds' rosters, for the company crew list (Crew.lua)
@@ -233,6 +340,7 @@ end)
 
 local lsBuf = {}
 BT.Comms.On("LS", function(sender, dist, gk, reply, bank, part, total, payload)
+  if bstLedger() then return end
   if dist ~= "WHISPER" or not iAmOfficer() or not Lg.OfficerGuildOf(sender) then return end
   if not BT.Officers.Expected(sender) then return end            -- (only after a hello)
   if not K.IsCompanyBank(bank) then return end
@@ -272,6 +380,7 @@ end
 
 local refreshPending = false
 BT.Comms.On("LD", function(sender, dist, gk, bank, log, payload)
+  if bstLedger() then return end
   if dist ~= "WHISPER" or not iAmOfficer() or not Lg.OfficerGuildOf(sender) then return end
   if not BT.Officers.Expected(sender) then return end
   log = LOGS[log or ""]

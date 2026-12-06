@@ -211,4 +211,32 @@ check(registered.p.badge() == 1 and refreshed > 0, "whisper messenger: a new lin
 registered.p.onShow(setmetatable({}, { __index = function() return noop end }))
 check(registered.p.badge() == 0 and #lines >= 2 and lines[#lines]:find("una nueva", 1, true) and lines[#lines]:find("[TTR]", 1, true), "whisper messenger: opening the panel shows the lines with their ship, and clears the badge")
 _G.WhisperMessengerAPI = nil
+-- BST considers only a guild-local heartbeat in the current generation.
+BT.Trust={Enabled=function() return true end}
+local stamp="generation"
+BT.Fleet.TrustStamp=function() return stamp end
+BT.Fleet.Id=function() return stamp and 7 end
+BT.Officers.Full=function(n) return n end
+BT.roster.Aaron={rankIndex=7,online=true}
+BT.db.versions.Aaron="1.3.0-beta4"
+local before=#fleetSent
+events.CHAT_MSG_GUILD(nil,"legacy member message","Aaron")
+check(#fleetSent>before and fleetSent[#fleetSent][1]=="GP2","BST old-version client is relayed")
+handlers.CG2("Aaron","GUILD","x","-")
+check(N.CompanyCapable("Aaron") and N.IBridge(),"BST capable but disconnected peer cannot relay")
+handlers.CG2("Aaron","GUILD","x",BT.Security.SHA256(stamp))
+before=#fleetSent
+events.CHAT_MSG_GUILD(nil,"ready member sends directly","Aaron")
+check(#fleetSent==before and not N.IBridge(),"BST ready peer participates in election")
+run(46)
+events.CHAT_MSG_GUILD(nil,"stale member is relayed","Aaron")
+check(#fleetSent>before and N.IBridge(),"BST expired readiness fails over")
+local old=#sent
+N.Bridge("The Tide Rises","Tess","queued before revocation",nil,nil,"event")
+stamp="new-generation"
+run(5)
+check(#sent==old,"BST pending bridge line is dropped on channel generation change")
+stamp=nil;before=#fleetSent
+events.CHAT_MSG_GUILD(nil,"not joined","Aaron")
+check(#fleetSent==before and not N.IBridge(),"BST disconnected client does not elect itself")
 BT = nil

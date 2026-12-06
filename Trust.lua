@@ -520,6 +520,51 @@ function T.ExportOwnRoster()
   return table.concat(rows,"\n")
 end
 
+-- Public status, no keys or document contents. Distinguish missing from
+-- expired credentials and make the renewal deadline visible to leadership.
+function T.RosterStatus(guild)
+  local domain=T.Domain()
+  local c=domain and BT.GuildCfgByName(guild)
+  local store=domain and rosterStore(domain)
+  local x=c and store and store[c.key]
+  if not x or type(x.record)~="table" then return {active=false,reason="missing"} end
+  local names=T.RosterNames(guild)
+  return {active=names~=nil,reason=names and "active" or "invalid_or_expired",expires=x.record.expires}
+end
+local function validity(state)
+  if type(state.expires)~="number" then return state.reason end
+  return state.reason.." | "..math.max(0,math.floor((state.expires-BT.Now())/3600)).."h"
+end
+function T.PrintStatus()
+  local state=T.Status()
+  BT.Print("BST | "..(T.Domain() or "identity unavailable").." | "..validity(state))
+  if not T.Enabled() or not T.Domain() then return end
+  for _,c in pairs(BT.Config.guilds) do
+    if c.company=="blacktide" and T.IsAdmitted(c.displayName) then
+      BT.Print("BST | "..c.displayName.." | "..validity(T.RosterStatus(c.displayName)))
+    end
+  end
+end
+local lastWarning
+function T.CheckRenewal()
+  if not T.Enabled() or not T.Domain() or not BT.RealOfficerSelf() then return end
+  local state=T.Status()
+  local warn=not state.active or state.expires-BT.Now()<72*3600
+  if not warn then
+    for _,c in pairs(BT.Config.guilds) do
+      if c.company=="blacktide" and T.IsAdmitted(c.displayName) then
+        local r=T.RosterStatus(c.displayName)
+        if not r.active or r.expires-BT.Now()<48*3600 then warn=true;break end
+      end
+    end
+  end
+  if warn and (not lastWarning or BT.Now()-lastWarning>=86400) then
+    lastWarning=BT.Now()
+    BT.Print(BT.L.bst_renewal_warning or "BST: check credentials with /bt bst status.")
+    T.PrintStatus()
+  end
+end
+
 -- Public document importer. Never paste a private key into this window.
 local importWindow,importButton,exportButton,importInfo
 function T.OpenImport()

@@ -37,4 +37,11 @@ C.Fleet("AP","message");policy=2;drain()
 check(#sent==1,"queued announcement discarded after policy replacement")
 C.Paced("Dora",1,"LD","valid");drain()
 check(#sent==2,"current authorized officer data delivered")
+C.Paced("Dora",1,"LD2","valid");peer=false;drain()
+check(#sent==2,"queued new ledger data discarded after recipient revocation")
+peer=true
+C.Paced("Dora",1,"LS2","valid");policy=3;drain()
+check(#sent==2,"queued new ledger summary discarded on policy replacement")
+C.Paced("Dora",1,"LD2","valid");drain()
+check(#sent==3,"new ledger data delivered under current policy")
 C_Timer,SendAddonMessage,C_ChatInfo,GetTime=oldTimer,oldSend,oldChat,oldTime

@@ -49,7 +49,7 @@ local function isGone(target) local t = goneAt[lname(target)]; return t ~= nil a
 Comms.IsGone = isGone
 
 -- BST queues cannot outlive policy, guild membership, or officer privileges.
-local officerWire={FC2=true,FH2=true,LS=true,LD=true,LKR=true,XR=true,XM=true,FIA=true,AP=true,XB=true,LH=true}
+local officerWire={FC2=true,FH2=true,LS=true,LD=true,LS2=true,LD2=true,LKR=true,XR=true,XM=true,FIA=true,AP=true,XB=true,LH=true}
 local function bstEnabled() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
 local function guardFor(dist,target,msg)
   if not bstEnabled() then return nil end
@@ -137,7 +137,7 @@ local function enqueue(dist,target,msg,protected,guard)
   guard=guard or guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
   -- Signed/strict protocol fragments must be delivered intact or not at all.
-  if bstEnabled() and (kind=="GP2" or kind=="BTA" or kind=="BTR" or kind=="BTD" or kind=="FC2" or kind=="FH2") and #msg>MAX_MSG then return end
+  if #msg>MAX_MSG and (kind=="LS2" or kind=="LD2" or (bstEnabled() and (kind=="GP2" or kind=="BTA" or kind=="BTR" or kind=="BTD" or kind=="FC2" or kind=="FH2"))) then return end
   msg=fit(msg,protected or 2)
   queue[#queue+1]={dist=dist,target=target,msg=msg,guard=guard}
   if not ticker then
@@ -293,7 +293,7 @@ local WHISPER_KINDS = {
   X = true, Y = true,          -- recipe materials request / answer
   JA = true,                   -- "your join request was received"
   -- (CK - the Armada channel - is GUILD only since 1.3.0-beta3: never by whisper)
-  LS = true, LD = true,        -- the officers' bank ledger: summary / entries (Ledger.lua)
+  LS = true, LD = true, LS2 = true, LD2 = true,        -- the officers' bank ledger: summary / entries (Ledger.lua)
   LKR = true,                  -- main / alt claims passed on between officers (Links.lua)
   XM = true,                   -- "these parts of your roster didn't arrive" (Crew.lua)
   XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)

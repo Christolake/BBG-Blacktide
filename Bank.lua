@@ -118,6 +118,20 @@ end
 -- Merge one read of a log into the saved records. Each entry read is matched
 -- to at most one saved record with the same signature and a close date;
 -- the rest are new. (Two equal deposits in the same hour stay two.)
+local function trimLog(list)
+  -- over the cap: what this PC read from the game itself stays; entries passed
+  -- on by other officers go first (oldest first), so a flood can't push the
+  -- real history out
+  if #list > MAX_RECORDS then
+    table.sort(list, function(a, b)
+      local am, bm = a.by == nil, b.by == nil
+      if am ~= bm then return am end
+      return a.t > b.t
+    end)
+    for i = #list, MAX_RECORDS + 1, -1 do list[i] = nil end
+  end
+end
+
 local function merge(list, read)
   local bySig = {}
   for i, r in ipairs(list) do
@@ -140,17 +154,7 @@ local function merge(list, read)
       added = added + 1
     end
   end
-  -- over the cap: what this PC read from the game itself stays; entries passed
-  -- on by other officers go first (oldest first), so a flood can't push the
-  -- real history out
-  if #list > MAX_RECORDS then
-    table.sort(list, function(a, b)
-      local am, bm = a.by == nil, b.by == nil
-      if am ~= bm then return am end
-      return a.t > b.t
-    end)
-    for i = #list, MAX_RECORDS + 1, -1 do list[i] = nil end
-  end
+  trimLog(list)
   return added
 end
 
@@ -161,6 +165,30 @@ function K.Merge(g, log, read)
   if not d then return 0 end
   local added = merge(d[log], read)
   if added > 0 and K.Refresh then K.Refresh() end
+  return added
+end
+
+-- A remote count is a cumulative observation of identical records in the
+-- same server-log hour, not an additive delta. Replays and packet boundaries
+-- cannot inflate or collapse the observed multiplicity.
+function K.MergeCount(g, log, entry, count, quota)
+  if (log ~= "money" and log ~= "items") or not K.IsCompanyBank(g)
+    or type(count) ~= "number" or count < 1 or count > MAX_RECORDS or count ~= math.floor(count) then return 0 end
+  local d = K.Data(g, true)
+  if not d then return 0 end
+  local existing = 0
+  for _, r in ipairs(d[log]) do
+    if r.sig == entry.sig and math.floor(r.t/HOUR) == math.floor(entry.t/HOUR) then existing = existing + 1 end
+  end
+  local added=count-existing
+  if added<=0 or (quota and added>quota) then return 0 end
+  for i=1,added do
+    local row = {}
+    for k,v in pairs(entry) do if k~="age" then row[k]=v end end
+    d[log][#d[log]+1]=row
+  end
+  trimLog(d[log])
+  if added>0 and K.Refresh then K.Refresh() end
   return added
 end
 

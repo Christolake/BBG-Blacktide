@@ -972,13 +972,51 @@ end
 N.relayStats = { sent = 0 }
 N.loadedAt = GetTime and GetTime() or 0
 local COMPANY_MIN = "1.3.0-beta3"           -- the first version that sends its own GP lines on the Fleet channel
+-- A version number is not evidence of a working BST channel. Heartbeats
+-- are guild-local, short-lived and bound to the current channel generation.
+local readyPeers={}
+local function readyStamp()
+  if not BT.Fleet or not BT.Fleet.TrustStamp or not BT.Fleet.Id or not BT.Fleet.Id() then return nil end
+  local stamp=BT.Fleet.TrustStamp()
+  return stamp and BT.Security.SHA256(stamp)
+end
+function N.CompanyCapable(name)
+  if BT.IsMe(name) then return true end
+  local p=readyPeers[name]
+  return p and GetTime()-p.at<=45 and p.guild==BT.GuildName() or false
+end
+local function readyPeer(name)
+  local stamp=readyStamp()
+  if not stamp then return false end
+  if BT.IsMe(name) then return true end
+  local p=readyPeers[name]
+  return p and p.stamp==stamp and N.CompanyCapable(name) or false
+end
+BT.Comms.On("CG2",function(sender,dist,gk,stamp)
+  if not bstChat() or dist~="GUILD" or not BT.roster[sender]
+    or type(stamp)~="string" or (#stamp~=64 and stamp~="-")
+    or (stamp~="-" and not stamp:match("^[0-9a-f]+$")) then return end
+  readyPeers[sender]={stamp=stamp,at=GetTime(),guild=BT.GuildName()}
+  BT.Security.Cap(readyPeers,1000,"at")
+end)
+local function announceReady()
+  if bstChat() and BT.InGuild() then BT.Comms.Broadcast("CG2",readyStamp() or "-") end
+end
+BT.On("PLAYER_LOGIN",function()
+  BT.After(15,announceReady)
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(15,announceReady) end
+end)
+BT.On("PLAYER_GUILD_UPDATE",function() readyPeers={};BT.After(2,announceReady) end)
+
 local function sendsOwnGP(name)
+  if bstChat() then return readyPeer(name) end
   if BT.IsMe(name) then return true end
   local v = (BT.db.versions or {})[BT.Short(name)]
   return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, COMPANY_MIN)
 end
 -- am I the one who passes on lines of guildmates without the addon?
 local function iRelay()
+  if bstChat() and not readyPeer(BT.me) then return false end
   local best
   for name, m in pairs(BT.roster) do
     if m.online and sendsOwnGP(name) and (not best or name < best) then best = name end
@@ -1094,7 +1132,7 @@ end)
 
 -- BST chat framing: independently bounded messages, never join fragments
 -- from different messages and never turn a relay claim into direct identity.
-local bstBuf,bstSeen={},{}
+local bstBuf,bstSeen,bstRelaySeen={},{},{}
 local bstStamp
 BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
   if not bstChat() or dist~="CHANNEL" or BT.Comms.fromChannel~="fleet" or BT.Comms.fromOwn
@@ -1102,7 +1140,7 @@ BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
   local stamp=BT.Fleet.TrustStamp()
   local g=BT.Comms.fromGuild
   if not stamp or not BT.IsSisterGuild(g) then return end
-  if stamp~=bstStamp then bstBuf,bstSeen={},{};bstStamp=stamp end
+  if stamp~=bstStamp then bstBuf,bstSeen,bstRelaySeen={},{},{};bstStamp=stamp end
   if type(id)~="string" or #id>36 then return end
   local ts=id:match("^(%d+)%-%d%d%d%d%d%d%-%d+$")
   local at=tonumber(ts)
@@ -1148,10 +1186,20 @@ BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
   if text=="" then return end
   N.gpStats.heard,N.gpStats.at=N.gpStats.heard+1,now
   N.gpStats.senders[sender]=b.verified and "verified" or "unverified"
-  if firstTime(g,author,text) then
+  -- GP2 packet IDs already reject transport replay. Only a relay race
+  -- across different clients may represent the same original guild event.
+  local show=true
+  if relayed=="1" then
+    local relayKey=g.."|"..author.."|"..text
+    local prior=bstRelaySeen[relayKey]
+    if prior and prior.sender~=sender and now-prior.at<3 then show=false end
+    if show then bstRelaySeen[relayKey]={sender=sender,at=now} end
+    BT.Security.Cap(bstRelaySeen,1024,"at")
+  end
+  if show then
     if b.verified then N.gpStats.verified=N.gpStats.verified+1 else N.gpStats.unverified=N.gpStats.unverified+1 end
     N.ShowChat(g,author,class,full,text,via,not b.verified)
-    if b.verified then N.Bridge(g,author,text,nil,via) end
+    if b.verified then N.Bridge(g,author,text,nil,via,id) end
   end
 end)
 
@@ -1182,11 +1230,12 @@ end
 
 -- am I the bridge? (and is one needed: a guildmate online who can't read the Fleet)
 function N.IBridge()
+  if bstChat() and not readyPeer(BT.me) then return false end
   if BT.Config.fleetChatBridge == false or not BT.HasSisterGuild() or not BT.InGuild() then return false end
   local best, needed = nil, false
   for name, m in pairs(BT.roster or {}) do
     if m.online or BT.IsMe(name) then
-      if bridges(name) and (not best or name < best) then best = name end
+      if (bstChat() and readyPeer(name) or not bstChat() and bridges(name)) and (not best or name < best) then best = name end
       if m.online and not BT.IsMe(name) and not sendsOwnGP(name) then needed = true end
     end
   end
@@ -1254,11 +1303,11 @@ function N.BridgedByMe(text)
 end
 
 local bridgeQ, bridgeBusy = {}, false
-N.bridgeStats = { sent = 0, asked = 0 }
+N.bridgeStats = { sent = 0, asked = 0, dropped = 0 }
 local function pump()
   local item = table.remove(bridgeQ, 1)
   if not item then bridgeBusy = false return end
-  if not fresh(bridgeSeen, item.key, 60) and (item.check or N.IBridge)() and SendChatMessage then
+  if (not item.stamp or readyStamp()==item.stamp) and (item.unique or not fresh(bridgeSeen, item.key, 60)) and (item.check or N.IBridge)() and SendChatMessage then
     bridgedOut[item.line] = GetTime()
     prune(bridgedOut, 120)
     local ok, err = pcall(SendChatMessage, item.line, "GUILD")
@@ -1269,7 +1318,7 @@ local function pump()
 end
 
 -- a line of the other ship (kind "ann": a signed officer's announcement)
-function N.Bridge(g, who, text, kind, via)
+function N.Bridge(g, who, text, kind, via, id)
   N.bridgeStats.asked = N.bridgeStats.asked + 1
   if not BT.IsSisterGuild(g) or not N.IBridge() then return end
   local body = N.PlainText(text)
@@ -1277,11 +1326,11 @@ function N.Bridge(g, who, text, kind, via)
   local name = bstChat() and (who or "?") or BT.Short(who or "?")
   local head = "[" .. tagOf(g) .. "] " .. name .. (bstChat() and via and (" ("..BT.Lf("chat_via",via)..")") or "") .. (kind == "ann" and (" (" .. L.bridge_ann .. ")") or "") .. ": "
   local line = clipUtf8(head .. body, 255)
-  if #bridgeQ >= 20 then return end
+  if #bridgeQ >= 20 then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
   -- (one person of the other ship can never make the bridge flood our chat:
   -- 6 lines a minute each, 20 a minute in all - more are simply not bridged)
-  if not BT.Security.Budget("bridge:" .. name:lower(), 6, 60) or not BT.Security.Budget("bridge_all", 20, 60) then return end
-  bridgeQ[#bridgeQ + 1] = { line = line, key = lineKey(g, name, body) }
+  if not BT.Security.Budget("bridge:" .. name:lower(), 6, 60) or not BT.Security.Budget("bridge_all", 20, 60) then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
+  bridgeQ[#bridgeQ + 1] = { line = line, key = lineKey(g, name, body), stamp=bstChat() and readyStamp() or nil, unique=bstChat() and id~=nil }
   if not bridgeBusy then
     bridgeBusy = true
     BT.After(0.5 + math.random() * 1.5, pump)              -- (another bridge may write it first)
@@ -1437,7 +1486,7 @@ function N.BridgeStatus()
   local best, need, withNew, withOld, without = nil, false, {}, {}, {}
   for name, m in pairs(BT.roster or {}) do
     if m.online or BT.IsMe(name) then
-      if bridges(name) then withNew[#withNew + 1] = name; if not best or name < best then best = name end
+      if (bstChat() and readyPeer(name) or not bstChat() and bridges(name)) then withNew[#withNew + 1] = name; if not best or name < best then best = name end
       elseif sendsOwnGP(name) then withOld[#withOld + 1] = name
       elseif m.online and not BT.IsMe(name) then without[#without + 1] = name; need = true end
     end
@@ -1456,6 +1505,7 @@ function N.BridgeStatus()
     or not need and (grey .. "not needed (nobody online without the addon)|r")
     or (best and (BT.IsMe(best) and (green .. "ME|r") or best) or red .. "nobody|r")))
   local b = N.bridgeStats
+  if bstChat() then P("  BST: live compatible relay required; rate/queue drops: "..b.dropped) end
   P(string.format("  bridged by me this session: %d (of %d verified lines)%s%s", b.sent, b.asked,
     b.at and (", last " .. math.floor(GetTime() - b.at) .. "s ago") or "", b.err and (red .. "  | the game refused: " .. b.err .. "|r") or ""))
 end

@@ -9,7 +9,7 @@ local guilds={A="Blacktide",T="The Tide Rises"}
 local names={A="Alice",T="Tia"}
 local recruits={A="TestAlice",T="TestTia"}
 local peerSide={A="T",T="A"}
-local arity={GP=7,AP=1,LH=0,LS=5,LD=3,XR=5,XM=2,LK=5,LKR=1}
+local arity={GP=7,AP=1,LH=1,LS=5,LD=3,LS2=5,LD2=4,XR=5,XM=2,LK=5,LKR=1}
 local ctx,gen
 local serial=0
 local function say(s) BT.Print("[MVP QA] "..s) end
@@ -163,7 +163,7 @@ function M.Receive(side,payload)
     if part==total then
       x.fragment=nil
       local all=table.concat(p.parts)
-      local kind=all:match("^MVP;([A-Z]+);");if arity[kind] then M.Receive(side,all) end
+      local kind=all:match("^MVP;([A-Z0-9]+);");if arity[kind] then M.Receive(side,all) end
     end
     return
   end
@@ -175,7 +175,7 @@ function M.Receive(side,payload)
     local x=ensure();if x and x.batch then x.batch.peer=result;if x.batch.done then M.Report() else say("Peer batch result received.") end end
     return
   end
-  local kind,rest=payload:match("^MVP;([A-Z]+)(.*)$")
+  local kind,rest=payload:match("^MVP;([A-Z0-9]+)(.*)$")
   if not kind or arity[kind]==nil then return end
   local args={}
   if rest~="" then
@@ -187,7 +187,7 @@ function M.Receive(side,payload)
   local b=x.b
   local fn=x.handlers[kind];if not fn then return end
   b.Comms.fromGuild,b.Comms.fromOwn,b.Comms.fromChannel,b.Comms.fromVerified=guilds[side],false,"fleet",true
-  local dist=(kind=="LS" or kind=="LD" or kind=="XR" or kind=="XM" or kind=="LKR") and "WHISPER" or "CHANNEL"
+  local dist=(kind=="LS" or kind=="LD" or kind=="LS2" or kind=="LD2" or kind=="XR" or kind=="XM" or kind=="LKR") and "WHISPER" or "CHANNEL"
   local ok=pcall(fn,names[side],dist,"fixture",unpack(args))
   b.Comms.fromGuild,b.Comms.fromOwn,b.Comms.fromChannel,b.Comms.fromVerified=nil,nil,nil,nil
   if not ok then say("Application handler failed: "..kind);x.failed=true;return end

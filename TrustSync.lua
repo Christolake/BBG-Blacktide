@@ -146,6 +146,8 @@ end)
 
 BT.On("PLAYER_LOGIN",function()
   BT.After(30+math.random()*10,S.Announce)
+  BT.After(90,T.CheckRenewal)
   C_Timer.NewTicker(90,function() S.Announce() end)
+  C_Timer.NewTicker(1800,T.CheckRenewal)
 end)
 BT.On("PLAYER_GUILD_UPDATE",function() ready() end)

@@ -446,6 +446,7 @@ local loginAt = 0
 
 local function canRotate(name)
   if BT.IsMe(name) then return true end
+  if bst() then return BT.Network and BT.Network.CompanyCapable and BT.Network.CompanyCapable(name) or false end
   local v = (BT.db.versions or {})[BT.Short(name)]
   return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, ROTATE_MIN)
 end
@@ -610,8 +611,12 @@ local function officerOnline(answering)
   for name, m in pairs(BT.roster or {}) do
     if m.online and not BT.IsMe(name) and BT.IsOfficerName(name) then
       if not answering then return true end
-      local v = (BT.db.versions or {})[BT.Short(name)]
-      if v and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, ANSWERS_MIN) then return true end
+      if bst() then
+        if BT.Network and BT.Network.CompanyCapable and BT.Network.CompanyCapable(name) then return true end
+      else
+        local v = (BT.db.versions or {})[BT.Short(name)]
+        if v and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, ANSWERS_MIN) then return true end
+      end
     end
   end
   return false

@@ -54,6 +54,17 @@ check(not a.BT.Fleet.TrustStamp() and not m.BT.Fleet.TrustStamp(),"departed memb
 run(12)
 check(a.BT.Fleet.ChannelName()~=nil and a.BT.Fleet.ChannelName()~=name
   and m.BT.Fleet.ChannelName()==a.BT.Fleet.ChannelName(),"rotation proceeds even when other guild is offline")
+-- The new ledger protocol also uses actual signed BST officer authorization.
+b.BT.Officers.Met("Alice")
+local hour=math.floor(b.BT.Now()/3600)
+local payload=hour..",deposit,FixtureDonor,10000"
+deliver("Dora","LD2","WHISPER","Alice",table.pack("Blacktide","m",2,payload))
+local bd=b.BT.Bank.Data("Blacktide")
+check(bd and #bd.money==2,"BST signed remote officer may sync cumulative ledger entries")
+deliver("Dora","LD2","WHISPER","Alice",table.pack("Blacktide","m",2,payload))
+check(#bd.money==2,"BST cumulative ledger replay rejected")
+deliver("Dora","LD","WHISPER","Alice",table.pack("Blacktide","m",hour..",deposit,OtherDonor,20000"))
+check(#bd.money==2,"BST refuses legacy ledger protocol")
 -- Policy replacement invalidates channel, and an older policy cannot reactivate it.
 check(a.BT.Trust.InstallPolicy(K.v2.raw,K.v2.sig,"gm"),"policy revision changes")
 check(not a.BT.Fleet.ChannelName() and not a.BT.Fleet.TrustStamp(),"old channel generation invalidated")

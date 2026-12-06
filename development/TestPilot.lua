@@ -72,7 +72,8 @@ local function app()
   local handlers={}
   local b={db={},L={alert_t_officer="QA War Horn"},UI={colors={}},Comms={On=function(k,fn) handlers[k]=fn end},On=noop,After=noop,
     Registry={OnChange=noop},Now=function() return 1800000000 end,GuildName=function() return "Pilot" end,
-    SameGuild=function(a,c) return a==c end,IsSisterGuild=function()return false end}
+    SameGuild=function(a,c) return a==c end,IsSisterGuild=function()return false end,
+    Clip=function(s,n) return s:sub(1,n) end}
   local env={GetTime=GetTime,Realm=function()return nil end}
   F.Config("BlacktideDev",b,env)
   F.Security("BlacktideDev",b,env)
@@ -167,7 +168,7 @@ local function start(runId,host)
       r.joined and id()~=nil and count(r.chat)==n and not r.error,
       count(r.chat)==n and r.chatAccepted==n and r.chatRejected==n,
       count(r.horn)==n and r.hornShown==n,
-      count(r.deposit)==n and #rows==n and tot==n*100000,
+      count(r.deposit)==n and #rows==n*2 and tot==n*200000,
       count(r.denied)==n-1 and r.authorityUnchanged==true,
       r.revoked==true and count(r.blocked)==n-1,
       r.recovered==true and count(r.resumed)==n,
@@ -216,7 +217,7 @@ receive=function(sender,body)
     end
   elseif kind=="DEPOSIT" then
     r.deposit[sender]=true
-    r.b.Bank.Merge("Pilot","money",{{t=r.b.Now()-3600,age=3600,k="deposit",who=alias,amt=100000,sig="fixture:"..alias}})
+    r.b.Bank.MergeCount("Pilot","money",{t=r.b.Now()-3600,age=3600,k="deposit",who=alias,amt=100000,sig="fixture:"..alias},2)
   elseif kind=="TRY" and sender~=r.host then
     if r.trust.DenyOfficer() then r.denied[sender]=true;r.authorityUnchanged=true end
   elseif kind=="REVOKE" and sender==r.host and not r.revoked then

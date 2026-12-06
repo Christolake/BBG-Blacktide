@@ -119,6 +119,12 @@ gp2("Tess",false,"4",1,1,"Tmem|MAGE||1|fake relay")
 check(not shown,"BST chat refuses unverified relay reporter")
 gp2("Tess",false,"5",1,1,"Tmem|MAGE||0|unverified direct")
 check(shown and shown.author=="Tess" and shown.unverified,"BST direct identity is game sender, not claimed author")
+shown=nil
+gp2("Tess",true,"6",1,1,"Tess|MAGE||0|repeat")
+check(shown and shown.text=="repeat","BST direct message shown")
+shown=nil
+gp2("Tess",true,"7",1,1,"Tess|MAGE||0|repeat")
+check(shown and shown.text=="repeat","BST distinct direct event with same text is not discarded")
 BT.Trust=nil
 -- joining a channel: never a burst ("You are doing that too fast")
 local joins = 0

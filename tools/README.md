@@ -65,8 +65,9 @@ For the local build, after building with `build_console.py`, use
 `python tools/package_console_qa.py <build-directory> <new-output-directory>`.
 
 Console uses the developer-approved black scroll, white Kraken and crimson
-quill artwork in `blacktide-console-art.jpg`. Native packages embed the same
-artwork in platform-specific icon formats; the graphic is not a signing certificate.
+quill artwork in `blacktide-console-art.jpg` (original reference). The transparent
+RGBA master `blacktide-console-art.png` is embedded in the native icon formats
+without a solid backdrop. The graphic is not a signing certificate.
 
 For integrated practice, use the generated disposable test kit described in
 development/README.md. Open Start-Practice.cmd on Windows (or launch Console

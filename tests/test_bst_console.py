@@ -14,23 +14,34 @@ import bst_console_core as c
 
 class IconTests(unittest.TestCase):
     def test_approved_artwork_in_native_formats(self):
-        from PIL import Image, ImageChops
+        from PIL import Image
         from console_icon import ARTWORK, ICO_SIZES, make_icon
 
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             make_icon(out)
             with Image.open(ARTWORK) as source:
-                expected = source.convert("RGB").resize((256, 256), Image.Resampling.LANCZOS)
+                self.assertEqual(source.mode, "RGBA")
+                master = source.copy()
+                master.putalpha(source.getchannel("A").point(lambda a: 255 if a >= 245 else a))
+                expected = master.resize((256, 256), Image.Resampling.LANCZOS)
+                for p in ((0, 0), (1023, 0), (0, 1023), (1023, 1023)):
+                    self.assertEqual(source.getpixel(p)[3], 0)
+                self.assertEqual(master.getpixel((512, 512))[3], 255)
+                self.assertEqual(master.getpixel((420, 720))[3], 255)
             with Image.open(out / "blacktide-console.png") as png:
-                self.assertIsNone(ImageChops.difference(png.convert("RGB"), expected).getbbox())
+                self.assertEqual(png.mode, "RGBA")
+                self.assertEqual(png.tobytes(), expected.tobytes())
             with Image.open(out / "blacktide-console.ico") as ico:
                 self.assertEqual(ico.ico.sizes(), set(ICO_SIZES))
-                self.assertIsNone(ImageChops.difference(ico.convert("RGB"), expected).getbbox())
+                self.assertEqual(ico.convert("RGBA").tobytes(), expected.tobytes())
+                for size in ICO_SIZES:
+                    icon = ico.ico.getimage(size).convert("RGBA")
+                    self.assertEqual(icon.getpixel((0, 0))[3], 0)
+                    self.assertEqual(icon.getpixel((size[0]//2, size[1]//2))[3], 255)
             with Image.open(out / "blacktide-console.icns") as icns:
                 self.assertEqual(icns.size, (1024, 1024))
-                with Image.open(ARTWORK) as source:
-                    self.assertIsNone(ImageChops.difference(icns.convert("RGB"), source.convert("RGB")).getbbox())
+                self.assertEqual(icns.convert("RGBA").tobytes(), master.tobytes())
 
 
 def pair():

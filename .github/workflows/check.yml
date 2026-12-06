@@ -25,3 +25,10 @@ jobs:
           done
       - name: Tests
         run: lua5.1 tests/run.lua
+      - name: Local-only Security Test Center
+        run: |
+          tmp=$(mktemp -d)
+          python3 development/test_assets.py "$tmp"
+          for f in development/*.lua "$tmp"/*.lua; do luac5.1 -p "$f" || exit 1; done
+          lua5.1 tests/dev_test_center.lua "$tmp"
+          rm -rf "$tmp"

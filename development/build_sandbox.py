@@ -5,6 +5,9 @@ import hashlib
 import secrets
 import shutil
 from pathlib import Path
+import sys
+sys.dont_write_bytecode=True
+from test_assets import factories, fixtures
 
 root=Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser(description=__doc__)
@@ -29,13 +32,18 @@ for line in toc.splitlines():
             needle='local function rawSend(dist, target, msg)\n'
             if needle not in text: raise RuntimeError("Comms transport changed; sandbox build stopped")
             text=text.replace(needle,needle+'  if true then return end -- sandbox cannot transmit\n')
-            text=text.replace('BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChannelID, localID, chName)\n','BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChannelID, localID, chName)\n  if true then return end -- sandbox cannot receive\n')
+            needle='BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChannelID, localID, chName)\n'
+            if needle not in text: raise RuntimeError("Comms receive changed; sandbox build stopped")
+            text=text.replace(needle,needle+'  if true then return end -- sandbox cannot receive\n')
         if line=="Network.lua":
             needle="function N.Join()\n"
             if needle not in text: raise RuntimeError("Network join changed; sandbox build stopped")
             text=text.replace(needle,needle+"  if true then return end -- sandbox does not enter channels\n")
         if line=="Main.lua":
             text=text.replace('"/bt"','"/btdev"').replace('"/blacktide"','"/blacktidedev"').replace("SLASH_BLACKTIDE","SLASH_BLACKTIDEDEV").replace('SlashCmdList["BLACKTIDE"]','SlashCmdList["BLACKTIDEDEV"]')
+            needle='  elseif cmd=="dev" and BT.ToggleDevOfficer() then'
+            if needle not in text: raise RuntimeError("Local command hook changed")
+            text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n'+needle)
         (out/line).write_text(text,encoding="utf-8")
 shutil.copytree(root/"Media",out/"Media")
 if (root/"Bindings.xml").exists() and not (out/"Bindings.xml").exists():
@@ -43,8 +51,15 @@ if (root/"Bindings.xml").exists() and not (out/"Bindings.xml").exists():
 sandbox=(root/"development/Sandbox.lua").read_text().replace("__LOCAL_TOKEN_HASH__",hashlib.sha256(token.encode()).hexdigest())
 (out/"Sandbox.lua").write_text(sandbox,encoding="utf-8")
 toc=toc.replace("BlacktideDB","BlacktideDevDB").replace("Security.lua\n","Security.lua\nSandbox.lua\n")
+(out/"TestFactories.lua").write_text(factories(root),encoding="utf-8")
+(out/"TestFixtures.lua").write_text(fixtures(root),encoding="utf-8")
+for name in ("TestEngine.lua","TestCenter.lua"):
+    shutil.copy2(root/"development"/name,out/name)
+toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\n"
 toc=toc.replace("Blacktide|r","BlacktideDev (LOCAL TEST)|r")
 (out/"BlacktideDev.toc").write_text(toc,encoding="utf-8")
 print("Local sandbox created. Disable production Blacktide before loading it.")
 print("Save this temporary local credential in your personal vault:",token)
 print("Use /btdev dev in Artissanus Gherræ. Never use your backup private key.")
+
+print("Open /btdev security after authenticating locally.")

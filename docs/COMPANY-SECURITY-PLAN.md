@@ -10,7 +10,7 @@ This branch prepares a security and architecture restructuring of Blacktide, bas
 - Adopt **the Company** as the shared identity of Blacktide and The Tide Rises, following the official website and preserving the roleplay identity. Guild refers to individual in-game guilds; Clans is reserved for future internal RP groups.
 - Separate the broader guild-alliance concept for a potential future independent project.
 - Preserve existing functionality and maintain isolated development and testing environments.
-- Expand regression testing and validate the MVP before public release.
+- Expand regression testing, including a local-only development test center, and validate the MVP before public release.
 
 This branch is not a release candidate. Detailed security reviews and implementation plans are maintained privately.
 
@@ -26,6 +26,6 @@ Esta rama prepara una reestructuración de seguridad y arquitectura de Blacktide
 - Adoptar **la Compañía** como identidad compartida de Blacktide y The Tide Rises, siguiendo la web oficial y preservando la identidad de roleplay. Hermandad se refiere a cada guild del juego; Clanes se reserva para futuras agrupaciones internas de rol.
 - Reservar la idea de alianzas entre hermandades para un futuro proyecto independiente.
 - Conservar las funciones existentes y separar los entornos de desarrollo y pruebas.
-- Ampliar las pruebas de regresión y validar el MVP antes de la publicación.
+- Ampliar las pruebas de regresión, incluido un centro de pruebas exclusivo de desarrollo local, y validar el MVP antes de la publicación.
 
 Esta rama no es una candidata a publicación. Los informes detallados de seguridad y los planes de implementación se mantienen en privado.

@@ -11,7 +11,7 @@ BT.Config.trust={enabled=false,rootKeys={},policyMinVersion={}}
 function BT.DevOfficer() return active and isolated() end
 function BT.ToggleDevOfficer()
   if not isolated() then BT.Print("Sandbox: enter Artissanus Gherræ.");return false end
-  if active then active=false;BT.Print("Sandbox preview disabled.");return true end
+  if active then active=false;if BT.DevTestCenter then BT.DevTestCenter.Close() end;BT.Print("Sandbox preview disabled.");return true end
   StaticPopupDialogs.BLACKTIDE_DEV_LOGIN={
     text="Local development credential (not the recovery key).",button1=ACCEPT,button2=CANCEL,
     hasEditBox=true,timeout=0,whileDead=true,hideOnEscape=true,

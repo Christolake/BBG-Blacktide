@@ -1,12 +1,16 @@
-## Development — Company terminology
+# Changelog
+
+## 1.3.0-beta5 (development beta)
+
+- Includes the reworked UI and its existing feature improvements.
+- Security and Company architecture restructuring in preparation for the MVP; existing production credentials are unchanged. The new trust framework is not yet activated.
+- Expanded regression coverage and an isolated, local-only development test center (not included in the standard addon package).
 
 - The addon now speaks as the guild does: Roster, War Council, Settings, The Campfire, the Company, War Horn, Warchief's Tent, The Coffers, Guild Ledger, Grunt's Guide, Rank & Roster and Musters. Commands: `/bt chat [new]`, `/bt members`, `/bt musters [gow]`, `/bt logo`; the previous naval commands and external alliance interface are retired. Existing data and channel identifiers are preserved.
 
 - Prepared for additional explicitly configured linked guilds: Blacktide retains officer ranks 0–3; all other linked guilds use 0–2. No new guild has been activated.
 
 - **Company** is the shared Blacktide organization, matching the roleplay terminology of the official website. Guild remains the individual in-game guild; Clans is reserved for future internal RP groups.
-
-# Changelog
 
 ## 1.3.0-beta4 (beta)
 - **Our own bounty payments.** Anyone can add gold to a bounty (Bounty Board > a bounty > Gold... > Add gold; at most 20 backers, 10000 gold each; your share can come out while it is open). Once a kill is VERIFIED (a witness, the poster or an officer - never before), the poster owes the reward and each backer their share to the hunter; a guild-bank reward is the officers' to pay, never a member's debt. At a mailbox, Gold... > Fill in a mail writes the name and the gold; sending it marks your part paid, and the hunter's addon marks it received when the gold is taken from the mail (the hunter can also say it came or didn't).

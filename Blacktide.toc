@@ -26,6 +26,7 @@ Locale_ptBR.lua
 Config.lua
 Core.lua
 Security.lua
+Trust.lua
 Comms.lua
 Registry.lua
 Officers.lua

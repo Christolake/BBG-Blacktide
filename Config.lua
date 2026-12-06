@@ -77,6 +77,14 @@ BT.Config = {
     },
   },
 
+  -- BST is a separate trust foundation. No production root is configured
+  -- until leadership confirms its public key. Never place a private key here.
+  trust = {
+    enabled = false,
+    rootKeys = {},
+    policyMinVersion = {},
+  },
+
   -- Bounty board
   bounty = {
     keepClosedDays = 30,     -- claimed / expired / removed bounties stay listed this long

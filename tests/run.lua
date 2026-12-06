@@ -268,6 +268,7 @@ end
 SIM_NAME = nil
 dofile("tests/ui_rework.lua")
 dofile("tests/terminology.lua")
+dofile("tests/trust.lua")
 
 -- ---------------------------------------------------------------------------
 print(string.format("%d passed, %d failed", passed, failed))

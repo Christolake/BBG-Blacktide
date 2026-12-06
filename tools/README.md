@@ -17,7 +17,7 @@ targets are Windows, macOS and Linux; native binaries must be built and tested
 on their target OS/architecture.
 
 Developer/QA setup: Python 3.10+ with Tkinter and the `cryptography` package.
-For a portable distribution, install PyInstaller into a dedicated, audited
+For a portable distribution, install PyInstaller and Pillow into a dedicated, audited
 build environment on each target platform. Use:
 
     python tools/bst_console.py
@@ -63,3 +63,6 @@ the offline checks on the actual delivery packages.
 Local desktop test: `python tests/test_bst_console_ui.py` (requires a display).
 For the local build, after building with `build_console.py`, use
 `python tools/package_console_qa.py <build-directory> <new-output-directory>`.
+
+Console uses the existing Kraken insignia and a generated crimson scroll/quill icon.
+Native packages embed the icon; the graphic is not a signing certificate.

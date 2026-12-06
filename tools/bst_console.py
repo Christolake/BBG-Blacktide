@@ -20,6 +20,15 @@ class Console:
         root.geometry(f"{min(900, root.winfo_screenwidth()-40)}x{min(870, root.winfo_screenheight()-100)}")
         root.minsize(710, 480)
         root.configure(bg=BG)
+        icon_path = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "blacktide-console.png"
+        self.icon = None
+        if icon_path.is_file():
+            self.icon = tk.PhotoImage(file=str(icon_path))
+            try:
+                root.iconphoto(True, self.icon)
+            except tk.TclError:
+                if sys.platform != "darwin":
+                    raise  # macOS uses its native .app icon instead
         style = ttk.Style(root)
         style.theme_use("clam")
         style.configure(".", background=PANEL, foreground=TEXT, fieldbackground=BG)
@@ -33,9 +42,14 @@ class Console:
         style.map("TNotebook.Tab", background=[("selected", "#48382c")], foreground=[("selected", GOLD)])
         head = ttk.Frame(root, padding=(20, 14))
         head.pack(fill="x", padx=12, pady=(12, 0))
-        ttk.Label(head, text="BLACKTIDE  /  WAR COUNCIL", foreground=GOLD).pack(anchor="w")
-        ttk.Label(head, text="Security Console", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(head, text="OFFLINE ONLY  •  Keep your private keys safe. Nothing is sent online.", foreground=MUTED).pack(anchor="w")
+        if self.icon:
+            self.header_icon = self.icon.subsample(4, 4)
+            ttk.Label(head, image=self.header_icon).pack(side="left", padx=(0, 12))
+        heading = ttk.Frame(head)
+        heading.pack(side="left", fill="x", expand=True)
+        ttk.Label(heading, text="BLACKTIDE  /  WAR COUNCIL", foreground=GOLD).pack(anchor="w")
+        ttk.Label(heading, text="Security Console", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(heading, text="OFFLINE ONLY  •  Keep your private keys safe. Nothing is sent online.", foreground=MUTED).pack(anchor="w")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=12, pady=12)
         self.company = self.scroll_tab("Set up / renew")
@@ -100,14 +114,28 @@ class Console:
             box.pack(fill="both", expand=True)
             self.rosters[guild] = box
         self.section(p, "2. Choose who can update each list",
-                     "Enter the chosen officer's full game name. Select the public key file they sent you (not their private key).")
+                     "Choose one officer from each pasted list. Use × to remove your choice. Select the public key file that officer sent you.")
         self.delegate_names, self.delegate_public = {}, {}
+        self.delegate_choices, self.delegate_options, self.delegate_hint = {}, {}, {}
         for guild, label in (("blacktide", "Blacktide"), ("tiderises", "The Tide Rises")):
             row = ttk.Frame(p); row.pack(fill="x", pady=2)
             ttk.Label(row, text=label+" officer", width=22).pack(side="left")
-            v = tk.StringVar(); ttk.Entry(row, textvariable=v).pack(side="left", fill="x", expand=True)
-            self.delegate_names[guild] = v
+            self.delegate_names[guild] = tk.StringVar()
+            picker = ttk.Combobox(row, state="disabled", values=())
+            picker.set("Paste an officer list first")
+            picker.pack(side="left", fill="x", expand=True)
+            self.delegate_choices[guild] = picker
+            self.delegate_options[guild] = {}
+            picker.bind("<<ComboboxSelected>>", lambda _, g=guild: self.select_delegate(g))
+            ttk.Button(row, text="×", width=3, command=lambda g=guild: self.clear_delegate(g)).pack(side="left", padx=(5, 0))
+            hint = ttk.Label(p, text="Waiting for officer list", foreground=MUTED)
+            hint.pack(anchor="w")
+            self.delegate_hint[guild] = hint
             self.delegate_public[guild] = self.file_row(p, "Public key file", "Choose the public file made by this officer")
+            box = self.rosters[guild]
+            box.edit_modified(False)
+            box.bind("<<Modified>>", lambda _, g=guild: self.roster_modified(g))
+            self.update_delegate_choices(guild)
         self.section(p, "3. First setup or renewal?",
                      "For a renewal, choose the latest Company approval. Add a recovery file only if the GM key was replaced.")
         self.previous = self.file_row(p, "Last Company approval", "Choose the most recent Company approval file (renewals only)")
@@ -122,6 +150,50 @@ class Console:
         self.section(p, "4. Create the public files",
                      "Review the names, choose a save folder, then enter your GM key. Send only the three finished files to the officers.")
         ttk.Button(p, text="Review and create files", command=self.guard(self.seal)).pack(pady=(8, 0), fill="x")
+
+    def clear_delegate(self, guild):
+        self.delegate_names[guild].set("")
+        self.delegate_public[guild].set("")
+        picker = self.delegate_choices[guild]
+        picker.set("Choose an officer" if self.delegate_options[guild] else "Paste a valid officer list")
+
+    def select_delegate(self, guild):
+        label = self.delegate_choices[guild].get()
+        name = self.delegate_options[guild].get(label)
+        if name is None:
+            self.clear_delegate(guild)
+            return
+        if name != self.delegate_names[guild].get():
+            self.delegate_public[guild].set("")
+        self.delegate_names[guild].set(name)
+
+    def roster_modified(self, guild):
+        box = self.rosters[guild]
+        if box.edit_modified():
+            box.edit_modified(False)
+            self.update_delegate_choices(guild)
+
+    def update_delegate_choices(self, guild):
+        picker = self.delegate_choices[guild]
+        hint = self.delegate_hint[guild]
+        raw = self.rosters[guild].get("1.0", "end-1c")
+        try:
+            parsed = roster(raw, guild)
+            rows = [line.split("|", 1) for line in parsed.splitlines()[1:]]
+            options = {f"{name}  (Rank {rank})": name
+                       for rank, name in sorted(rows, key=lambda pair: (int(pair[0]), pair[1].casefold()))}
+        except ValueError:
+            options = {}
+        self.delegate_options[guild] = options
+        picker.configure(values=tuple(options), state="readonly" if options else "disabled")
+        selected = self.delegate_names[guild].get()
+        current = next((label for label, name in options.items() if name == selected), None)
+        if current:
+            picker.set(current)
+        else:
+            self.clear_delegate(guild)
+        hint.configure(text=f"{len(options)} eligible officers — select one" if options else
+                       ("Invalid list — copy the full list from WoW" if raw.strip() else "Waiting for officer list"))
 
     def recovery_tab(self):
         p = self.emergency
@@ -261,7 +333,7 @@ class Console:
                 delegates[g] = (name, modulus(read_text(self.delegate_public[g].get(), 1024)))
             except (ValueError, OSError):
                 messagebox.showerror("Step 2: Check " + label,
-                    "Enter the officer's exact game name from the list and select their public update key file.",
+                    "Choose an officer from the list and select their public update key file.",
                     parent=self.root)
                 return
         counts = [f"{'Blacktide' if g == 'blacktide' else 'The Tide Rises'}: {len(t.splitlines())-1} officers; updates by {delegates[g][0]}" for g, t in parsed.items()]
@@ -363,7 +435,9 @@ def check_build():
     root = tk.Tk()
     try:
         root.withdraw()
-        Console(root)
+        app = Console(root)
+        if getattr(sys, "frozen", False) and app.icon is None:
+            raise RuntimeError("Bundled Blacktide icon missing")
         root.update_idletasks()
     finally:
         root.destroy()

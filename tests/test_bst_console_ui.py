@@ -35,6 +35,7 @@ class DesktopTests(unittest.TestCase):
             document = self.path / (guild + ".txt")
             document.write_text(public, encoding="ascii")
             self.app.delegate_public[guild].set(str(document))
+        self.root.update()
         self.app.first.set(True)
         patcher = mock.patch.object(c, "anchors", return_value=self.fixture.keys)
         patcher.start()
@@ -78,6 +79,39 @@ class DesktopTests(unittest.TestCase):
         self.app.first.set(False)
         self.assertEqual(self.seal(self.fixture.gm_d), (True, False))
         self.assertTrue((self.path / "Company-Seal-2").exists())
+
+    def test_officer_picker_from_roster(self):
+        guild = "blacktide"
+        self.root.update()
+        picker = self.app.delegate_choices[guild]
+        options = self.app.delegate_options[guild]
+        self.assertEqual(set(options.values()), {"Example Warchief", "Example Guard"})
+        self.assertEqual(str(picker.cget("state")), "readonly")
+        self.assertIn("Example Warchief", picker.get())
+        old_public = self.app.delegate_public[guild].get()
+        self.assertTrue(old_public)
+        picker.set(next(label for label, name in options.items() if name == "Example Guard"))
+        picker.event_generate("<<ComboboxSelected>>")
+        self.root.update()
+        self.assertEqual(self.app.delegate_names[guild].get(), "Example Guard")
+        self.assertEqual(self.app.delegate_public[guild].get(), "")
+        self.app.delegate_public[guild].set(old_public)
+        self.app.clear_delegate(guild)
+        self.assertEqual(self.app.delegate_names[guild].get(), "")
+        self.assertEqual(self.app.delegate_public[guild].get(), "")
+        picker.set(next(label for label, name in options.items() if name == "Example Guard"))
+        self.app.select_delegate(guild)
+        self.app.delegate_public[guild].set(old_public)
+        self.app.rosters[guild].delete("1.0", "end")
+        self.app.rosters[guild].insert("1.0", "ROSTER1\n0|Example Warchief")
+        self.root.update()
+        self.assertEqual(self.app.delegate_names[guild].get(), "")
+        self.assertEqual(self.app.delegate_public[guild].get(), "")
+        self.assertEqual(set(self.app.delegate_options[guild].values()), {"Example Warchief"})
+        self.app.rosters[guild].insert("end", "\n4|Invalid Officer")
+        self.root.update()
+        self.assertEqual(str(picker.cget("state")), "disabled")
+        self.assertFalse(self.app.delegate_options[guild])
 
     def test_missing_roster_and_cancel_key(self):
         self.app.rosters["blacktide"].delete("1.0", "end")

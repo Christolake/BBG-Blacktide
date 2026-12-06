@@ -3,6 +3,7 @@
 ## 1.3.0-beta5 (development beta)
 
 - Includes the reworked UI and its existing feature improvements.
+- Gamepad compatibility: native focus visuals are left untouched, with no Blacktide bindings while controller navigation is inactive.
 - UI testing refinements: textured Guild Ledger bars, clearer rank labels, filtered Workshop recipe previews, banner reset, and clearer recruitment and calendar status.
 - Security and Company architecture restructuring in preparation for the MVP; existing production credentials are unchanged. The new trust framework is not yet activated.
 - Expanded regression coverage and an isolated, local-only development test center (not included in the standard addon package).

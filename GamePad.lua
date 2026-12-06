@@ -79,7 +79,7 @@ function GP.Yielded() return yielded end
 
 -- does this window have the controller right now? (glow, cursor, hint bar)
 function GP.HasFocus(frame)
-  if yielded or #stack == 0 then return false end
+  if yielded or #stack == 0 or not applied or not GP.UIActive() then return false end
   local top = stack[#stack]
   return frame == nil or (top and top.frame == frame) or false
 end
@@ -92,13 +92,14 @@ local apply, clear
 
 -- View: give the controller to the game's windows, or take it back
 local function toggleView()
-  if InCombatLockdown() then return end
+  if InCombatLockdown() or not applied or not GP.UIActive() then return end
   yielded = not yielded
   apply()
   changed()
 end
 
 function GP.Dispatch(action)
+  if not applied or not GP.UIActive() or InCombatLockdown() or #stack == 0 then return end
   if action == "VIEW" then toggleView() return end
   if yielded then return end
   local top = stack[#stack]
@@ -124,6 +125,7 @@ end
 
 -- the game window that has the game's focus (read only), when one is open
 local function gameFocus()
+  if not GP.NativeOn() then return nil end
   local m = GamepadMode and GamepadMode.FrameControlsManager
   if not (m and m.GetActiveFrame) then return nil end
   local ok, f = pcall(m.GetActiveFrame, m)
@@ -155,41 +157,9 @@ function GP.ReturnKey()
   return "PADBACK"
 end
 
--- While ours has the controller, the game's own focus (its yellow cursor, the
--- focused window's glow and button legend) is made invisible, so only ours
--- shows; it comes back as soon as the controller goes back. Only their
--- transparency is changed: the game's focus manager is never called.
-local dimmed = {}            -- region -> its alpha before
-local function dimOne(f)
-  if not (f and f.GetAlpha and f.SetAlpha) or dimmed[f] ~= nil then return end
-  local ok, a = pcall(f.GetAlpha, f)
-  if ok and type(a) == "number" and a > 0 then
-    dimmed[f] = a
-    pcall(f.SetAlpha, f, 0)
-  end
-end
-local function undim()
-  for f, a in pairs(dimmed) do pcall(f.SetAlpha, f, a) end
-  wipe(dimmed)
-end
-local function dimGame()
-  undim()
-  local nav = _G.SmartNavigation
-  dimOne(nav and nav.Pointer)
-  local g = gameFocus()
-  if not g then return end
-  local ok, root = pcall(function() return g.GetFocusFrameRoot and g:GetFocusFrameRoot() end)
-  root = (ok and root) or g
-  dimOne(root.FrameGlow)
-  if root ~= g then dimOne(g.FrameGlow) end
-  for _, w in ipairs({ g, root }) do
-    for _, child in ipairs({ w:GetChildren() }) do
-      local name = child.GetName and child:GetName()
-      if name and name:find("inputLegend$") and child:IsShown() then dimOne(child) end
-    end
-  end
-end
-
+-- Never change the native pointer, glow or input legend, even temporarily.
+-- They belong to Blizzard's focus/binding machinery. Our own cursor and
+-- window glow are independent; both can be visible while switching focus.
 -- The right stick, while ours has the controller: a frame of ours takes it
 -- (OnGamePadStick), so the camera doesn't turn while it scrolls our list.
 -- The LEFT stick is never ours: the handler says "not handled" (returns
@@ -218,20 +188,15 @@ local function captureSticks(on)
 end
 
 function apply()
-  ensureDriver()
   if InCombatLockdown() then return end
+  if #stack == 0 or not GP.UIActive() then clear(); return end
+  ensureDriver()
   ClearOverrideBindings(driver)
-  if BT.db and BT.db.gamepad == "off" then
-    applied = false
-    captureSticks(false)
-    return
-  end
   local side = gameFocus() and gameSide()
   captureSticks(not yielded and GP.UIActive())
   -- given to the game's windows: only View and the trigger towards ours stay
   -- ours (to take it back)
   if yielded then
-    undim()
     pcall(SetOverrideBindingClick, driver, true, "PADBACK", "BlacktideGP_VIEW")
     if side then
       pcall(SetOverrideBindingClick, driver, true, side == "left" and "PADRTRIGGER" or "PADLTRIGGER", "BlacktideGP_VIEW")
@@ -239,13 +204,9 @@ function apply()
     applied = true
     return
   end
-  -- ours has it: the trigger towards the game's window hands it over, and
-  -- the game's focus is dimmed
+  -- ours has it: the trigger towards the game's window hands it over
   if side then
     pcall(SetOverrideBindingClick, driver, true, side == "left" and "PADLTRIGGER" or "PADRTRIGGER", "BlacktideGP_VIEW")
-    dimGame()
-  else
-    undim()
   end
   -- the top window may send a button straight to one of its secure buttons
   -- (protected actions such as guild invites need a real button press)
@@ -262,7 +223,6 @@ end
 function clear()
   if driver and not InCombatLockdown() then ClearOverrideBindings(driver) end
   applied = false
-  undim()
   captureSticks(false)
 end
 
@@ -357,6 +317,8 @@ watch:SetScript("OnUpdate", function(_, elapsed)
     local active = GP.UIActive()
     if active ~= lastActive then
       lastActive = active
+      if not active then yielded = false end
+      apply()
       changed()
     end
     local game = GP.NativeOn() and gameFocus() ~= nil
@@ -376,13 +338,7 @@ watch:SetScript("OnUpdate", function(_, elapsed)
       changed()
     end
     hadGame = game
-    -- (the game may show its glow / cursor again: keep them hidden while ours has it)
-    if not yielded then
-      for f in pairs(dimmed) do
-        local ok, a = pcall(f.GetAlpha, f)
-        if ok and type(a) == "number" and a > 0 then pcall(f.SetAlpha, f, 0) end
-      end
-    end
+
   end
   -- The right stick SCROLLS (the scroll bar moves, like the mouse wheel); it
   -- never moves the selection - that is the D-pad's job. Analog: 20 % dead
@@ -431,7 +387,7 @@ end
 --  addon has run anything at all (even a slash command), closing a menu or a
 --  panel with the gamepad UI on can make the game's action bar call a
 --  protected function "from" that addon (SetPreferredGamepadInteractTarget).
---  The game names whichever addon ran last; it happens with dozens of addons
+--  The game can attribute the block to an addon absent from the stack; it happens with dozens of addons
 --  and the face buttons / D-pad may stop until a /reload. We can't prevent it
 --  from an addon: we say what it is, once per session.
 -- ---------------------------------------------------------------------------

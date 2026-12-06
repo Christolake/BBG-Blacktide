@@ -242,6 +242,8 @@ end)
 -- "refresh" request: members answer to the requester only (no guild-wide flood)
 BT.Comms.On("PS", function(sender, dist, gk)
   if not BT.roster[sender] then return end
+  -- (one refresh per asker every 2 minutes: every member answers it)
+  if not BT.Security.Allow("prof_sync", sender, 120) then return end
   BT.After(1 + math.random() * 6, function()
     sendMine(sender)
     sendNote(sender)
@@ -268,6 +270,7 @@ P.requested = P.requested or {}
 BT.Comms.On("X", function(sender, dist, gk, rid)
   rid = tonumber(rid)
   if not rid or not BT.roster[sender] then return end
+  if not BT.Security.Budget("recipe_ask:" .. sender, 20, 60) then return end
   local rec = BT.db.recipes[rid]
   if rec then BT.Comms.Whisper(sender, "Y", rid, rec.out or 0, rec.r or "") end
 end)

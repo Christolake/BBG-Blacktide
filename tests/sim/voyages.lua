@@ -1,0 +1,90 @@
+-- Voyages: members' Guilds of WoW events stay "not checked by an officer" (stand-alone: the real Voyages.lua)
+local noop = function() end
+local stub = function() return setmetatable({}, { __index = function() return noop end }) end
+CreateFrame = stub
+C_Timer = { After = noop, NewTicker = stub }
+GetTime = function() return 100 end
+local NOW = 1800000000
+local handlers, sent = {}, {}
+local officer = false
+local bton = {}
+BT = setmetatable({
+  On = function(e, fn) bton[e] = bton[e] or {}; table.insert(bton[e], fn) end,
+  U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
+  db = {}, roster = { Me = {}, Mem = {}, Boss = {}, Spam = {} }, me = "Me",
+  L = setmetatable({}, { __index = function(_, k) return k end }),
+  Lf = function(k) return k end,
+  Now = function() return NOW end,
+  Short = function(n) return (tostring(n):gsub("%-[^%-]*$", "")) end,
+  SafeName = function(s, n) s = tostring(s or ""):gsub("|", ""); return s:sub(1, n or 60) end,
+  IsMe = function(n) return n == "Me" end,
+  GuildName = function() return "Blacktide" end,
+  InGuild = function() return true end,
+  IsOfficerName = function(n) return n == "Boss" end,
+  IsOfficerSelf = function() return officer end,
+  UI = setmetatable({ colors = { accent = { 1, 1, 1 }, dim = { 1, 1, 1 } } }, { __index = function() return noop end }),
+  Err = function(w, e) print("ERR", w, e) end,
+}, { __index = function() return noop end })
+BT.Comms = setmetatable({ On = function(k, fn) handlers[k] = fn end, Broadcast = function(kind, ...) sent[#sent + 1] = { kind, ... } end },
+  { __index = function() return noop end })
+BT.Security = { Budget = function() return true end, Allow = function() return true end }
+assert(loadfile("Voyages.lua"))("Blacktide", BT)
+local V = BT.Voyages
+local function ev(id) return V.Get(id) end
+local T = NOW + 86400
+
+handlers.VU("Mem", "GUILD", "x", "g123", NOW, T, 5, "Raid night", "bring flasks")
+check(ev("g123") and ev("g123").unchecked and ev("g123").by == "Mem", "voyages: a member's Guilds of WoW event shows, 'not checked by an officer'")
+handlers.VU("Stranger", "GUILD", "x", "g124", NOW, T, 5, "Fake", "")
+handlers.VU("Mem", "WHISPER", "x", "g125", NOW, T, 5, "Fake", "")
+handlers.VU("Mem", "GUILD", "x", "abc", NOW, T, 5, "Not GoW", "")
+check(not ev("g124") and not ev("g125") and not ev("abc"), "voyages: never from outside the guild, by whisper, or with an id that is not Guilds of WoW's")
+-- an officer's voyage is never overwritten; an officer's word checks it
+handlers.VE("Boss", "GUILD", "x", "g200", NOW, T, 1, "gow", "Officer raid", "")
+handlers.VU("Mem", "GUILD", "x", "g200", NOW + 10, T, 5, "Hijacked", "")
+check(ev("g200").title == "Officer raid" and not ev("g200").unchecked, "voyages: a member's import never replaces an officer's voyage")
+handlers.VE("Boss", "GUILD", "x", "g123", NOW + 5, T, 5, "gow", "Raid night", "bring flasks")
+check(ev("g123") and not ev("g123").unchecked and ev("g123").by == "Boss", "voyages: an officer confirming it makes it checked")
+-- removed by an officer: never back
+handlers.VU("Mem", "GUILD", "x", "g300", NOW, T, 5, "Spam event", "")
+handlers.VD("Boss", "GUILD", "x", "g300", NOW + 5)
+handlers.VU("Mem", "GUILD", "x", "g300", NOW + 50, T, 5, "Spam event", "")
+check(not ev("g300"), "voyages: one an officer removed never comes back from a member")
+-- caps
+for i = 1, 40 do handlers.VU("Spam", "GUILD", "x", "g9" .. i, NOW, T, 5, "Spam " .. i, "") end
+local spam = 0
+for _, e in ipairs(V.List()) do if e.by == "Spam" then spam = spam + 1 end end
+check(spam == 25, "voyages: at most 25 unchecked events per member (" .. spam .. ")")
+-- my own import goes out as VU, unchecked
+check(V.SaveUnchecked("g777", T, 5, "My import", "") == true and sent[#sent][1] == "VU" and ev("g777").unchecked, "voyages: a member's import is sent unchecked")
+check(V.SaveUnchecked("x777", T, 5, "Not GoW", "") == false, "voyages: only Guilds of WoW ids")
+
+-- Guilds of WoW events I can add that are not in the game calendar (read only)
+date = date or os.date                                -- (WoW's global)
+local GOWDAY = os.time({ year = 2027, month = 1, day = 20, hour = 20 })
+local calTitles = { "Raid night [K1]" }                   -- (GoW puts its event key in the title)
+C_DateAndTime = { GetServerTimeLocal = function() return GOWDAY - 86400 end }
+C_AddOns = { IsAddOnLoaded = function(n) return n == "GuildsOfWoW" end }
+C_Calendar = {
+  GetMonthInfo = function(mo) if mo == 0 then return { month = 1, year = 2027, numDays = 31 } end return { month = 1 + mo, year = 2027, numDays = 28 } end,
+  GetNumDayEvents = function(mo, day) return (mo == 0 and day == 20) and #calTitles or 0 end,
+  GetDayEvent = function(mo, day, i) return { title = calTitles[i] } end,
+}
+local opened = {}
+GuildsOfWow = { AttendanceManager = { upcomingEvents = { events = {
+  { title = "Raid night", eventKey = "[K1]", eventDate = GOWDAY, guild = "Blacktide", isEventManager = true },
+  { title = "Fishing derby", eventKey = "[K2]", eventDate = GOWDAY, guild = "Blacktide", isEventManager = true },
+  { title = "Not mine to add", eventKey = "[K3]", eventDate = GOWDAY, guild = "Blacktide", isEventManager = false },
+  { title = "Other guild", eventKey = "[K4]", eventDate = GOWDAY, guild = "Someone", isEventManager = true },
+  { title = "Already over", eventKey = "[K5]", eventDate = GOWDAY - 3 * 86400, guild = "Blacktide", isEventManager = true },
+} } }, Core = { ToggleTabs = function(_, t) opened[#opened + 1] = t end, ToggleWindow = function() opened[#opened + 1] = "window" end } }
+check(#V.GowMissing() == 0, "gow calendar: nothing is said before the calendar has loaded")
+for _, fn in ipairs(bton.CALENDAR_UPDATE_EVENT_LIST or {}) do fn() end
+local miss = V.GowMissing()
+check(#miss == 1 and miss[1].title == "Fishing derby", "gow calendar: only my guild's coming events that I can add and that aren't in the calendar (" .. #miss .. ")")
+calTitles[2] = "Fishing derby [K2]"
+check(#V.GowMissing() == 0, "gow calendar: once added to the calendar, it's no longer listed")
+V.OpenGoWEvents()
+check(opened[1] == "events" and opened[2] == "window", "gow calendar: Guilds of WoW opens on its Events tab")
+GuildsOfWow, C_Calendar, C_AddOns, C_DateAndTime = nil, nil, nil, nil
+BT = nil

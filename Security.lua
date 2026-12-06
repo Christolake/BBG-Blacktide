@@ -98,12 +98,46 @@ end
 -- (colors, textures, other links, broken links) becomes a plain "/", so an
 -- ally can't fake system or officer lines.
 local SAFE_LINKS = { item = true, spell = true, enchant = true, quest = true }
+
+-- Security review 0.8.3, #4: a link's color and [text] are the sender's to
+-- write, so a forged link could read like a system or officer line. Each
+-- link is REBUILT from the game's own data: the item's real name and quality
+-- color, the spell's real name, the quest's real title. When the game doesn't
+-- know it (yet), the link is dropped and only its text stays, as plain text.
+local function rebuildLink(kind, data)
+  local id = tonumber(data:match("^:(%-?%d+)"))
+  if not id then return nil end
+  if kind == "item" then
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ok, name, _, quality = pcall(get, id)
+    if not ok or type(name) ~= "string" or name == "" then
+      if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+      return nil
+    end
+    local hex = "ffffffff"
+    local qc = _G.ITEM_QUALITY_COLORS and quality and _G.ITEM_QUALITY_COLORS[quality]
+    if qc and qc.hex then hex = qc.hex:gsub("^|c", "") end
+    return "|c" .. hex .. "|Hitem" .. data .. "|h[" .. name .. "]|h|r"
+  elseif kind == "spell" or kind == "enchant" then
+    local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)) or (GetSpellInfo and GetSpellInfo(id))
+    if type(name) ~= "string" or name == "" then return nil end
+    return "|cff71d5ff|H" .. kind .. data .. "|h[" .. name .. "]|h|r"
+  elseif kind == "quest" then
+    local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
+    if type(title) ~= "string" or title == "" then return nil end
+    return "|cffffff00|Hquest" .. data .. "|h[" .. title .. "]|h|r"
+  end
+end
+
 function S.CleanChat(s)
-  s = tostring(s or ""):gsub("[%z\1\2]", "")
+  -- no control characters at all: a forged "\n" would start a fake line of its own
+  s = tostring(s or ""):gsub("%c", " ")
   local keep = {}
   s = s:gsub("|c(%x%x%x%x%x%x%x%x)|H(%a+)(:[%-%d:]*)|h(%[[^|%[%]]*%])|h|r", function(color, kind, data, text)
     if not SAFE_LINKS[kind] or #data > 120 then return nil end
-    keep[#keep + 1] = "|c" .. color .. "|H" .. kind .. data .. "|h" .. text .. "|h|r"
+    local ok, link = pcall(rebuildLink, kind, data)
+    if not ok or not link then return text end           -- (unknown to the game: plain text, no link, no color)
+    keep[#keep + 1] = link
     return "\1" .. #keep .. "\2"
   end)
   s = s:gsub("|", "/")
@@ -412,6 +446,18 @@ function S.CanRule()
   return S.HasKey() and S.IsAuthorityGuild(BT.GuildName()) and BT.IsOfficerSelf()
 end
 
+-- The signed list of Fleet officers: an officer of ANY ship of the Fleet
+-- holding the key (the Armada's own list stays with the authority guild).
+-- The key is what counts - a check here only keeps the button from a
+-- character that has no business signing.
+function S.CanSignOfficers()
+  if not S.HasKey() or not BT.IsOfficerSelf() then return false end
+  local g = BT.GuildName()
+  if S.IsAuthorityGuild(g) then return true end
+  local fleet = BT.CompanyOf and BT.CompanyOf(g)
+  return fleet ~= nil and fleet == BT.CompanyOf(authority().guild)
+end
+
 -- Removing a guild from the whole BBG Armada: on top of that, only the real
 -- guild ranks 0 and 1 (Guild Master, Warchief) - not every officer rank.
 function S.CanRemoveGuild()
@@ -477,12 +523,29 @@ function S.OpenKeyWindow()
     kw.info:SetPoint("TOPLEFT", 0, 0)
     kw.info:SetWidth(480)
     kw.info:SetJustifyH("LEFT")
-    kw.box = UI.EditBox(c, 480, 90)
-    kw.box:SetPoint("TOPLEFT", 0, -80)
+    -- The key is NEVER shown: its text is invisible (a screenshot of this
+    -- window must not leak it) and kept inside a clipped frame (a long key
+    -- can't spill over the buttons); a line counts what was pasted.
+    local holder = CreateFrame("Frame", nil, c, "BackdropTemplate")
+    holder:SetSize(480, 60)
+    holder:SetPoint("TOPLEFT", 0, -84)
+    if holder.SetClipsChildren then holder:SetClipsChildren(true) end
+    kw.box = UI.EditBox(holder, 480, 60)
+    kw.box:SetPoint("TOPLEFT", 0, 0)
     kw.box:SetMultiLine(true)
-    kw.box:SetMaxLetters(2048)            -- a 2048-bit key is 512 characters
+    kw.box:SetMaxLetters(4096)            -- a 2048-bit key is 512 characters (with spaces / line breaks: more)
     kw.box:SetTextInsets(8, 8, 6, 6)
+    kw.box:SetTextColor(0, 0, 0, 0)
     kw.box:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+    kw.count = UI.Text(kw.box, "GameFontHighlightSmall")      -- (on the box itself, above its background)
+    kw.count:SetPoint("TOPLEFT", 10, -22)
+    kw.count:SetWidth(460)
+    kw.count:SetJustifyH("LEFT")
+    kw.box:SetScript("OnTextChanged", function(s)
+      local n = #((s:GetText() or ""):gsub("%s", ""))
+      kw.count:SetText(n > 0 and ("|cffbbbbbb" .. BT.Lf("auth_pasted", n) .. "|r") or ("|cff888888" .. L.auth_paste_here .. "|r"))
+    end)
+    kw.box:GetScript("OnTextChanged")(kw.box)
     local imp = UI.Button(c, 160, 26, "auth_import", function()
       kw.status:SetText(L.auth_checking)
       S.ImportKey(kw.box:GetText(), function(ok, keyName)
@@ -491,14 +554,14 @@ function S.OpenKeyWindow()
         if ok and BT.Network then BT.Network.Refresh() end
       end)
     end)
-    imp:SetPoint("TOPLEFT", 0, -180)
+    imp:SetPoint("TOPLEFT", 0, -160)
     local forget = UI.Button(c, 160, 26, "auth_forget", function()
       S.ForgetKey()
       kw.status:SetText(L.auth_forgotten)
     end)
     forget:SetPoint("LEFT", imp, "RIGHT", 8, 0)
     kw.status = UI.Text(c, "GameFontHighlight")
-    kw.status:SetPoint("TOPLEFT", 0, -214)
+    kw.status:SetPoint("TOPLEFT", 0, -196)
     kw.status:SetWidth(480)
     kw.status:SetJustifyH("LEFT")
   end

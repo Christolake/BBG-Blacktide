@@ -233,7 +233,8 @@ local function hubItems()
     BT.Voyages.On()
       and { key = "voyages", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = BT.Lf("voy_hub_sub", BT.Voyages.UpcomingCount()) }
       or { key = "voyages_soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = L.voy_soon, dim = true },
-    { key = "soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\explore", title = L.rp_more, sub = L.rp_more_sub, dim = true },
+    -- Top donors: for every member (names and totals published by the officers)
+    { key = "donors", icon = "Interface\\AddOns\\Blacktide\\Media\\quarterdeck\\shipsTreasury", title = L.bank_board_card, sub = L.bank_board_card_sub },
   }
 end
 
@@ -256,7 +257,8 @@ local function buildHub()
   hubList.frame:SetPoint("TOP", 0, -160)
   hubList.onActivate = function(it)
     if it.key == "bounty" then setView("board")
-    elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages") end
+    elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages")
+    elseif it.key == "donors" then BT.Bank.OpenBoard() end
   end
 end
 
@@ -278,7 +280,8 @@ local function renderCard(card, b)
   card.name:SetText(BT.Bounty.Display(b))
   card.who:SetText(whoLine(b))
   card.guild:SetText(guildLine(b))
-  card.reward:SetText(b.payer == BT.Bounty.DECIDE and L.reward_tbd or BT.Bounty.Money(b.reward))
+  local total = (BT.BountyPay and not b.gk) and BT.BountyPay.Total(b) or (b.reward or 0)
+  card.reward:SetText((b.payer == BT.Bounty.DECIDE and total == 0) and L.reward_tbd or BT.Bounty.Money(total))
   local stamp, red = stampText(b)
   if stamp then
     card.stamp:SetText(stamp)
@@ -289,13 +292,17 @@ local function renderCard(card, b)
   else
     card.stamp:Hide()
     card.portrait:SetDesaturated(false)
-    card.sub:SetText((b.expires or 0) > 0 and BT.Lf("until_date", BT.Bounty.Date(b.expires)) or L.until_slain)
+    card.sub:SetText((b.gk and ("|cffcc9966" .. L.gk_card .. "|r  ") or "") .. ((b.expires or 0) > 0 and BT.Lf("until_date", BT.Bounty.Date(b.expires)) or L.until_slain))
   end
 end
 
 function R.RefreshBoard()
   if not board or not board:IsVisible() then return end
   boardData = BT.Bounty.List(FILTERS[filterIdx])
+  -- guildmates' Grudgekeeper kill orders, read only (GrudgeLink.lua)
+  if FILTERS[filterIdx] ~= "closed" and BT.GrudgeLink and BT.GrudgeLink.BoardItems then
+    for _, x in ipairs(BT.GrudgeLink.BoardItems()) do boardData[#boardData + 1] = x end
+  end
   if boardSel > #boardData then boardSel = #boardData end
   if boardSel < 1 then boardSel = 1 end
   local first = boardPage() * PER_PAGE
@@ -474,10 +481,13 @@ local function buildBoard()
   countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   local post = UI.Button(board, 150, 24, "bounty_post", function() R.OpenForm() end)
   post:SetPoint("TOPRIGHT", 0, 0)
-  barBtns = { filterBtn, post }
+  -- the enemy guilds that kill the Fleet (Rivals.lua)
+  local rivals = UI.Button(board, 110, 24, "rivals_button", function() BT.Rivals.Open() end)
+  rivals:SetPoint("RIGHT", post, "LEFT", -6, 0)
+  barBtns = { filterBtn, rivals, post }
   for _, b in ipairs(barBtns) do UI.AddFocus(b, 2) end
   pageText = UI.Text(board, "GameFontHighlightSmall")
-  pageText:SetPoint("RIGHT", post, "LEFT", -12, 0)
+  pageText:SetPoint("RIGHT", rivals, "LEFT", -12, 0)
   pageText:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
   -- how bounties work (above the board)
@@ -528,6 +538,7 @@ function R.RefreshDetail()
   if not detail or not detail:IsVisible() then return end
   local b = current()
   if not b then setView("board") return end
+  BT.Bounty.MarkRead(b.id)                      -- (the minimap's unread count)
 
   local unit = BT.Bounty.FindUnit(b.target)
   if unit then
@@ -555,6 +566,13 @@ function R.RefreshDetail()
   D.guild:SetText(guildLine(b))
   D.reason:SetText(b.reason or "")
   D.reward:SetText(b.payer == BT.Bounty.DECIDE and L.reward_tbd or BT.Lf("detail_reward", BT.Bounty.Money(b.reward), BT.Bounty.PayerText(b)))
+  local Pay = BT.BountyPay
+  if Pay and not b.gk then
+    local pot, n = Pay.Pot(b)
+    if pot > 0 then
+      D.reward:SetText(D.reward:GetText() .. "  |cffffd100" .. BT.Lf("pot_line", BT.Bounty.Money(pot), n, BT.Bounty.Money(Pay.Total(b))) .. "|r")
+    end
+  end
   D.posted:SetText(BT.Lf("detail_posted", BT.FullName(b.by), BT.Bounty.Date(b.posted)) .. (b.from and (" - " .. BT.Network.ColoredGuild(b.from)) or ""))
   D.active:SetText((b.expires or 0) > 0 and BT.Lf("detail_until", BT.Bounty.Date(b.expires)) or (L.detail_active .. " " .. L.until_slain))
   if b.seen and b.seen ~= "" then
@@ -578,7 +596,21 @@ function R.RefreshDetail()
     D.status:SetText(b.claim and BT.Lf("detail_claim_pending", b.claim.by, b.claim.guild or "?") or "")
   end
 
-  local manage = BT.Bounty.CanManage(b)
+  local manage = BT.Bounty.CanManage(b) and not b.gk      -- (a Grudgekeeper order: read only)
+  if b.gk then D.status:SetText(L.gk_detail) end
+  -- who owes the hunter what, once the kill is verified
+  if Pay and not b.gk then
+    local debts = Pay.Debts(b)
+    if #debts > 0 then
+      local parts = {}
+      for _, d in ipairs(debts) do
+        local col = (d.state == "received" or d.state == "forgiven") and "66dd66" or (d.state == "paid" and "ffd100" or "ff7766")
+        parts[#parts + 1] = "|cff" .. col .. d.payer .. " " .. BT.Bounty.Money(d.amount) .. " (" .. L["pay_state_" .. d.state] .. ")|r"
+      end
+      D.status:SetText((D.status:GetText() or "") .. "\n" .. BT.Lf("pay_owed_to", debts[1].to) .. " " .. table.concat(parts, ", "))
+    end
+  end
+  D.money:SetShown(Pay ~= nil and not b.gk and not b.from)
   local open = (st == "active")
   D.edit:SetShown(manage and open)
   D.remove:SetShown(manage)
@@ -617,7 +649,7 @@ local function detailMenu()
   local b = current()
   if not b then return end
   local items = {}
-  local manage, open = BT.Bounty.CanManage(b), BT.Bounty.IsActive(b)
+  local manage, open = BT.Bounty.CanManage(b) and not b.gk, BT.Bounty.IsActive(b)   -- (Grudgekeeper: read only)
   if manage and open then
     items[#items + 1] = { text = L.bounty_edit, onClick = function() R.OpenForm(b.id) end }
     items[#items + 1] = { text = L.bounty_slain_me, onClick = function() markSlain(BT.me) end }
@@ -729,7 +761,13 @@ local function buildDetail()
   D.slainBtn = UI.Button(detail, 120, 26, "bounty_mark_slain", function() markSlain(D.slainBox:GetText()) end)
   D.slainBtn:SetPoint("LEFT", D.slainBox, "RIGHT", 6, 0)
   D.slainLbl:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  detailBtns = { D.edit, D.remove, D.slainBox, D.slainBtn }
+  -- money matters: add to the bounty, I paid, it came, settle (BountyPay.lua)
+  D.money = UI.Button(detail, 150, 26, "pay_button", function()
+    local b = current()
+    if b and R.MoneyMenu then R.MoneyMenu(b) end
+  end)
+  D.money:SetPoint("BOTTOMRIGHT", 0, 6)
+  detailBtns = { D.edit, D.remove, D.slainBox, D.slainBtn, D.money }
   for _, b in ipairs(detailBtns) do UI.AddFocus(b, 2) end
 end
 
@@ -838,6 +876,66 @@ function R.RefreshHub()
   if hubList and panel and panel:IsVisible() and view == "hub" then hubList:SetData(hubItems(), true) end
 end
 
+-- ---------------------------------------------------------------------------
+--  Money matters of a bounty (BountyPay.lua)
+-- ---------------------------------------------------------------------------
+local potPopupFor
+StaticPopupDialogs = StaticPopupDialogs or {}
+StaticPopupDialogs["BLACKTIDE_BOUNTY_POT"] = {
+  text = "%s", button1 = ACCEPT or "OK", button2 = CANCEL or "Cancel", hasEditBox = true, maxLetters = 6,
+  timeout = 0, whileDead = true, hideOnEscape = true,
+  OnAccept = function(self)
+    local box = self.editBox or self.EditBox
+    local gold = tonumber(box and box:GetText() or "") or 0
+    local ok, err = BT.BountyPay.Back(potPopupFor, math.floor(gold) * 10000)
+    if not ok then BT.Print(L[err or "pot_err_full"]) end
+    R.RefreshDetail()
+  end,
+  EditBoxOnEnterPressed = function(self) local p = self:GetParent(); StaticPopupDialogs.BLACKTIDE_BOUNTY_POT.OnAccept(p); p:Hide() end,
+}
+
+function R.MoneyMenu(b)
+  local Pay = BT.BountyPay
+  if not Pay or not b or b.gk or b.from then return end
+  local items, me = {}, BT.Short(BT.me or "")
+  if BT.Bounty.IsActive(b) then
+    local mine = b.pot and b.pot[me] and b.pot[me].c or 0
+    items[#items + 1] = { text = L.pot_add, onClick = function()
+      potPopupFor = b.id
+      if StaticPopup_Show then StaticPopup_Show("BLACKTIDE_BOUNTY_POT", L.pot_ask) end
+    end }
+    if mine > 0 then items[#items + 1] = { text = BT.Lf("pot_take_out", BT.Bounty.Money(mine)), onClick = function() Pay.Back(b.id, 0); R.RefreshDetail() end } end
+  end
+  for _, d in ipairs(Pay.Debts(b)) do
+    if d.payer:lower() == me:lower() and d.state == "owed" then
+      items[#items + 1] = { text = BT.Lf("pay_fill_mail", BT.Bounty.Money(d.amount), d.to), onClick = function()
+        if MailFrame and MailFrame:IsShown() then Pay.FillMail(d) else BT.Print(L.pay_open_mailbox) end
+      end }
+      items[#items + 1] = { text = L.pay_i_paid, onClick = function() Pay.SayPaid(b.id); R.RefreshDetail() end }
+    end
+    if d.to:lower() == me:lower() and (d.state == "owed" or d.state == "paid") then
+      items[#items + 1] = { text = BT.Lf("pay_got", d.payer, BT.Bounty.Money(d.amount)), onClick = function() Pay.SayGot(b.id, d.payer, true); R.RefreshDetail() end }
+      items[#items + 1] = { text = BT.Lf("pay_not_got", d.payer), onClick = function() Pay.SayGot(b.id, d.payer, false); R.RefreshDetail() end }
+    end
+    if BT.IsOfficerSelf() and (d.state == "owed" or d.state == "paid") then
+      items[#items + 1] = { text = BT.Lf("pay_forgive", d.payer), onClick = function() Pay.Forgive(b.id, d.payer); R.RefreshDetail() end }
+    end
+  end
+  if #items == 0 then BT.Print(L.pay_nothing) return end
+  items[#items + 1] = { text = L.cancel }
+  UI.Menu(BT.Bounty.Display(b), items)
+end
+
+-- one bounty's scroll, whatever the board's filter was (the minimap's notice)
+function R.ShowBounty(id)
+  R.OpenBoard()
+  if not panel or not board then return end
+  for i, f in ipairs(FILTERS) do if f == "all" then filterIdx = i end end
+  R.RefreshBoard()
+  for i, x in ipairs(boardData) do if x.id == id then boardSel = i end end
+  if boardData[boardSel] and boardData[boardSel].id == id then setView("detail") end
+end
+
 function R.OpenBoard()
   if not BT.Bounty.Enabled() then BT.Print(L.module_off) return end
   if not panel and BT.Main then BT.Main.OpenTab("roleplay") end
@@ -938,7 +1036,7 @@ local function lookupTyped()
 end
 
 local function useTarget()
-  if not UnitExists("target") or not UnitIsPlayer("target") or UnitIsUnit("target", "player") then
+  if not BT.U(UnitExists, "target") or not BT.U(UnitIsPlayer, "target") or BT.U(UnitIsUnit, "target", "player") then
     form.msg:SetText("|cffff6655" .. L.form_no_target .. "|r")
     return
   end
@@ -1216,7 +1314,7 @@ function R.OpenForm(id, prefill)
   f.submit:SetLabel(b and L.bounty_save or L.bounty_post)
   f.msg:SetText(BT.InGuild() and "" or L.form_not_in_guild)
   -- nothing typed yet and a player targeted: start from the target
-  if not b and not prefill and UnitExists("target") and UnitIsPlayer("target") and not UnitIsUnit("target", "player") then
+  if not b and not prefill and BT.U(UnitExists, "target") and BT.U(UnitIsPlayer, "target") and not BT.U(UnitIsUnit, "target", "player") then
     local tn = BT.UnitFullName("target")
     if not BT.roster[tn] then
       f.name:SetText(tn)

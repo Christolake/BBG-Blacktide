@@ -267,7 +267,7 @@ local function unitName(unit) return BT.UnitFullName(unit) end
 function B.FindUnit(name)
   if not name or name == "" then return nil end
   local function match(u)
-    return UnitExists(u) and UnitIsPlayer(u) and unitName(u) == name
+    return BT.U(UnitExists, u) and BT.U(UnitIsPlayer, u) and unitName(u) == name
   end
   for _, u in ipairs({ "target", "mouseover", "focus", "targettarget" }) do
     if match(u) then return u end
@@ -281,15 +281,22 @@ function B.FindUnit(name)
   return nil
 end
 
+-- (a "secret" value - see BT.U in Core.lua - is never kept: it reads as unknown)
+local function plain(v) if issecretvalue and issecretvalue(v) then return nil end return v end
 local function infoFromUnit(unit)
   local _, raceFile, raceID = UnitRace(unit)
-  raceFile = B.RaceKey(raceFile, raceID)
+  raceFile = B.RaceKey(plain(raceFile), plain(raceID))
   local _, classFile = UnitClass(unit)
   local guild, rank = nil, nil
   if GetGuildInfo then guild, rank = GetGuildInfo(unit) end
+  guild, rank = plain(guild), plain(rank)
+  -- the other faction? (Rivals.lua counts deaths to enemy players only)
+  local theirs, ours = plain(UnitFactionGroup and UnitFactionGroup(unit)), plain(UnitFactionGroup and UnitFactionGroup("player"))
+  local enemy = nil
+  if type(theirs) == "string" and type(ours) == "string" then enemy = theirs ~= ours end
   return {
-    race = raceFile, class = classFile, level = UnitLevel(unit), sex = UnitSex(unit),
-    guild = guild or "", rank = rank or "", t = BT.Now(), zone = zoneText(),
+    race = raceFile, class = plain(classFile), level = BT.U(UnitLevel, unit), sex = BT.U(UnitSex, unit),
+    guild = guild or "", rank = rank or "", t = BT.Now(), zone = zoneText(), enemy = enemy,
   }
 end
 
@@ -376,7 +383,60 @@ local function sendAll(b) send1(b); send2(b); send3(b); send4(b); if B.SendLook 
 -- ---------------------------------------------------------------------------
 --  Banners
 -- ---------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------
+--  Unread bounties: the minimap's count (Main.lua). New ones posted by someone
+--  else, and claimed ones killed by someone else; read once their scroll is
+--  opened (or all at once). Local only - nothing is sent.
+-- ---------------------------------------------------------------------------
+local function unreadDb()
+  BT.db.bountyUnread = BT.db.bountyUnread or {}
+  return BT.db.bountyUnread
+end
+local function noticesChanged() if B.OnNotice then pcall(B.OnNotice) end end
+
+local function notice(b, kind)
+  if not b or not b.id or not BT.db or b.from then return end           -- (my guild's bounties)
+  if kind == "new" and b.by and BT.IsMe(b.by) then return end
+  if kind == "claimed" and b.slainBy and BT.IsMe(b.slainBy) then return end
+  local u = unreadDb()
+  u[b.id] = { k = kind, t = BT.Now() }
+  local n, oldest, oldKey = 0, nil, nil
+  for id, x in pairs(u) do
+    n = n + 1
+    if not oldest or (x.t or 0) < oldest then oldest, oldKey = x.t or 0, id end
+  end
+  if n > 30 and oldKey then u[oldKey] = nil end
+  noticesChanged()
+end
+B.Notice = notice                     -- (tests)
+
+-- the unread ones, newest first: { { b = bounty, kind = "new" | "claimed" } }
+function B.Unread()
+  local out, u = {}, unreadDb()
+  for id, x in pairs(u) do
+    local b = db()[id]
+    -- gone, taken down, or a "new" one that is no longer open (expired): nothing to read
+    if not b or b.status == "removed" or (x.k == "new" and not B.IsActive(b)) then
+      u[id] = nil
+    else
+      out[#out + 1] = { b = b, kind = x.k, t = x.t or 0 }
+    end
+  end
+  table.sort(out, function(a, c) return a.t > c.t end)
+  return out
+end
+
+function B.MarkRead(id)
+  if id and unreadDb()[id] then unreadDb()[id] = nil; noticesChanged() end
+end
+
+function B.MarkAllRead()
+  if next(unreadDb()) then BT.db.bountyUnread = {}; noticesChanged() end
+end
+
 local function bannerNew(b)
+  notice(b, "new")
+  if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "new") end
   if not BT.db.bountyAlerts then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_new,
@@ -391,6 +451,7 @@ local function bannerNew(b)
 end
 
 local function bannerClaimed(b, force)
+  notice(b, "claimed")
   if not BT.db.bountyAlerts and not force then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_claimed,
@@ -423,6 +484,7 @@ function B.Save(f, id)
   local now = BT.Now()
   local b = id and db()[id]
   local isNew = not b
+  if isNew and type(BT.BountyPay) == "table" and BT.BountyPay.Locked(BT.me) then return nil, "bounty_err_debt" end   -- (owes: pay first)
   if isNew then
     local other = B.ForTarget(target)
     if other then return nil, "bounty_err_exists" end
@@ -518,6 +580,7 @@ function B.ConfirmKill(id)
   local b = db()[id]
   if not b or b.status ~= "slain" or b.verified or not B.CanManage(b) or BT.IsMe(b.slainBy) then return false end
   b.verified, b.verifiedBy = true, BT.me
+  if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
   send3(b)
   changed()
   return true
@@ -577,10 +640,13 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
     if rev <= (b.r1 or -1) then return end
     if not mayChange(sender, b) then return end                      -- someone else's bounty
     if b.from and from == "guild" then return end                    -- an allied guild's bounty stays theirs
+    if not b.from and from ~= "guild" then return end                -- and my guild's bounty stays ours
   end
   target = BT.Short(clean(target, 40))
   if target == "?" then return end
   local wasBank = b and b.payer == B.GUILDBANK
+  if not b and from ~= "guild" and BT.Comms.fromVerified == false then return end   -- (a first contact never puts one on the board)
+  if not b and from == "guild" and type(BT.BountyPay) == "table" and BT.BountyPay.Locked(by) then return end   -- (its poster owes for 3+ days: pay first)
   b = b or getOrCreate(id, sender)
   if not b then return end
   local knownBy = (b.by and b.by ~= "") and b.by or nil
@@ -644,6 +710,16 @@ local function claimFrom(sender, dist, b, killer)
   if not Sec.Budget("bounty_claim:" .. sender, 5, 600) then return "refuse" end   -- a few claims per 10 min
   if origin(dist) == "guild" and Sec.IsGuildmate(sender) then return "accept" end
   return "pending"
+end
+
+-- a claim another addon reported (GrudgeLink.lua): never closes the bounty by
+-- itself - a witness, the poster or an officer confirms it
+function B.ClaimUnconfirmed(b, killer, zone, label)
+  if not b or b.status ~= "active" or (b.claim and b.claim.by == killer) then return false end
+  b.claim = { by = BT.Short(killer), at = BT.Now(), zone = clean(zone, 60), guild = clean(label or "?", 30) }
+  if B.CheckWitness then B.CheckWitness(b) end
+  changed()
+  return true
 end
 
 local function pendingClaim(b, killer, zone)
@@ -780,6 +856,9 @@ end
 local syncPendingC, syncTokenC = false, 0
 BT.Comms.On("BQ", function(sender, dist, gk)
   if not guildOnly(dist) then return end
+  if dist == "GUILD" and type(BT.BountyPay) == "table" and not BT.IsMe(BT.Short(sender)) and Sec.Allow("bounty_pay_say", BT.Short(sender), 120) then
+    BT.After(4 + math.random() * 10, BT.BountyPay.SayMine)          -- (my shares, payments and receipts)
+  end
   local community = (dist == "CHANNEL")
   if community and BT.Comms.fromOwn then return end   -- my guild already syncs on the guild channel
   local list = syncPayload()
@@ -851,6 +930,7 @@ local function sighted(name)
     send3(b)
     changed()
   end
+  if B.OnNear then pcall(B.OnNear, b) end                         -- (the minimap glows red a while)
   if BT.db.bountyWarn and now - (lastWarn[b.id] or 0) >= (cfg().warnEvery or 300) then
     lastWarn[b.id] = now
     BT.Print(BT.Lf("bounty_nearby", b.target, B.Money(b.reward)))
@@ -898,6 +978,7 @@ local function acceptPending(b, witness)
   b.claim = nil
   b.verified, b.verifiedBy = true, witness
   B.lastSlainAt = GetTime()
+  if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
 end
 
 -- I saw the death close enough to someone else's claim: tell the others
@@ -920,6 +1001,7 @@ end
 
 BT.Comms.On("BV", function(sender, dist, gk, id, t, claimer)
   if not guildOnly(dist) then return end
+  if origin(dist) ~= "guild" then return end                        -- a witness from MY guild only
   local b = db()[clean(id, 40)]
   if not b or not b.target then return end
   claimer = BT.Short(clean(claimer, 40))
@@ -936,6 +1018,7 @@ BT.Comms.On("BV", function(sender, dist, gk, id, t, claimer)
     acceptPending(b, sender)
   else
     b.verified, b.verifiedBy = true, sender
+    if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
   end
   if BT.db.bountyAlerts then
     BT.Print(BT.Lf("bounty_verified", B.Display(b), BT.FullName(b.slainBy), BT.FullName(sender)))
@@ -945,6 +1028,7 @@ end)
 
 -- one death = one time: the first moment I saw it
 local function noteDeath(name)
+  if not B.Enabled() then return end
   if not name or name == "?" then return end
   local b = recentFor(name)
   if not b then return end
@@ -983,11 +1067,11 @@ end
 
 -- a corpse found later is not a witness: I must have seen it alive just before
 local function deadUnit(unit)
-  if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
-  if not maybeWanted(UnitName(unit)) then return end
+  if not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) or BT.U(UnitIsUnit, unit, "player") then return end
+  if not maybeWanted(BT.U(UnitName, unit)) then return end
   local name = unitName(unit)
   if not name then return end
-  if UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit) then
+  if BT.U(UnitIsDeadOrGhost, unit) then
     local b = recentFor(name)
     if b and BT.Now() - (lastAlive[b.target] or 0) <= WITNESS_WINDOW then noteDeath(name) end
   else
@@ -1007,7 +1091,7 @@ BT.On("UNIT_HEALTH", function(_, unit)
 end)
 
 local function rememberUnit(unit)
-  if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
+  if not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) or BT.U(UnitIsUnit, unit, "player") then return end
   if watching() then deadUnit(unit) end
   local name = unitName(unit)
   if not name or BT.roster[name] then return end
@@ -1036,9 +1120,13 @@ local function isPlayer(flags) return band and type(flags) == "number" and band(
 local function isHostilePlayer(flags) return isPlayer(flags) and band(flags, HOSTILE) > 0 end
 
 local function onMyKill(name, guid)
+  if not B.Enabled() then return end
   local b = B.ForTarget(name)
   if b then B.Claim(b, BT.me, zoneText()) end
 end
+-- (Rivals.lua reads the game's own PARTY_KILL / UNIT_DIED events on WoW: Forever)
+B.KillDetected = onMyKill
+B.NoteDeath = noteDeath
 
 local function onCombatLog()
   if not CombatLogGetCurrentEventInfo then return end
@@ -1157,11 +1245,11 @@ end)
 
 -- Deaths: the last hostile player who had you targeted.
 local function watchUnit(unit)
-  if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) then return end
-  if not (UnitCanAttack and UnitCanAttack(unit, "player")) then return end
-  if UnitIsUnit(unit .. "target", "player") then
+  if not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) then return end
+  if not BT.U(UnitCanAttack, unit, "player") then return end
+  if BT.U(UnitIsUnit, unit .. "target", "player") then
     local n = BT.UnitFullName(unit)
-    if n then lastAttacker = { name = n, guid = UnitGUID(unit), t = GetTime() } end
+    if n then lastAttacker = { name = n, guid = BT.U(UnitGUID, unit), t = GetTime() } end
   end
 end
 B.WatchUnit = watchUnit
@@ -1187,15 +1275,11 @@ local function offerAutoBounty(name, n)
   BT.After(2, go)     -- (a moment after the death screen)
 end
 
-BT.On("PLAYER_DEAD", function()
-  if not B.Enabled() then return end
-  if not B.combatLog and not lastAttacker then
-    watchUnit("target")
-    for i = 1, 40 do watchUnit("nameplate" .. i) end
-  end
-  local a = lastAttacker
-  lastAttacker = nil
-  if not a or GetTime() - a.t > (cfg().attackerWindow or 15) then return end
+local function afterDeath(guess)
+  -- the game's death recap says who really killed me (Rivals.lua); else the guess
+  local rk = BT.Rivals and BT.Rivals.LastKiller and BT.Rivals.LastKiller()
+  local a = rk and { name = rk.name, guid = rk.guid, t = GetTime() } or guess
+  if not a or GetTime() - a.t > (cfg().attackerWindow or 15) + 3 then return end
   if BT.roster[a.name] then return end
   rememberGUID(a.name, a.guid)
   local d = BT.db.deathsBy[a.name] or { n = 0, total = 0 }
@@ -1213,6 +1297,17 @@ BT.On("PLAYER_DEAD", function()
     d.times = {}                                   -- (asked once per streak)
     offerAutoBounty(a.name, #recent)
   end
+end
+
+BT.On("PLAYER_DEAD", function()
+  if not B.Enabled() then return end
+  if not B.combatLog and not lastAttacker then
+    watchUnit("target")
+    for i = 1, 40 do watchUnit("nameplate" .. i) end
+  end
+  local guess = lastAttacker
+  lastAttacker = nil
+  BT.After(2, function() afterDeath(guess) end)   -- (after the death recap: Rivals.lua reads it at 1.5 s)
 end)
 
 -- Used by the "Test" entry of the board (shows both banners locally).
@@ -1343,7 +1438,7 @@ function B.LookProbe()
   BT.Print("|cffffd100Likeness probe|r - " .. (UnitName(u) or "?"))
   local _, raceFile, raceID = UnitRace(u)
   say("race / sex", tostring(raceFile) .. " (" .. tostring(raceID) .. ") / " .. tostring(UnitSex(u)))
-  say("enemy", UnitIsEnemy and UnitIsEnemy("player", u))
+  say("enemy", BT.U(UnitIsEnemy, "player", u))
   local okI, can = pcall(CanInspect or function() return nil end, u)
   say("CanInspect", okI and can)
   local m = CreateFrame("DressUpModel", nil, UIParent)

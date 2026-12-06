@@ -234,7 +234,7 @@ local function build()
   end
   list.onEnter = function(row, e)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-    GameTooltip:SetText(lineFor(e), 1, 1, 1, true)
+    GameTooltip:SetText((lineFor(e)), 1, 1, 1, 1, true)       -- (only the first of its two texts; r, g, b, alpha, wrap)
     if e.from then
       GameTooltip:AddLine(BT.Lf("glog_tip_change", e.from .. (e.fn and (" (" .. e.fn .. ")") or ""),
         (e.r or "?") .. (e.rn and (" (" .. e.rn .. ")") or "")), 1, 0.82, 0)

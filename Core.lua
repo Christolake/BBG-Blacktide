@@ -93,6 +93,10 @@ BT.defaults = {
   seen = {},
   bountyShot = true,
   guildMap = true,
+  grudgeLink = false,         -- work with Grudgekeeper (GrudgeLink.lua): off - the guild's bounties are Blacktide's own
+  bountyNotices = true,       -- unread bounties on the minimap button (Main.lua)
+  bountySay = true,
+  wmPanel = true,             -- a "Fleet" panel in Whisper Messenger, when it is installed (WhisperLink.lua)           -- new bounties in guild chat for members without the addon (Network.lua)
   guildMapMini = true,       -- guild pins on the minimap (needs guildMap on)
   gmapStyle = "emblem",      -- guild map pins: "emblem" (guild tabard in class color) or "dot"
   plateGuilds = "allies",    -- guild names on friendly nameplates: "all", "allies" (mine + allied), "own"           -- guild members on my map / minimap (and share my position with my guild)         -- screenshot when a wanted player dies in front of me
@@ -268,6 +272,17 @@ function BT.Trim(s)
   return ((tostring(s or "")):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- WoW: Forever can hand addons "secret" values (in combat, for nameplates and
+-- the like): testing or comparing one raises an error. BT.U calls a unit
+-- function and returns its answer only when it is a plain value (a secret, or
+-- an error, gives nil: "don't know" counts as no).
+function BT.U(fn, ...)
+  if type(fn) ~= "function" then return nil end
+  local ok, v = pcall(fn, ...)
+  if not ok or (issecretvalue and issecretvalue(v)) then return nil end
+  return v
+end
+
 -- Text from other players, for names: no escape codes / control characters.
 function BT.SafeName(s, max)
   s = BT.Trim((tostring(s or ""):gsub("[|%c]", "")))
@@ -398,6 +413,20 @@ function BT.GuildName()
   return g
 end
 
+-- The company (Config "company"): guilds that are one crew (Blacktide and The
+-- Tide Rises). nil = not in a company.
+function BT.CompanyOf(g)
+  local cfg = g and BT.GuildCfgByName(g)
+  return cfg and cfg.company or nil
+end
+-- another guild of MY company (not my own guild)
+function BT.IsSisterGuild(g)
+  if not g or g == BT.GuildName() then return false end
+  local mine = BT.CompanyOf(BT.GuildName())
+  return mine ~= nil and BT.CompanyOf(g) == mine
+end
+function BT.HasSisterGuild() return BT.CompanyOf(BT.GuildName()) ~= nil end
+
 function BT.GuildCfgByName(g)
   if not g then return nil end
   local lg = g:lower()
@@ -481,7 +510,7 @@ function BT.MyGuildCfg()
   -- a guild that accepted the BBG Community invitation (see Network.lua)
   if g and BT.Network and BT.Network.IsApproved() then
     if not generic[g] then
-      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false, logo = false, crest = false, officerMaxRank = 3 },
+      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false, logo = false, crest = false, pin = false, chatLogo = false, officerMaxRank = 3 },
         { __index = BT.Config.guilds.blacktide })
     end
     return generic[g]
@@ -613,9 +642,10 @@ end
 -- Officer rank limit of my guild (also for guilds not approved yet, so their
 -- officers can accept the community invitation).
 local function maxRank()
+  local cfg = BT.GuildCfgByName(BT.GuildName())
+  if cfg and cfg.company and cfg.officerMaxRank then return cfg.officerMaxRank end  -- Fleet guilds: fixed by its leadership
   local own = BT.Network and BT.Network.OfficerRankChoice and BT.Network.OfficerRankChoice()
   if own then return own end                       -- what the guild's rank 0/1 chose (Quarterdeck)
-  local cfg = BT.GuildCfgByName(BT.GuildName())
   return (cfg and cfg.officerMaxRank) or 3         -- Config.lua default until then (ranks 0 - 3)
 end
 BT.OfficerMaxRank = maxRank
@@ -654,10 +684,13 @@ function BT.IsOfficerSelf()
 end
 
 -- Officer status of another player is taken from the server-provided roster,
--- so it cannot be faked through addon messages.
+-- so it cannot be faked through addon messages. The name is looked up EXACTLY
+-- as Comms gives it: a guildmate is "Name" (Comms maps connected-realm
+-- guildmates to their roster key), anyone else keeps "-Realm" - and
+-- "Alice-OtherRealm" must never pass for our officer "Alice".
 function BT.IsOfficerName(name)
-  if not BT.GuildName() then return false end
-  local r = BT.roster[BT.Short(name)]
+  if not BT.GuildName() or type(name) ~= "string" then return false end
+  local r = BT.roster[name]
   return r ~= nil and r.rankIndex ~= nil and r.rankIndex <= maxRank()
 end
 

@@ -114,6 +114,8 @@ local function buildOptions()
     cycle("emblemBubbleSize", "opt_emblem_bubble_size", EMBLEM_SIZES, function(v) return L["esize_" .. tostring(v or BT.db.emblemSize)] end),
     toggle("communityChat", "opt_community_chat"),
     toggle("shareGuildChat", "opt_share_chat"),
+    toggle("chatShowVia", "opt_chat_via"),
+    toggle("wmPanel", "opt_wm_panel", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
 
     header("opt_sec_map"),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
@@ -132,6 +134,9 @@ local function buildOptions()
     toggle("voyagesOn", "opt_voyages", function() if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end end),
     toggle("bountyAlerts", "opt_bounty_alerts"),
     toggle("bountyWarn", "opt_bounty_warn"),
+    toggle("grudgeLink", "opt_grudge_link"),
+    toggle("bountyNotices", "opt_bounty_notices", function() if BT.Main and BT.Main.UpdateBountyAlert then BT.Main.UpdateBountyAlert() end end),
+    toggle("bountySay", "opt_bounty_say"),
     toggle("bountyShot", "opt_bounty_shot"),
     cycle("autoBounty", "opt_auto_bounty", { 0, 2, 3, 4, 5 }, function(v)
       return (v or 0) == 0 and L.off or BT.Lf("n_deaths", v)
@@ -140,6 +145,8 @@ local function buildOptions()
     action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
 
     header("opt_sec_general"),
+    action("opt_crew_guide", function() BT.Handbook.Open(false) end),
+    action("opt_my_chars", function() BT.Links.OpenMine() end),
     toggle("reopenLast", "opt_reopen_last"),
     slider("bgOpacity", "opt_bg_opacity", 50, 100, 5, 90, function() UI.RefreshTheme() end),
     cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
@@ -250,6 +257,7 @@ local function annItems()
     items[#items + 1] = { kind = "orank" }
     items[#items + 1] = { kind = "requests" }
     items[#items + 1] = { kind = "glog", text = L.glog_item }
+    items[#items + 1] = { kind = "unlinked", text = L.links_unlinked_item }
   elseif annSection == "bank" then
     items[#items + 1] = { kind = "bankinfo" }
     items[#items + 1] = { kind = "bankboard", text = L.bank_board_item }
@@ -431,6 +439,7 @@ function S.BuildAnnounce()
       end
       UI.Menu(L.off_gcolor_menu, items)
     elseif it.kind == "orank" then
+      if BT.Network.OfficerRankFixed() then BT.Print(L.off_orank_fixed) return end
       if not BT.Network.CanSetOfficerRank() then BT.Print(L.off_orank_locked) return end
       local N = BT.Network
       local items = {}
@@ -442,6 +451,7 @@ function S.BuildAnnounce()
       UI.Menu(L.off_orank_menu, items)
     elseif it.kind == "bankinfo" then BT.Print(L.bank_how)
     elseif it.kind == "glog" then BT.GuildLog.Open()
+    elseif it.kind == "unlinked" then BT.Links.OpenUnlinked()
     elseif it.kind == "bankboard" then BT.Bank.OpenBoard()
     elseif it.kind == "banklog" then BT.Bank.OpenLog()
     elseif it.kind == "target" then
@@ -472,7 +482,7 @@ function S.BuildAnnounce()
     if it and it.kind == "orank" then
       GameTooltip:SetOwner(row, "ANCHOR_LEFT")
       GameTooltip:SetText(L.off_orank, 1, 0.82, 0)
-      GameTooltip:AddLine(L.off_orank_tip, 0.95, 0.9, 0.8, true)
+      GameTooltip:AddLine(BT.Network.OfficerRankFixed() and L.off_orank_fixed or L.off_orank_tip, 0.95, 0.9, 0.8, true)
       GameTooltip:Show()
     end
     if it and it.kind == "bankinfo" then

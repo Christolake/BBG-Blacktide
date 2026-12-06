@@ -3,13 +3,17 @@ local ADDON, BT = ...
 -- ============================================================================
 --  Guild bank: donations leaderboard and a longer bank log.
 --
---  SAFE BY DESIGN: everything comes from the game's own guild bank log
---  (server data), read on THIS PC when the player opens the guild bank.
---  Nothing is received from other players (no addon messages), so nobody can
---  fake a donation or plant log entries. Each PC keeps what it has seen; the
---  game only shows the last entries of each log, so this keeps the history
---  growing over time (the more often an officer opens the bank, the more
---  complete it is).
+--  Everything starts as the game's own guild bank log (server data), read on
+--  the PC of whoever opens the guild bank. The game only shows the last
+--  entries of each log, so each PC keeps what it has seen and the history
+--  grows over time.
+--
+--  Since 1.3 the OFFICERS' records are one ledger (Ledger.lua): officers pass
+--  their entries to each other, one to one (whisper, never a channel), and
+--  officers of the company's two guilds see both banks. Entries are accepted
+--  only from an officer: of my guild by the game's roster, of the company's
+--  other guild by the signed officers list (Officers.lua). Members never get
+--  entries: they get Top donors (names and totals) published by officers.
 --
 --  The game gives each entry's age ("2 days 3 hours ago"), not a date: the
 --  addon turns it into a date (to the hour) and recognises entries it already
@@ -47,16 +51,62 @@ local function moneyTab() return (tonumber(MAX_GUILDBANK_TABS) or 8) + 1 end
 -- ---------------------------------------------------------------------------
 --  Saved data (per guild: the account's characters may be in other guilds)
 -- ---------------------------------------------------------------------------
-local function data()
-  local g = BT.GuildName()
+-- BT.db.bankLog[guild] = { since, money = {}, items = {}, gold, goldAt, readAt }
+-- Records: { t, k, who, amt | item, cnt, tab, sig, by } - "by": the officer
+-- who passed it on (Ledger.lua); nil when this PC read it from the game.
+local function keyOf(g)
+  if not g or not BT.db or not BT.db.bankLog then return nil end
+  if BT.db.bankLog[g] then return g end
+  local l = g:lower()
+  for k in pairs(BT.db.bankLog) do if k:lower() == l then return k end end
+end
+
+function K.Data(g, create)
   if not g or not BT.db then return nil end
   BT.db.bankLog = BT.db.bankLog or {}
-  local d = BT.db.bankLog[g]
-  if not d then
+  local k = keyOf(g)
+  local d = k and BT.db.bankLog[k]
+  if not d and create then
     d = { since = BT.Now(), money = {}, items = {} }
     BT.db.bankLog[g] = d
   end
   return d
+end
+
+local function data() return K.Data(BT.GuildName(), true) end
+
+-- The banks of my company (my guild first): Blacktide and The Tide Rises.
+-- A guild outside a company: its own bank only.
+function K.CompanyBanks()
+  local mine = BT.GuildName()
+  if not mine then return {} end
+  local out = { mine }
+  local myCfg = BT.GuildCfgByName(mine)
+  local company = BT.CompanyOf(mine)
+  if not company then return out end
+  for _, cfg in pairs(BT.Config.guilds) do
+    if cfg.company == company and cfg ~= myCfg then
+      local name
+      for k in pairs((BT.db and BT.db.bankLog) or {}) do      -- the name as the game writes it, when known
+        local c = BT.GuildCfgByName(k)
+        if c and c.key == cfg.key then name = k break end
+      end
+      out[#out + 1] = name or cfg.displayName
+    end
+  end
+  return out
+end
+
+-- a bank this client may keep / pass on: my guild's or my company's other guild's
+function K.IsCompanyBank(g)
+  return type(g) == "string" and (BT.SameGuild(g, BT.GuildName()) or BT.IsSisterGuild(g))
+end
+
+-- the banks this player may look at: officers see every bank of the company
+function K.Banks()
+  if BT.IsOfficerSelf() then return K.CompanyBanks() end
+  local g = BT.GuildName()
+  return g and { g } or {}
 end
 
 -- date of an entry from its age (to the hour)
@@ -90,10 +140,27 @@ local function merge(list, read)
       added = added + 1
     end
   end
+  -- over the cap: what this PC read from the game itself stays; entries passed
+  -- on by other officers go first (oldest first), so a flood can't push the
+  -- real history out
   if #list > MAX_RECORDS then
-    table.sort(list, function(a, b) return a.t > b.t end)
+    table.sort(list, function(a, b)
+      local am, bm = a.by == nil, b.by == nil
+      if am ~= bm then return am end
+      return a.t > b.t
+    end)
     for i = #list, MAX_RECORDS + 1, -1 do list[i] = nil end
   end
+  return added
+end
+
+-- entries passed on by another officer (Ledger.lua): same merge, same rules
+function K.Merge(g, log, read)
+  if (log ~= "money" and log ~= "items") or not K.IsCompanyBank(g) then return 0 end
+  local d = K.Data(g, true)
+  if not d then return 0 end
+  local added = merge(d[log], read)
+  if added > 0 and K.Refresh then K.Refresh() end
   return added
 end
 
@@ -133,15 +200,26 @@ end
 function K.Read()
   local d = data()
   if not d or not K.Available() then return 0 end
-  local added = merge(d.money, readMoney())
+  -- (who read it from the game: kept as it travels to other officers)
+  local me = (BT.Links and BT.Links.MyFullName and BT.Links.MyFullName()) or BT.me
+  local money = readMoney()
+  for _, e in ipairs(money) do e.src = me end
+  local added = merge(d.money, money)
   local tabs = api("GetNumGuildBankTabs") and tonumber(GetNumGuildBankTabs()) or 0
-  for tab = 1, tabs do added = added + merge(d.items, readItems(tab)) end
+  for tab = 1, tabs do
+    local items = readItems(tab)
+    for _, e in ipairs(items) do e.src = me end
+    added = added + merge(d.items, items)
+  end
   if api("GetGuildBankMoney") then
     local ok, m = pcall(GetGuildBankMoney)
     if ok and tonumber(m) and not secret(m) then d.gold, d.goldAt = tonumber(m), BT.Now() end
   end
   d.readAt = BT.Now()
-  if added > 0 and K.Refresh then K.Refresh() end
+  if added > 0 then
+    if K.Refresh then K.Refresh() end
+    if BT.Ledger then BT.Ledger.Changed() end        -- (the other officers get it)
+  end
   return added
 end
 
@@ -172,25 +250,161 @@ end)
 -- ---------------------------------------------------------------------------
 --  Queries (for the windows)
 -- ---------------------------------------------------------------------------
-K.PERIODS = { 7, 30, 0 }          -- days (0 = everything recorded)
+K.PERIODS = { 7, 30, 0 }               -- Top donors (days; 0 = everything recorded)
+K.LOG_PERIODS = { 7, 30, 90, 0 }       -- log and audit
+K.FILTERS = { "all", "money", "items", "deposits", "withdrawals", "repairs" }
 
-function K.Leaderboard(days)
-  local d = data()
-  if not d then return {} end
+local DEPOSIT = { deposit = true, depositSummary = true }
+local WITHDRAW = { withdraw = true, withdrawForTab = true }
+
+-- marked for the officers: Config.lua (bankLargeGold in gold, bankLargeItems)
+local function largeGold() return (tonumber(BT.Config.bankLargeGold) or 1000) * 10000 end
+local function largeItems() return tonumber(BT.Config.bankLargeItems) or 100 end
+function K.LargeLimits() return largeGold(), largeItems() end
+
+function K.IsLarge(r)
+  if not WITHDRAW[r.k] then return false end
+  if r.item then return (r.cnt or 1) >= largeItems() end
+  return (r.amt or 0) >= largeGold()
+end
+
+-- an item passed on by another officer comes as "item:ID": its link once the game knows it
+local pendingItems = {}
+local function itemText(r)
+  local id = type(r.item) == "string" and r.item:match("^item:(%d+)$")
+  if id then
+    id = tonumber(id)
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ok, _, link = pcall(get, id)
+    if ok and type(link) == "string" then r.item = link; pendingItems[id] = nil; return link end
+    if not pendingItems[id] then
+      pendingItems[id] = true
+      if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    end
+    return "[" .. r.item .. "]"
+  end
+  return r.item
+end
+
+-- an item entry's name, lower case, for the search box: the text between the
+-- link's brackets (never its colour or id). "" for gold, and for an item
+-- passed on by another officer that the game has not named yet.
+local function itemName(r)
+  if type(r.item) ~= "string" then return "" end
+  local name = itemText(r):match("|h%[(.-)%]|h")
+  return name and name:lower() or ""
+end
+
+local function passes(r, filter, from, q, who)
+  if (r.t or 0) < from then return false end
+  if who and not who[(r.who or ""):lower()] then return false end          -- (one player: main and alts)
+  if q ~= "" and not ((r.who or ""):lower():find(q, 1, true) or itemName(r):find(q, 1, true)) then return false end
+  if filter == "money" then return r.item == nil
+  elseif filter == "items" then return r.item ~= nil
+  elseif filter == "deposits" then return DEPOSIT[r.k] == true
+  elseif filter == "withdrawals" then return WITHDRAW[r.k] == true
+  elseif filter == "repairs" then return r.k == "repair" end
+  return true
+end
+
+-- opt: banks (guild names; default: the ones I may see), filter, days, q
+-- (part of a member's or an item's name) -> { { r = record, bank = guild }, ... } newest first
+function K.Entries(opt)
+  opt = opt or {}
+  local from = (opt.days and opt.days > 0) and (BT.Now() - opt.days * DAY) or 0
+  local q = (opt.q or ""):lower()
+  local out = {}
+  for _, g in ipairs(opt.banks or K.Banks()) do
+    local d = K.Data(g)
+    if d then
+      for _, log in ipairs({ "money", "items" }) do
+        for _, r in ipairs(d[log] or {}) do
+          if passes(r, opt.filter or "all", from, q, opt.who) then out[#out + 1] = { r = r, bank = g } end
+        end
+      end
+    end
+  end
+  table.sort(out, function(a, b) return a.r.t > b.r.t end)
+  return out
+end
+
+-- the PLAYER a bank entry belongs to: its main when the link is confirmed
+-- (Links.lua), else the character itself -> key, display name
+local function playerOf(who)
+  local L2 = BT.Links
+  local p = L2 and L2.Player(L2.Full(who) or who)
+  if p and (p.status == "main" or p.status == "confirmed") and p.main then
+    return p.main:lower(), BT.Short(p.main)
+  end
+  return (who or "?"):lower(), who or "?"
+end
+
+-- the mark on a log row: passed on by another officer (and whether any
+-- officer's addon says it read it from the game); "" when this PC read it
+function K.PassedTag(r)
+  if not r or not r.by then return "" end
+  if r.src then return "  |cff8899aa(" .. L.bank_passed_tag .. ")|r" end
+  return "  |cffff9933(" .. L.bank_unconfirmed_tag .. ")|r"
+end
+
+-- Totals per PLAYER over the same choice (main and alts together): gold in /
+-- out (withdrawals and repairs) / net, items in / out, large withdrawals.
+-- Biggest takers first. m.chars: the characters that made the entries.
+function K.ByMember(opt)
+  local by = {}
+  for _, e in ipairs(K.Entries(opt)) do
+    local r = e.r
+    local pk, pname = playerOf(r.who)
+    local m = by[pk]
+    if not m then m = { name = pname, chars = {}, nChars = 0, gIn = 0, gOut = 0, iIn = 0, iOut = 0, large = 0, passed = 0 }; by[pk] = m end
+    if r.by then m.passed = m.passed + 1 end                     -- (passed on by another officer, not read here)
+    local ck = (r.who or "?"):lower()
+    if not m.chars[ck] then m.chars[ck] = r.who or "?"; m.nChars = m.nChars + 1 end
+    if r.item then
+      if DEPOSIT[r.k] then m.iIn = m.iIn + (r.cnt or 1) elseif WITHDRAW[r.k] then m.iOut = m.iOut + (r.cnt or 1) end
+    else
+      if DEPOSIT[r.k] then m.gIn = m.gIn + (r.amt or 0)
+      elseif WITHDRAW[r.k] or r.k == "repair" then m.gOut = m.gOut + (r.amt or 0) end
+    end
+    if K.IsLarge(r) then m.large = m.large + 1 end
+  end
+  local out = {}
+  for _, m in pairs(by) do m.net = m.gIn - m.gOut; out[#out + 1] = m end
+  table.sort(out, function(a, b)
+    if a.gOut ~= b.gOut then return a.gOut > b.gOut end
+    if a.iOut ~= b.iOut then return a.iOut > b.iOut end
+    return a.name < b.name
+  end)
+  return out
+end
+
+-- Top donors from this PC's records (gold deposited by hand, items deposited),
+-- over the given banks (default: the ones I may see)
+function K.Leaderboard(days, banks)
   local from = (days and days > 0) and (BT.Now() - days * DAY) or 0
   local by = {}
   local function row(who)
-    by[who] = by[who] or { name = who, gold = 0, items = 0, withdrawn = 0 }
+    by[who] = by[who] or { name = who, gold = 0, items = 0 }
     return by[who]
   end
-  for _, r in ipairs(d.money) do
-    if r.t >= from then
-      if r.k == "deposit" then row(r.who).gold = row(r.who).gold + r.amt
-      elseif r.k == "withdraw" then row(r.who).withdrawn = row(r.who).withdrawn + r.amt end
+  for _, g in ipairs(banks or K.Banks()) do
+    local d = K.Data(g)
+    if d then
+      for _, r in ipairs(d.money or {}) do
+        if r.t >= from and r.k == "deposit" then
+          local v = row(r.who)
+          v.gold = v.gold + (r.amt or 0)
+          if r.by then v.passedGold = (v.passedGold or 0) + (r.amt or 0) end   -- (part passed on by another officer)
+        end
+      end
+      for _, r in ipairs(d.items or {}) do
+        if r.t >= from and r.k == "deposit" then
+          local v = row(r.who)
+          v.items = v.items + (r.cnt or 1)
+          if r.by then v.passedItems = (v.passedItems or 0) + (r.cnt or 1) end
+        end
+      end
     end
-  end
-  for _, r in ipairs(d.items) do
-    if r.t >= from and r.k == "deposit" then row(r.who).items = row(r.who).items + (r.cnt or 1) end
   end
   local out = {}
   for _, v in pairs(by) do
@@ -204,24 +418,28 @@ function K.Leaderboard(days)
   return out
 end
 
-K.FILTERS = { "all", "money", "items" }
-
-function K.Log(filter)
-  local d = data()
-  if not d then return {} end
-  local out = {}
-  if filter ~= "items" then for _, r in ipairs(d.money) do out[#out + 1] = r end end
-  if filter ~= "money" then for _, r in ipairs(d.items) do out[#out + 1] = r end end
-  table.sort(out, function(a, b) return a.t > b.t end)
-  return out
+-- What a player sees in Top donors: officers, their own records of every bank
+-- of the company; members, the list the officers published (Ledger.lua).
+function K.BoardRows(days)
+  if BT.IsOfficerSelf() then return K.Leaderboard(days, K.CompanyBanks()) end
+  local b = BT.Ledger and BT.Ledger.Board()
+  return (b and b.periods[days]) or {}, b
 end
 
 -- one line for the officer tab
 function K.Summary()
-  local d = data()
   if not K.Available() then return L.bank_unavailable end
-  if not d or not d.readAt then return L.bank_never end
-  return BT.Lf("bank_summary", d.gold and BT.Bounty.Money(d.gold) or "?", BT.Bounty.Ago(d.readAt), #d.money + #d.items)
+  local n, read = 0, nil
+  for _, g in ipairs(K.Banks()) do
+    local d = K.Data(g)
+    if d then
+      n = n + #(d.money or {}) + #(d.items or {})
+      if d.readAt and (not read or d.readAt > read) then read = d.readAt end
+    end
+  end
+  local d = data()
+  if not read then return L.bank_never end
+  return BT.Lf("bank_summary", d and d.gold and BT.Bounty.Money(d.gold) or "?", BT.Bounty.Ago(read), n)
 end
 
 function K.Check()
@@ -231,8 +449,11 @@ function K.Check()
   end
   BT.Print("bank: money log tab " .. moneyTab() .. " | has: " .. table.concat(have, ", ") ..
     " | missing: " .. (#miss > 0 and table.concat(miss, ", ") or "none"))
-  local d = data()
-  if d then BT.Print(BT.Lf("bank_check_saved", #d.money, #d.items, d.readAt and BT.Bounty.Ago(d.readAt) or L.bank_never)) end
+  for _, g in ipairs(K.Banks()) do
+    local d = K.Data(g)
+    if d then BT.Print(g .. ": " .. BT.Lf("bank_check_saved", #d.money, #d.items, d.readAt and BT.Bounty.Ago(d.readAt) or L.bank_never)) end
+  end
+  if BT.Ledger then BT.Ledger.Debug() end
 end
 
 -- ---------------------------------------------------------------------------
@@ -243,10 +464,10 @@ local function money(c) return BT.Bounty.Money(c) end
 local function kindText(r)
   local k = L["bank_k_" .. r.k] or r.k
   if r.item then
-    return k .. ": " .. r.item .. (r.cnt and r.cnt > 1 and (" x" .. r.cnt) or "")
+    return k .. ": " .. itemText(r) .. (r.cnt and r.cnt > 1 and (" x" .. r.cnt) or "")
   end
-  local sign = (r.k == "deposit" or r.k == "depositSummary") and "|cff66dd66+|r " or "|cffff7766-|r "
-  return k .. ": " .. sign .. money(r.amt)
+  local sign = DEPOSIT[r.k] and "|cff66dd66+|r " or "|cffff7766-|r "
+  return k .. ": " .. sign .. money(r.amt or 0)
 end
 
 -- top donors -----------------------------------------------------------------
@@ -260,10 +481,16 @@ end
 function K.RefreshBoard()
   if not bw or not bw:IsShown() then return end
   bw.title:SetText(boardTitle())
-  local rows = K.Leaderboard(K.PERIODS[bPeriod])
+  local rows, pub = K.BoardRows(K.PERIODS[bPeriod])
   bList:SetData(rows, true)
   bw.empty:SetShown(#rows == 0)
-  bw.note:SetText(K.Summary())
+  if BT.IsOfficerSelf() then
+    bw.note:SetText(K.Summary())
+  elseif pub then
+    bw.note:SetText(BT.Lf("bank_board_from", BT.FullName(pub.by or "?"), BT.Bounty.Ago(pub.rev or 0)))
+  else
+    bw.note:SetText(L.bank_board_none)
+  end
 end
 
 local function cyclePeriod(dir)
@@ -284,6 +511,7 @@ function K.OpenBoard()
     local per = UI.Button(c, 100, 24, nil, function() cyclePeriod(1) end)
     per:SetPoint("TOPRIGHT", 0, 0)
     per:SetLabel(L.bank_period)
+    per:SetPadKey("PAD4")
     bList = UI.VList(c, {
       rows = 15, rowH = 26, width = 520,
       cols = { { x = 8, w = 30, justify = "RIGHT" }, { x = 48, w = 200 }, { x = 250, w = 150, justify = "RIGHT" }, { x = 410, w = 90, justify = "RIGHT" } },
@@ -292,10 +520,19 @@ function K.OpenBoard()
     bList.render = function(row, r, idx)
       local medal = idx == 1 and "|cffffd100" or idx == 2 and "|cffd8d8d8" or idx == 3 and "|cffe0904a" or "|cffbbbbbb"
       row.cols[1]:SetText(medal .. idx .. ".|r")
-      row.cols[2]:SetText(BT.FullName and BT.FullName(r.name) or r.name)
+      local passed = (r.passedGold or 0) > 0 or (r.passedItems or 0) > 0
+      row.cols[2]:SetText((BT.FullName and BT.FullName(r.name) or r.name) .. (passed and " |cff8899aa*|r" or ""))
       row.cols[3]:SetText(r.gold > 0 and money(r.gold) or "")
       row.cols[4]:SetText(r.items > 0 and BT.Lf("bank_items_n", r.items) or "")
     end
+    bList.onEnter = function(row, r)                       -- (officers: what was passed on by another officer)
+      if not ((r.passedGold or 0) > 0 or (r.passedItems or 0) > 0) then return end
+      GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+      GameTooltip:SetText(BT.FullName and BT.FullName(r.name) or r.name, 1, 1, 1)
+      GameTooltip:AddLine(BT.Lf("bank_board_passed", money(r.passedGold or 0), r.passedItems or 0), 0.7, 0.75, 0.85, true)
+      GameTooltip:Show()
+    end
+    bList.onLeave = function() GameTooltip:Hide() end
     bw.empty = UI.Text(c, "GameFontDisable")
     bw.empty:SetPoint("TOP", 0, -120)
     bw.empty:SetWidth(460)
@@ -311,62 +548,216 @@ function K.OpenBoard()
     end
   end
   bw:Show()
+  bw:Raise()
+  if BT.Ledger then BT.Ledger.AskBoard() end
   K.RefreshBoard()
 end
 
--- bank log ---------------------------------------------------------------------
-local lw, lList, lFilter = nil, nil, 1
+-- bank log and audit (officers) --------------------------------------------------
+-- choices: which bank (0 = every bank I may see), what, how far back, entries
+-- or totals per member, part of a member's or an item's name
+local lw, lList, mList, search
+local lBank, lFilter, lPeriod, lView = 0, 1, 2, "entries"
+local lWho, lWhoName = nil, nil              -- one player's characters (from "By member")
+local bankBtn, filterBtn, periodBtn, viewBtn
+
+local function banksChosen()
+  local all = K.Banks()
+  if lBank == 0 or not all[lBank] then return all end
+  return { all[lBank] }
+end
+
+local function bankLabel()
+  local all = K.Banks()
+  if lBank == 0 or not all[lBank] then return #all > 1 and L.bank_all_banks or (all[1] or "?") end
+  return all[lBank]
+end
+
+local function periodLabel(p) return p > 0 and BT.Lf("bank_days", p) or L.bank_all_time end
+
+local function logOpt()
+  return { banks = banksChosen(), filter = K.FILTERS[lFilter], days = K.LOG_PERIODS[lPeriod], q = search and search:GetText() or "", who = lWho }
+end
 
 function K.RefreshLog()
   if not lw or not lw:IsShown() then return end
-  local f = K.FILTERS[lFilter]
-  lw.title:SetText(BT.Lf("bank_log_title", L["bank_f_" .. f]))
-  local rows = K.Log(f)
-  lList:SetData(rows, true)
+  lw.title:SetText(BT.Lf("bank_log_title", bankLabel()))
+  bankBtn:SetLabel(BT.Lf("bank_bank_btn", bankLabel()))
+  filterBtn:SetLabel(BT.Lf("bank_filter_btn", L["bank_f_" .. K.FILTERS[lFilter]]))
+  periodBtn:SetLabel(BT.Lf("bank_period_btn", periodLabel(K.LOG_PERIODS[lPeriod])))
+  viewBtn:SetLabel(lView == "entries" and L.bank_view_members or L.bank_view_entries)
+  local members = lView == "members"
+  lw.headE:SetShown(not members)
+  lw.headM:SetShown(members)
+  lList.frame:SetShown(not members)
+  mList.frame:SetShown(members)
+  local rows = members and K.ByMember(logOpt()) or K.Entries(logOpt())
+  ;(members and mList or lList):SetData(rows, true)
   lw.empty:SetShown(#rows == 0)
-  lw.note:SetText(K.Summary())
+  local g, n = K.LargeLimits()
+  lw.note:SetText((lWhoName and ("|cffffd100" .. BT.Lf("bank_player_filter", lWhoName) .. "|r   ") or "") ..
+    K.Summary() .. "   |cffff6655!|r " .. BT.Lf("bank_large_note", money(g), n))
 end
 
 local function cycleFilter(dir)
   lFilter = (lFilter - 1 + (dir or 1)) % #K.FILTERS + 1
   K.RefreshLog()
 end
+local function cycleBank(dir)
+  local n = #K.Banks()
+  lBank = (lBank + (dir or 1)) % (n + 1)
+  K.RefreshLog()
+end
+local function cyclePeriodLog(dir)
+  lPeriod = (lPeriod - 1 + (dir or 1)) % #K.LOG_PERIODS + 1
+  K.RefreshLog()
+end
+local function toggleView()
+  lView = (lView == "entries") and "members" or "entries"
+  K.RefreshLog()
+end
+
+-- R3 / right click: every choice in one menu
+local function logMenu()
+  local items = {}
+  local all = K.Banks()
+  if #all > 1 then
+    items[#items + 1] = { text = BT.Lf("bank_bank_btn", L.bank_all_banks), onClick = function() lBank = 0; K.RefreshLog() end }
+    for i, g in ipairs(all) do
+      items[#items + 1] = { text = BT.Lf("bank_bank_btn", g), onClick = function() lBank = i; K.RefreshLog() end }
+    end
+  end
+  for i, p in ipairs(K.LOG_PERIODS) do
+    items[#items + 1] = { text = BT.Lf("bank_period_btn", periodLabel(p)), onClick = function() lPeriod = i; K.RefreshLog() end }
+  end
+  UI.Menu(L.bank_log_menu, items)
+end
+
+local function whoText(name)
+  return BT.FullName and BT.FullName(name) or name
+end
 
 function K.OpenLog()
+  if not BT.IsOfficerSelf() then BT.Print(L.bank_officers_only) return end
   if not lw then
-    lw = UI.Window("BlacktideBankLogFrame", 700, 540, nil, { plaqueW = 320 })
+    lw = UI.Window("BlacktideBankLogFrame", 760, 580, nil, { plaqueW = 320 })
     lw.hintFn = function() return L.hint_bank_log end
     local c = lw.content
+    bankBtn = UI.Button(c, 190, 24, nil, function(_, btn) cycleBank(btn == "RightButton" and -1 or 1) end)
+    bankBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    bankBtn:SetPoint("TOPLEFT", 0, 0)
+    bankBtn:SetPadKey("PADRSTICK")
+    filterBtn = UI.Button(c, 170, 24, nil, function(_, btn) cycleFilter(btn == "RightButton" and -1 or 1) end)
+    filterBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    filterBtn:SetPoint("LEFT", bankBtn, "RIGHT", 6, 0)
+    filterBtn:SetPadKey("PAD4")
+    periodBtn = UI.Button(c, 160, 24, nil, function(_, btn) cyclePeriodLog(btn == "RightButton" and -1 or 1) end)
+    periodBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    periodBtn:SetPoint("LEFT", filterBtn, "RIGHT", 6, 0)
+    viewBtn = UI.Button(c, 140, 24, nil, function() toggleView() end)
+    viewBtn:SetPoint("TOPRIGHT", 0, 0)
+    viewBtn:SetPadKey("PAD3")
+    search = UI.EditBox(c, 220, 24)
+    search:SetPoint("TOPLEFT", 0, -30)
+    UI.Placeholder(search, "bank_search")
+    search:SetScript("OnTextChanged", function(_, user) if user then lWho, lWhoName = nil, nil end; K.RefreshLog() end)
     lw.note = UI.Text(c, "GameFontHighlightSmall")
-    lw.note:SetPoint("TOPLEFT", 0, -4)
-    lw.note:SetPoint("RIGHT", -110, 0)
+    lw.note:SetPoint("LEFT", search, "RIGHT", 12, 0)
+    lw.note:SetPoint("RIGHT", 0, 0)
     lw.note:SetJustifyH("LEFT")
     lw.note:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-    local fb = UI.Button(c, 100, 24, nil, function() cycleFilter(1) end)
-    fb:SetPoint("TOPRIGHT", 0, 0)
-    fb:SetLabel(L.bank_filter)
-    lList = UI.VList(c, {
-      rows = 16, rowH = 26, width = 660,
-      cols = { { x = 8, w = 90 }, { x = 104, w = 170 }, { x = 280, w = 360 } },
-    })
-    lList.frame:SetPoint("TOPLEFT", 0, -32)
-    lList.render = function(row, r)
-      row.cols[1]:SetText("|cffbbbbbb" .. BT.Bounty.Ago(r.t) .. "|r")
-      row.cols[2]:SetText(BT.FullName and BT.FullName(r.who) or r.who)
-      row.cols[3]:SetText(kindText(r))
+
+    local function heads(list)
+      local f = CreateFrame("Frame", nil, c)
+      f:SetAllPoints()
+      for _, h in ipairs(list) do
+        local fs = UI.Text(f, "GameFontNormalSmall", h[1])
+        fs:SetPoint("TOPLEFT", h[2], -62)
+        if h[3] then fs:SetWidth(h[3]); fs:SetJustifyH("RIGHT") end
+        fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+      end
+      return f
     end
+    lw.headE = heads({ { "bank_col_when", 8 }, { "bank_col_bank", 100 }, { "bank_col_who", 210 }, { "bank_col_what", 370 } })
+    lw.headM = heads({ { "bank_col_who", 8 }, { "bank_col_in", 190, 110 }, { "bank_col_out", 305, 110 }, { "bank_col_net", 420, 110 },
+                       { "bank_col_items", 540, 100 }, { "bank_col_large", 650, 70 } })
+
+    lList = UI.VList(c, {
+      rows = 16, rowH = 26, width = 720,
+      cols = { { x = 8, w = 88 }, { x = 100, w = 106 }, { x = 210, w = 156 }, { x = 370, w = 340 } },
+    })
+    lList.frame:SetPoint("TOPLEFT", 0, -78)
+    lList.render = function(row, e)
+      local r = e.r
+      local large = K.IsLarge(r)
+      row.cols[1]:SetText((large and "|cffff6655!|r " or "") .. "|cffbbbbbb" .. BT.Bounty.Ago(r.t) .. "|r")
+      row.cols[2]:SetText("|cff" .. BT.Network.AllyColor(e.bank) .. e.bank .. "|r")
+      row.cols[3]:SetText(whoText(r.who))
+      row.cols[4]:SetText((large and "|cffff6655" or "") .. kindText(r) .. (large and "|r" or "") .. K.PassedTag(r))
+    end
+    lList.onEnter = function(row, e)
+      local r = e.r
+      GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+      GameTooltip:SetText(whoText(r.who) .. " - " .. kindText(r), 1, 1, 1, 1, true)          -- (r, g, b, alpha, wrap: alpha is a number)
+      GameTooltip:AddLine(e.bank .. "  |  " .. date("%d/%m/%Y %H:00", r.t), 0.7, 0.7, 0.7)
+      if K.IsLarge(r) then GameTooltip:AddLine(L.bank_large_tip, 1, 0.4, 0.33, true) end
+      if r.src then GameTooltip:AddLine(BT.Lf("bank_read_by", BT.Short(r.src)), 0.6, 0.6, 0.6) end
+      if r.by then GameTooltip:AddLine(BT.Lf("bank_via", r.by), 0.6, 0.6, 0.6) end
+      if r.by and not r.src then GameTooltip:AddLine(L.bank_unconfirmed, 1, 0.6, 0.2, true) end
+      GameTooltip:Show()
+    end
+    lList.onLeave = function() GameTooltip:Hide() end
+
+    mList = UI.VList(c, {
+      rows = 16, rowH = 26, width = 720,
+      cols = { { x = 8, w = 178 }, { x = 190, w = 110, justify = "RIGHT" }, { x = 305, w = 110, justify = "RIGHT" },
+               { x = 420, w = 110, justify = "RIGHT" }, { x = 540, w = 100, justify = "RIGHT" }, { x = 650, w = 70, justify = "RIGHT" } },
+    })
+    mList.frame:SetPoint("TOPLEFT", 0, -78)
+    mList.render = function(row, m)
+      row.cols[1]:SetText(whoText(m.name) .. ((m.nChars or 1) > 1 and (" |cff999999(+" .. (m.nChars - 1) .. ")|r") or "") .. ((m.passed or 0) > 0 and " |cff8899aa*|r" or ""))
+      row.cols[2]:SetText(m.gIn > 0 and ("|cff66dd66" .. money(m.gIn) .. "|r") or "")
+      row.cols[3]:SetText(m.gOut > 0 and ("|cffff7766" .. money(m.gOut) .. "|r") or "")
+      row.cols[4]:SetText((m.net < 0 and "|cffff7766-" or "|cff66dd66") .. money(math.abs(m.net)) .. "|r")
+      row.cols[5]:SetText((m.iIn > 0 or m.iOut > 0) and ("+" .. m.iIn .. " / -" .. m.iOut) or "")
+      row.cols[6]:SetText(m.large > 0 and ("|cffff6655" .. m.large .. " !|r") or "")
+    end
+    mList.onClick = function(m, _, button) if button == "LeftButton" then mList.onActivate(m) end end
+    mList.onEnter = function(row, m)                       -- the player's characters
+      GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+      GameTooltip:SetText(whoText(m.name), 1, 1, 1)
+      for _, c in pairs(m.chars or {}) do GameTooltip:AddLine("  " .. whoText(c), 0.8, 0.8, 0.8) end
+      if (m.passed or 0) > 0 then GameTooltip:AddLine(BT.Lf("bank_member_passed", m.passed), 0.7, 0.75, 0.85, true) end
+      GameTooltip:Show()
+    end
+    mList.onLeave = function() GameTooltip:Hide() end
+    mList.onActivate = function(m)                         -- a player: the entries of all their characters
+      lWho, lWhoName = {}, m.name
+      for k in pairs(m.chars or {}) do lWho[k] = true end
+      -- Keep the search as well as the bank, period and transaction filters.
+      lView = "entries"
+      K.RefreshLog()
+    end
+
     lw.empty = UI.Text(c, "GameFontDisable")
-    lw.empty:SetPoint("TOP", 0, -120)
+    lw.empty:SetPoint("TOP", 0, -160)
     lw.empty:SetWidth(600)
     lw.empty:SetText(L.bank_empty)
     lw.ctx.onAction = function(action)
-      if action == "BACK" then lw:Hide() return end
+      local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+      if action == "BACK" then
+        if f then f:ClearFocus() else lw:Hide() end
+        return
+      end
       if action == "ALT2" or action == "RIGHT" then cycleFilter(1) return end
       if action == "LEFT" then cycleFilter(-1) return end
-      lList:HandleAction(action)
+      if action == "ALT" then toggleView() return end
+      if action == "MENU" then logMenu() return end
+      ;(lView == "members" and mList or lList):HandleAction(action)
     end
   end
   lw:Show()
+  lw:Raise()
   K.RefreshLog()
 end
 
@@ -374,3 +765,19 @@ function K.Refresh()
   K.RefreshBoard()
   K.RefreshLog()
 end
+
+-- An item search can initially miss records received as item IDs. Refresh once
+-- the client has loaded their names; batch events from the same load burst.
+local itemRefreshPending = false
+local function itemLoaded(_, id, success)
+  if not pendingItems[id] then return end
+  pendingItems[id] = nil
+  if not success or itemRefreshPending then return end
+  itemRefreshPending = true
+  BT.After(0.1, function()
+    itemRefreshPending = false
+    K.RefreshLog() -- no work when the log is closed
+  end)
+end
+BT.On("GET_ITEM_INFO_RECEIVED", itemLoaded)
+BT.On("ITEM_DATA_LOAD_RESULT", itemLoaded)

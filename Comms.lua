@@ -38,11 +38,28 @@ local function rawSend(dist, target, msg)
   pcall(send, PREFIX, msg, dist, target)
 end
 
+-- Whispers to someone who went offline: the game answers each one with "No
+-- player named X is currently playing" (an officers' sync can have hundreds
+-- waiting). The first such answer drops what is still queued for them, nothing
+-- more goes to them for a minute, and the answers to OUR whispers are hidden.
+local whisperedAt, goneAt = {}, {}
+local GONE_FOR, OURS_FOR = 60, 30
+local function lname(n) return type(n) == "string" and n:lower() or "" end
+local function isGone(target) local t = goneAt[lname(target)]; return t ~= nil and GetTime() - t < GONE_FOR end
+Comms.IsGone = isGone
+
 local function pump()
   local n = 0
   while #queue > 0 and n < 2 do
     local item = table.remove(queue, 1)
-    rawSend(item.dist, item.target, item.msg)
+    if item.dist == "WHISPER" then
+      if not isGone(item.target) then
+        whisperedAt[lname(item.target)] = GetTime()
+        rawSend(item.dist, item.target, item.msg)
+      end
+    else
+      rawSend(item.dist, item.target, item.msg)
+    end
     n = n + 1
   end
   if #queue == 0 and ticker then
@@ -116,8 +133,92 @@ function Comms.Broadcast(kind, ...)
 end
 
 function Comms.Whisper(target, kind, ...)
-  if not target then return end
+  if not target or isGone(target) then return end
   enqueue("WHISPER", target, build(kind, ...))
+end
+
+-- ---------------------------------------------------------------------------
+--  Paced whispers (officer to officer syncs: the Fleet channel, crew roster,
+--  alt links, bank ledger). ONE queue at a fixed pace - 150 a minute in all,
+--  under the 200 a minute a receiver takes from one sender - so nothing is
+--  dropped on arrival. Lower prio goes first (1 = the Fleet channel and the
+--  crew roster, 2 = alt links, 3 = the bank ledger).
+-- ---------------------------------------------------------------------------
+local PACE, MAX_PACED = 0.4, 3000
+local paced, pacedSeq, pacedTicker = {}, 0, nil
+local function pacedPump()
+  local best
+  for i, m in ipairs(paced) do
+    if not best or m.prio < paced[best].prio or (m.prio == paced[best].prio and m.seq < paced[best].seq) then best = i end
+  end
+  if best then
+    local m = table.remove(paced, best)
+    enqueue("WHISPER", m.to, m.msg)
+  end
+  if #paced == 0 and pacedTicker then pacedTicker:Cancel(); pacedTicker = nil end
+end
+function Comms.Paced(target, prio, kind, ...)
+  if not target or #paced >= MAX_PACED or isGone(target) then return false end
+  pacedSeq = pacedSeq + 1
+  paced[#paced + 1] = { to = target, prio = prio or 3, seq = pacedSeq, msg = build(kind, ...) }
+  if not pacedTicker then pacedTicker = C_Timer.NewTicker(PACE, pacedPump) end
+  return true
+end
+function Comms.PacedCount() return #paced end
+
+-- the game said this player is not online: drop what waits for them
+function Comms.Gone(target)
+  local k = lname(target)
+  if k == "" then return end
+  goneAt[k] = GetTime()
+  for i = #paced, 1, -1 do if lname(paced[i].to) == k then table.remove(paced, i) end end
+  for i = #queue, 1, -1 do if queue[i].dist == "WHISPER" and lname(queue[i].target) == k then table.remove(queue, i) end end
+end
+
+-- "No player named '%s' is currently playing." (the game's own text, any language)
+local notFound
+local function notFoundName(msg)
+  if notFound == nil then
+    notFound = false
+    local fmt = _G.ERR_CHAT_PLAYER_NOT_FOUND_S
+    if type(fmt) == "string" and fmt:find("%s", 1, true) then
+      local a, b = fmt:match("^(.-)%%s(.*)$")
+      local esc = function(s) return (s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")) end
+      notFound = "^" .. esc(a) .. "(.-)" .. esc(b) .. "$"
+    end
+  end
+  return notFound and msg:match(notFound) or nil
+end
+
+-- true when that answer was to one of OUR whispers (it is then hidden)
+function Comms.OnNotFound(msg)
+  if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return false end
+  local name = notFoundName(msg)
+  if not name then return false end
+  local k = lname(name)
+  local at = whisperedAt[k]
+  if not at or GetTime() - at > OURS_FOR then return false end
+  Comms.Gone(name)
+  return true
+end
+BT.On("CHAT_MSG_SYSTEM", function(_, msg) Comms.OnNotFound(msg) end)
+if ChatFrame_AddMessageEventFilter then
+  pcall(ChatFrame_AddMessageEventFilter, "CHAT_MSG_SYSTEM", function(_, _, msg)
+    local name = type(msg) == "string" and not (issecretvalue and issecretvalue(msg)) and notFoundName(msg)
+    if not name then return false end
+    local at = whisperedAt[lname(name)]
+    return at ~= nil and GetTime() - at <= OURS_FOR            -- (answers to our own addon whispers only)
+  end)
+end
+-- messages of that kind (and first field) still waiting for that target
+function Comms.PacedTo(target, kind, first)
+  local n, head = 0, kind .. SEP
+  for _, m in ipairs(paced) do
+    if m.to == target and m.msg:sub(1, #head) == head then
+      if first == nil or select(2, m.msg:match("^([^%^]*%^[^%^]*)%^([^%^]*)")) == tostring(first) then n = n + 1 end
+    end
+  end
+  return n
 end
 
 -- ---------------------------------------------------------------------------
@@ -132,24 +233,53 @@ end
 -- ---------------------------------------------------------------------------
 local LOBBY_KINDS = {
   RV = true, RD = true,        -- the community list (signed, Registry.lua)
+  OV = true, OD = true,        -- the company officers list (signed, Officers.lua)
   CM = true,                   -- "may my guild join?"
   JR = true,                   -- join request (player -> guild)
 }
 local COMMUNITY_KINDS = {
   CH = true, GC = true, AC = true, AQ = true, AR = true,     -- hello, chat, announcement, roster
+  -- (GP, AP, LK - the Fleet's own traffic - travel on the Fleet channel since 1.3.0-beta3)
+  -- Two exceptions, on purpose: how the Fleet gets started. LH carries no data
+  -- (only "an officer is here"): it is how officers of the two ships meet
+  -- when they do not hold the same Fleet channel (none yet, or one ship missed
+  -- a replacement), and the Fleet channel is then passed by whisper
+  -- (Fleet.OfficerMet). OV / OD is the signed officer list: signed,
+  -- so it does not matter who passes it on, and guilds need it to tell who the
+  -- other ship's officers are.
+  LH = true,                                                  -- "an officer is here": bank ledger (no data, 1.3)
+  OV = true, OD = true,                                       -- the signed officer list (Officers.lua)
   B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true, BR = true, BV = true,   -- bounties
 }
 -- addon messages accepted by whisper (one-to-one answers); everything else
 -- must come on the guild channel or one of the two channels above
 local WHISPER_KINDS = {
+  FIA = true,                  -- aggregate activity history (FleetIntelligence.lua)
   Q = true, G = true,          -- gear request / answer
   P = true, N = true,          -- professions / note sent to whoever asked (PS)
   X = true, Y = true,          -- recipe materials request / answer
   JA = true,                   -- "your join request was received"
-  CK = true,                   -- community channel name + password (from an officer)
+  -- (CK - the Armada channel - is GUILD only since 1.3.0-beta3: never by whisper)
+  LS = true, LD = true,        -- the officers' bank ledger: summary / entries (Ledger.lua)
+  LKR = true,                  -- main / alt claims passed on between officers (Links.lua)
+  XM = true,                   -- "these parts of your roster didn't arrive" (Crew.lua)
+  XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)
+  RK = true, RD = true,        -- my own kills / deaths, answering a guildmate's login (Rivals.lua, RQ)
+  FK = true,                   -- the Fleet channel, officer to officer of the other ship (Fleet.lua checks the signed list)
+}
+-- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
+local FLEET_KINDS = {
+  FIA = true, FIQ = true,      -- aggregate activity only; handler checks real officers
+  GP = true,                   -- guild chat shared across the Fleet
+  AP = true,                   -- officer announcement to the rest of the Fleet
+  LK = true,                   -- a character's main / alt claim (Links.lua)
+  LH = true,                   -- "an officer is here" (Ledger.lua)
+  OV = true, OD = true,        -- the signed officer list (Officers.lua)
+  RK = true, RD = true,        -- a member's own kill / death of an enemy player (Rivals.lua)
+  RW = true, RX = true,        -- a witness for one of them; an officer voiding a member's (Rivals.lua)
 }
 -- per sender, per minute (received)
-local LIMITS = { lobby = 10, community = 300, WHISPER = 200, GUILD = 600 }
+local LIMITS = { lobby = 10, community = 300, fleet = 300, WHISPER = 200, GUILD = 600 }
 
 local function channelId(name)
   if not name or name == "" or not GetChannelName then return nil end
@@ -160,6 +290,7 @@ end
 
 function Comms.CommunityId() return channelId(BT.Network and BT.Network.ChannelName()) end
 function Comms.LobbyId() return channelId(BT.Config.community.lobby) end
+function Comms.FleetId() return BT.Fleet and BT.Fleet.Id() or nil end
 
 local function sendOn(id, kind, ...)
   local g = BT.SafeName(((BT.GuildName() or "-"):gsub("%" .. SEP, " ")))
@@ -173,6 +304,15 @@ end
 function Comms.Community(kind, ...)
   if not BT.InGuild() or not BT.db then return false end
   local id = Comms.CommunityId()
+  if not id then return false end
+  sendOn(id, kind, ...)
+  return true
+end
+
+-- the Fleet's own channel (members of the Fleet's guilds only)
+function Comms.Fleet(kind, ...)
+  if not BT.InGuild() or not BT.db or not BT.HasSisterGuild() then return false end
+  local id = Comms.FleetId()
   if not id then return false end
   sendOn(id, kind, ...)
   return true
@@ -192,7 +332,7 @@ Comms.CommunityAny = Comms.Lobby      -- (older name)
 --  Diagnostics (/bt armada): what arrives on the two channels, and why a
 --  message was dropped. Counters only (this session), nothing is sent.
 -- ---------------------------------------------------------------------------
-Comms.stats = { community = { ok = 0, drop = {} }, lobby = { ok = 0, drop = {} }, other = { ok = 0, drop = {} }, heard = {} }
+Comms.stats = { community = { ok = 0, drop = {} }, lobby = { ok = 0, drop = {} }, fleet = { ok = 0, drop = {} }, other = { ok = 0, drop = {} }, heard = {} }
 function Comms.Note(which, reason, guild)
   local s = Comms.stats[which]
   if not s then return end
@@ -206,16 +346,19 @@ end
 
 -- which of our two channels a CHANNEL message came from (number and / or name)
 local function channelKind(localID, chName)
-  local cid, lid = Comms.CommunityId(), Comms.LobbyId()
+  local cid, lid, fid = Comms.CommunityId(), Comms.LobbyId(), Comms.FleetId()
   localID = tonumber(localID)
   if localID and localID > 0 then
     if cid and localID == cid then return "community" end
     if lid and localID == lid then return "lobby" end
+    if fid and localID == fid then return "fleet" end
   end
   if type(chName) == "string" and chName ~= "" then
     local n = chName:gsub("^%d+%.%s*", ""):lower()
     local cn = BT.Network and BT.Network.ChannelName()
     if cn and n == cn:lower() then return "community" end
+    local fn = BT.Fleet and BT.Fleet.ChannelName()
+    if fn and n == fn:lower() then return "fleet" end
     if n == BT.Config.community.lobby:lower() then return "lobby" end
   end
   return nil
@@ -244,7 +387,7 @@ end
 --                       channel, only a claim on the lobby)
 --    Comms.fromOwn      true only when the sender is on my guild roster
 -- ---------------------------------------------------------------------------
-local function reset() Comms.fromGuild, Comms.fromOwn, Comms.fromChannel = nil, true, nil end
+local function reset() Comms.fromGuild, Comms.fromOwn, Comms.fromChannel, Comms.fromVerified = nil, true, nil, true end
 reset()
 
 BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChannelID, localID, chName)
@@ -264,12 +407,15 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   local fn = handlers[kind]
   if not fn then return end
 
-  local gname, own, which = nil, true, nil
+  local gname, own, which, vouched = nil, true, nil, true
   if dist == "CHANNEL" then
     which = channelKind(localID, chName) or channelKind(nil, target)
     if which == "community" then
       if not COMMUNITY_KINDS[kind] then Comms.Note("community", "kind not allowed: " .. kind) return end
       if not BT.InGuild() then Comms.Note("community", "I am not in a community guild") return end
+    elseif which == "fleet" then
+      if not FLEET_KINDS[kind] then Comms.Note("fleet", "kind not allowed: " .. kind) return end
+      if not BT.HasSisterGuild() then Comms.Note("fleet", "my guild is not in a Fleet") return end
     elseif which == "lobby" then
       if not LOBBY_KINDS[kind] then Comms.Note("lobby", "kind not allowed: " .. kind) return end
     else
@@ -282,10 +428,17 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
     if gname == "" then Comms.Note(which, "no guild name") return end
     if which == "community" then
       -- who is this, really? (my roster / the guild the game showed / pinned)
-      local ok, isOwn = BT.Network.Authenticate(who, gname)
+      local ok, isOwn, verified = BT.Network.Authenticate(who, gname)
       if not ok then Comms.Note("community", "sender not confirmed as " .. gname) return end
-      own = isOwn
+      own, vouched = isOwn, verified ~= false
       Comms.Note("community", nil, gname)
+    elseif which == "fleet" then
+      -- the Fleet: my roster, the other ship's roster from the signed officers,
+      -- the signed officer list - never the guild a message claims (Fleet.Vouch)
+      local g, verified = BT.Fleet.Vouch(who, gname)
+      if not g then Comms.Note("fleet", "sender not of the Fleet (" .. tostring(gname) .. ")") return end
+      gname, own, vouched = g, BT.SameGuild(g, BT.GuildName()), verified
+      Comms.Note("fleet", nil, g)
     else
       own = BT.SameGuild(gname, BT.GuildName()) and BT.roster[who] ~= nil
       Comms.Note("lobby")
@@ -314,7 +467,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
       pos = s + 1
     end
   end
-  Comms.fromGuild, Comms.fromOwn, Comms.fromChannel = gname, own, which
+  Comms.fromGuild, Comms.fromOwn, Comms.fromChannel, Comms.fromVerified = gname, own, which, vouched
   local ok, err = pcall(fn, who, dist, gk, unpack(fields))
   reset()
   if not ok then BT.Err("comm " .. kind, err) end
@@ -324,19 +477,22 @@ end)
 --  Hello / version
 -- ---------------------------------------------------------------------------
 -- "1.1.2" or "1.1.2-beta1". A beta is older than the final release with the same numbers.
-local function versionNewer(a, b)
+local versionNewer
+function Comms.VersionAtLeast(v, min) return v ~= nil and (v == min or versionNewer(v, min)) end
+function versionNewer(a, b)
   local function parts(v)
     local core, suffix = tostring(v):match("^([%d%.]+)(.*)$")
     local t = {}
     for n in (core or ""):gmatch("%d+") do t[#t + 1] = tonumber(n) end
-    return t, (suffix or "") ~= ""
+    return t, (suffix or "") ~= "", tonumber((suffix or ""):match("(%d+)$")) or 0
   end
-  local pa, betaA = parts(a)
-  local pb, betaB = parts(b)
+  local pa, betaA, nA = parts(a)
+  local pb, betaB, nB = parts(b)
   for i = 1, math.max(#pa, #pb) do
     local x, y = pa[i] or 0, pb[i] or 0
     if x ~= y then return x > y end
   end
+  if betaA and betaB then return nA > nB end       -- "1.3.0-beta5" is newer than "1.3.0-beta4"
   return betaB and not betaA
 end
 

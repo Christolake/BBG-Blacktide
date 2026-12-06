@@ -403,7 +403,7 @@ end
 -- officers list uses the same line), never changed in the game
 function N.OfficerRankFixed()
   local cfg = BT.GuildCfgByName(BT.GuildName())
-  return cfg ~= nil and cfg.company ~= nil and cfg.officerMaxRank ~= nil
+  return cfg ~= nil and cfg.company == "blacktide"
 end
 
 -- only the Guild Master and rank 1 may change it
@@ -449,7 +449,7 @@ function N.CycleOfficerRank(dir)
 end
 
 BT.Comms.On("OR", function(sender, dist, tag, rev, max)
-  if dist ~= "GUILD" then return end
+  if dist ~= "GUILD" or N.OfficerRankFixed() then return end
   local idx = rankIndexOf(sender)
   if idx == nil or idx > 1 then return end                    -- real rank 0 / 1 only
   rev, max = tonumber(rev) or 0, tonumber(max)

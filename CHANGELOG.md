@@ -2,6 +2,8 @@
 
 - The addon now speaks as the guild does: Roster, War Council, Settings, The Campfire, the Guild, War Horn, Warchief's Tent, The Coffers, Guild Ledger, Grunt's Guide, Rank & Roster and Musters. Commands: `/bt chat [new]`, `/bt members`, `/bt musters [gow]`, `/bt logo`; the previous naval commands and external alliance interface are retired. Existing data and channel identifiers are preserved.
 
+- Prepared for additional explicitly configured linked guilds: Blacktide retains officer ranks 0–3; all other linked guilds use 0–2. No new guild has been activated.
+
 # Changelog
 
 ## 1.3.0-beta4 (beta)

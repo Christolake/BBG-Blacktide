@@ -283,13 +283,16 @@ end)
 
 -- Public read model: aligned observations for the combined view; a missing
 -- sister interval is NOT counted as zero. Counts are characters, not accounts.
-function I.Summary(scope, days)
+function I.Summary(scope, days, linkedGuild)
   local g = own()
   local guilds = {}
   if g and (scope == "company" or scope == "own") then guilds[#guilds+1]=g end
   if g and (scope == "company" or scope == "sister") then
     for _,cfg in pairs(BT.Config.guilds) do
-      if BT.IsSisterGuild(cfg.displayName) then guilds[#guilds+1]=cfg.displayName end
+      if BT.IsSisterGuild(cfg.displayName)
+        and (scope == "company" or not linkedGuild or same(linkedGuild,cfg.displayName)) then
+        guilds[#guilds+1]=cfg.displayName
+      end
     end
   end
   local result = { cells={}, observed=0, possible=days*96, peak=0, sum=0 }
@@ -324,7 +327,17 @@ local function build(parent)
   local f=CreateFrame("Frame",nil,parent)
   f:SetAllPoints()
   local scope,days="own",30
-  local scopes={"company","own","sister"}
+  local linkedGuild
+  local function scopes()
+    local out={{scope="company",label=L.fi_company},{scope="own",label=own()}}
+    local linked={}
+    for _,cfg in pairs(BT.Config.guilds) do
+      if BT.IsSisterGuild(cfg.displayName) then linked[#linked+1]=cfg.displayName end
+    end
+    table.sort(linked)
+    for _,g in ipairs(linked) do out[#out+1]={scope="sister",label=g,guild=g} end
+    return out
+  end
   local periods={7,30,90}
   local selectedScope,selectedPeriod=2,2
   local function label(x,y,font)
@@ -333,9 +346,10 @@ local function build(parent)
     return t
   end
   local scopeBtn=UI.Button(f,250,26,nil,function()
-    selectedScope=selectedScope%#scopes+1
+    local choices=scopes()
+    selectedScope=selectedScope%#choices+1
     if not BT.HasSisterGuild() then selectedScope=2 end
-    scope=scopes[selectedScope]; f:Refresh()
+    f:Refresh()
   end)
   scopeBtn:SetPoint("TOPLEFT",8,-4)
   scopeBtn:SetPadKey("PAD1")
@@ -381,14 +395,13 @@ local function build(parent)
   local palette={{.16,.17,.19},{.20,.30,.30},{.22,.43,.38},{.32,.57,.43},{.59,.72,.42},{.85,.67,.32}}
   function f:Refresh()
     if not I.CanView() then return end
-    if not BT.HasSisterGuild() then scope="own"; selectedScope=2 end
-    local name=scope=="company" and L.fi_company or own()
-    if scope=="sister" then
-      for _,cfg in pairs(BT.Config.guilds) do if BT.IsSisterGuild(cfg.displayName) then name=cfg.displayName end end
-    end
-    scopeBtn:SetLabel(name or "-")
+    local choices=scopes()
+    if not BT.HasSisterGuild() or not choices[selectedScope] then selectedScope=2 end
+    local choice=choices[selectedScope]
+    scope,linkedGuild=choice.scope,choice.guild
+    scopeBtn:SetLabel(choice.label or "-")
     periodBtn:SetLabel(BT.Lf("fi_period",days))
-    local r=I.Summary(scope,days)
+    local r=I.Summary(scope,days,linkedGuild)
     stats:SetText(r.average and BT.Lf("fi_stats",r.average,r.peak) or L.fi_no_data)
     coverage:SetText(BT.Lf("fi_coverage",100*r.observed/r.possible,r.observed,r.possible))
     hint:SetText(L.fi_scale)

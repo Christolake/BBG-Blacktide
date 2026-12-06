@@ -9,6 +9,7 @@ GetGuildInfo = function() return "Blacktide", "Grunt", 7 end
 GetNormalizedRealmName = function() if SIM_REALM then return "Realm" end end
 GetRealmName = function() return SIM_REALM and "Realm" or "" end
 local BT = setmetatable({}, { __index = function() return nil end })
+assert(loadfile("Config.lua"))("Blacktide", BT)
 assert(loadfile("Core.lua"))("Blacktide", BT)
 BT.roster = { Alice = { rankIndex = 0 }, Mem = { rankIndex = 7 }, ["Lakynn Timesong"] = { rankIndex = 1 } }
 BT.Network = { OfficerRankChoice = function() return nil end }
@@ -32,3 +33,22 @@ GetGuildInfo = function() return "The Tide Rises", "Grunt", 7 end
 check(BT.OfficerMaxRank() == 2, "The Tide Rises: a stored choice of 6 is ignored, officers are ranks 0-2")
 GetGuildInfo = function() return "Sea Wolves", "Grunt", 7 end
 check(BT.OfficerMaxRank() == 6, "an allied guild outside the Fleet still uses its own choice")
+
+-- Future guilds inherit TTR's rules without individual rank exceptions.
+BT.Config.guilds.bt2 = { key="bt2", displayName="Blacktide 2", nameMatch={"blacktide 2"}, company="blacktide", officerMaxRank=9 }
+BT.Config.guilds.tsr = { key="tsr", displayName="Tides Still Rises", nameMatch={"tides still rises"}, company="blacktide" }
+for _,g in ipairs({"Blacktide 2","Tides Still Rises"}) do
+  GetGuildInfo = function() return g, "Blood Guard", 2 end
+  check(BT.OfficerMaxRank()==2 and BT.RealOfficerSelf(), g..": rank 2 eligible")
+  GetGuildInfo = function() return g, "Grunt", 3 end
+  check(not BT.RealOfficerSelf() and not BT.IsOfficerSelf(), g..": rank 3 denied")
+  check(BT.HasSisterGuild() and BT.IsSisterGuild("Blacktide") and BT.IsSisterGuild("The Tide Rises"), g..": both existing guilds linked")
+  check(not BT.IsSisterGuild(g:lower()) and not BT.IsSisterGuild("Blacktide 3") and not BT.IsSisterGuild("Sea Wolves"), g..": no self, prefix, or unrelated guild")
+end
+GetGuildInfo = function() return "Blacktide", "Blood Guard", 3 end
+check(BT.RealOfficerSelf() and BT.IsSisterGuild("Tides Still Rises") and BT.IsSisterGuild("Blacktide 2"), "primary rank 3 and both future guilds")
+BT.Config.guilds.blacktide.faction="Horde"
+local oldFaction=UnitFactionGroup
+UnitFactionGroup=function() return "Alliance" end
+check(not BT.InGuild() and not BT.HasSisterGuild() and not BT.RealOfficerSelf(), "same-named guild of wrong faction denied")
+UnitFactionGroup=oldFaction

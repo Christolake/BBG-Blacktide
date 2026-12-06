@@ -39,6 +39,9 @@ BT.Network = {
   ColoredGuild = function(g) return g end,
 }
 local function load(file) assert(loadfile(file))("Blacktide", BT) end
+local productionConfig = {}
+assert(loadfile("Config.lua"))("Blacktide", productionConfig)
+BT.CompanyOfficerMaxRank = productionConfig.CompanyOfficerMaxRank
 load("Security.lua"); load("Officers.lua"); load("Alerts.lua")
 BT.Alerts.Push = function(a) pushed[#pushed + 1] = a end
 BT.Alerts.GuildColor = function() return { 1, 0, 0 } end

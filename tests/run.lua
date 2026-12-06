@@ -42,6 +42,7 @@ local BT = {
   Clip = function(s, n) s = tostring(s or ""); return s:sub(1, n) end,
   Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
   GuildName = function() return BT_GUILD end,
+  SameGuild = function(a,b) return a and b and a:lower() == b:lower() end,
   InGuild = function() return true end,
   HasSisterGuild = function() return true end,
   CompanyOf = function() return "blacktide" end,
@@ -65,6 +66,15 @@ local function load(file)
   local chunk = assert(loadfile(file))
   chunk("Blacktide", BT)
 end
+local productionConfig = {}
+assert(loadfile("Config.lua"))("Blacktide", productionConfig)
+BT.CompanyOfficerMaxRank = productionConfig.CompanyOfficerMaxRank
+local enabled = 0
+for _, cfg in pairs(productionConfig.Config.guilds) do
+  if cfg.company == "blacktide" then enabled = enabled + 1 end
+end
+check(enabled == 2, "only the current two guilds are active in production")
+check(productionConfig.Config.guilds.artissanus.company == nil, "Artissanus remains isolated")
 load("Security.lua")
 load("Registry.lua")
 load("Officers.lua")
@@ -208,6 +218,14 @@ check(snap and table.concat(snap.names, ",") == "Gm,Three,Two", "Blacktide: rank
 BT.roster = { Mem = { name = "Mem", full = "Mem-Realm", rankIndex = 7 } }
 O.Capture()
 check(#BT.db.officerSnap["blacktide"].names == 3, "a roster without its Guild Master (not loaded yet) is never captured")
+BT.Config.guilds.future = {key="future",displayName="Blacktide 2",nameMatch={"blacktide 2"},company="blacktide",officerMaxRank=9}
+BT_GUILD = "Blacktide 2"
+BT.roster = { Gm={name="Gm",rankIndex=0}, Two={name="Two",rankIndex=2}, Three={name="Three",rankIndex=3} }
+O.Capture()
+snap = BT.db.officerSnap["blacktide 2"]
+check(snap and snap.ranks == 2 and table.concat(snap.names,",") == "Gm,Two", "future guild signed capture uses ranks 0-2 even with a misleading legacy setting")
+BT.Config.guilds.future = nil
+BT_GUILD = "Blacktide"
 BT.roster = {}
 
 -- ---------------------------------------------------------------------------
@@ -237,7 +255,7 @@ end
 --  runs twice: with realm names and without (WoW Forever has no realms).
 -- ---------------------------------------------------------------------------
 for _, realm in ipairs({ true, false }) do
-  for _, name in ipairs({ "links", "ledger", "crew", "fleet", "fleetask", "fleetmeet", "intelligence" }) do
+  for _, name in ipairs({ "links", "ledger", "crew", "fleet", "fleetask", "fleetmeet", "intelligence", "multiguild" }) do
     SIM_REALM, SIM_NAME = realm, name .. (realm and " (realm)" or " (no realm)")
     dofile("tests/sim/base.lua")
     dofile("tests/sim/" .. name .. ".lua")

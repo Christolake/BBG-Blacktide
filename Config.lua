@@ -2,11 +2,10 @@ local ADDON, BT = ...
 
 -- ============================================================================
 --  Blacktide configuration
---  Everything guild-specific lives in BT.Config.guilds (Blacktide and Artissanus
---  Gherrae). A guild that joins the BBG Armada from the game (an officer approves
---  it in the Armada BBG tab) needs no block here: it gets the generic settings.
---  Add a block only for a guild with its own emblem, colors, trigger phrases and
---  milestones: copy the "blacktide" one and change the key, name match and logo.
+--  Company membership is an explicit build-time allowlist in BT.Config.guilds.
+--  Blacktide is the primary guild; all additional company guilds use the
+--  secondary officer policy (ranks 0-2). No in-game admission or name pattern.
+--  Standalone test guilds must not have a company field.
 -- ============================================================================
 
 -- The version is written once, in Blacktide.toc (## Version).
@@ -190,10 +189,8 @@ BT.Config = {
         },
       },
 
-      -- Default only: the guild's rank 0 / 1 choose their own limit in game (Quarterdeck > Officer ranks).
-      -- Ranks 0..officerMaxRank are officers (0 = Guild Master, 1 Warchief, 2 Warlord, 3 Blood Guard):
-      -- everything officers do in the addon. Exception: removing a guild from the BBG Armada is
-      -- rank 0 / 1 only (Security.CanRemoveGuild).
+      -- The primary guild has ranks 0-3 (Guild Master, Warchief, Warlord,
+      -- Blood Guard). The company policy below is authoritative, not this legacy field.
       officerMaxRank = 3,
 
       milestones = {
@@ -250,6 +247,17 @@ BT.Config = {
       ridingSpells = { mount = { 33388 }, epicmount = { 33391 } },
     },
 
-    -- Sister guilds (Alts, Latinos...) join from the game, no block needed (see the header).
+    -- Future company guilds: add an explicit block copied from tiderises,
+    -- with a unique key, exact confirmed name, chatTag, and matching identity.
+    -- No prospective guild is active until its block is deliberately added.
+    -- Only set altGuild = true for a guild intended to house alts.
   },
 }
+
+-- Single source of truth for company officer privileges. The primary's
+-- exception is tied to its exact configured identity, not a name prefix,
+-- an editable rank preference, or a prospective guild's officerMaxRank.
+function BT.CompanyOfficerMaxRank(cfg)
+  if not cfg or cfg.company ~= "blacktide" then return nil end
+  return cfg.key == "blacktide" and cfg.displayName == "Blacktide" and 3 or 2
+end

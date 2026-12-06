@@ -415,20 +415,27 @@ end
 
 -- The company (Config "company"): guilds that are one crew (Blacktide and The
 -- Tide Rises). nil = not in a company.
+local identityMatches
 function BT.CompanyOf(g)
-  local cfg = g and BT.GuildCfgByName(g)
-  return cfg and cfg.company or nil
+  local cfg = BT.GuildCfgByName(g)
+  if cfg and cfg.company == "blacktide" and identityMatches(cfg) then return cfg.company end
 end
--- another guild of MY company (not my own guild)
+-- Another explicitly configured guild of my company, never my own identity.
 function BT.IsSisterGuild(g)
-  if not g or g == BT.GuildName() then return false end
-  local mine = BT.CompanyOf(BT.GuildName())
-  return mine ~= nil and BT.CompanyOf(g) == mine
+  local mine, other = BT.MyGuildCfg(), BT.GuildCfgByName(g)
+  return mine ~= nil and other ~= nil and mine ~= other
+    and BT.CompanyOf(BT.GuildName()) ~= nil and BT.CompanyOf(g) == mine.company
 end
-function BT.HasSisterGuild() return BT.CompanyOf(BT.GuildName()) ~= nil end
+function BT.HasSisterGuild()
+  if not BT.CompanyOf(BT.GuildName()) then return false end
+  for _, cfg in pairs(BT.Config.guilds) do
+    if BT.IsSisterGuild(cfg.displayName) then return true end
+  end
+  return false
+end
 
 function BT.GuildCfgByName(g)
-  if not g then return nil end
+  if type(g) ~= "string" then return nil end
   local lg = g:lower()
   for _, cfg in pairs(BT.Config.guilds) do
     for _, m in ipairs(cfg.nameMatch) do
@@ -490,7 +497,7 @@ end
 -- my guild's entry also has to match my faction and ruleset when it names
 -- them (a same-named guild on the other faction or another ruleset is
 -- another guild, issue #13). Unknown (not loaded yet) = not refused.
-local function identityMatches(cfg)
+identityMatches = function(cfg)
   if cfg.faction then
     local f = BT.Faction()
     if f and f ~= cfg.faction then return false end
@@ -634,8 +641,9 @@ end
 -- Officer rank limit of my guild (also for guilds not approved yet, so their
 -- officers can accept the community invitation).
 local function maxRank()
-  local cfg = BT.GuildCfgByName(BT.GuildName())
-  if cfg and cfg.company and cfg.officerMaxRank then return cfg.officerMaxRank end  -- Fleet guilds: fixed by its leadership
+  local cfg = BT.MyGuildCfg()
+  local fixed = BT.CompanyOfficerMaxRank(cfg)
+  if fixed ~= nil then return fixed end
   local own = BT.Network and BT.Network.OfficerRankChoice and BT.Network.OfficerRankChoice()
   if own then return own end                       -- what the guild's rank 0/1 chose (Quarterdeck)
   return (cfg and cfg.officerMaxRank) or 3         -- Config.lua default until then (ranks 0 - 3)
@@ -662,17 +670,17 @@ end
 
 -- Officer by the real guild rank alone (never test mode).
 function BT.RealOfficerSelf()
-  if not BT.GuildName() then return false end
+  if not BT.InGuild() then return false end
   local _, _, rankIndex = GetGuildInfo("player")
-  return rankIndex ~= nil and rankIndex <= maxRank()
+  return rankIndex ~= nil and rankIndex >= 0 and rankIndex <= maxRank()
 end
 
 -- Officers: the real guild rank (or my own test mode, see above).
 function BT.IsOfficerSelf()
-  if not BT.GuildName() then return false end
+  if not BT.InGuild() then return false end
   if BT.DevOfficer() then return true end
   local _, _, rankIndex = GetGuildInfo("player")
-  return rankIndex ~= nil and rankIndex <= maxRank()
+  return rankIndex ~= nil and rankIndex >= 0 and rankIndex <= maxRank()
 end
 
 -- Officer status of another player is taken from the server-provided roster,
@@ -681,9 +689,9 @@ end
 -- guildmates to their roster key), anyone else keeps "-Realm" - and
 -- "Alice-OtherRealm" must never pass for our officer "Alice".
 function BT.IsOfficerName(name)
-  if not BT.GuildName() or type(name) ~= "string" then return false end
+  if not BT.InGuild() or type(name) ~= "string" then return false end
   local r = BT.roster[name]
-  return r ~= nil and r.rankIndex ~= nil and r.rankIndex <= maxRank()
+  return r ~= nil and r.rankIndex ~= nil and r.rankIndex >= 0 and r.rankIndex <= maxRank()
 end
 
 -- ---------------------------------------------------------------------------

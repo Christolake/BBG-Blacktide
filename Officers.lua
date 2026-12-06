@@ -175,8 +175,13 @@ function O.Version() local d = signedDoc(); return d and d.version or 0 end
 
 -- Is this sender (a channel sender's name: the game vouches for it) an officer
 -- of that guild in the signed list?
+local function linkedConfig(guild)
+  local cfg = BT.GuildCfgByName(guild)
+  return cfg and BT.CompanyOfficerMaxRank(cfg) ~= nil and BT.CompanyOf(guild) == "blacktide"
+end
+
 function O.IsOfficer(guild, sender)
-  if type(guild) ~= "string" or type(sender) ~= "string" then return false end
+  if type(guild) ~= "string" or type(sender) ~= "string" or not linkedConfig(guild) then return false end
   local idx = officerIndex()
   local set = idx and idx[guild:lower()]
   local k = key(sender)
@@ -237,6 +242,7 @@ end
 
 -- the signed officers of a guild (names as the list writes them)
 function O.NamesOf(guild)
+  if not linkedConfig(guild) then return {} end
   local d = activeDoc()
   if not d or type(guild) ~= "string" then return {} end
   for _, s in ipairs(d.guilds) do
@@ -249,11 +255,18 @@ end
 function O.GuildOf(sender)
   local d, k = activeDoc(), key(sender)
   if not d or not k then return nil end
+  local found
   for _, s in ipairs(d.guilds) do
-    for _, n in ipairs(s.names) do
-      if (key(n) or n:lower()) == k then return s.g end
+    if linkedConfig(s.g) then
+      for _, n in ipairs(s.names) do
+        if (key(n) or n:lower()) == k then
+          if found and not BT.SameGuild(found, s.g) then return nil end
+          found = s.g
+        end
+      end
     end
   end
+  return found
 end
 
 -- ---------------------------------------------------------------------------
@@ -261,7 +274,7 @@ end
 --  a company guild; kept in the account's saved data so a leader's alt in the
 --  other guild provides that guild's list).
 -- ---------------------------------------------------------------------------
-local function captureRanks(cfg) return math.max(0, math.min(tonumber(cfg and cfg.officerMaxRank) or 0, 9)) end
+local function captureRanks(cfg) return BT.CompanyOfficerMaxRank(cfg) end
 
 local function capture()
   local g = BT.GuildName()
@@ -269,10 +282,11 @@ local function capture()
   local cfg = BT.GuildCfgByName(g)
   if not cfg or cfg.generic then return end
   local maxRank = captureRanks(cfg)
+  if maxRank == nil then return end
   local names, hasMaster = {}, false
   for _, m in pairs(BT.roster or {}) do
     local idx = tonumber(m.rankIndex)
-    if idx and idx <= maxRank then
+    if idx and idx >= 0 and idx == math.floor(idx) and idx <= maxRank then
       local full = O.Full(m.full or m.name)
       if full then names[#names + 1] = full end
       if idx == 0 then hasMaster = true end
@@ -304,7 +318,7 @@ end
 local function snapFor(cfg)
   for _, s in pairs((BT.db and BT.db.officerSnap) or {}) do
     local c = type(s) == "table" and s.guild and BT.GuildCfgByName(s.guild)
-    if c and c.key == cfg.key then return s end
+    if c and c.key == cfg.key and s.ranks == captureRanks(cfg) then return s end
   end
 end
 

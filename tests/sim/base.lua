@@ -109,13 +109,13 @@ function makeClient(me, guild, roster, rankMine)
     GuildName = function() return guild end,
     InGuild = function() return true end,
     SameGuild = function(a, b) return type(a) == "string" and type(b) == "string" and a:lower() == b:lower() end,
-    CompanyOf = function(g) if g and (g:lower() == "blacktide" or g:lower() == "the tide rises") then return "blacktide" end end,
-    HasSisterGuild = function() return true end,
-    IsSisterGuild = function(g) return g ~= nil and g ~= guild and (g:lower() == "blacktide" or g:lower() == "the tide rises") end,
+    CompanyOf = function(g) local c = BTc.GuildCfgByName(g); return c and c.company end,
+    HasSisterGuild = function() return BTc.CompanyOf(guild) ~= nil end,
+    IsSisterGuild = function(g) return g ~= nil and not BTc.SameGuild(g,guild) and BTc.CompanyOf(g) ~= nil and BTc.CompanyOf(g) == BTc.CompanyOf(guild) end,
     GuildCfgByName = function(g) for _, c in pairs(BTc.Config.guilds) do if g and g:lower() == c.nameMatch[1] then return c end end end,
-    RealOfficerSelf = function() return rankMine <= (guild == "Blacktide" and 3 or 2) end,
-    IsOfficerSelf = function() return rankMine <= (guild == "Blacktide" and 3 or 2) end,
-    IsOfficerName = function(n) local r = roster[n]; return r ~= nil and r.rankIndex <= (guild == "Blacktide" and 3 or 2) end,
+    RealOfficerSelf = function() local cap=BTc.CompanyOfficerMaxRank(BTc.GuildCfgByName(guild)); return cap ~= nil and rankMine <= cap end,
+    IsOfficerSelf = function() return BTc.RealOfficerSelf() end,
+    IsOfficerName = function(n) local r,cap=roster[n],BTc.CompanyOfficerMaxRank(BTc.GuildCfgByName(guild)); return r ~= nil and cap ~= nil and r.rankIndex <= cap end,
     WhisperTarget = function(n) return (tostring(n):gsub("%-Realm$", "")) end,   -- (my own realm is left out, as in the game)
     HasAddon = function() return true end, IsMe = function(n) return n == me end,
     Print = noop, Err = function(w, e) print("ERR", me, w, e) end, On = function(event, fn)
@@ -182,6 +182,9 @@ function makeClient(me, guild, roster, rankMine)
       return true
     end,
   }
+  local productionConfig = {}
+  assert(loadfile("Config.lua"))("Blacktide", productionConfig)
+  BTc.CompanyOfficerMaxRank = productionConfig.CompanyOfficerMaxRank
   local function load(file) assert(loadfile(file))("Blacktide", BTc) end
   load("Security.lua"); load("Officers.lua"); load("Fleet.lua"); load("Bank.lua"); load("Ledger.lua"); load("Links.lua"); load("Crew.lua"); load("Handbook.lua")
   BTc.Network = { Authenticate = function(sender, g) return AUTH[sender] == g end, AllyColor = function() return "ffffff" end, ChannelName = function() return nil end,

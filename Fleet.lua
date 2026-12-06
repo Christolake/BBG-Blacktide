@@ -375,7 +375,20 @@ local function maybeRotate()
   local best = F.Rotator()
   if not (best == nil or BT.IsMe(best) or BT.Now() - d.due >= ROTATE_ANYONE) then return end
   local touch = BT.Officers and BT.Officers.SisterInTouch and BT.Officers.SisterInTouch(TOUCH_FOR) or {}
-  if #touch == 0 and BT.Now() - d.due < ROTATE_WAIT_MAX then
+  -- Require recent verified contact with EVERY linked guild, not merely one.
+  -- The existing deadline still prevents an offline guild blocking rotation forever.
+  local reached = {}
+  for _, n in ipairs(touch) do
+    local g = BT.Officers.CompanyOfficerGuild(n)
+    local cfg = g and BT.GuildCfgByName(g)
+    if cfg then reached[cfg.key] = true end
+  end
+  local allReached = true
+  for _, g in ipairs(BT.Crew.SisterGuilds()) do
+    local cfg = BT.GuildCfgByName(g)
+    if not cfg or not reached[cfg.key] then allReached = false; break end
+  end
+  if not allReached and BT.Now() - d.due < ROTATE_WAIT_MAX then
     d.waitingOther = true
     if BT.Ledger and BT.Ledger.Hello then pcall(BT.Ledger.Hello) end
     if not waitingTimer then

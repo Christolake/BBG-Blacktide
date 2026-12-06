@@ -5,84 +5,84 @@ BT.TrustSetup = W
 -- Presentation only. Neither the wizard nor its saved reminder grants authority.
 local words = {
   en = {
-    title="The Company's Oath", label="Company trust setup", step="Step %d of 5",
-    primary="Blacktide leadership", officer="Company officer", denied="This guide is for eligible Company officers.",
+    title="Company Setup", label="Set up Company access", step="Step %d of 5",
+    primary="Blacktide leader", officer="Officer", denied="This guide is for eligible Company officers.",
     combat="Open this guide when you are out of combat.", disabled="Preparation only: trust is not active in this build.",
-    back="Back", next="Next", later="Finish later", done="Close", export="Prepare roster", import="Verify document", refresh="Check again",
-    ready="Verified", pending="Pending", policy="Company seal", own="Your signed officer entry", channel="Company chat (this client)", notadmitted="Not admitted",
-    good="Your local setup is ready. Confirm shared chat with an officer of the other guild.",
-    wait="Not ready yet. You can return whenever the remaining seals arrive.",
-    exported="Copy the selected roster (Ctrl+C). Send it privately to Blacktide leadership.",
+    back="Back", next="Next", later="Finish later", done="Close", export="Copy officer list", import="Add document", refresh="Check status",
+    ready="Verified", pending="Pending", policy="Company approval", own="You are on the officer list", channel="Shared chat (your game)", notadmitted="Not approved",
+    good="Your setup is ready. Test shared chat with the other guild.",
+    wait="Some steps are still missing. You can come back later.",
+    exported="List selected. Press Ctrl+C and send it privately to Blacktide leadership.",
     noexport="The guild roster is not ready. Wait a moment and try again.",
-    accepted="Seal accepted.", rejected="Document not accepted. Ask leadership for the correct signed document.",
-    heading={"Gather at the War Council","The Roll of Officers","The Warchief's Seal","Present the Seals","Stand as One"},
-    welcome="Blacktide and The Tide Rises march as one Company. We verify which guilds and officers may act in its name. You can leave this guide and return at any time.",
-    roster="Prepare your guild's officer list. It contains character names and ranks, not officer notes. Send the list privately to Blacktide leadership.",
-    sign="As Blacktide leadership, collect each guild's roster and use the offline signing tool supplied by the developer to sign the Company policy and officer lists. Distribute only the signed documents.",
-    receive="Your task is to prepare your roster and obtain the signed Company policy and officer lists from Blacktide leadership. Ordinary officers do not need a signing key. If leadership nominates you as a delegate, use /bt bst renew to maintain your guild's register.",
-    secrets="Never enter or share a GM, Officer or Backup private key here. The GM and Backup sign offline. Delegated roster signing has its own window.",
-    paste="Paste one signed public document at a time: Company policy first, then the officer lists. Click Verify document for each one.",
-    check="These checks reflect this character's actual state, not a simulation. They do not prove that the other guild has received the documents."
+    accepted="Document added.", rejected="Could not add this document. Ask Blacktide leadership for the correct file.",
+    heading={"Welcome to the Company","Get your officer list","Create or get the files","Add the files in WoW","Check your setup"},
+    welcome="Blacktide and The Tide Rises march as one Company. This guide helps officers set up shared chat and officer access. You can stop and return later.",
+    roster="Click Copy officer list. Press Ctrl+C, then send the list privately to Blacktide leadership. It contains names and ranks only.",
+    sign="1. Get both officer lists and the chosen officers’ public key files.\n2. Open Blacktide Console outside WoW. Choose Set up / renew.\n3. Send the three finished public files to the officers.",
+    receive="Ask Blacktide leadership for the three public files.\nIf you were picked to update your guild's officer list, use the Create update key tab in Console first and send only its public file to leadership.",
+    secrets="Never enter your GM, Officer or Backup private key here.",
+    paste="Open each public text file. Copy all its contents and paste below. Add the Company approval first, then the two officer lists.",
+    check="These are the checks on your own game. The other guild must receive the files too."
   },
   es = {
-    title="El Juramento de la Compañía", label="Preparar la confianza de la Compañía", step="Paso %d de 5",
-    primary="Mando de Blacktide", officer="Oficial de la Compañía", denied="Esta guía es para oficiales habilitados de la Compañía.",
+    title="Preparar la Compañía", label="Preparar acceso a la Compañía", step="Paso %d de 5",
+    primary="Mando de Blacktide", officer="Oficial", denied="Esta guía es para oficiales habilitados de la Compañía.",
     combat="Abrí esta guía cuando estés fuera de combate.", disabled="Solo preparación: la confianza está desactivada en esta build.",
-    back="Atrás", next="Siguiente", later="Terminar después", done="Cerrar", export="Preparar lista", import="Verificar documento", refresh="Comprobar de nuevo",
-    ready="Verificado", pending="Pendiente", policy="Sello de la Compañía", own="Tu registro de oficial firmado", channel="Chat de la Compañía (este cliente)", notadmitted="No admitida",
-    good="Tu preparación local está lista. Confirmá el chat con un oficial de la otra hermandad.",
-    wait="Aún no está listo. Podés volver cuando lleguen los sellos restantes.",
-    exported="Copiá la lista seleccionada (Ctrl+C). Enviala en privado al mando de Blacktide.",
+    back="Atrás", next="Siguiente", later="Terminar después", done="Cerrar", export="Copiar lista", import="Agregar documento", refresh="Comprobar estado",
+    ready="Verificado", pending="Pendiente", policy="Aprobación de la Compañía", own="Estás en la lista de oficiales", channel="Chat compartido (tu juego)", notadmitted="No aprobada",
+    good="Todo listo en tu juego. Probá el chat con la otra hermandad.",
+    wait="Faltan algunos pasos. Podés volver más tarde.",
+    exported="Lista seleccionada. Presioná Ctrl+C y enviala en privado al mando de Blacktide.",
     noexport="La lista de la hermandad no está lista. Esperá un momento y volvé a intentar.",
-    accepted="Sello aceptado.", rejected="Documento rechazado. Pedile al mando el documento firmado correcto.",
-    heading={"Reunión del Consejo de Guerra","El Registro de Oficiales","El Sello del Jefe de Guerra","Presentá los Sellos","Marchamos como Uno"},
-    welcome="Blacktide y The Tide Rises marchan como una sola Compañía. Verificamos qué hermandades y oficiales pueden actuar en su nombre. Podés salir y regresar a esta guía cuando quieras.",
-    roster="Prepará la lista de oficiales de tu hermandad. Contiene nombres de personajes y rangos, no notas de oficiales. Enviala en privado al mando de Blacktide.",
-    sign="Como mando de Blacktide, reuní las listas de cada hermandad y usá la herramienta de firma fuera del juego que entrega el desarrollador para firmar la política de la Compañía y las listas. Distribuí solo los documentos firmados.",
-    receive="Tu tarea es preparar tu lista y obtener la política y listas firmadas del mando de Blacktide. Los oficiales ordinarios no necesitan clave de firma. Si el mando te designa delegado, usá /bt bst renew para mantener el registro de tu hermandad.",
-    secrets="Nunca ingreses ni compartas aquí una clave privada GM, Officer o Backup. GM y Backup firman fuera del juego. Los delegados firman registros en su propia ventana.",
-    paste="Pegá un documento público firmado a la vez: primero la política de la Compañía y luego las listas de oficiales. Pulsá Verificar documento para cada uno.",
-    check="Estas comprobaciones reflejan el estado real de este personaje, no una simulación. No demuestran que la otra hermandad haya recibido los documentos."
+    accepted="Documento agregado.", rejected="No se pudo agregar. Pedile al mando de Blacktide el archivo correcto.",
+    heading={"Bienvenido a la Compañía","Obtené tu lista de oficiales","Creá o recibí los archivos","Agregá los archivos en WoW","Comprobá tu acceso"},
+    welcome="Blacktide y The Tide Rises marchan como una sola Compañía. Esta guía te ayuda a preparar el chat compartido y el acceso de oficiales. Podés volver más tarde.",
+    roster="Tocá Copiar lista. Presioná Ctrl+C y enviala en privado al mando de Blacktide. Solo contiene nombres y rangos.",
+    sign="1. Reuní ambas listas y los archivos públicos de los oficiales elegidos.\n2. Abrí Blacktide Console fuera de WoW. Elegí Set up / renew.\n3. Seguí los pasos y enviá los tres archivos públicos a los oficiales.",
+    receive="Pedile al mando de Blacktide los tres archivos públicos.\nSi te eligieron para actualizar la lista de tu hermandad, usá primero la pestaña Create update key de Console y enviá solo su archivo público al mando.",
+    secrets="Nunca ingreses acá tu clave privada GM, Officer o Backup.",
+    paste="Abrí cada archivo de texto público. Copiá todo su contenido y pegalo abajo. Agregá primero la aprobación de la Compañía y luego las dos listas.",
+    check="Estas comprobaciones son de tu juego. La otra hermandad también debe recibir los archivos."
   },
   fr = {
-    title="Le Serment de la Compagnie", label="Préparer la confiance de la Compagnie", step="Étape %d sur 5",
-    primary="Commandement de Blacktide", officer="Officier de la Compagnie", denied="Ce guide est réservé aux officiers admissibles de la Compagnie.",
+    title="Préparer la Compagnie", label="Préparer l'accès à la Compagnie", step="Étape %d sur 5",
+    primary="Chef de Blacktide", officer="Officier", denied="Ce guide est réservé aux officiers admissibles de la Compagnie.",
     combat="Ouvre ce guide hors combat.", disabled="Préparation seulement : la confiance est désactivée dans cette version.",
-    back="Retour", next="Suivant", later="Finir plus tard", done="Fermer", export="Préparer la liste", import="Vérifier le document", refresh="Vérifier de nouveau",
-    ready="Vérifié", pending="En attente", policy="Sceau de la Compagnie", own="Ton inscription signée", channel="Clavardage de la Compagnie (ce client)", notadmitted="Non admise",
-    good="La préparation locale est terminée. Confirme le clavardage avec un officier de l'autre guilde.",
-    wait="Pas encore prêt. Reviens lorsque les sceaux manquants seront arrivés.",
-    exported="Copie la liste sélectionnée (Ctrl+C). Envoie-la en privé au commandement de Blacktide.",
+    back="Retour", next="Suivant", later="Finir plus tard", done="Fermer", export="Copier la liste", import="Ajouter le document", refresh="Vérifier l'état",
+    ready="Vérifié", pending="En attente", policy="Approbation de la Compagnie", own="Tu es sur la liste des officiers", channel="Clavardage partagé (ton jeu)", notadmitted="Non approuvée",
+    good="Ton jeu est prêt. Teste le clavardage avec l'autre guilde.",
+    wait="Il manque des étapes. Tu peux revenir plus tard.",
+    exported="Liste sélectionnée. Appuie sur Ctrl+C et envoie-la en privé au commandement de Blacktide.",
     noexport="La liste de guilde n'est pas prête. Attends un instant et réessaie.",
-    accepted="Sceau accepté.", rejected="Document refusé. Demande au commandement le bon document signé.",
-    heading={"Au Conseil de guerre","Le Registre des officiers","Le Sceau du Chef de guerre","Présente les sceaux","Marchons comme un seul"},
-    welcome="Blacktide et The Tide Rises marchent dans une seule Compagnie. Nous vérifions quelles guildes et quels officiers peuvent agir en son nom. Tu peux revenir à ce guide en tout temps.",
-    roster="Prépare la liste des officiers de ta guilde. Elle contient les noms des personnages et les rangs, sans notes d'officiers. Envoie-la en privé au commandement de Blacktide.",
-    sign="Au commandement de Blacktide, rassemble les listes de chaque guilde et utilise l'outil de signature hors jeu fourni par le développeur pour signer la politique et les listes. Distribue seulement les documents signés.",
-    receive="Prépare ta liste et obtiens la politique et les listes signées du commandement de Blacktide. Les officiers ordinaires n'ont pas besoin de clé. Si tu es délégué, utilise /bt bst renew pour maintenir le registre de ta guilde.",
-    secrets="Ne saisis ni ne partage ici une clé privée GM, Officer ou Backup. GM et Backup signent hors jeu. Les délégués signent les registres dans leur fenêtre.",
-    paste="Colle un document public signé à la fois : la politique de la Compagnie, puis les listes d'officiers. Clique sur Vérifier le document pour chacun.",
-    check="Ces vérifications montrent l'état réel de ce personnage, pas une simulation. Elles ne prouvent pas que l'autre guilde a reçu les documents."
+    accepted="Document ajouté.", rejected="Impossible d'ajouter ce document. Demande le bon fichier au commandement de Blacktide.",
+    heading={"Bienvenue dans la Compagnie","Obtiens ta liste d'officiers","Crée ou reçois les fichiers","Ajoute les fichiers dans WoW","Vérifie ton accès"},
+    welcome="Blacktide et The Tide Rises marchent dans une seule Compagnie. Ce guide aide à préparer le clavardage partagé et l'accès des officiers. Tu peux revenir plus tard.",
+    roster="Clique sur Copier la liste. Appuie sur Ctrl+C et envoie-la en privé au commandement. Elle contient seulement les noms et les rangs.",
+    sign="1. Rassemble les deux listes et les fichiers publics des officiers choisis.\n2. Ouvre Blacktide Console hors de WoW et choisis Set up / renew.\n3. Suis les étapes et envoie les trois fichiers publics aux officiers.",
+    receive="Demande les trois fichiers publics au commandement de Blacktide.\nSi tu dois mettre à jour la liste de ta guilde, utilise d'abord l'onglet Create update key de Console et envoie seulement son fichier public.",
+    secrets="Ne saisis jamais ici ta clé privée GM, Officer ou Backup.",
+    paste="Ouvre chaque fichier texte public. Copie tout son contenu et colle-le ci-dessous. Ajoute d'abord l'approbation de la Compagnie, puis les deux listes.",
+    check="Ces vérifications concernent ton jeu. L'autre guilde doit aussi recevoir les fichiers."
   },
   pt = {
-    title="O Juramento da Companhia", label="Preparar a confiança da Companhia", step="Etapa %d de 5",
-    primary="Comando da Blacktide", officer="Oficial da Companhia", denied="Este guia é para oficiais habilitados da Companhia.",
+    title="Preparar a Companhia", label="Preparar acesso à Companhia", step="Etapa %d de 5",
+    primary="Líder da Blacktide", officer="Oficial", denied="Este guia é para oficiais habilitados da Companhia.",
     combat="Abra este guia fora de combate.", disabled="Apenas preparação: a confiança está desativada nesta versão.",
-    back="Voltar", next="Avançar", later="Concluir depois", done="Fechar", export="Preparar lista", import="Verificar documento", refresh="Verificar novamente",
-    ready="Verificado", pending="Pendente", policy="Selo da Companhia", own="Seu registro de oficial assinado", channel="Chat da Companhia (este cliente)", notadmitted="Não admitida",
-    good="Sua preparação local está pronta. Confirme o chat com um oficial da outra guilda.",
-    wait="Ainda não está pronto. Volte quando os selos restantes chegarem.",
-    exported="Copie a lista selecionada (Ctrl+C). Envie-a em privado ao comando da Blacktide.",
+    back="Voltar", next="Avançar", later="Concluir depois", done="Fechar", export="Copiar lista", import="Adicionar documento", refresh="Verificar situação",
+    ready="Verificado", pending="Pendente", policy="Aprovação da Companhia", own="Você está na lista de oficiais", channel="Chat compartilhado (seu jogo)", notadmitted="Não aprovada",
+    good="Seu jogo está pronto. Teste o chat com a outra guilda.",
+    wait="Faltam algumas etapas. Você pode voltar depois.",
+    exported="Lista selecionada. Pressione Ctrl+C e envie em privado ao comando da Blacktide.",
     noexport="A lista da guilda não está pronta. Aguarde e tente novamente.",
-    accepted="Selo aceito.", rejected="Documento recusado. Peça ao comando o documento assinado correto.",
-    heading={"Reunião do Conselho de Guerra","O Registro dos Oficiais","O Selo do Chefe Guerreiro","Apresente os Selos","Marchamos como Um"},
-    welcome="Blacktide e The Tide Rises marcham como uma só Companhia. Verificamos quais guildas e oficiais podem agir em seu nome. Você pode sair e voltar a este guia quando quiser.",
-    roster="Prepare a lista de oficiais da sua guilda. Ela contém nomes e patentes dos personagens, sem notas de oficiais. Envie-a em privado ao comando da Blacktide.",
-    sign="Como comando da Blacktide, reúna as listas de cada guilda e use a ferramenta de assinatura fora do jogo fornecida pelo desenvolvedor para assinar a política e as listas. Distribua apenas os documentos assinados.",
-    receive="Prepare sua lista e obtenha a política e as listas assinadas do comando da Blacktide. Oficiais comuns não precisam de chave. Se for delegado, use /bt bst renew para manter o registro da guilda.",
-    secrets="Nunca digite nem compartilhe aqui uma chave privada GM, Officer ou Backup. GM e Backup assinam fora do jogo. Os delegados assinam registros em sua própria janela.",
-    paste="Cole um documento público assinado por vez: primeiro a política da Companhia, depois as listas de oficiais. Clique em Verificar documento para cada um.",
-    check="Estas verificações mostram o estado real deste personagem, não uma simulação. Elas não provam que a outra guilda recebeu os documentos."
+    accepted="Documento adicionado.", rejected="Não foi possível adicionar. Peça o arquivo correto ao comando da Blacktide.",
+    heading={"Bem-vindo à Companhia","Obtenha sua lista de oficiais","Crie ou receba os arquivos","Adicione os arquivos no WoW","Verifique seu acesso"},
+    welcome="Blacktide e The Tide Rises marcham como uma só Companhia. Este guia ajuda a preparar o chat compartilhado e o acesso de oficiais. Você pode voltar depois.",
+    roster="Clique em Copiar lista. Pressione Ctrl+C e envie em privado ao comando. A lista só contém nomes e patentes.",
+    sign="1. Reúna as duas listas e os arquivos públicos dos oficiais escolhidos.\n2. Abra Blacktide Console fora do WoW e escolha Set up / renew.\n3. Siga as etapas e envie os três arquivos públicos aos oficiais.",
+    receive="Peça os três arquivos públicos ao comando da Blacktide.\nSe você foi escolhido para atualizar a lista da guilda, use primeiro a aba Create update key do Console e envie apenas o arquivo público.",
+    secrets="Nunca digite aqui sua chave privada GM, Officer ou Backup.",
+    paste="Abra cada arquivo de texto público. Copie todo o conteúdo e cole abaixo. Adicione primeiro a aprovação da Companhia e depois as duas listas.",
+    check="Estas verificações são do seu jogo. A outra guilda também precisa receber os arquivos."
   }
 }
 local function L() return words[BT.ResolveLang(BT.db and BT.db.lang)] or words.en end
@@ -193,7 +193,7 @@ local function perform()
 end
 local function build()
   local UI=BT.UI
-  win=UI.Window("BlacktideTrustSetup",650,490,nil,{crest=true,plaqueW=350,contentTop=52})
+  win=UI.Window("BlacktideTrustSetup",650,528,nil,{crest=true,plaqueW=350,contentTop=90})
   local c=win.content
   local function line(font,y)
     local f=UI.Text(c,font);f:SetPoint("TOPLEFT",12,y);f:SetWidth(586);f:SetJustifyH("LEFT");return f
@@ -207,7 +207,7 @@ local function build()
   back:SetPoint("BOTTOMLEFT",12,0)
   later=UI.Button(c,155,30,nil,function() win:Hide() end);later:SetPoint("LEFT",back,"RIGHT",7,0)
   nextBtn=UI.Button(c,115,30,nil,advance);nextBtn:SetPoint("BOTTOMRIGHT",-12,0)
-  action=UI.Button(c,180,30,nil,perform);action:SetPoint("BOTTOM",0,38)
+  action=UI.Button(c,220,30,nil,perform);action:SetPoint("BOTTOM",0,38)
   nextBtn:SetPadKey("PAD1");back:SetPadKey("PAD3");action:SetPadKey("PAD4");later:SetPadKey("PAD2")
   win.ctx.onAction=function(a)
     if a=="ACCEPT" then advance()

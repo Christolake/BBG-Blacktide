@@ -79,6 +79,18 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.seal(self.fixture.gm_d), (True, False))
         self.assertTrue((self.path / "Company-Seal-2").exists())
 
+    def test_missing_roster_and_cancel_key(self):
+        self.app.rosters["blacktide"].delete("1.0", "end")
+        with mock.patch.object(ui.messagebox, "showerror") as error, \
+             mock.patch.object(self.app, "choose_private") as signer:
+            self.app.seal()
+            self.assertIn("Step 1", error.call_args.args[0])
+            signer.assert_not_called()
+        with mock.patch.object(ui.messagebox, "askyesnocancel", return_value=None), \
+             mock.patch.object(ui.simpledialog, "askstring") as prompt:
+            self.assertEqual(self.app.choose_private("GM key", True), (None, None))
+            prompt.assert_not_called()
+
     def test_recovery_review(self):
         self.app.first_recovery.set(True)
         with mock.patch.object(ui.messagebox, "askyesno", return_value=True), \

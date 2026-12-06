@@ -35,12 +35,12 @@ class Console:
         head.pack(fill="x", padx=12, pady=(12, 0))
         ttk.Label(head, text="BLACKTIDE  /  WAR COUNCIL", foreground=GOLD).pack(anchor="w")
         ttk.Label(head, text="Security Console", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(head, text="OFFLINE ONLY  •  No network, telemetry or saved legacy keys", foreground=MUTED).pack(anchor="w")
+        ttk.Label(head, text="OFFLINE ONLY  •  Keep your private keys safe. Nothing is sent online.", foreground=MUTED).pack(anchor="w")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=12, pady=12)
-        self.company = self.scroll_tab("The Warchief's Seal")
-        self.emergency = self.scroll_tab("The Last Oath")
-        self.delegates = self.scroll_tab("Delegated authority")
+        self.company = self.scroll_tab("Set up / renew")
+        self.emergency = self.scroll_tab("Emergency")
+        self.delegates = self.scroll_tab("Create update key")
         self.company_tab()
         self.recovery_tab()
         self.delegate_tab()
@@ -61,7 +61,13 @@ class Console:
 
     def caption(self, parent, heading, message):
         ttk.Label(parent, text=heading, font=("Georgia", 15, "bold"), foreground=GOLD).pack(anchor="w")
-        ttk.Label(parent, text=message, wraplength=650, justify="left").pack(anchor="w", pady=(4, 10))
+        label = ttk.Label(parent, text=message, wraplength=610, justify="left")
+        label.pack(fill="x", anchor="w", pady=(4, 10))
+        label.bind("<Configure>", lambda event: label.configure(wraplength=max(100, event.width - 8)))
+
+    def section(self, parent, heading, message):
+        ttk.Separator(parent).pack(fill="x", pady=(12, 7))
+        self.caption(parent, heading, message)
 
     def file_row(self, parent, label, helptext):
         row = ttk.Frame(parent)
@@ -81,62 +87,72 @@ class Console:
 
     def company_tab(self):
         p = self.company
-        self.caption(p, "Seal the Company",
-                     "For Blacktide GM / Rank 1. Paste the verified officer lists from The Company's Oath. "
-                     "Review the names and one delegated signing authority per guild before sealing.")
+        self.caption(p, "Set up or renew Company access",
+                     "Blacktide GM / Rank 1 only. Follow the steps below. "
+                     "First, each guild must choose one officer to make a key in the Create update key tab.")
+        self.section(p, "1. Paste both officer lists",
+                     "In WoW, open Company Setup and click Copy officer list. Ask the other guild for its list too.")
         self.rosters = {}
-        for guild, label in (("blacktide", "1. Blacktide"), ("tiderises", "2. The Tide Rises")):
+        for guild, label in (("blacktide", "Blacktide officer list"), ("tiderises", "The Tide Rises officer list")):
             ttk.Label(p, text=label, foreground=GOLD).pack(anchor="w", pady=(6, 2))
             box = tk.Text(p, height=5, wrap="none", bg=BG, fg=TEXT, insertbackground=TEXT,
                           relief="flat", undo=False, exportselection=False)
             box.pack(fill="both", expand=True)
             self.rosters[guild] = box
+        self.section(p, "2. Choose who can update each list",
+                     "Enter the chosen officer's full game name. Select the public key file they sent you (not their private key).")
         self.delegate_names, self.delegate_public = {}, {}
         for guild, label in (("blacktide", "Blacktide"), ("tiderises", "The Tide Rises")):
             row = ttk.Frame(p); row.pack(fill="x", pady=2)
-            ttk.Label(row, text=label+" delegate", width=22).pack(side="left")
+            ttk.Label(row, text=label+" officer", width=22).pack(side="left")
             v = tk.StringVar(); ttk.Entry(row, textvariable=v).pack(side="left", fill="x", expand=True)
             self.delegate_names[guild] = v
-            self.delegate_public[guild] = self.file_row(p, "Public credential", "Choose the delegate's PUBLIC modulus file")
-        self.previous = self.file_row(p, "Previous policy", "Choose the latest signed Company policy (renewals)")
-        self.recovery = self.file_row(p, "Recovery document", "Choose the latest signed recovery document, if any")
+            self.delegate_public[guild] = self.file_row(p, "Public key file", "Choose the public file made by this officer")
+        self.section(p, "3. First setup or renewal?",
+                     "For a renewal, choose the latest Company approval. Add a recovery file only if the GM key was replaced.")
+        self.previous = self.file_row(p, "Last Company approval", "Choose the most recent Company approval file (renewals only)")
+        self.recovery = self.file_row(p, "Last recovery file", "Choose the latest recovery file, only if used")
         self.first = tk.BooleanVar()
-        ttk.Checkbutton(p, variable=self.first,
-                        text="This is the first policy of this authority generation (not a renewal).").pack(anchor="w", pady=5)
-        ttk.Label(p, text="Company policy: 365 days. Officer lists: up to 90 days; renew in a guild when needed.",
+        ttk.Radiobutton(p, variable=self.first, value=True,
+                        text="First setup with this GM key (no previous approval file)").pack(anchor="w", pady=3)
+        ttk.Radiobutton(p, variable=self.first, value=False,
+                        text="Renew existing approval (choose the last approval file above)").pack(anchor="w", pady=3)
+        ttk.Label(p, text="Company approval: 1 year. Officer lists: up to 90 days. Officers can update their lists in WoW.",
                   foreground=MUTED, wraplength=640).pack(anchor="w")
-        ttk.Button(p, text="Review and seal", command=self.guard(self.seal)).pack(pady=(8, 0), fill="x")
+        self.section(p, "4. Create the public files",
+                     "Review the names, choose a save folder, then enter your GM key. Send only the three finished files to the officers.")
+        ttk.Button(p, text="Review and create files", command=self.guard(self.seal)).pack(pady=(8, 0), fill="x")
 
     def recovery_tab(self):
         p = self.emergency
-        self.caption(p, "Emergency authority replacement",
-                     "For the offline Backup custodian only. Generate a separate encrypted authority file, "
-                     "store it in the secure vault, and authorize replacement only after leadership approval. "
+        self.caption(p, "Replace the GM key (emergency only)",
+                     "For the person who holds the Backup key. Use only with leadership approval. "
+                     "First make a new GM key and save it somewhere private. "
                      "The Backup key never enters Warcraft.")
-        ttk.Button(p, text="Generate encrypted new GM key", command=self.guard(self.generate)).pack(fill="x", pady=8)
-        self.last_recovery = self.file_row(p, "Previous recovery", "Choose latest recovery if this is not the first")
+        ttk.Button(p, text="1. Create new GM key", command=self.guard(self.generate)).pack(fill="x", pady=8)
+        self.last_recovery = self.file_row(p, "Last recovery file", "Choose the most recent recovery file if one exists")
         self.first_recovery = tk.BooleanVar()
         ttk.Checkbutton(p, variable=self.first_recovery,
-                        text="I confirm this Company has never used recovery before.").pack(anchor="w")
-        ttk.Label(p, text="Next: choose the new encrypted authority file, then enter the Backup key. "
-                          "This produces a public recovery document; it does not activate or change the addon.",
+                        text="This is the first emergency recovery.").pack(anchor="w")
+        ttk.Label(p, text="Next, open the new GM key file and enter the Backup key. "
+                          "This creates a public file to add in WoW. Until it is added, nothing changes.",
                   wraplength=650).pack(anchor="w", pady=16)
-        ttk.Button(p, text="Review emergency recovery", command=self.guard(self.recover)).pack(fill="x")
+        ttk.Button(p, text="2. Review and create recovery file", command=self.guard(self.recover)).pack(fill="x")
 
     def delegate_tab(self):
-        self.caption(self.delegates, "Prepare a delegated signing credential",
-                     "Each guild's nominated officer needs an independent credential. Generate it offline, "
-                     "store the private exponent in a personal password vault, and send only the public file to Blacktide leadership. "
-                     "Use the delegated key only in the addon renewal panel. Never use GM or Backup keys there.")
-        ttk.Button(self.delegates, text="Generate delegated credential", command=self.guard(self.generate_delegate)).pack(fill="x", pady=12)
+        self.caption(self.delegates, "Make an officer-list update key",
+                     "Each guild chooses one officer to keep its officer list up to date. That officer creates a key here. "
+                     "Save the private key in your password manager. Send only the public file to Blacktide leadership. "
+                     "Use the private update key in WoW under Officer List & Renewal. Never enter your GM, Officer or Backup key there.")
+        ttk.Button(self.delegates, text="Create officer-list update key", command=self.guard(self.generate_delegate)).pack(fill="x", pady=12)
 
     def generate_delegate(self):
-        if not messagebox.askyesno("Delegated authority", "Generate on a trusted offline computer. "
-            "The private exponent is shown once. Keep it in your private password vault; only the public file may be shared.",
+        if not messagebox.askyesno("Create update key", "Generate on a trusted offline computer. "
+            "You will see your private update key once. Save it in your password manager. Share only the public file.",
             parent=self.root, default="no"):
             return
-        path = filedialog.asksaveasfilename(parent=self.root, title="Save PUBLIC delegate credential",
-                                            defaultextension=".txt", filetypes=[("Public credential", "*.txt")])
+        path = filedialog.asksaveasfilename(parent=self.root, title="Save public key file (safe to share)",
+                                            defaultextension=".txt", filetypes=[("Public key file", "*.txt")])
         if not path:
             return
         if Path(path).exists():
@@ -145,15 +161,15 @@ class Console:
         numbers = key.private_numbers()
         public, secret = f"{numbers.public_numbers.n:0512x}", f"{numbers.d:x}"
         key = numbers = None
-        dlg = tk.Toplevel(self.root); dlg.title("Delegated private credential — keep private")
+        dlg = tk.Toplevel(self.root); dlg.title("Your update key — keep private")
         dlg.transient(self.root); dlg.grab_set()
-        ttk.Label(dlg, text="Copy the delegated private exponent to your private vault. "
+        ttk.Label(dlg, text="Copy this private update key to your password manager. "
                   "Keep your screen private. No key is written to disk.", wraplength=500).pack(padx=16,pady=12)
         field = ttk.Entry(dlg, width=65, show="*", exportselection=False)
         field.insert(0, secret); field.configure(state="readonly"); field.pack(padx=16)
         ttk.Button(dlg, text="Reveal / hide", command=lambda: field.configure(show="" if field.cget("show") else "*")).pack(pady=5)
         saved = tk.BooleanVar()
-        ttk.Checkbutton(dlg, text="I stored the private credential safely.", variable=saved).pack(pady=6)
+        ttk.Checkbutton(dlg, text="I saved my private update key safely.", variable=saved).pack(pady=6)
         confirmed = [False]
         def finish():
             if not saved.get():
@@ -170,7 +186,7 @@ class Console:
         secret = None
         if confirmed[0]:
             with Path(path).open("x",encoding="utf-8") as stream: stream.write(public)
-            messagebox.showinfo("Public credential saved", "Send only the public file to Blacktide leadership.", parent=self.root)
+            messagebox.showinfo("Public key file saved", "Send only the public file to Blacktide leadership.", parent=self.root)
 
     def guard(self, fn):
         def run():
@@ -179,10 +195,10 @@ class Console:
             except (ValueError, OSError, KeyError):
                 # No exception details: an invalid input may contain sensitive material.
                 messagebox.showerror("Not completed",
-                    "Check the selected documents, current authority, password, roster and output folder. "
-                    "No credentials were written by the signer.", parent=self.root)
+                    "Check your files, key, officer names and save folder. "
+                    "Make sure you selected the correct files for this step.", parent=self.root)
             except Exception:
-                messagebox.showerror("Not completed", "The operation failed. No diagnostic details were recorded.",
+                messagebox.showerror("Not completed", "Something went wrong. No private details were recorded.",
                                      parent=self.root)
         return run
 
@@ -190,19 +206,24 @@ class Console:
         return read_text(value.get(), limit) if value.get() else None
 
     def choose_private(self, label, allow_file):
-        if allow_file and messagebox.askyesno("Authority key", "Use an encrypted authority file?\nChoose No for the existing private key.",
-                                              parent=self.root):
-            return self.unlock()
-        private = simpledialog.askstring(label, "Enter the existing private exponent. Never paste it into WoW.",
+        if allow_file:
+            answer = messagebox.askyesnocancel("How do you store your GM key?",
+                "Yes: open an encrypted GM key file.\nNo: enter your existing key as text.\nCancel: stop without creating files.",
+                parent=self.root)
+            if answer is None:
+                return None, None
+            if answer:
+                return self.unlock()
+        private = simpledialog.askstring(label, "Enter your existing private key. Never paste the GM or Backup key into WoW.",
                                          show="*", parent=self.root)
         return (None, private) if private else (None, None)
 
     def unlock(self):
-        path = filedialog.askopenfilename(parent=self.root, title="Choose encrypted authority file",
+        path = filedialog.askopenfilename(parent=self.root, title="Open your encrypted GM key file",
                                            filetypes=[("Encrypted key", "*.pem"), ("All files", "*")])
         if not path:
             return None, None
-        password = simpledialog.askstring("Vault passphrase", "Unlock this authority file locally.",
+        password = simpledialog.askstring("Key file password", "Enter the password you chose when you saved the key file.",
                                           show="*", parent=self.root)
         return unlock_authority(path, password) if password else (None, None)
 
@@ -210,22 +231,48 @@ class Console:
         previous = self.optional(self.previous, 26000)
         recovery = self.optional(self.recovery, 3000)
         if (previous is None) != self.first.get():
-            raise ValueError("Select initial or latest policy, not both.")
-        epoch, public = recovery_state(recovery)
-        version = policy_version(previous, epoch, public)
-        raw = {g: box.get("1.0", "end-1c") for g, box in self.rosters.items()}
-        parsed = {g: roster(v, g) for g, v in raw.items()}
-        delegates = {g:(self.delegate_names[g].get().strip(),
-                         read_text(self.delegate_public[g].get(), 1024).strip()) for g in GUILDS}
-        counts = [f"{g}: {len(t.splitlines())-1} officers; delegate: {delegates[g][0]}" for g, t in parsed.items()]
-        if not messagebox.askyesno("Review Company seal",
-            "\n".join(counts) + f"\n\nPolicy revision {version}. Confirm that both lists are from the current game roster, "
-            "this is the latest authority generation and no newer policy has been issued.", parent=self.root):
+            messagebox.showerror("Step 3: First setup or renewal?",
+                "For a renewal, choose the last approval file. For a first setup, clear that file and select First setup.",
+                parent=self.root)
             return
-        parent = filedialog.askdirectory(parent=self.root, title="Choose a folder for PUBLIC documents")
+        try:
+            epoch, public = recovery_state(recovery)
+            version = policy_version(previous, epoch, public)
+        except (ValueError, OSError, KeyError):
+            messagebox.showerror("Step 3: Check your files",
+                "The approval or recovery file is not valid for the current GM key. Ask Blacktide leadership for the latest files.",
+                parent=self.root)
+            return
+        raw = {g: box.get("1.0", "end-1c") for g, box in self.rosters.items()}
+        parsed, delegates = {}, {}
+        for g in GUILDS:
+            label = "Blacktide" if g == "blacktide" else "The Tide Rises"
+            try:
+                parsed[g] = roster(raw[g], g)
+            except ValueError:
+                messagebox.showerror("Step 1: Check " + label,
+                    "Copy the entire current officer list from WoW, including its first line.", parent=self.root)
+                return
+            try:
+                from bst_console_core import modulus
+                name = self.delegate_names[g].get().strip()
+                if name not in [line.partition("|")[2] for line in parsed[g].splitlines()[1:]]:
+                    raise ValueError("Officer not listed.")
+                delegates[g] = (name, modulus(read_text(self.delegate_public[g].get(), 1024)))
+            except (ValueError, OSError):
+                messagebox.showerror("Step 2: Check " + label,
+                    "Enter the officer's exact game name from the list and select their public update key file.",
+                    parent=self.root)
+                return
+        counts = [f"{'Blacktide' if g == 'blacktide' else 'The Tide Rises'}: {len(t.splitlines())-1} officers; updates by {delegates[g][0]}" for g, t in parsed.items()]
+        if not messagebox.askyesno("Review before creating files",
+            "\n".join(counts) + f"\n\nUpdate number {version}. Are these the latest officer lists? "
+            "Confirm that you are using the current GM key and latest approval file.", parent=self.root):
+            return
+        parent = filedialog.askdirectory(parent=self.root, title="Choose where to save the three public files")
         if not parent:
             return
-        n, private = self.choose_private("Guild Master authority", True)
+        n, private = self.choose_private("GM key", True)
         if not private:
             return
         try:
@@ -235,15 +282,15 @@ class Console:
         finally:
             private = None
         target = write_bundle(parent, f"Company-Seal-{version}", docs)
-        messagebox.showinfo("Company seal ready", f"Public documents saved in:\n{target}\n\nImport policy first, then both officer lists in WoW. "
-                            "Keep the latest documents for the next renewal.", parent=self.root)
+        messagebox.showinfo("Files ready", f"Public files saved in:\n{target}\n\nIn WoW, use the setup guide. Add file 01 first, then 02 and 03. "
+                            "Keep these files for the next renewal.", parent=self.root)
 
     def generate(self):
-        if not messagebox.askyesno("Generate independent authority",
-            "This creates a new encrypted private key, not a recovery or change of authority. "
-            "Save to a private secure vault, never the addon or a shared folder. Continue?", parent=self.root):
+        if not messagebox.askyesno("Create a replacement GM key",
+            "This makes a new private key. It does not replace the old key yet. "
+            "Save it somewhere private, never in the addon or a shared folder. Continue?", parent=self.root):
             return
-        path = filedialog.asksaveasfilename(parent=self.root, title="Save encrypted private key in your vault",
+        path = filedialog.asksaveasfilename(parent=self.root, title="Save new GM key in a private folder",
                                             defaultextension=".pem", filetypes=[("Encrypted private key", "*.pem")])
         if not path:
             return
@@ -253,7 +300,7 @@ class Console:
                 or (not getattr(sys, "frozen", False) and source in destination.parents)):
             raise ValueError("Choose a new private vault file outside the addon and project.")
         path = str(destination)
-        password = simpledialog.askstring("Vault passphrase", "Use a unique passphrase of 16 or more characters.",
+        password = simpledialog.askstring("Key file password", "Use a unique passphrase of 16 or more characters.",
                                           show="*", parent=self.root)
         if not password:
             return
@@ -272,26 +319,26 @@ class Console:
         except Exception:
             Path(path).unlink(missing_ok=True)
             raise
-        messagebox.showinfo("New encrypted authority", "Saved in your chosen vault. The key is NOT yet authorized. "
-                            "Back up the encrypted file and store its passphrase separately.", parent=self.root)
+        messagebox.showinfo("New GM key saved", "Saved. This key is not active yet. "
+                            "Keep a backup of the encrypted file and keep its password separately.", parent=self.root)
 
     def recover(self):
         previous = self.optional(self.last_recovery, 3000)
         if (previous is None) != self.first_recovery.get():
             raise ValueError("Select previous recovery or first recovery.")
         epoch, _ = recovery_state(previous)
-        if not messagebox.askyesno("Emergency confirmation",
-            f"Prepare recovery generation {epoch+1}? Once accepted in-game, this invalidates the prior GM authority "
-            "and signed Company documents. The new GM will need to sign a fresh policy and rosters. "
-            "Proceed only if you are authorized and have the latest recovery document.", parent=self.root, default="no"):
+        if not messagebox.askyesno("Review emergency recovery",
+            f"Create recovery file {epoch+1}? When added in WoW, the old GM key stops working "
+            "and the old approval and lists become invalid. Create new files with the new GM key. "
+            "Continue only with leadership approval and the latest recovery file.", parent=self.root, default="no"):
             return
-        parent = filedialog.askdirectory(parent=self.root, title="Choose a folder for PUBLIC recovery")
+        parent = filedialog.askdirectory(parent=self.root, title="Choose where to save the public recovery file")
         if not parent:
             return
         n, private = self.unlock()
         if not private:
             return
-        _, backup = self.choose_private("Offline Backup authority", False)
+        _, backup = self.choose_private("Backup key", False)
         if not backup:
             return
         try:
@@ -299,8 +346,8 @@ class Console:
         finally:
             private = backup = None
         target = write_bundle(parent, f"Company-Recovery-{epoch}", docs)
-        messagebox.showinfo("Recovery document prepared", f"Public recovery saved in:\n{target}\n\nImport via /bt bst, then "
-                            "issue a new Company seal using the replacement key and this recovery document. "
+        messagebox.showinfo("Last recovery file prepared", f"Public recovery file saved in:\n{target}\n\nImport via /bt bst, then "
+                            "use Set up / renew to create new approval files with the new GM key and this recovery file. "
                             "Never share the Backup key.", parent=self.root)
 
 
@@ -329,7 +376,7 @@ def main():
     root = tk.Tk()
     root.withdraw()
     if not messagebox.askyesno("Blacktide Security Console",
-        "Run only on a trusted OFFLINE computer. This tool never connects to the network. "
+        "Use a trusted computer with the internet disconnected. Console works offline. "
         "Do not use it while streaming or screen sharing. Continue?", parent=root, default="no"):
         root.destroy()
         return

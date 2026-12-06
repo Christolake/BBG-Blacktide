@@ -4,34 +4,42 @@ BT.TrustRenewal=W
 local T=BT.Trust
 local DAY=86400
 local words={
- en={title="The Renewal of the Oath", broken="The Broken Seal", policy="Company seal", roster="Officer register",
-  days="days remaining", hours="hours remaining", expired="Expired or missing", current="Current", changed="Your officer roster changed.",
-  revoke="An officer lost authority. Publish the updated register promptly.", renew="Your officer register needs renewal.",
-  sign="Seal updated register", refresh="Refresh", success="Register signed. Synchronization will follow.",
-  fail="Not signed: check your delegated key, rank and current register.", working="Signing…",
-  denied="Only the nominated delegate can sign this register.", secret="Only your delegated private key. Never use GM, Officer or Backup keys here.",
-  close="Close", inactive="BST is not active.", note="The Company seal is renewed offline by Blacktide leadership. Local registers are renewed by their nominated delegate."},
- es={title="La Renovación del Juramento", broken="El Sello Roto", policy="Sello de la Compañía", roster="Registro de oficiales",
-  days="días restantes", hours="horas restantes", expired="Vencido o ausente", current="Vigente", changed="Cambió tu lista de oficiales.",
-  revoke="Un oficial perdió autoridad. Publicá cuanto antes el registro actualizado.", renew="Tu registro de oficiales necesita renovación.",
-  sign="Sellar registro actualizado", refresh="Actualizar", success="Registro firmado. Se sincronizará.",
-  fail="No firmado: revisá tu clave delegada, rango y registro actual.", working="Firmando…",
-  denied="Solo el delegado designado puede firmar este registro.", secret="Solo tu clave privada delegada. Nunca uses aquí las claves GM, Officer o Backup.",
-  close="Cerrar", inactive="BST no está activo.", note="El mando de Blacktide renueva el sello de la Compañía fuera del juego. Cada delegado renueva el registro local."},
- fr={title="Le Renouvellement du Serment", broken="Le Sceau brisé", policy="Sceau de la Compagnie", roster="Registre des officiers",
-  days="jours restants", hours="heures restantes", expired="Expiré ou manquant", current="Valide", changed="La liste des officiers a changé.",
-  revoke="Un officier a perdu son autorité. Publie rapidement le registre à jour.", renew="Le registre des officiers doit être renouvelé.",
-  sign="Sceller le registre", refresh="Actualiser", success="Registre signé. La synchronisation suivra.",
-  fail="Non signé : vérifie la clé déléguée, le rang et le registre.", working="Signature…",
-  denied="Seul le délégué désigné peut signer ce registre.", secret="Uniquement ta clé privée déléguée. Jamais les clés GM, Officer ou Backup.",
-  close="Fermer", inactive="BST est inactif.", note="Le commandement renouvelle le sceau hors jeu. Chaque délégué renouvelle son registre local."},
- pt={title="A Renovação do Juramento", broken="O Selo Rompido", policy="Selo da Companhia", roster="Registro de oficiais",
-  days="dias restantes", hours="horas restantes", expired="Expirado ou ausente", current="Válido", changed="A lista de oficiais foi alterada.",
-  revoke="Um oficial perdeu autoridade. Publique o registro atualizado rapidamente.", renew="O registro de oficiais precisa de renovação.",
-  sign="Selar registro atualizado", refresh="Atualizar", success="Registro assinado. A sincronização virá.",
-  fail="Não assinado: confira a chave delegada, o cargo e o registro.", working="Assinando…",
-  denied="Somente o delegado designado pode assinar este registro.", secret="Somente sua chave privada delegada. Nunca use aqui as chaves GM, Officer ou Backup.",
-  close="Fechar", inactive="BST não está ativo.", note="O comando renova o selo fora do jogo. Cada delegado renova seu registro local."}
+ en={title="Officer List & Renewal", broken="Officer Access Changed", policy="Company approval", roster="Officer list",
+  days="days remaining", hours="hours remaining", expired="Expired or missing", current="All up to date. Nothing to do.", changed="Your officer list changed. Update it.",
+  revoke="An officer lost access. Update the list now.", renew="Your officer list needs an update.",
+  sign="Update officer list", refresh="Check again", success="List updated. It will be shared with the Company.",
+  fail="Could not update. Check your update key and ask your guild leader if needed.", working="Updating…",
+  denied="Ask the officer chosen to update your guild's list.", secret="Enter your officer-list update key below. Never use GM, Officer or Backup keys here.",
+  close="Close", inactive="BST is not active.", note="Blacktide leadership renews Company approval in Console. The chosen officer updates their own guild's list here.",
+  waiting="Not ready. Wait for the Company approval and guild list.",
+  checked="Status checked. The guild list refreshes when available."},
+ es={title="Lista de oficiales y renovación", broken="Cambió el acceso de un oficial", policy="Aprobación de la Compañía", roster="Lista de oficiales",
+  days="días restantes", hours="horas restantes", expired="Vencido o faltante", current="Todo al día. No tenés que hacer nada.", changed="Cambió tu lista de oficiales. Actualizala.",
+  revoke="Un oficial perdió acceso. Actualizá la lista ahora.", renew="Tu lista de oficiales necesita actualizarse.",
+  sign="Actualizar lista", refresh="Comprobar", success="Lista actualizada. Se compartirá con la Compañía.",
+  fail="No se pudo actualizar. Revisá tu clave y consultá al líder si hace falta.", working="Actualizando…",
+  denied="Pedile al oficial elegido que actualice la lista de tu hermandad.", secret="Ingresá abajo tu clave para actualizar la lista. Nunca uses claves GM, Officer o Backup acá.",
+  close="Cerrar", inactive="BST no está activo.", note="El mando de Blacktide renueva la aprobación en Console. El oficial elegido actualiza acá la lista de su hermandad.",
+  waiting="Aún no está listo. Esperá la aprobación y la lista de tu hermandad.",
+  checked="Estado comprobado. La lista se actualiza cuando esté disponible."},
+ fr={title="Liste des officiers et renouvellement", broken="Accès d'un officier modifié", policy="Approbation de la Compagnie", roster="Liste des officiers",
+  days="jours restants", hours="heures restantes", expired="Expiré ou manquant", current="Tout est à jour. Rien à faire.", changed="Ta liste a changé. Mets-la à jour.",
+  revoke="Un officier a perdu son accès. Mets la liste à jour.", renew="Ta liste d'officiers doit être mise à jour.",
+  sign="Mettre la liste à jour", refresh="Vérifier", success="Liste mise à jour. Elle sera partagée avec la Compagnie.",
+  fail="Échec. Vérifie ta clé et demande au chef au besoin.", working="Mise à jour…",
+  denied="Demande à l'officier choisi de mettre la liste à jour.", secret="Saisis ta clé de mise à jour. Jamais les clés GM, Officer ou Backup ici.",
+  close="Fermer", inactive="BST est inactif.", note="Le commandement renouvelle l'approbation dans Console. L'officier choisi met ici sa liste à jour.",
+  waiting="Pas encore prêt. Attends l'approbation et la liste.",
+  checked="État vérifié. La liste se met à jour lorsqu'elle est disponible."},
+ pt={title="Lista de oficiais e renovação", broken="Acesso de oficial alterado", policy="Aprovação da Companhia", roster="Lista de oficiais",
+  days="dias restantes", hours="horas restantes", expired="Expirado ou ausente", current="Tudo em dia. Nada a fazer.", changed="Sua lista mudou. Atualize-a.",
+  revoke="Um oficial perdeu acesso. Atualize a lista agora.", renew="Sua lista de oficiais precisa ser atualizada.",
+  sign="Atualizar lista", refresh="Verificar", success="Lista atualizada. Será compartilhada com a Companhia.",
+  fail="Não foi possível atualizar. Confira sua chave e consulte o líder.", working="Atualizando…",
+  denied="Peça ao oficial escolhido para atualizar a lista da guilda.", secret="Digite abaixo sua chave de atualização. Nunca use as chaves GM, Officer ou Backup aqui.",
+  close="Fechar", inactive="BST não está ativo.", note="O comando renova a aprovação no Console. O oficial escolhido atualiza aqui a lista da guilda.",
+  waiting="Ainda não está pronto. Aguarde a aprovação e a lista.",
+  checked="Situação verificada. A lista é atualizada quando disponível."}
 }
 local function L() return words[BT.ResolveLang(BT.db and BT.db.lang)] or words.en end
 function W.Label() return L().title end
@@ -51,7 +59,7 @@ local function remaining(s)
 end
 local function changeText(change)
   local l=L()
-  return change=="revocation" and l.revoke or change=="changed" and l.changed
+  return not change and l.waiting or change=="revocation" and l.revoke or change=="changed" and l.changed
     or (change=="renewal" or change=="missing") and l.renew or l.current
 end
 -- Once per warning threshold per character per signed version; no secrets.
@@ -94,7 +102,7 @@ function W.Check()
     end
   end
 end
-local win,body,field,action,status,busy
+local win,body,field,action,status,busy,refresh,close
 local function clear() if field then field:SetText("");field:ClearFocus() end end
 local function render()
   if not eligible() then win:Hide();return end
@@ -109,12 +117,14 @@ local function render()
   end
   lines[#lines+1]="";lines[#lines+1]=changeText(change)
   local delegate=T.LocalDelegation()
-  lines[#lines+1]=delegate and l.secret or l.denied
+  if change and change~="current" then lines[#lines+1]=delegate and l.secret or l.denied end
   body:SetText(table.concat(lines,"\n"))
   local can=delegate and change and change~="current" and not busy
   field:SetShown(can and true or false)
   action:SetEnabled(can and true or false)
   action:SetLabel(l.sign)
+  refresh:SetLabel(l.refresh);close:SetLabel(l.close)
+  refresh:SetEnabled(not busy)
 end
 local function sign()
   if busy or not eligible() or not T.LocalDelegation() then clear();return end
@@ -127,20 +137,27 @@ local function sign()
   end)
   raw=nil
 end
+local function refreshStatus()
+  if busy or not eligible() then return end
+  clear();render()
+  BT.RequestRoster(false)
+  status:SetText(L().checked)
+end
 local function build()
   local UI=BT.UI
-  win=UI.Window("BlacktideTrustRenewal",650,430,nil,{crest=true,plaqueW=350,contentTop=52})
+  win=UI.Window("BlacktideTrustRenewal",650,468,nil,{crest=true,plaqueW=350,contentTop=90})
   local c=win.content
   body=UI.Text(c,"GameFontHighlight");body:SetPoint("TOPLEFT",10,0);body:SetWidth(590);body:SetJustifyH("LEFT")
   field=UI.EditBox(c,590,30);field:SetPoint("BOTTOMLEFT",10,70);field:SetMaxLetters(1024);field:SetPassword(true)
   field:SetScript("OnEnterPressed",function() sign() end)
-  status=UI.Text(c,"GameFontHighlightSmall");status:SetPoint("BOTTOMLEFT",10,42);status:SetWidth(590)
+  status=UI.Text(c,"GameFontHighlightSmall");status:SetPoint("BOTTOMLEFT",10,42);status:SetWidth(590);status:SetJustifyH("LEFT")
   action=UI.Button(c,250,30,nil,sign);action:SetPoint("BOTTOMLEFT",10,0);action:SetPadKey("PAD1")
-  local refresh=UI.Button(c,140,30,nil,function() clear();render() end);refresh:SetPoint("BOTTOMRIGHT",-10,0);refresh:SetLabel(L().refresh);refresh:SetPadKey("PAD3")
+  refresh=UI.Button(c,140,30,nil,refreshStatus);refresh:SetPoint("LEFT",action,"RIGHT",10,0);refresh:SetPadKey("PAD3")
+  close=UI.Button(c,115,30,nil,function() win:Hide() end);close:SetPoint("BOTTOMRIGHT",-10,0);close:SetPadKey("PAD2")
   win.ctx.onAction=function(a)
     if a=="BACK" then win:Hide()
     elseif a=="ACCEPT" and action:IsEnabled() then sign()
-    elseif a=="ALT" then clear();render() end
+    elseif a=="ALT" then refreshStatus() end
   end
   win:HookScript("OnHide",clear)
 end

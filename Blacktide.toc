@@ -55,6 +55,7 @@ GuildLog.lua
 GuildMap.lua
 Settings.lua
 Ranks.lua
+FleetIntelligence.lua
 Quarterdeck.lua
 BugReport.lua
 Main.lua

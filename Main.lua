@@ -665,6 +665,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
         BT.Print(string.format("    %s: %s %s%s", g, s.ruleset or "?", s.faction or "?", other and "  |cffffaa33(not mine)|r" or ""))
       end
     end
+  elseif cmd == "intelligence" or cmd == "intel" then
+    BT.Intelligence.OpenDebug() -- read-only; Lakhae or actual officers
   elseif cmd == "guildlog" then
     BT.GuildLog.Open()                 -- who promoted / demoted / invited whom (officers)
   elseif cmd == "debug" then

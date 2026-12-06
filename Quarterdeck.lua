@@ -37,13 +37,14 @@ local ITEMS = {
   { key = "guild",    icon = ICON .. "captainsCabin", title = "qd_guild",    sub = function() return BT.Lf("qd_guild_sub", BT.Recruit.Count()) end,
     alert = function() return BT.Recruit.Count() end },              -- join requests waiting: the card glows
   { key = "bank",     icon = ICON .. "shipsTreasury", title = "qd_bank",     sub = function() return BT.Bank.Summary() end },
+  { key = "intel", icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = "qd_intel", sub = function() return L.fi_hub end },
   -- the Officer's Handbook: how to do things, and what needs doing now (it glows)
   { key = "handbook", icon = "Interface\\Icons\\INV_Misc_Book_09", title = "qd_handbook", sub = function()
       local n = BT.Handbook.PendingCount()
       return n > 0 and BT.Lf("qd_handbook_sub", n) or L.hb_all_good
     end, alert = function() return BT.Handbook.PendingCount() end },
 }
-local HINTS = { hub = "hint_qd_hub", crew = "hint_rk_crew", rules = "hint_rk_rules", stats = "hint_rk_stats" }
+local HINTS = { hub = "hint_qd_hub", crew = "hint_rk_crew", rules = "hint_rk_rules", stats = "hint_rk_stats", intel = "hint_qd_intel" }
 
 local panel, hub, hubList, ann, views = nil, nil, nil, nil, {}
 local view = "hub"
@@ -79,6 +80,7 @@ local function padSecure()
 end
 
 local function setView(v)
+  if v == "intel" and not BT.Intelligence.CanView() then v = "hub" end
   view = v
   hub:SetShown(v == "hub")
   local section = (v == "announce" or v == "guild" or v == "bank" or v == "armada") and v or nil
@@ -97,6 +99,7 @@ local function setView(v)
   panel.hintKey = (v == "crew" and BT.Ranks.CrewZone() == "bar") and "hint_rk_bar" or panel.hintKey
   if v == "rules" then BT.Ranks.RefreshRules() end
   if v == "stats" then BT.Ranks.RefreshStats() end
+  if v == "intel" then BT.Intelligence.RequestHistory() end
   padSecure()
   if BT.Main then
     BT.Main.UpdateTitle()
@@ -139,12 +142,15 @@ function Q.Build()
   views.crew = BT.Ranks.BuildCrew(panel)
   views.rules = BT.Ranks.BuildRules(panel)
   views.stats = BT.Ranks.BuildStats(panel)
+  views.intel = BT.Intelligence.Build(panel)
+  views.intel:Hide()
 
   panel.onAction = function(action)
     if view == "hub" then hubList:HandleAction(action)
     elseif view == "crew" then BT.Ranks.CrewAction(action)
     elseif view == "rules" then BT.Ranks.RulesAction(action)
     elseif view == "stats" then BT.Ranks.StatsAction(action)
+    elseif view == "intel" then views.intel.onAction(action)
     elseif ann.onAction then ann.onAction(action) end
   end
   panel.ResetView = function() view = "hub" end              -- (the window opens at the hub)

@@ -1,0 +1,145 @@
+# Blacktide — Visual Identity & Art Direction
+
+**Owner:** Lakhae Sunblight, Lead Developer  
+**Status:** Approved art direction — December 2026  
+**Applies to:** Blacktide addon, companion applications, Warcrest Forge and future Houses/Clans.  
+**Canonical visual reference:** [War Council — approved eight-icon set](visual-reference/war-council-approved.png).
+
+This is a living style guide, not a request to copy existing game artwork. Use the approved Blacktide reference when commissioning art or generating new assets with AI. The reference sheet is design material, not an interface texture.
+
+## 1. Who we are
+
+Blacktide is a Horde-aligned roleplaying war company: the living and the dead, bound by purpose rather than by race. The Company currently comprises the Blacktide and The Tide Rises in-game guilds. In public-facing narrative, use **Company** for the shared organization and **guild** for the actual game-side institution. The Company's official website, bbgblacktide.com, uses the word company; the addon follows that language. Reserve **Clans/Houses** for the future internal roleplaying groups. Do not revive Armada or Fleet as the Company's name.
+
+The visual language is a rugged field headquarters, not a pirate fleet, royal court, polished knightly order or generic fantasy shop. Keep the feeling of a war camp: military organization, duty, battle-worn equipment, field records, oath seals, and practical craftsmanship. The Kraken is a heraldic identity, not a reason to turn every design into a maritime object.
+
+### Identity keywords
+
+- Dark military fantasy; Horde-aligned tribal and warband influences.
+- War-forged iron, crimson leather and fabric, aged wood, bone, parchment.
+- Proud, disciplined, worn, practical, fierce; not gratuitously grotesque.
+- Original Blacktide insignia: a white or bone-white Kraken on dark or crimson cloth.
+- Distinguish the Company identity from each guild's own heraldry. The local guild emblem and palette may vary.
+
+## 2. Palette and materials
+
+These are suggested representative art swatches, not replacements for guild-specific theme settings.
+
+| Use | Reference swatch | Direction |
+|---|---|---|
+| Charcoal iron | `#252425` | Dark, hammered base metal; non-flat |
+| Aged gunmetal | `#514C49` | Edge planes, rivets, dents and scratches |
+| Crimson | `#8E2527` | Cloth, bindings, leather wraps, seals |
+| Oxblood shadow | `#481719` | Deep reds, folds and aged leather |
+| Warm bronze | `#9C6C3D` | Sparse fittings and rivets; not gilded armor |
+| Ivory / bone | `#D1B28A` | Horns, carved tokens, parchment highlights |
+| Parchment | `#CBA575` | Worn records, maps and instructions |
+| Kraken white | `#EEE5D4` | Readable insignia on dark or red material |
+
+Use neutral dark metal and warm restrained highlights. Crimson is the signature accent, not a blanket color filter. Avoid shiny yellow-gold armor, dominant royal blue, smooth chrome, clean modern materials, neon glows, and excessive ornamentation. Gold may be prominent in a treasury icon because it conveys money, but should not dominate the rest of the set.
+
+## 3. Icon grammar
+
+The approved style is **painterly, three-dimensional, self-contained object illustration**: weathered hand-painted high-detail inventory art with a physically plausible silhouette. Use it consistently across all modules.
+
+- Present a single readable main object or a tightly grouped small object cluster.
+- Near-front or three-quarter view. Use a coherent warm upper-side light and controlled darker recesses. Depth comes from actual material and geometry.
+- Strong shape before detail. Favor chunky proportions and an easily recognizable silhouette at 64 px. Details should survive the intended 96–128 px presentation without depending on tiny words.
+- Use asymmetric character and practical wear where suitable. Rough hammered metal, jagged edges, stitching, rivets, distressed cloth, worn wood, bone and aged parchment.
+- Where a badge is appropriate, use an approved original white Kraken asset as a guide. The icon should work even if the insignia is small; not every object requires it. Avoid other faction logos or copying a specific game's existing icons, models, or armor.
+- Never bake the button, card, focus glow, notification count, labels or background into the image. These are separate runtime interface elements.
+- Prefer distinct silhouettes between adjacent functions. Two books, two identical scrolls or two helmets in the same menu undermine rapid navigation.
+- Do not put readable English text in icons. The actual title and description are localized runtime text.
+
+## 4. Canonical War Council set
+
+The approved reference sheet uses this reading order. The icon approval is an art decision; integration with the live card layout and in-game testing are separate work.
+
+| Position | Visible English name | Internal concept | Approved silhouette and materials |
+|---|---|---|---|
+| Top 1 | War Horn | announce | Large curved weathered bone horn, iron bands, dangling crimson cloth |
+| Top 2 | Rank & Roster | crew | Asymmetric war-chief helmet, taller upward horn on viewer's left with a forged iron cap, shorter horn on right with a ring, dark hammered steel, crimson Kraken standard |
+| Top 3 | Rank Regulations | rules | Aged decree parchment and short iron dagger with red handle; wax seal |
+| Top 4 | Guild Ledger | stats | Rough wooden military census board with role pictograms, tally marks and hanging carved bone tally tags; crimson Kraken cloth; **no abacus** |
+| Bottom 1 | Warchief's Tent | guild | Crimson field command tent with dark wooden supports and small war standard |
+| Bottom 2 | The Coffers | bank | Iron-bound treasure chest, partly open, gold coins and a red gem |
+| Bottom 3 | Company Intelligence | intel | Tactical map on a weathered board, miniature tower, tactical markers, compass |
+| Bottom 4 | Officer's Handbook | handbook | Original closed dark leather journal with iron fittings, crimson binding and white Kraken emblem (formerly proposed for Guild Ledger) |
+
+The original round of helmet proposals, abacus, and duplicate handbook book/satchel experiments are not the canonical set. Refer to the final approved sheet.
+
+## 5. UI composition and gamepad readability
+
+The War Council uses a modular card grid. The illustrations should appear to **overlap and rise above the upper edge of their cards**: free silhouettes rather than square framed inventory slots. The icons must remain independent of the card background.
+
+- Card backgrounds: quiet dark surfaces, restrained contrast, fine weathered metallic edge.
+- Leave an icon overhang zone and enough row/header spacing so adjacent rows, notification badges and window emblems never intersect.
+- Titles: warm ivory / gold-toned text with strong contrast; no rasterized titles. Allow localized labels to wrap or fit, rather than overlap.
+- Secondary text: readable warm muted neutral. Keep notices and alerts separate.
+- Controller focus: clearly visible selected-card border, glow or highlight; do not rely only on color. Mouse hover and keyboard/controller focus must not change icon position or scale enough to cause overlap.
+- State, notification and sync animation are runtime effects, not part of the art file. Use a visible progress/indeterminate state for long operations; never imply successful verification before it is known.
+- Keep existing action semantics and localization independent from the artwork.
+
+For future Warcrest Forge families: use separate silhouette/body, border, guild tabard emblem, shading/highlight, optional rivet/details and lettering layers. Guild emblem and colors should be supplied by the relevant guild identity; no hard-coded Blacktide emblem in a generic template. Houses/Clans are a future scope, not implied to be available in the current release.
+
+## 6. Reusable AI art prompt
+
+Attach the canonical reference sheet. If a new icon must use the exact guild insignia, also attach the approved emblem art. Replace only the bracketed fields.
+
+```text
+Create one original standalone RPG inventory illustration for Blacktide,
+a Horde-aligned dark fantasy military roleplaying Company.
+
+Function: [ENGLISH FEATURE NAME AND PURPOSE].
+Main subject: [ONE CLEAR OBJECT OR SMALL COHERENT OBJECT GROUP].
+Distinct silhouette: [SHAPE AND FEATURE THAT DISTINGUISH IT FROM EXISTING ICONS].
+
+Match the attached approved Blacktide War Council art direction:
+rugged painterly dark military fantasy, weathered blackened hammered iron,
+aged warm bronze fittings, crimson and oxblood cloth/leather, rough wood,
+bone/ivory and aged parchment when appropriate. Near-front or three-quarter
+view; coherent warm directional light; chunky legible proportions, convincing
+material depth, scratches, rivets and stitching used selectively. If the
+design requires a guild insignia, use the approved original white Kraken
+reference on dark/crimson material; do not invent or repurpose other faction
+logos.
+
+Strong readable silhouette, instantly recognizable at 64 pixels, consistent
+scale with the reference set. Fully independent illustration, centered on a
+square transparent RGBA canvas with 8–12% generous clear margin, all extremities
+inside the canvas. No floor, scenery, background, card, decorative square
+frame, UI, lettering, watermark, or numbers. No shadows outside silhouette.
+Generate original artwork; do not reproduce existing game assets.
+```
+
+**Negative direction:** no generic glossy vector icon, flat monochrome pictogram, cartoon sticker, gold-and-blue knightly order armor, excessive shiny gilding, photorealistic studio background, text labels, maritime theme unless genuinely necessary for the function, or copied proprietary artwork.
+
+For a concept sheet, request distinct objects in a clearly separated regular grid with generous margins, no overlaps, no headings, and explicit reading order. Prefer generating individual icons once a concept has been selected. Reuse the approved references rather than relying on the word “Horde” by itself.
+
+## 7. Technical asset handoff
+
+| Parameter | Standard |
+|---|---|
+| Source master | Transparent PNG, ideally at least 512 × 512 or higher |
+| In-game card illustration | 256 × 256 TGA, 32-bit RGBA, power-of-two dimensions |
+| Visible margins | Approximately 8–12% where practical; no cropped silhouette |
+| Alpha | Genuine transparency, no baked black rectangle or checkerboard |
+| Resampling | Maintain aspect ratio; never stretch the subject |
+| Filenames | Stable descriptive English identifiers, lower camel case; no spaces |
+| Runtime paths | Keep in-game assets under the existing addon Media hierarchy; preserve legacy path compatibility when replacing assets |
+| Source references | Store under `docs/visual-reference/` or `Art/`; not in the production TOC |
+| Review | Check at intended card size, 64 px, gamepad focus and different guild themes |
+
+The supplied reference sheet is a consolidated PNG derived from approved art. It is intended for generation consistency; actual runtime TGA files should be exported independently with alpha and validated in the game client. No changes to authorization, document signing, or any gameplay mechanism are implied by this guide.
+
+## 8. Acceptance checklist
+
+- [ ] Matches the approved materials, palette, lighting and illustrated depth.
+- [ ] Can be recognized without its text at small size.
+- [ ] Distinct from other icons in the same window.
+- [ ] Correct standalone silhouette; clean, genuinely transparent margins.
+- [ ] Uses original insignia/art and does not copy proprietary game assets.
+- [ ] Looks coherent with both guild themes and under mouse/gamepad focus.
+- [ ] Verified in the actual game client before marking integration complete.
+
+**The Tide is Rising.**

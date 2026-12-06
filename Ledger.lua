@@ -220,6 +220,7 @@ BT.Comms.On("LH", function(sender, dist, gk)
   BT.Officers.Met(sender)                          -- (its whispers are expected now)
   if not Sec.Allow("ledger_peer", sender, 300) then return end
   BT.After(1 + math.random() * 5, function()
+    if not iAmOfficer() or not BT.SameGuild(Lg.OfficerGuildOf(sender),g) then return end
     for _, bank in ipairs(K.CompanyBanks()) do sendSummary(target(sender), bank, "0") end
     -- officers of the two guilds also swap the main / alt claims they heard (Links.lua)
     if not BT.SameGuild(g, BT.GuildName()) and BT.Links then BT.Links.OfficerMet(target(sender)) end

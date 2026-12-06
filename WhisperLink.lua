@@ -29,9 +29,10 @@ local function lineText(e)
   local cfg = BT.GuildCfgByName and BT.GuildCfgByName(e.g)
   if cfg and cfg.chatTag then tag = cfg.chatTag end
   local color = (BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(e.g)) or "ffd100"
-  local name = (e.class and BT.ClassHex and BT.ClassHex(e.class) or "|cffffffff") .. BT.Short(e.author or "?") .. "|r"
+  local name = (e.class and BT.ClassHex and BT.ClassHex(e.class) or "|cffffffff") .. (e.author or "?") .. "|r"
   local when = date and date("%H:%M", e.at or 0) or ""
   return "|cff888888" .. when .. "|r |cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name ..
+    (e.via and " |cff999999"..BT.Lf("chat_via",e.via).."|r" or "") ..
     (e.unverified and " |cffff9933(?)|r" or "") .. ": " .. (e.text or "")
 end
 

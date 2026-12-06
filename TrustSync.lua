@@ -2,8 +2,8 @@ local ADDON, BT = ...
 local T, C, S = BT.Trust, BT.Comms, {}
 BT.TrustSync = S
 
--- Request-driven transport for public, signed BST documents. No lobby,
--- community channel, private key material, or authority inferred from a peer.
+-- Request-driven transport for public, signed BST documents. Recovery uses
+-- the restricted existing Company officer-discovery channel, never the lobby.
 local CHUNK, MAX_BYTES = 120, 25024
 local MAX_PARTS = math.ceil(MAX_BYTES*2/CHUNK)
 local inbound, outbound = nil, {}
@@ -24,11 +24,14 @@ local function route(dist)
   if not active() then return nil end
   if dist=="GUILD" then return "GUILD" end
   if dist=="CHANNEL" and C.fromChannel=="fleet" then return "FLEET" end
+  if dist=="CHANNEL" and C.fromChannel=="community" and C.fromGuild
+    and (BT.SameGuild(C.fromGuild,BT.GuildName()) or BT.IsSisterGuild(C.fromGuild)) then return "RECOVERY" end
 end
 local function send(r,kind,...)
   if not active() then return false end
   if r=="GUILD" then C.Broadcast(kind,...); return true end
   if r=="FLEET" then return C.Fleet(kind,...) end
+  if r=="RECOVERY" then return C.Community(kind,...) end
 end
 local function reset()
   inbound,outbound=nil,{}
@@ -61,6 +64,7 @@ function S.Announce()
       offers[hash]={at=now(),doc=d}
       send("GUILD","BTA",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw)
       send("FLEET","BTA",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw)
+      send("RECOVERY","BTA",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw)
     end
   end
 end

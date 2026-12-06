@@ -50,8 +50,9 @@ BT.Trust={Enabled=function() return true end,Domain=function() return "US:RPPVP:
 for _,k in ipairs({"BTA","BTR","BTD"}) do
   BT.Comms.On(k,function() got[1]="BST" end)
   check(hear(k,"Blacktide","Alice",7)=="BST","BST credential traffic uses Company channel")
-  check(hear(k,"Blacktide","Alice",5)==nil and hear(k,"Blacktide","Alice",6)==nil,"BST never uses alliance or lobby")
+  check(hear(k,"Blacktide","Alice",5)=="BST" and hear(k,"Blacktide","Alice",6)==nil,"BST signed documents use restricted recovery, never lobby")
 end
+BT.Trust=nil
 -- the Fleet's own kinds never come over the Armada channel or the lobby
 for _, k in ipairs({ "GP", "AP", "LK" }) do
   check(hear(k, "Blacktide", "Alice", 5) == nil, "comms: " .. k .. " on the Armada channel is dropped")

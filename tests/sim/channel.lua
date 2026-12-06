@@ -95,6 +95,31 @@ check(gp("Tess", false, "x", "Tmem", true) == nil, "fleet chat: an unverified se
 roster = nil
 s = gp("Tess", true, "x", "Tmem", true)
 check(s and s.unverified == true, "fleet chat: relayed while the roster is unknown: marked unverified")
+-- BST chat uses separate message IDs and preserves relay attribution.
+BT.Trust={Enabled=function() return true end}
+BT.Officers={Full=function(n) return n end}
+BT.Fleet.TrustStamp=function() return "generation-1" end
+roster={Tess=true,Tmem=true}
+local function gp2(sender,verified,id,part,total,text)
+  BT.Comms.fromChannel,BT.Comms.fromGuild,BT.Comms.fromOwn,BT.Comms.fromVerified="fleet","The Tide Rises",false,verified
+  handlers.GP2(sender,"CHANNEL","x",tostring(NOW).."-123456-"..id,tostring(part),tostring(total),text)
+end
+shown=nil
+gp2("Tess",true,"1",2,2,"world")
+gp2("Tess",true,"2",1,2,"Tmem|MAGE||1|different")
+gp2("Tess",true,"1",1,2,"Tmem|MAGE||1|hello ")
+check(shown and shown.text=="hello world" and shown.via=="Tess" and shown.author=="Tmem","BST chat interleaved fragments stay separate and show relay")
+shown=nil
+gp2("Tess",true,"1",1,2,"Tmem|MAGE||1|replay ")
+gp2("Tess",true,"1",2,2,"attack")
+check(not shown,"BST chat rejects repeated message identity")
+gp2("Tess",true,"3",1,1,"Stranger|MAGE||1|forged")
+check(not shown,"BST chat refuses out-of-roster relay author")
+gp2("Tess",false,"4",1,1,"Tmem|MAGE||1|fake relay")
+check(not shown,"BST chat refuses unverified relay reporter")
+gp2("Tess",false,"5",1,1,"Tmem|MAGE||0|unverified direct")
+check(shown and shown.author=="Tess" and shown.unverified,"BST direct identity is game sender, not claimed author")
+BT.Trust=nil
 -- joining a channel: never a burst ("You are doing that too fast")
 local joins = 0
 JoinTemporaryChannel = function() joins = joins + 1 end

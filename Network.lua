@@ -899,6 +899,7 @@ end)
 -- ---------------------------------------------------------------------------
 --  Guild chat bridge
 -- ---------------------------------------------------------------------------
+local function bstChat() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
 local function chatShade()
   local c = cc().chatColor or { 0.55, 0.92, 0.62 }
   return c[1], c[2], c[3]
@@ -911,12 +912,12 @@ end
 -- on; "(?)" when the Fleet could not verify the speaker yet (Fleet.Vouch).
 function N.ShowChat(gname, sender, class, full, text, via, unverified)
   N.MarkShown(gname, sender, text)
-  if BT.IsSisterGuild(gname) then N.AddFleetLine(gname, sender, class, text, unverified) end
+  if BT.IsSisterGuild(gname) then N.AddFleetLine(gname, sender, class, text, unverified, via) end
   local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. sender .. "|r]|h"
   if full and full ~= "" and full ~= sender then link = link .. " |cffbbbbbb\"" .. full .. "\"|r" end
   if BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
   -- who passed it on: only if the player asked to see it (Rigging > Chat; /bt bridge tells it too)
-  if via and BT.db.chatShowVia then link = link .. " |cff999999" .. BT.Lf("chat_via", via) .. "|r" end
+  if via and (bstChat() or BT.db.chatShowVia) then link = link .. " |cff999999" .. BT.Lf("chat_via", via) .. "|r" end
   if unverified then link = link .. " |cffff9933(?)|r" end
   local ok, processed = pcall(BT.Emblem.Process, text)
   if ok and processed then text = processed end
@@ -961,10 +962,10 @@ N.gpStats = { heard = 0, verified = 0, unverified = 0, senders = {} }    -- (/bt
 N.fleetLog = {}
 local logListeners = {}
 function N.OnFleetLog(fn) logListeners[#logListeners + 1] = fn end
-function N.AddFleetLine(g, author, class, text, unverified)
+function N.AddFleetLine(g, author, class, text, unverified, via)
   if not BT.HasSisterGuild() or type(text) ~= "string" or text == "" then return end
   local log = N.fleetLog
-  log[#log + 1] = { t = GetTime(), at = BT.Now(), g = g, author = author, class = class, text = text, unverified = unverified and true or nil }
+  log[#log + 1] = { t = GetTime(), at = BT.Now(), g = g, author = author, class = class, text = text, unverified = unverified and true or nil, via=via }
   if #log > 200 then table.remove(log, 1) end
   for _, fn in ipairs(logListeners) do pcall(fn, log[#log]) end
 end
@@ -985,7 +986,25 @@ local function iRelay()
   return best == nil or BT.IsMe(best)
 end
 
+local msgSeq=0
 local function sendCompany(text, author, class, full, relayed)
+  if bstChat() then
+    if not BT.Fleet.TrustStamp() then return end
+    author=BT.Officers.Full(author)
+    if not author then return end
+    local role=BT.Clip((full or ""):gsub("[%c|%^]"," "),40)
+    local body=table.concat({author,class or "",role,relayed and "1" or "0",BT.Clip(text,450):gsub("%^"," ")},"|")
+    local parts={}
+    while #body>0 do
+      local p=BT.Clip(body,120)
+      parts[#parts+1]=p;body=body:sub(#p+1)
+    end
+    if #parts>6 then return end
+    msgSeq=msgSeq+1
+    local id=tostring(BT.Now()).."-"..tostring(math.random(100000,999999)).."-"..tostring(msgSeq)
+    for i,p in ipairs(parts) do BT.Comms.Fleet("GP2",id,i,#parts,p) end
+    return
+  end
   local parts = splitParts(text)
   for i, p in ipairs(parts) do
     BT.Comms.Fleet("GP", i, #parts, class or "", full or "", p, author, relayed and "1" or "")
@@ -1032,6 +1051,7 @@ N.FirstTimeLine = firstTime
 
 local gpBuf = {}
 BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, author, relayed)
+  if bstChat() then return end
   if dist ~= "CHANNEL" or BT.Comms.fromChannel ~= "fleet" or BT.Comms.fromOwn then return end
   local g = BT.Comms.fromGuild                               -- (vouched for by Fleet.Vouch, not claimed)
   if not BT.IsSisterGuild(g) then return end                 -- the rest of the Fleet only
@@ -1070,6 +1090,69 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
   end
   if not buf.parts[part] then buf.parts[part] = text; buf.n = buf.n + 1 end
   if buf.n >= total then gpBuf[key] = nil; show(table.concat(buf.parts, "", 1, total)) end
+end)
+
+-- BST chat framing: independently bounded messages, never join fragments
+-- from different messages and never turn a relay claim into direct identity.
+local bstBuf,bstSeen={},{}
+local bstStamp
+BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
+  if not bstChat() or dist~="CHANNEL" or BT.Comms.fromChannel~="fleet" or BT.Comms.fromOwn
+    or select("#",...)>0 then return end
+  local stamp=BT.Fleet.TrustStamp()
+  local g=BT.Comms.fromGuild
+  if not stamp or not BT.IsSisterGuild(g) then return end
+  if stamp~=bstStamp then bstBuf,bstSeen={},{};bstStamp=stamp end
+  if type(id)~="string" or #id>36 then return end
+  local ts=id:match("^(%d+)%-%d%d%d%d%d%d%-%d+$")
+  local at=tonumber(ts)
+  if not at or math.abs(BT.Now()-at)>120 then return end
+  if type(part)~="string" or type(total)~="string" or not part:match("^[1-6]$") or not total:match("^[1-6]$") then return end
+  part,total=tonumber(part),tonumber(total)
+  if part>total or type(payload)~="string" or #payload==0 or #payload>120 then return end
+  local now=GetTime()
+  for k,b in pairs(bstBuf) do if now-b.t>15 then bstBuf[k]=nil end end
+  for k,t in pairs(bstSeen) do if now-t>250 then bstSeen[k]=nil end end
+  local key=sender.."|"..id
+  if bstSeen[key] then return end
+  local b=bstBuf[key]
+  local verified=BT.Comms.fromVerified==true
+  if not b then
+    b={parts={},n=0,total=total,g=g,verified=verified,t=now}
+    bstBuf[key]=b;BT.Security.Cap(bstBuf,32,"t")
+  end
+  if b.g~=g or b.total~=total or b.parts[part] then return end
+  b.verified=b.verified and verified
+  b.parts[part],b.n=payload,b.n+1
+  if b.n~=total then return end
+  bstBuf[key]=nil
+  -- hard bound: refuse excess distinct messages rather than evict replay marks
+  local n=0;for _ in pairs(bstSeen) do n=n+1 end
+  if n>=1024 or not BT.Security.Budget("bst_gp:"..sender,40,60) then return end
+  bstSeen[key]=now
+  local author,class,full,relayed,text=table.concat(b.parts):match("^([^|]+)|([^|]*)|([^|]*)|([01])|(.+)$")
+  if not author or #author>60 or BT.Officers.Full(author)~=author
+    or #class>16 or (class~="" and not class:match("^[A-Z]+$"))
+    or #full>40 or full:find("[%c|%^]") or #text>450 then return end
+  local via
+  if relayed=="1" then
+    if not b.verified then return end
+    local m=BT.Fleet.Member(g,author)
+    if m==false then return end
+    b.verified=m==true
+    via=sender;full=""
+  else
+    author=sender
+  end
+  text=BT.Security.CleanChat(text)
+  if text=="" then return end
+  N.gpStats.heard,N.gpStats.at=N.gpStats.heard+1,now
+  N.gpStats.senders[sender]=b.verified and "verified" or "unverified"
+  if firstTime(g,author,text) then
+    if b.verified then N.gpStats.verified=N.gpStats.verified+1 else N.gpStats.unverified=N.gpStats.unverified+1 end
+    N.ShowChat(g,author,class,full,text,via,not b.verified)
+    if b.verified then N.Bridge(g,author,text,nil,via) end
+  end
 end)
 
 -- ---------------------------------------------------------------------------
@@ -1186,13 +1269,13 @@ local function pump()
 end
 
 -- a line of the other ship (kind "ann": a signed officer's announcement)
-function N.Bridge(g, who, text, kind)
+function N.Bridge(g, who, text, kind, via)
   N.bridgeStats.asked = N.bridgeStats.asked + 1
   if not BT.IsSisterGuild(g) or not N.IBridge() then return end
   local body = N.PlainText(text)
   if body == "" then return end
-  local name = BT.Short(who or "?")
-  local head = "[" .. tagOf(g) .. "] " .. name .. (kind == "ann" and (" (" .. L.bridge_ann .. ")") or "") .. ": "
+  local name = bstChat() and (who or "?") or BT.Short(who or "?")
+  local head = "[" .. tagOf(g) .. "] " .. name .. (bstChat() and via and (" ("..BT.Lf("chat_via",via)..")") or "") .. (kind == "ann" and (" (" .. L.bridge_ann .. ")") or "") .. ": "
   local line = clipUtf8(head .. body, 255)
   if #bridgeQ >= 20 then return end
   -- (one person of the other ship can never make the bridge flood our chat:

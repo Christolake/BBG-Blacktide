@@ -92,6 +92,7 @@ local function newSid() return tostring(math.random(100000, 999999)) .. tostring
 local function queue(to, kind, ...) BT.Comms.Paced(to, 1, kind, ...) end
 
 -- the stored roster of a guild of my company
+local function bst() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
 local function stored(g)
   BT.db.crewRoster = BT.db.crewRoster or {}
   for k, v in pairs(BT.db.crewRoster) do
@@ -122,7 +123,13 @@ end
 local function install(guild, t, members, n, by, via)
   local old, key = stored(guild)
   if old and (old.t or 0) >= t then return false end
-  BT.db.crewRoster[key or guild] = { t = t, got = BT.Now(), by = by, via = via, members = members, n = n }
+  local entry={t=t,got=BT.Now(),by=by,via=via,members=members,n=n}
+  if bst() then
+    local state=BT.Trust.Status()
+    if not state.active then return false end
+    entry.bstPolicy=state.version;entry.bstDomain=BT.Trust.Domain()
+  end
+  BT.db.crewRoster[key or guild]=entry
   if Cr.Refresh then Cr.Refresh() end
   return true
 end
@@ -227,6 +234,10 @@ local function distribute(g, force)
   if not BT.RealOfficerSelf() then return end
   local r, key = stored(g)
   if not r or not r.members then return end
+  if bst() then
+    local state=BT.Trust.Status()
+    if not state.active or r.bstPolicy~=state.version or r.bstDomain~=BT.Trust.Domain() then return end
+  end
   if not Sec.Allow("crew_dist", key:lower(), force and 60 or 600) then return end
   local tokens = {}
   for _, m in pairs(r.members) do
@@ -253,7 +264,7 @@ BT.Comms.On("XR", function(sender, dist, gk, sid, t, part, total, payload)
   local members, n = parse(text, g, t)
   if not members then logSync(sender, false, g) return end
   logSync(sender, true, g)
-  if install(g, t, members, n, BT.Short(sender), nil) then
+  if install(g, t, members, n, bst() and sender or BT.Short(sender), nil) then
     distribute(g)                                                 -- my guild's members get it
     if Sec.Allow("crew_send", sender, 300) then sendOwn(BT.WhisperTarget(sender)) end   -- (and they get mine)
   end
@@ -289,7 +300,7 @@ BT.Comms.On("XB", function(sender, dist, gk, g, sid, t, part, total, payload)
   local text = collect(sender, sid, part, total, payload)
   if not text then return end
   local members, n = parse(text, g, t)
-  if members then install(g, t, members, n, old and old.by or nil, BT.Short(sender)) end
+  if members then install(g, t, members, n, old and old.by or nil, bst() and sender or BT.Short(sender)) end
 end)
 
 -- a member asks (login, opening the list); one officer answers if it has newer

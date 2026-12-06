@@ -4,6 +4,7 @@ local wall,clock=F.now,0
 local oldTime=GetTime
 GetTime=function() return clock end
 local peers,queue,wire={}, {}, {}
+local recoveryEnabled,fleetEnabled=false,true
 local function after(delay,fn) queue[#queue+1]={t=clock+delay,fn=fn} end
 local function advance(seconds)
   local untilAt=clock+seconds
@@ -17,12 +18,15 @@ local function advance(seconds)
 end
 local function deliver(to,from,route,kind,...)
   local c=to.Comms
-  c.fromChannel=route=="FLEET" and "fleet" or route=="LOBBY" and "lobby" or route=="COMMUNITY" and "community" or nil
+  c.fromChannel=route=="FLEET" and "fleet" or route=="LOBBY" and "lobby" or route=="COMMUNITY" and "community" or route=="RECOVERY" and "community" or nil
+  if route=="RECOVERY" then
+    for _,p in ipairs(peers) do if p._name==from then c.fromGuild=p.GuildName() end end
+  end
   c.handlers[kind](from,route=="GUILD" and "GUILD" or route=="WHISPER" and "WHISPER" or "CHANNEL","tiderises",...)
-  c.fromChannel=nil
+  c.fromChannel=nil;c.fromGuild=nil
 end
 local function new(name,guild)
-  local BT={db={},roster={},Now=function() return wall end,Trim=function(s) return s:match("^%s*(.-)%s*$") end,
+  local BT={_name=name,db={},roster={},Now=function() return wall end,Trim=function(s) return s:match("^%s*(.-)%s*$") end,
     GuildName=function() return guild end,Identity=function() return "US:RPPVP:Horde:blacktide" end,
     IsMe=function(s) return s==name end,On=function() end,After=after}
   assert(loadfile("Config.lua"))("Blacktide",BT)
@@ -31,13 +35,14 @@ local function new(name,guild)
   BT.MyGuildCfg=function() return BT.GuildCfgByName(guild) end
   BT.CompanyOf=function(g) local c=BT.GuildCfgByName(g);return c and c.company end
   BT.SameGuild=function(a,b) return a==b end
+  BT.IsSisterGuild=function(g) return g~=guild and BT.CompanyOf(g)=="blacktide" end
   local handlers={}
   local function send(r,k,...)
     local fields={}
     for i=1,select("#",...) do fields[i]=tostring(select(i,...)) end
     wire[#wire+1]={from=name,route=r,kind=k,fields=fields}
     for _,to in ipairs(peers) do
-      if to~=BT and (r=="FLEET" or to.GuildName()==guild) then
+      if to~=BT and (r=="FLEET" or r=="RECOVERY" or to.GuildName()==guild) then
         after(0.01,function() deliver(to,name,r,k,unpack(fields)) end)
       end
     end
@@ -45,7 +50,8 @@ local function new(name,guild)
   end
   BT.Comms={handlers=handlers,On=function(k,fn) handlers[k]=fn end,
     Broadcast=function(k,...) return send("GUILD",k,...) end,
-    Fleet=function(k,...) return send("FLEET",k,...) end}
+    Fleet=function(k,...) if fleetEnabled then return send("FLEET",k,...) end return false end,
+    Community=function(k,...) if recoveryEnabled then return send("RECOVERY",k,...) end return false end}
   assert(loadfile("Security.lua"))("Blacktide",BT)
   assert(loadfile("Trust.lua"))("Blacktide",BT)
   assert(loadfile("Officers.lua"))("Blacktide",BT)
@@ -123,4 +129,10 @@ check(policy(a,"v2"),"new signed revocation source")
 advance(120);a.TrustSync.Announce();advance(45)
 check(b.Trust.Status().version==2 and not b.Trust.RosterNames("The Tide Rises"),"revocation distributed")
 check(not roster(b,"first"),"previous policy cannot restore roster")
+-- Recovery channel is only used for signed documents, including when
+-- the shared chat channel is not available.
+fleetEnabled=false;recoveryEnabled=true
+local e=new("Recovery","The Tide Rises");bootstrap(e)
+advance(120);a.TrustSync.Announce();advance(60)
+check(e.Trust.Status().version==2,"signed policy recovers even when Company chat is disconnected")
 GetTime=oldTime

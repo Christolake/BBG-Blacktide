@@ -48,11 +48,41 @@ local function lname(n) return type(n) == "string" and n:lower() or "" end
 local function isGone(target) local t = goneAt[lname(target)]; return t ~= nil and GetTime() - t < GONE_FOR end
 Comms.IsGone = isGone
 
+-- BST queues cannot outlive policy, guild membership, or officer privileges.
+local officerWire={FC2=true,FH2=true,LS=true,LD=true,LKR=true,XR=true,XM=true,FIA=true,AP=true,XB=true,LH=true}
+local function bstEnabled() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
+local function guardFor(dist,target,msg)
+  if not bstEnabled() then return nil end
+  local kind=msg:match("^([^%^]+)")
+  local domain=BT.Trust.Domain()
+  if not domain then return nil end
+  local guild=BT.GuildName()
+  local state=BT.Trust.Status()
+  local channel=dist=="CHANNEL" and BT.Fleet and BT.Fleet.Id()==target
+  local credential=kind=="BTA" or kind=="BTR" or kind=="BTD"
+  local officer=officerWire[kind] and (dist=="WHISPER" or kind=="FC2" or kind=="AP" or kind=="XB" or kind=="LH")
+  local needStamp=(channel and not credential) or kind=="FC2"
+  local stamp=needStamp and BT.Fleet.TrustStamp()
+  return function()
+    if not bstEnabled() or not domain or BT.Trust.Domain()~=domain or BT.GuildName()~=guild then return false end
+    if channel and BT.Fleet.Id()~=target then return false end
+    if needStamp and (not stamp or BT.Fleet.TrustStamp()~=stamp) then return false end
+    if officer then
+      local current=BT.Trust.Status()
+      if not state.active or not current.active or current.version~=state.version or not BT.RealOfficerSelf() then return false end
+      if dist=="WHISPER" and not BT.Officers.CompanyOfficerGuild(BT.Officers.Full(target) or target) then return false end
+    end
+    return true
+  end
+end
+
 local function pump()
   local n = 0
   while #queue > 0 and n < 2 do
     local item = table.remove(queue, 1)
-    if item.dist == "WHISPER" then
+    if item.guard and not item.guard() then
+      -- expired queued traffic is discarded
+    elseif item.dist == "WHISPER" then
       if not isGone(item.target) then
         whisperedAt[lname(item.target)] = GetTime()
         rawSend(item.dist, item.target, item.msg)
@@ -103,9 +133,13 @@ local function fit(msg, protected)
   return msg
 end
 
-local function enqueue(dist, target, msg, protected)
-  msg = fit(msg, protected or 2)
-  queue[#queue + 1] = { dist = dist, target = target, msg = msg }
+local function enqueue(dist,target,msg,protected,guard)
+  guard=guard or guardFor(dist,target,msg)
+  local kind=msg:match("^([^%^]+)")
+  -- Signed/strict protocol fragments must be delivered intact or not at all.
+  if bstEnabled() and (kind=="GP2" or kind=="BTA" or kind=="BTR" or kind=="BTD" or kind=="FC2" or kind=="FH2") and #msg>MAX_MSG then return end
+  msg=fit(msg,protected or 2)
+  queue[#queue+1]={dist=dist,target=target,msg=msg,guard=guard}
   if not ticker then
     ticker = C_Timer.NewTicker(0.25, pump)
   end
@@ -153,14 +187,15 @@ local function pacedPump()
   end
   if best then
     local m = table.remove(paced, best)
-    enqueue("WHISPER", m.to, m.msg)
+    if not m.guard or m.guard() then enqueue("WHISPER",m.to,m.msg,2,m.guard) end
   end
   if #paced == 0 and pacedTicker then pacedTicker:Cancel(); pacedTicker = nil end
 end
 function Comms.Paced(target, prio, kind, ...)
   if not target or #paced >= MAX_PACED or isGone(target) then return false end
   pacedSeq = pacedSeq + 1
-  paced[#paced + 1] = { to = target, prio = prio or 3, seq = pacedSeq, msg = build(kind, ...) }
+  local msg=build(kind,...)
+  paced[#paced+1]={to=target,prio=prio or 3,seq=pacedSeq,msg=msg,guard=guardFor("WHISPER",target,msg)}
   if not pacedTicker then pacedTicker = C_Timer.NewTicker(PACE, pacedPump) end
   return true
 end
@@ -237,6 +272,7 @@ local LOBBY_KINDS = {
   JR = true,                   -- join request (player -> guild)
 }
 local COMMUNITY_KINDS = {
+  BTA = true, BTR = true, BTD = true, -- BST signed public documents for policy/channel recovery
   -- (GP, AP, LK - the Fleet's own traffic - travel on the Fleet channel since 1.3.0-beta3)
   -- Two exceptions, on purpose: how the Fleet gets started. LH carries no data
   -- (only "an officer is here"): it is how officers of the two ships meet
@@ -263,12 +299,14 @@ local WHISPER_KINDS = {
   XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)
   RK = true, RD = true,        -- my own kills / deaths, answering a guildmate's login (Rivals.lua, RQ)
   FK = true,                   -- the Fleet channel, officer to officer of the other ship (Fleet.lua checks the signed list)
+  FC2 = true, FH2 = true, -- BST policy-bound officer recovery
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
-local BST_KINDS = { BTA=true, BTR=true, BTD=true }
+local BST_KINDS = { BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true }
 local FLEET_KINDS = {
   BTA = true, BTR = true, BTD = true, -- signed BST public credential synchronization
   FIA = true, FIQ = true,      -- aggregate activity only; handler checks real officers
+  GP2 = true,                  -- BST generation-bound chat framing
   GP = true,                   -- guild chat shared across the Fleet
   AP = true,                   -- officer announcement to the rest of the Fleet
   LK = true,                   -- a character's main / alt claim (Links.lua)
@@ -406,8 +444,8 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   if not kind or kind == "" then return end
   local fn = handlers[kind]
   if not fn then return end
-  if BST_KINDS[kind] and (type(BT.Trust) ~= "table" or not BT.Trust.Enabled()
-    or not BT.Trust.Domain()) then return end
+  if BST_KINDS[kind] and (not bstEnabled() or not BT.Trust.Domain()) then return end
+  if bstEnabled() and (kind=="FK" or kind=="FKQ" or kind=="FKS" or kind=="GP") then return end
 
   local gname, own, which, vouched = nil, true, nil, true
   if dist == "CHANNEL" then

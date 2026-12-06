@@ -1,0 +1,141 @@
+"""Disposable test keys only; never use a live authority in CI."""
+import hashlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import bst_console_core as c
+
+
+def pair():
+    key = c.create_authority()
+    numbers = key.private_numbers()
+    return key, f"{numbers.public_numbers.n:0512x}", f"{numbers.d:x}"
+
+
+class ConsoleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.gm, cls.gm_n, cls.gm_d = pair()
+        cls.backup, cls.backup_n, cls.backup_d = pair()
+        cls.new, cls.new_n, cls.new_d = pair()
+        cls.keys = {"Guild Master": cls.gm_n, "Backup (offline)": cls.backup_n}
+        cls.rosters = {"blacktide": "ROSTER1\n0|Example Warchief\n3|Example Guard",
+                       "tiderises": "ROSTER1\n2|Example Officer\n0|Other Warchief"}
+        cls.now = 1800000000
+
+    def bundle(self, private=None, **kwargs):
+        return c.build_bundle(self.rosters, private or self.gm_d, keys=self.keys, now=self.now, **kwargs)
+
+    def assert_signatures(self, documents, key):
+        for value in documents.values():
+            parts = value.split("\n", 3)
+            if parts[0] == "P":
+                sig, message = parts[2], parts[3]
+                self.assertIn("blacktide,tiderises", message)
+            else:
+                head, sig = parts[1].rsplit("|", 1)
+                payload = parts[2] + "\n" + parts[3]
+                message = f"BST-RECORD-1|{head}|{hashlib.sha256(payload.encode()).hexdigest()}"
+            key.public_key().verify(bytes.fromhex(sig), message.encode(), padding.PKCS1v15(), hashes.SHA256())
+
+    def test_company_bundle_and_renewal(self):
+        v, docs = self.bundle()
+        self.assertEqual(v, 1)
+        self.assertEqual(len(docs), 3)
+        self.assert_signatures(docs, self.gm)
+        self.assertEqual(self.bundle(previous_policy=docs["01-company-policy.txt"])[0], 2)
+        for doc in docs.values():
+            self.assertNotIn(self.gm_d, doc)
+            self.assertNotIn(self.backup_d, doc)
+
+    def test_invalid_authority_and_tampering(self):
+        with self.assertRaises(ValueError):
+            self.bundle(private=self.backup_d)
+        _, docs = self.bundle()
+        previous = docs["01-company-policy.txt"]
+        with self.assertRaises(ValueError):
+            self.bundle(previous_policy=previous.replace("blacktide,tiderises", "blacktide"))
+        with self.assertRaises(ValueError):
+            c.build_bundle({"blacktide": self.rosters["blacktide"]}, self.gm_d, keys=self.keys)
+
+    def test_invalid_rosters(self):
+        for raw in ("ROSTER1\n0|First\n3|Guard", "ROSTER1\n1|Officer", "ROSTER1\n0|First\n1|first",
+                    "ROSTER1\n0|First\n1|Bad|Name", "0|First"):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                c.roster(raw, "tiderises")
+        with self.assertRaises(ValueError):
+            c.roster(self.rosters["blacktide"], "artissanus")
+
+    def test_recovery(self):
+        epoch, docs = c.create_recovery(self.new_n, self.new_d, self.backup_d, keys=self.keys)
+        self.assertEqual(epoch, 1)
+        raw = docs["00-recovery.txt"]
+        kind, sig, payload = raw.split("\n", 2)
+        self.assertEqual(kind, "K")
+        self.backup.public_key().verify(bytes.fromhex(sig), payload.encode(), padding.PKCS1v15(), hashes.SHA256())
+        self.assertEqual(c.recovery_state(raw, self.keys), (1, self.new_n))
+        v, bundle = self.bundle(private=self.new_d, recovery=raw)
+        self.assertEqual(v, c.STEP + 1)
+        self.assert_signatures(bundle, self.new)
+        with self.assertRaises(ValueError):
+            self.bundle(recovery=raw)
+        with self.assertRaises(ValueError):
+            c.create_recovery(self.new_n, self.new_d, self.backup_d, raw, keys=self.keys)
+        with self.assertRaises(ValueError):
+            c.create_recovery(self.new_n, self.new_d, self.gm_d, keys=self.keys)
+        with self.assertRaises(ValueError):
+            c.create_recovery(self.new_n, self.gm_d, self.backup_d, keys=self.keys)
+
+    def test_encrypted_authority_and_bundle_files(self):
+        password = "test-only-long-passphrase"
+        enc = c.encrypted_authority(self.new, password)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "encrypted.pem"
+            path.write_bytes(enc)
+            self.assertEqual(c.unlock_authority(path, password), (self.new_n, self.new_d))
+            with self.assertRaises(ValueError):
+                c.unlock_authority(path, "wrong")
+            self.assertTrue(enc.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"))
+            _, docs = self.bundle()
+            dest = c.write_bundle(tmp, "Test-1", docs)
+            self.assertEqual({p.name for p in dest.iterdir()}, set(docs))
+            with self.assertRaises(FileExistsError):
+                c.write_bundle(tmp, "Test-1", docs)
+            with self.assertRaises(ValueError):
+                c.write_bundle(tmp, "Test-2", {"private.pem": "secret"})
+            self.assertFalse((Path(tmp) / "Test-2").exists())
+
+    def test_actual_addon_verifier(self):
+        lua = shutil.which("lua5.1") or shutil.which("texlua")
+        if not lua:
+            self.skipTest("Lua verifier unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "gm.txt").write_text(self.gm_n)
+            (path / "backup.txt").write_text(self.backup_n)
+            _, docs = self.bundle()
+            c.write_bundle(path, "initial", docs)
+            _, rec = c.create_recovery(self.new_n, self.new_d, self.backup_d, keys=self.keys)
+            c.write_bundle(path, "recovery", rec)
+            _, replacement = self.bundle(private=self.new_d, recovery=rec["00-recovery.txt"])
+            c.write_bundle(path, "replacement", replacement)
+            repo = Path(__file__).resolve().parents[1]
+            subprocess.run([lua, "tests/bst_console_integration.lua", tmp], cwd=repo, check=True)
+
+    def test_bundled_public_anchors(self):
+        keys = c.anchors()
+        self.assertIn("Guild Master", keys)
+        self.assertIn("Backup (offline)", keys)
+        self.assertNotEqual(keys["Guild Master"], keys["Backup (offline)"])
+        for name in ("Guild Master", "Backup (offline)"):
+            c.modulus(keys[name])
+
+
+if __name__ == "__main__":
+    unittest.main()

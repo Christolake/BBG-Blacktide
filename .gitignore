@@ -8,3 +8,10 @@ Thumbs.db
 .vscode/
 .idea/
 node_modules/
+
+# Local console build caches and private vault material
+__pycache__/
+*.pyc
+*.pem
+*.p12
+*.pfx

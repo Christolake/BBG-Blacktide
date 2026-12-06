@@ -107,6 +107,21 @@ board:Hide()
 local workshop=BT.Professions.Build()
 workshop.OnShowTab()
 assert(hasText("Member") and hasText("Recipe 101"),"artisan recipes shown")
+local workshopSearch
+for _, f in ipairs(frames) do
+  if f.kind=="EditBox" and f:IsVisible() and f:GetWidth()==430 then workshopSearch=f;break end
+end
+assert(workshopSearch,"Workshop search input found")
+local function searchFor(q)
+  workshopSearch:SetText(q)
+  workshopSearch:GetScript("OnTextChanged")(workshopSearch)
+end
+searchFor("recipe 102")
+assert(hasText("Recipe 102") and not hasText("Recipe 101"),"recipe-only search filters artisan preview")
+searchFor("Member")
+assert(hasText("Recipe 101") and hasText("Recipe 102"),"artisan name search keeps entire recipe list")
+searchFor("")
+
 button("workshop_recipes"):Click()
 assert(hasText("Recipe 101") and hasText("Member"),"recipe crafters shown")
 workshop.onAction("RIGHT")

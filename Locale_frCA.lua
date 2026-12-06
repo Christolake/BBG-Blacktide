@@ -916,7 +916,11 @@ BT.strings.fr = {
   help_requests = "/bt requests - demandes d'adhésion (officiers)",
 
   -- join requests
-  join_title = "Rejoindre une guilde BBG",
+  join_title = "Rejoindre la Compagnie",
+  join_no_guilds = "Aucune guilde disponible",
+  alert_edit_reset = "Réinitialiser",
+  voy_addon_calendar_note = "Rassemblement de l’addon : non ajouté automatiquement au calendrier du jeu.",
+  rk_queue_sel_short = "Choisis (%d)", rk_queue_rules_short = "Règles (%d)",
   guild_loading = "Chargement des informations de la guilde... réessaie dans un moment.",
   join_invite_name = "Inviter %s",
   join_invited_ago = "Invité %s",

@@ -2,6 +2,7 @@ local ADDON,BT=...
 -- Generated local sandbox only; never loaded by the production addon.
 local HASH="__LOCAL_TOKEN_HASH__"
 local active=false
+local authenticatedSide
 local function isolated()
   return BT.db~=nil and BT.GuildCfgByName(BT.GuildName())==BT.Config.guilds.artissanus
     and BT.Config.guilds.artissanus~=nil
@@ -9,10 +10,25 @@ end
 BT.Config.guilds={artissanus=BT.Config.guilds.artissanus}
 BT.Config.authority.keys={}
 BT.Config.trust={enabled=false,rootKeys={},policyMinVersion={}}
-function BT.DevOfficer() return active and isolated() end
+-- The second guild is eligible only for synthetic network tests. Never enable
+-- the development officer override or production guild configuration there.
+function BT.DevTestSide()
+  if isolated() then return "A" end
+  if not BT.db or BT.GuildName()~="The Tide Rises" or not GetGuildInfo then return nil end
+  local _,_,rank=GetGuildInfo("player")
+  if issecretvalue and issecretvalue(rank) then return nil end
+  if type(rank)=="number" and rank>=0 and rank<=2 then return "T" end
+end
+function BT.DevAuthenticated() return active and authenticatedSide==BT.DevTestSide() end
+function BT.DevOfficer() return BT.DevAuthenticated() and isolated() end
+local function logout()
+  active=false;authenticatedSide=nil
+  if BT.DevNetwork then BT.DevNetwork.Stop() end
+  if BT.DevTestCenter then BT.DevTestCenter.Close() end
+end
 function BT.ToggleDevOfficer()
-  if not isolated() then BT.Print("Sandbox: enter Artissanus Gherræ.");return false end
-  if active then active=false;if BT.DevTestCenter then BT.DevTestCenter.Close() end;BT.Print("Sandbox preview disabled.");return true end
+  if not BT.DevTestSide() then BT.Print("Sandbox: use Artissanus Gherræ or an eligible TTR officer.");return false end
+  if active then logout();BT.Print("Sandbox preview disabled.");return true end
   StaticPopupDialogs=StaticPopupDialogs or {}
   local function box(self) return self.editBox or self.EditBox end
   StaticPopupDialogs.BLACKTIDE_DEV_LOGIN={
@@ -22,7 +38,9 @@ function BT.ToggleDevOfficer()
     OnAccept=function(self)
       local e=box(self);if not e then return end
       local token=e:GetText();e:SetText("")
-      active=isolated() and BT.Security.SHA256(token)==HASH
+      active=BT.DevTestSide()~=nil and BT.Security.SHA256(token)==HASH
+      authenticatedSide=active and BT.DevTestSide() or nil
+      if active and BT.DevNetwork then BT.DevNetwork.Start(token) end
       BT.Print(active and "Sandbox preview enabled." or "Sandbox credential rejected.")
       if BT.Main and BT.Main.RefreshLocks then BT.Main.RefreshLocks() end
     end,
@@ -32,4 +50,6 @@ function BT.ToggleDevOfficer()
   return true
 end
 -- No production addon messages, even if another guild somehow becomes active.
-BT.On("PLAYER_GUILD_UPDATE",function() if not isolated() then active=false end end)
+local function recheck() if active and not BT.DevAuthenticated() then logout() end end
+BT.On("PLAYER_GUILD_UPDATE",recheck)
+BT.On("GUILD_ROSTER_UPDATE",recheck)

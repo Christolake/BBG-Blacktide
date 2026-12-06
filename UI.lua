@@ -156,7 +156,8 @@ function UI.UpdatePadKey(b)
     b.label:SetPoint("LEFT", 8 + n * (size - 2), 0)
     b.label:SetPoint("RIGHT", -6, 0)
   else
-    b.label:SetPoint("CENTER")
+    b.label:SetPoint("LEFT", 6, 0)
+    b.label:SetPoint("RIGHT", -6, 0)
   end
 end
 UI.padWatchers[#UI.padWatchers + 1] = function()
@@ -626,7 +627,10 @@ function UI.Button(parent, w, h, key, onClick, secureName)
     hl:SetAlpha(0.35)
   end
   b.label = UI.Text(b, "GameFontHighlight", key)
-  b.label:SetPoint("CENTER")
+  b.label:SetPoint("LEFT", 6, 0)
+  b.label:SetPoint("RIGHT", -6, 0)
+  b.label:SetWordWrap(false)
+  b.label:SetJustifyH("CENTER")
   b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
   b:SetScript("OnEnter", function(s) s:SetBackdropColor(unpack(C.btnHover)) end)
   b:SetScript("OnLeave", function(s) s:SetBackdropColor(unpack(s.bgColor)) end)

@@ -230,7 +230,11 @@ local function selectedGuild()
 end
 
 local function updateAsk()
-  ask.guild:SetLabel("< " .. (selectedGuild() or "?") .. " >")
+  local guild = selectedGuild()
+  ask.guild:SetLabel(guild and ("< " .. guild .. " >") or L.join_no_guilds)
+  ask.guild:SetEnabled(guild ~= nil)
+  ask.send:SetEnabled(guild ~= nil)
+  if not guild then ask.status:SetText(L.join_no_guilds) end
   for i, r in ipairs(askRows) do
     r.sel:SetShown(i == askSel and not r.buttons)
     if i == askSel and not r.buttons then UI.PadPoint(r, ask) end
@@ -239,12 +243,19 @@ local function updateAsk()
   end
 end
 
+local function cycleGuild(delta)
+  local n = #R.Guilds()
+  if n == 0 then return end
+  guildIdx = (guildIdx - 1 + delta) % n + 1
+  updateAsk()
+end
+
 local function guildDropdown()
   local items = {}
   for i, g in ipairs(R.Guilds()) do
     items[#items + 1] = { text = g, onClick = function() guildIdx = i; updateAsk() end }
   end
-  UI.Menu(L.join_choose_guild, items)
+  if #items > 0 then UI.Menu(L.join_choose_guild, items) end
 end
 
 local waitToken = 0
@@ -304,13 +315,13 @@ local function buildAsk()
 
   local r1 = row(0, "join_guild")
   ask.guild = UI.Button(r1, 250, 26, nil, function(_, btn)
-    if btn == "RightButton" then guildIdx = guildIdx % #R.Guilds() + 1; updateAsk() else guildDropdown() end
+    if btn == "RightButton" then cycleGuild(1) else guildDropdown() end
   end)
   ask.guild:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   ask.guild:SetPoint("LEFT", 86, 0)
   r1.activate = guildDropdown
-  r1.left = function() guildIdx = (guildIdx - 2) % #R.Guilds() + 1; updateAsk() end
-  r1.right = function() guildIdx = guildIdx % #R.Guilds() + 1; updateAsk() end
+  r1.left = function() cycleGuild(-1) end
+  r1.right = function() cycleGuild(1) end
 
   local r2 = row(-34, "join_message")
   ask.msg = UI.EditBox(r2, 250, 26)
@@ -321,6 +332,7 @@ local function buildAsk()
 
   local r3 = row(-70, nil, 32)
   local send = UI.Button(r3, 110, 26, "join_send", R.Send)
+  ask.send = send
   send:SetPoint("LEFT", 4, 0)
   local later = UI.Button(r3, 70, 26, "join_later", function() ask:Hide() end)
   later:SetPoint("LEFT", send, "RIGHT", 8, 0)

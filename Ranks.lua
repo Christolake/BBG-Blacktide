@@ -475,9 +475,9 @@ function K.RefreshCrew()
   local n = #selectedNames()
   local t = target and K.RankName(target) or L.rk_pick_rank
   crew.rankBtn:SetLabel("< " .. t .. " >")
-  crew.queueBtn:SetLabel(BT.Lf("rk_queue_sel", n))
+  crew.queueBtn:SetLabel(BT.Lf("rk_queue_sel_short", n))
   local plan = #K.Plan()
-  crew.planBtn:SetLabel(BT.Lf("rk_queue_rules", plan))
+  crew.planBtn:SetLabel(BT.Lf("rk_queue_rules_short", plan))
   crew.apply:SetLabel(K.UsesHelper() and BT.Lf("rk_apply_helper", #K.queue) or BT.Lf("rk_apply_next", #K.queue))
   local nxt = K.queue[1]
   crew.status:SetText(nxt and BT.Lf("rk_next_is", nxt.name, K.RankName(nxt.to), nxt.why or "") or L.rk_queue_empty)
@@ -1167,6 +1167,7 @@ function K.BuildStats(parent)
       r.bar = r:CreateTexture(nil, "ARTWORK")
       r.bar:SetPoint("LEFT", 356, 0)
       r.bar:SetHeight(12)
+      r.bar:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
     end,
   })
   statsList.frame:SetPoint("TOPLEFT", 0, -30)
@@ -1187,9 +1188,9 @@ function K.BuildStats(parent)
       row.bar:SetWidth(math.max(1, 196 * pct))
       -- (a class line: the bar in that class's color)
       local cc = it.filter and it.filter.class and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[it.filter.class]
-      if cc then row.bar:SetColorTexture(cc.r, cc.g, cc.b, 0.85)
-      else row.bar:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.7) end
-      row.bar:Show()
+      if cc then row.bar:SetVertexColor(cc.r, cc.g, cc.b, 0.85)
+      else row.bar:SetVertexColor(C.accent[1], C.accent[2], C.accent[3], 0.85) end
+      row.bar:SetShown(pct > 0)
     end
   end
   local function open(it)

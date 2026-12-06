@@ -919,7 +919,11 @@ strings.en = {
   help_requests = "/bt requests - join requests (officers)",
 
   -- join requests
-  join_title = "Join a BBG guild",
+  join_title = "Join the Company",
+  join_no_guilds = "No guilds available",
+  alert_edit_reset = "Reset banner",
+  voy_addon_calendar_note = "Addon muster — not automatically added to the game calendar.",
+  rk_queue_sel_short = "Queue selected (%d)", rk_queue_rules_short = "Queue rules (%d)",
   guild_loading = "Loading guild information... try again in a moment.",
   join_invite_name = "Invite %s",
   join_invited_ago = "Invited %s",
@@ -2158,7 +2162,11 @@ strings.es = {
   help_join = "/bt join - pide entrar en la Blacktide o en una hermandad aliada",
   help_requests = "/bt requests - solicitudes de ingreso (oficiales)",
 
-  join_title = "Unirse a una hermandad BBG",
+  join_title = "Unirse a la Compañía",
+  join_no_guilds = "No hay hermandades disponibles",
+  alert_edit_reset = "Restablecer",
+  voy_addon_calendar_note = "Leva del addon: no se agrega automáticamente al calendario del juego.",
+  rk_queue_sel_short = "Elegidos (%d)", rk_queue_rules_short = "Reglas (%d)",
   guild_loading = "Cargando la información de la hermandad... intentalo en un momento.",
   join_invite_name = "Invitar a %s",
   join_invited_ago = "Invitado %s",

@@ -925,8 +925,8 @@ local function refreshDetail()
     D.note:Show()
     V.Cal.Touch(e)
   else
-    D.note:SetText(L.voy_discord_note)
-    D.note:SetShown(SHOW_DISCORD_NOTE)
+    D.note:SetText(L.voy_addon_calendar_note .. (SHOW_DISCORD_NOTE and ("\n" .. L.voy_discord_note) or ""))
+    D.note:Show()
   end
 end
 

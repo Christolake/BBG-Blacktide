@@ -4,10 +4,10 @@ BT.DevTestCenter = C
 local window, output, summary, rankText, results, scroll
 local guild, rank, generation = 1, 0, 0
 local running=false
-local function authorized() return BT.DevOfficer() end
+local function authorized() return BT.DevAuthenticated and BT.DevAuthenticated() end
 local function refreshRank()
   local r=E.InspectRank(guild,rank)
-  rankText:SetText(string.format("%s | Rank %d | Company rank eligible: %s | Fixture admission: %s\nPrimary GM rank eligibility: %s (credential still required)",
+  rankText:SetText(string.format("%s | Rank %d | Officer rank eligible: %s | Fixture admission: %s\nBST primary administration: %s (Blacktide ranks 0–1; credential required)",
     E.Guilds[guild],rank,r.officer and "YES" or "NO",r.admittedByFixture and "YES" or "NO",r.gm and "YES" or "NO"))
 end
 local function refresh()

@@ -28,6 +28,7 @@ local r=E.InspectRank(3,2)
 assert(r.officer and not r.admittedByFixture and not r.gm)
 -- No live UI creation or data mutation when unauthenticated.
 sentinel.DevOfficer=function() return false end
+sentinel.DevAuthenticated=function() return false end
 sentinel.On=function() end
 local notice
 sentinel.Print=function(msg) notice=msg end
@@ -79,3 +80,63 @@ assert(session.DevOfficer())
 current="The Tide Rises";update()
 assert(not session.DevOfficer())
 print("Local authentication, popup compatibility and guild boundary passed")
+-- TTR is test-network eligible by real officer rank but never gets the
+-- development override or live configuration.
+current="The Tide Rises"
+local testRank=2
+GetGuildInfo=function() return current,"Officer",testRank end
+assert(session.ToggleDevOfficer())
+popup.OnAccept({EditBox={GetText=function()return "test only" end,SetText=function()end}})
+assert(session.DevAuthenticated() and not session.DevOfficer() and session.DevTestSide()=="T")
+testRank=3;update()
+assert(not session.DevAuthenticated() and not session.DevOfficer())
+print("TTR test-network eligibility passed")
+
+-- Queue the actual addon-whisper packets between independent mock clients.
+local clock=10
+GetTime=function() return clock end
+local clients,wire,logs={}, {}, {}
+local currentSender
+C_ChatInfo={
+  RegisterAddonMessagePrefix=function(p) assert(p=="BTDEVQA1");return true end,
+  SendAddonMessage=function(p,msg,dist,to)
+    assert(p=="BTDEVQA1" and dist=="WHISPER")
+    wire[#wire+1]={p,msg,dist,currentSender,to}
+    return true
+  end
+}
+local function netClient(name,which)
+  local bt={me=name,DevAuthenticated=function()return true end,DevTestSide=function()return which end,On=function(e,fn) clients[name]=clients[name] or {};clients[name][e]=fn end,
+    Print=function(msg) logs[#logs+1]=name..":"..msg end}
+  sentinel.DevTestFactories.Security("BlacktideDev",bt,{GetTime=function()return clock end,Realm=function()return nil end})
+  assert(loadfile("development/TestNetwork.lua"))("BlacktideDev",bt)
+  return bt
+end
+local a,b=netClient("alice","A"),netClient("bob","T")
+local token=string.rep("1",64)
+a.DevNetwork.Start(token);b.DevNetwork.Start(token)
+local function command(bt,cmd) currentSender=bt.me;bt.DevNetwork.Command(cmd) end
+local function deliver(packet)
+  currentSender=packet[5]
+  local h=clients[currentSender] and clients[currentSender].CHAT_MSG_ADDON
+  if h then h(nil,packet[1],packet[2],packet[3],packet[4]) end
+end
+local function flush()
+  local n=0
+  while #wire>0 do n=n+1;assert(n<30,"unbounded handshake");deliver(table.remove(wire,1)) end
+end
+local function seen(needle)
+  for _,m in ipairs(logs) do if m:find(needle,1,true) then return true end end
+end
+command(a,"chat");assert(#wire==0)
+command(a,"pair bob");flush()
+command(b,"pair alice");flush()
+assert(seen("alice:[QA ONLY] Paired") and seen("bob:[QA ONLY] Paired"))
+command(a,"chat")
+local packet=wire[1]
+flush();assert(seen("bob:[QA ONLY] Received synthetic chat"))
+local before=#logs;deliver(packet);assert(#logs==before,"replayed message accepted")
+command(b,"horn");flush();assert(seen("alice:[QA ONLY] Received synthetic officer announcement"))
+command(a,"chat private guild text");assert(#wire==0,"arbitrary content transmitted")
+b.DevNetwork.Stop();command(a,"muster");flush();assert(not seen("bob:[QA ONLY] Received synthetic muster"))
+print("Two-client QA handshake, transport, replay, isolation and logout passed")

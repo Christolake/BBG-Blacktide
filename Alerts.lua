@@ -1411,7 +1411,7 @@ A.ApplyScale = A.ApplySize          -- (older name)
 function buildEdit()
   local UI, L = BT.UI, BT.L
   local e = CreateFrame("Frame", "BlacktideBannerEdit", UIParent, "BackdropTemplate")
-  e:SetSize(300, 96)
+  e:SetSize(300, 104)
   e:SetFrameStrata("DIALOG")
   e:SetBackdrop({ bgFile = UI.WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 12,
                   insets = { left = 3, right = 3, top = 3, bottom = 3 } })
@@ -1434,10 +1434,18 @@ function buildEdit()
   local done = UI.Button(e, 70, 20, nil, function() A.SetUnlocked(false) end)
   done:SetPoint("BOTTOMRIGHT", -8, 6)
   e.done = done
+  local reset = UI.Button(e, 112, 20, nil, function()
+    BT.db.alertPos, BT.db.alertPoint = 1, nil
+    BT.db.alertWidth, BT.db.alertScale = 100, 100
+    place()
+    e.sync()
+  end)
+  reset:SetPoint("BOTTOMLEFT", 8, 6)
   function e.sync()
     e.rows[1].label:SetText(L.opt_alert_width)
     e.rows[2].label:SetText(L.opt_alert_height)
     done:SetLabel(L.alert_edit_done)
+    reset:SetLabel(L.alert_edit_reset)
     for _, r in ipairs(e.rows) do
       local v = tonumber(BT.db[r.key]) or r.default
       r.slider:SetQuiet(v)

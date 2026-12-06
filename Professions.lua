@@ -329,11 +329,14 @@ local function isFavoriteCrafter(who, d)
   return false
 end
 
-local function crafterMatches(who, d, profMatch, q)
-  if q == "" or profMatch then return true end
-  if who:lower():find(q, 1, true) then return true end
+local function crafterIdentityMatches(who, profMatch, q)
+  if q == "" or profMatch or who:lower():find(q, 1, true) then return true end
   local note = BT.db.notes[who]
-  if note and note:lower():find(q, 1, true) then return true end
+  return note ~= nil and note:lower():find(q, 1, true) ~= nil
+end
+
+local function crafterMatches(who, d, profMatch, q)
+  if crafterIdentityMatches(who, profMatch, q) then return true end
   for _, rid in ipairs(d.ids) do
     if recipeName(rid):lower():find(q, 1, true) then return true end
   end
@@ -870,7 +873,12 @@ function P.Build()
       if selected then
         profile:SetText(BT.ClassHex(BT.roster[selected.who] and BT.roster[selected.who].class) .. BT.FullName(selected.who) .. "|r  " .. (selected.d.rank or 0) .. "/" .. (selected.d.max or 0))
         profileNote:SetText(BT.db.notes[selected.who] or "")
-        for _,rid in ipairs(selected.d.ids) do addRecipe(rid) end
+        local q = view.search
+        local profMatch = q ~= "" and g.name:lower():find(q,1,true) ~= nil
+        local showAll = crafterIdentityMatches(selected.who, profMatch, q)
+        for _,rid in ipairs(selected.d.ids) do
+          if showAll or recipeName(rid):lower():find(q,1,true) then addRecipe(rid) end
+        end
       else profile:SetText(L.workshop_no_results); profileNote:SetText("") end
       table.sort(recipes,function(a,b) return a.name < b.name end)
       local r = selectIndex(right, recipes, "rid", chosenRecipe)

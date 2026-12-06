@@ -39,11 +39,18 @@ for line in toc.splitlines():
             needle="function N.Join()\n"
             if needle not in text: raise RuntimeError("Network join changed; sandbox build stopped")
             text=text.replace(needle,needle+"  if true then return end -- sandbox does not enter channels\n")
+            # No real guild chat is collected or relayed in the QA network.
+            needle='BT.On("CHAT_MSG_GUILD", function(_, text, author)\n'
+            if needle not in text: raise RuntimeError("Guild chat hook changed; sandbox build stopped")
+            text=text.replace(needle,needle+"  if true then return end -- sandbox ignores guild chat\n")
+            needle="local function pump()\n"
+            if needle not in text: raise RuntimeError("Bridge pump changed; sandbox build stopped")
+            text=text.replace(needle,needle+"  if true then return end -- sandbox never writes guild chat\n")
         if line=="Main.lua":
             text=text.replace('"/bt"','"/btdev"').replace('"/blacktide"','"/blacktidedev"').replace("SLASH_BLACKTIDE","SLASH_BLACKTIDEDEV").replace('SlashCmdList["BLACKTIDE"]','SlashCmdList["BLACKTIDEDEV"]')
             needle='  elseif cmd=="dev" and BT.ToggleDevOfficer() then'
             if needle not in text: raise RuntimeError("Local command hook changed")
-            text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
+            text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
         (out/line).write_text(text,encoding="utf-8")
 shutil.copytree(root/"Media",out/"Media")
 if (root/"Bindings.xml").exists() and not (out/"Bindings.xml").exists():
@@ -53,13 +60,15 @@ sandbox=(root/"development/Sandbox.lua").read_text(encoding="utf-8").replace("__
 toc=toc.replace("BlacktideDB","BlacktideDevDB").replace("Security.lua\n","Security.lua\nSandbox.lua\n")
 (out/"TestFactories.lua").write_text(factories(root),encoding="utf-8")
 (out/"TestFixtures.lua").write_text(fixtures(root),encoding="utf-8")
-for name in ("TestEngine.lua","TestCenter.lua"):
+for name in ("TestEngine.lua","TestCenter.lua","TestNetwork.lua"):
     shutil.copy2(root/"development"/name,out/name)
-toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\n"
+toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\nTestNetwork.lua\n"
 toc=toc.replace("Blacktide|r","BlacktideDev (LOCAL TEST)|r")
 (out/"BlacktideDev.toc").write_text(toc,encoding="utf-8")
 print("Local sandbox created. Disable production Blacktide before loading it.")
 print("Save this temporary local credential in your personal vault:",token)
-print("Use /btdev dev in the local Artissanus test guild. Never use your backup private key.")
+print("Use /btdev dev in the local Artissanus test guild or on a TTR officer. Never use your backup private key.")
 
 print("Open /btdev security after authenticating locally.")
+
+print("For two-client tests copy this SAME generated build to both clients; use /btdev net.")

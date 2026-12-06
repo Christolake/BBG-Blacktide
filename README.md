@@ -4,6 +4,8 @@
 
 **EN** · [ES](#español)
 
+> **Development branch — Armada Security:** This branch plans the Blacktide Security Trust restructuring. See the [bilingual project overview](docs/ARMADA-SECURITY-PLAN.md). The design is not yet implemented; existing feature descriptions below refer to the current code.
+
 Official addon of the **Blacktide** guild (Big Billy Games community) for WoW *Forever* (RPPVP).
 
 ## Features
@@ -30,6 +32,8 @@ Change `## Version` in `Blacktide.toc` (the only place the version is written) a
 ---
 
 ## Español
+
+> **Rama de desarrollo — Armada Security:** consultá el [resumen bilingüe del proyecto](docs/ARMADA-SECURITY-PLAN.md). La reestructuración todavía no está implementada; las funciones descritas abajo corresponden al código actual.
 Addon oficial de la hermandad **Blacktide** (comunidad Big Billy Games) para WoW *Forever* (RPPVP).
 
 **Funciones:** logo en chat y globos al escribir `Blacktide` / `Black Tide` o `Tide` + `Rise/Rises/Rising/Risen` en la misma oración; banner de inicio "THE TIDE IS RISING" con "Welcome back, Nombre" y el mensaje del día; pestaña Jugadores (roles Tank/Healer/DPS/Híbrido, clases, nivel); pestaña Profesiones; pestaña Roleplay con el Tablón de recompensas (carteles de SE BUSCA, detección de muertes y banner de recompensa cobrada); pestaña Armada BBG / BBG Community (hermandades hermanas enlazadas desde el juego: chat aliado, recompensas compartidas, lista firmada y avisos); inglés/español y soporte completo de mando.

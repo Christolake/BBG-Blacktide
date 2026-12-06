@@ -254,6 +254,7 @@ local COMMUNITY_KINDS = {
 -- addon messages accepted by whisper (one-to-one answers); everything else
 -- must come on the guild channel or one of the two channels above
 local WHISPER_KINDS = {
+  FIA = true,                  -- aggregate activity history (FleetIntelligence.lua)
   Q = true, G = true,          -- gear request / answer
   P = true, N = true,          -- professions / note sent to whoever asked (PS)
   X = true, Y = true,          -- recipe materials request / answer
@@ -268,6 +269,7 @@ local WHISPER_KINDS = {
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
 local FLEET_KINDS = {
+  FIA = true, FIQ = true,      -- aggregate activity only; handler checks real officers
   GP = true,                   -- guild chat shared across the Fleet
   AP = true,                   -- officer announcement to the rest of the Fleet
   LK = true,                   -- a character's main / alt claim (Links.lua)

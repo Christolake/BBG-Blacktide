@@ -244,3 +244,24 @@ for _,bt in ipairs({a,b}) do
 end
 a.DevNetwork.Stop();assert(a.DevMVP.Snapshot()==nil and sentinel.db==db)
 print("Real MVP application modules: chat relay, deduplication, signed War Horn, ledger exchange and donors passed")
+
+-- One batch starts both clients and returns independently computed reports.
+clock=clock+6
+timers={}
+for _,bt in ipairs({a,b}) do
+  bt.After=function(delay,fn) timers[#timers+1]={bt,fn,clock+delay} end
+end
+a.DevNetwork.Start(token);b.DevNetwork.Start(token)
+command(a,"pair Bob Test");flush();command(b,"pair Alice Test");flush()
+mvp(a,"all")
+local count=0
+while #timers>0 do
+  table.sort(timers,function(a,b)return a[3]<b[3] end)
+  local task=table.remove(timers,1)
+  currentSender=task[1].me;clock=task[3];task[2]();flush()
+  count=count+1;assert(count<300,"unbounded batch")
+end
+mvp(a,"report");mvp(b,"report")
+assert(seen("Alice Test:[MVP QA] Local: 10/10 passed | peer: 10/10 passed") and seen("Bob Test:[MVP QA] Local: 10/10 passed | peer: 10/10 passed"),table.concat(logs,"\n"))
+assert(not seen(" | peer: FAIL") and sentinel.db==db)
+print("One-command batch: both clients, guild-local applications, cross-guild applications and BST fixture suite passed")

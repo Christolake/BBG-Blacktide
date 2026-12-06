@@ -1,7 +1,7 @@
 """Embed only public test fixtures and isolated module factories in BlacktideDev."""
 from pathlib import Path
 
-MODULES = ("Config", "Security", "Trust", "Officers", "TrustSync", "Network", "Alerts", "Bank", "Ledger")
+MODULES = ("Config", "Security", "Trust", "Officers", "TrustSync", "Network", "Alerts", "Bank", "Ledger", "Crew", "Links", "Voyages", "Professions")
 FIXTURES = ("bst_governance_fixture", "bst_roster_fixture")
 
 
@@ -17,7 +17,7 @@ def factories(root: Path) -> str:
             "local GetTime = env.GetTime",
             "local GetNormalizedRealmName, GetRealmName = env.Realm, env.Realm",
             "local C_AddOns, GetAddOnMetadata = nil, function() return 'synthetic' end",
-            "local CreateFrame, C_Timer = nil, nil",
+            "local CreateFrame, C_Timer = nil, {NewTicker=function() end, After=function() end}",
             # These modules run only selected application handlers. Block game
             # APIs, UI reads, chat writes and bank queries at the lexical boundary.
             *(["local _G = {}", "local hooksecurefunc, issecretvalue = nil, nil",
@@ -29,7 +29,9 @@ def factories(root: Path) -> str:
                "local GetInventoryItemID, GetInventoryItemQuality, GetGuildRosterMOTD, GetNumGuildMembers, UnitLevel, GetNumSkillLines, GetSkillLineInfo = nil,nil,nil,nil,nil,nil,nil",
                "local IsPlayerSpell, IsSpellKnown, C_Item, C_SpellBook, PlaySound, SOUNDKIT, UIParent, InCombatLockdown = nil,nil,nil,nil,nil,nil,nil,nil",
                "local GetItemInfo, GetNumGuildBankMoneyTransactions, GetGuildBankMoneyTransaction, GetNumGuildBankTabs, GetNumGuildBankTransactions, GetGuildBankTransaction, GetGuildBankMoney, QueryGuildBankLog = nil,nil,nil,nil,nil,nil,nil,nil",
-               "local GetCurrentKeyBoardFocus, CreateColor, MAX_GUILDBANK_TABS, STANDARD_TEXT_FONT = nil,nil,nil,nil"] if name in ("Network","Alerts","Bank","Ledger") else []),
+               "local GetCurrentKeyBoardFocus, CreateColor, MAX_GUILDBANK_TABS, STANDARD_TEXT_FONT = nil,nil,nil,nil",
+               "local C_Calendar, CalendarFrame, C_TradeSkillUI, C_Spell, Enum, UnitGUID, C_DateAndTime, GetGameTime, GetServerTime = nil,nil,nil,nil,nil,nil,nil,nil,nil",
+               "local time = env.Time or function() return 1800000000 end"] if name in ("Network","Alerts","Bank","Ledger","Crew","Links","Voyages","Professions") else []),
             body,
         ]
         if name == "Config":

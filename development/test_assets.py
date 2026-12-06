@@ -1,7 +1,7 @@
 """Embed only public test fixtures and isolated module factories in BlacktideDev."""
 from pathlib import Path
 
-MODULES = ("Config", "Security", "Trust", "Officers", "TrustSync")
+MODULES = ("Config", "Security", "Trust", "Officers", "TrustSync", "Network", "Alerts", "Bank", "Ledger")
 FIXTURES = ("bst_governance_fixture", "bst_roster_fixture")
 
 
@@ -18,6 +18,18 @@ def factories(root: Path) -> str:
             "local GetNormalizedRealmName, GetRealmName = env.Realm, env.Realm",
             "local C_AddOns, GetAddOnMetadata = nil, function() return 'synthetic' end",
             "local CreateFrame, C_Timer = nil, nil",
+            # These modules run only selected application handlers. Block game
+            # APIs, UI reads, chat writes and bank queries at the lexical boundary.
+            *(["local _G = {}", "local hooksecurefunc, issecretvalue = nil, nil",
+               "local SendChatMessage, DEFAULT_CHAT_FRAME, NUM_CHAT_WINDOWS = env.SendChatMessage, env.ChatFrame, 0",
+               "local UnitClass = function() return 'Mage','MAGE' end",
+               "local ChatFrame_AddMessageEventFilter, ChatFrame_ContainsMessageGroup, ChatFrame_OpenChat, ChatFrame_SendTell = nil,nil,nil,nil",
+               "local GetChannelName, GetChannelList, JoinTemporaryChannel, LeaveChannelByName, C_PartyInfo, InviteUnit = nil,nil,nil,nil,nil,nil",
+               "local UnitName, UnitExists, UnitIsPlayer, UnitIsUnit, GetGuildInfo, IsInGuild, GuildControlGetNumRanks, GuildControlGetRankName = nil,nil,nil,nil,nil,nil,nil,nil",
+               "local GetInventoryItemID, GetInventoryItemQuality, GetGuildRosterMOTD, GetNumGuildMembers, UnitLevel, GetNumSkillLines, GetSkillLineInfo = nil,nil,nil,nil,nil,nil,nil",
+               "local IsPlayerSpell, IsSpellKnown, C_Item, C_SpellBook, PlaySound, SOUNDKIT, UIParent, InCombatLockdown = nil,nil,nil,nil,nil,nil,nil,nil",
+               "local GetItemInfo, GetNumGuildBankMoneyTransactions, GetGuildBankMoneyTransaction, GetNumGuildBankTabs, GetNumGuildBankTransactions, GetGuildBankTransaction, GetGuildBankMoney, QueryGuildBankLog = nil,nil,nil,nil,nil,nil,nil,nil",
+               "local GetCurrentKeyBoardFocus, CreateColor, MAX_GUILDBANK_TABS, STANDARD_TEXT_FONT = nil,nil,nil,nil"] if name in ("Network","Alerts","Bank","Ledger") else []),
             body,
         ]
         if name == "Config":
@@ -33,6 +45,12 @@ def fixtures(root: Path) -> str:
     for name in FIXTURES:
         lines += ["BT.DevTestFixtures." + name + " = (function()",
                   (root / "tests" / (name + ".lua")).read_text(encoding="utf-8"), "end)()"]
+    import re
+    old = (root / "tests" / "fixtures.lua").read_text(encoding="utf-8")
+    modulus = re.search(r'\bn\s*=\s*"([0-9a-f]+)"', old)
+    plain = re.search(r'\bplain\s*=\s*(\{[^}]+\})', old)
+    assert modulus and plain, "Legacy public roster fixture changed"
+    lines += ['BT.DevTestFixtures.mvp_officers = {n="' + modulus[1] + '", doc=' + plain[1] + '}']
     # Reuse the actual synchronization regression suite, not a parallel mock
     # implementation. The engine supplies private loadfile/dofile/check/time.
     lines += ["BT.DevSyncSuite = function(loadfile, dofile, check, initialTime)",

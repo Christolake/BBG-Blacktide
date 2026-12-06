@@ -26,7 +26,7 @@ for path in io.lines("Blacktide.toc") do
   end
 end
 assert(files>=30,"TOC scan incomplete")
-for _,name in ipairs({"Sandbox","TestEngine","TestCenter","TestNetwork","TestSimulation"}) do
+for _,name in ipairs({"Sandbox","TestEngine","TestCenter","TestNetwork","TestSimulation","TestMVP"}) do
   local path="development/"..name..".lua"
   local f=assert(io.open(path));local source=f:read("*a");f:close()
   assert(not reassigned(source),path.." reassigns a Blizzard global")

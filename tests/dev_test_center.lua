@@ -209,3 +209,38 @@ sim(b,"sync");tick();equal("gold",30);equal("roster",2);equal("bst","RESET")
 a.DevNetwork.Stop();assert(a.DevSimulation.Snapshot().chat==0)
 assert(b.DevSimulation.Snapshot().chat==2 and sentinel.db==db and db.marker=="unchanged")
 print("Company simulation: bidirectional records, test banner, BST fixtures, replay, recovery, and isolation passed")
+
+-- Actual application modules running across the authenticated QA transport.
+clock=clock+6
+for _,bt in ipairs({a,b}) do
+  bt.DevTestFactories=sentinel.DevTestFactories
+  bt.DevTestFixtures=sentinel.DevTestFixtures
+  bt.Alerts={Push=function(alert) assert(alert.test and alert.title=="MVP QA | WAR HORN") end}
+  assert(loadfile("development/TestMVP.lua"))("BlacktideDev",bt)
+end
+a.DevNetwork.Start(token);b.DevNetwork.Start(token)
+command(a,"pair Bob Test");flush();command(b,"pair Alice Test");flush()
+local function mvp(bt,cmd) currentSender=bt.me;bt.DevMVP.Command(cmd);flush() end
+mvp(a,"status");mvp(b,"status")
+assert(a.DevMVP.Snapshot() and b.DevMVP.Snapshot(),table.concat(logs,"\n"))
+mvp(a,"chat");mvp(b,"chat")
+assert(a.DevMVP.Snapshot().chat==1 and b.DevMVP.Snapshot().chat==1)
+mvp(a,"chat");assert(b.DevMVP.Snapshot().chat==1)
+mvp(a,"relay");mvp(b,"relay");tick()
+assert(a.DevMVP.Snapshot().chat==2 and b.DevMVP.Snapshot().chat==2)
+assert(a.DevMVP.Snapshot().bridge==2 and b.DevMVP.Snapshot().bridge==2)
+clock=clock+6
+mvp(a,"horn");mvp(b,"horn");tick()
+assert(a.DevMVP.Snapshot().horn==2 and b.DevMVP.Snapshot().horn==2)
+clock=clock+6
+mvp(a,"ledger");tick()
+for _,bt in ipairs({a,b}) do
+  local s=bt.DevMVP.Snapshot()
+  assert(not s.failed and s.blacktide==1 and s.ttr==1,table.concat(logs,"\n"))
+  assert(#s.donors==2 and s.donors[1].gold==200000 and s.donors[2].gold==100000)
+  mvp(bt,"donors")
+  local m=bt.DevMVP.Snapshot()
+  assert(m.board>=3 and m.memberDonors==2 and m.memberGold==300000 and not m.memberPrivate)
+end
+a.DevNetwork.Stop();assert(a.DevMVP.Snapshot()==nil and sentinel.db==db)
+print("Real MVP application modules: chat relay, deduplication, signed War Horn, ledger exchange and donors passed")

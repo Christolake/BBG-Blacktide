@@ -37,6 +37,7 @@ local function clearPeer()
   peer,peerTarget,nonce,remote,ready=nil,nil,nil,nil,false
   outgoing,incoming,sent,received=0,0,0,0
   budgetAt,budget=0,0
+  if BT.DevMVP then BT.DevMVP.Clear() end
 end
 function N.Stop()
   key,side=nil,nil;clearPeer()
@@ -137,7 +138,8 @@ BT.On("CHAT_MSG_ADDON",function(_,prefix,msg,dist,sender)
   if not ready or n~=remote or seq<=incoming or (not tags[kind] and kind~="SIM") then return end
   incoming=seq;received=received+1
   if kind=="SIM" then
-    if payload and BT.DevSimulation then BT.DevSimulation.Receive(from,payload) end
+    if payload and payload:sub(1,4)=="MVP;" and BT.DevMVP then BT.DevMVP.Receive(from,payload)
+    elseif payload and BT.DevSimulation then BT.DevSimulation.Receive(from,payload) end
   else say("Received "..tags[kind].." from selected test peer.") end
 end)
 BT.On("PLAYER_GUILD_UPDATE",function() if not allowed() then N.Stop() end end)

@@ -6,6 +6,7 @@ local BT={db={},roster={},Now=function() return now end,Trim=function(s) return 
   GuildName=function() return guild end,Identity=function() return "US:RPPVP:Horde:blacktide" end,
   On=function() end,After=function() end,Comms={On=function(k,f) handlers[k]=f end}}
 assert(loadfile("Config.lua"))("Blacktide",BT)
+  BT.Config.trust.requireMembership=false
 BT.Config.guilds.future={key="future",displayName="Tides Still Rises",company="blacktide",officerMaxRank=9}
 function BT.GuildCfgByName(g)
   for _,c in pairs(BT.Config.guilds) do if c.displayName==g then return c end end

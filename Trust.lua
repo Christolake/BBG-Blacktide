@@ -10,7 +10,8 @@ local MAX_POLICY_BYTES, MAX_DELEGATES, MAX_PAYLOAD = 24000, 24, 4096
 local MAX_RECORD_AGE = 7 * DAY
 local EXPONENT = "010001"
 local SCOPES = { ["officer-roster"] = true }
-local memo
+local memo,recoveryMemo
+local POLICY_STEP=1000000000
 
 local function cfg() return BT.Config.trust or {} end
 local function number(s)
@@ -43,7 +44,8 @@ end
 -- A domain cannot be inferred from names alone or an incomplete game identity.
 -- Artissanus, another faction/ruleset or a missing identity has no BST domain.
 function T.Domain()
-  if not BT.MyGuildCfg() or BT.CompanyOf(BT.GuildName()) ~= "blacktide" then return nil end
+  local c=BT.MyGuildCfg()
+  if not c or c.company~="blacktide" then return nil end
   local id = BT.Identity("Blacktide")
   if type(id) ~= "string" or not id:match("^[A-Z][A-Z]:RPPVP:Horde:blacktide$") then return nil end
   return id
@@ -52,7 +54,7 @@ local function linked(guildKey)
   if not token(guildKey, 40) then return false end
   local c = BT.Config.guilds[guildKey]
   return c ~= nil and c.key == guildKey and c.company == "blacktide"
-    and BT.CompanyOf(c.displayName) == "blacktide"
+    and c.displayName~=nil
 end
 local function pin(domain)
   local v = (cfg().policyMinVersion or {})[domain] or 0
@@ -66,21 +68,34 @@ local function parse(raw, domain)
     or raw:sub(-1) == "\n" or raw:find("\n\n",1,true) then return nil end
   local first, tail = raw:match("^([^\n]+)\n?(.*)$")
   if not first then return nil end
-  local actual, version, issued, expires = first:match("^BST1|([^|]+)|(%d+)|(%d+)|(%d+)$")
+  local actual,version,issued,expires,members=first:match("^BST2|([^|]+)|(%d+)|(%d+)|(%d+)|([^|]+)$")
+  if not actual and not cfg().requireMembership then
+    actual,version,issued,expires=first:match("^BST1|([^|]+)|(%d+)|(%d+)|(%d+)$")
+  end
   version, issued, expires = number(version), number(issued), number(expires)
   if actual ~= domain or not version or version == 0 or not issued or not expires
     or expires <= issued or expires - issued > MAX_POLICY_AGE then return nil end
   -- A newline is required for nonempty tail, and prohibited otherwise.
   if raw ~= first .. (tail ~= "" and ("\n" .. tail) or "") then return nil end
-  local doc = { version=version, issued=issued, expires=expires, delegates={} }
+  local doc={version=version,issued=issued,expires=expires,delegates={}}
+  if members then
+    doc.members={}
+    local keys,last={}, ""
+    for k in members:gmatch("[^,]+") do
+      if not linked(k) or k<=last then return nil end
+      keys[#keys+1]=k;doc.members[k]=true;last=k
+    end
+    if table.concat(keys,",")~=members or not doc.members.blacktide then return nil end
+  end
   local last, count = "", 0
   for line in tail:gmatch("[^\n]+") do
     local id, scope, guild, who, from, untilAt, n =
       line:match("^([^|]+)|([^|]+)|([^|]+)|([^|]+)|(%d+)|(%d+)|([^|]+)$")
     from, untilAt = number(from), number(untilAt)
-    if not token(id, 40) or id <= last or not SCOPES[scope] or not token(guild,40)
+    if not token(id, 40) or id=="root-roster" or id <= last or not SCOPES[scope] or not token(guild,40)
       or not subject(who) or not from or not untilAt or from < issued
-      or untilAt > expires or untilAt <= from or not modulus(n) then return nil end
+      or untilAt > expires or untilAt <= from or not modulus(n)
+      or (doc.members and not doc.members[guild]) then return nil end
     count = count + 1
     if count > MAX_DELEGATES then return nil end
     last = id
@@ -89,17 +104,92 @@ local function parse(raw, domain)
   return doc
 end
 
-local function root(rootId)
+-- Recovery is a distinct, non-expiring trust epoch signed only by the
+-- offline recovery authority. Each epoch has a disjoint policy version range.
+local function recoveryStore(domain)
+  local all=BT.db and BT.db.bstRecovery
+  return type(all)=="table" and all[domain] or nil
+end
+local function parseRecovery(raw,domain)
+  if type(raw)~="string" or #raw>700 then return nil end
+  local actual,epoch,n=raw:match("^BST%-RECOVERY%-1|([^|]+)|(%d+)|([a-f0-9]+)$")
+  epoch=number(epoch)
+  if actual~=domain or not epoch or epoch<1 or epoch>999 or not modulus(n)
+    or n==cfg().recoveryKey then return nil end
+  for _,k in ipairs((BT.Config.authority or {}).keys or {}) do if n==k.n then return nil end end
+  for _,k in pairs(cfg().rootKeys or {}) do if n==k then return nil end end
+  return {epoch=epoch,n=n}
+end
+local function recovery(domain)
+  local x=recoveryStore(domain)
+  if type(x)~="table" then return nil end
+  local key=cfg().recoveryKey
+  if recoveryMemo and recoveryMemo.domain==domain and recoveryMemo.raw==x.raw and recoveryMemo.sig==x.sig and recoveryMemo.key==key then
+    return recoveryMemo.doc
+  end
+  local d=parseRecovery(x.raw,domain)
+  if d and verify(x.raw,x.sig,key) then
+    recoveryMemo={domain=domain,raw=x.raw,sig=x.sig,key=key,doc=d}
+    return d
+  end
+end
+local function recoveryFloor(domain)
+  local n=(cfg().recoveryMinEpoch or {})[domain] or 0
+  return integer(n) and n<=999 and n or nil
+end
+local function epoch(domain)
+  local old=recoveryStore(domain)
+  local r=recovery(domain)
+  if old~=nil and not r then return nil end -- corrupt recovery state must not restore old root
+  local n=r and r.epoch or 0
+  local floor=recoveryFloor(domain)
+  return floor and n>=floor and n or nil
+end
+local function root(rootId,domain)
   if not token(rootId,40) then return nil end
-  local n = (cfg().rootKeys or {})[rootId]
+  local e=epoch(domain)
+  if e==nil then return nil end
+  local r=recovery(domain)
+  if r then return rootId=="gm" and r.n or nil end
+  local n=(cfg().rootKeys or {})[rootId]
   return modulus(n) and n or nil
 end
+local function versionInEpoch(v,domain)
+  local e=epoch(domain)
+  return e~=nil and v>e*POLICY_STEP and v<(e+1)*POLICY_STEP
+end
+local function forbiddenDelegate(n,domain)
+  if n==cfg().recoveryKey then return true end
+  for _,k in pairs(cfg().rootKeys or {}) do if n==k then return true end end
+  local r=recovery(domain)
+  if r and r.n==n then return true end
+  for _,k in ipairs((BT.Config.authority or {}).keys or {}) do if n==k.n then return true end end
+  return false
+end
+function T.InstallRecovery(raw,sig)
+  local domain=T.Enabled() and T.Domain()
+  if not domain or not BT.db then return false,"inactive" end
+  local d=parseRecovery(raw,domain)
+  local floor=recoveryFloor(domain)
+  if not d or not floor or d.epoch<floor or not verify(raw,sig,cfg().recoveryKey) then return false,"invalid_recovery" end
+  local old=recovery(domain)
+  if old and d.epoch<=old.epoch then
+    if d.epoch==old.epoch and recoveryStore(domain).raw==raw then return true,"unchanged" end
+    return false,"older_recovery"
+  end
+  if type(BT.db.bstRecovery)~="table" then BT.db.bstRecovery={} end
+  BT.db.bstRecovery[domain]={raw=raw,sig=sig}
+  memo,recoveryMemo=nil,nil
+  -- Old signed records and channel generations cannot cross the epoch.
+  return true
+end
+
 local function validated(raw, sig, rootId, domain)
-  local n = root(rootId)
+  local n = root(rootId,domain)
   local floor = pin(domain)
   if not n or not floor then return nil end
   local doc = parse(raw,domain)
-  if not doc or doc.version < floor or doc.issued > BT.Now() + 300 then return nil end
+  if not doc or not versionInEpoch(doc.version,domain) or doc.version < floor or doc.issued > BT.Now() + 300 then return nil end
   if not verify(raw,sig,n) then return nil end
   return doc
 end
@@ -110,14 +200,14 @@ end
 local function current(domain)
   local old = stored(domain)
   if type(old) ~= "table" then return nil end
-  local n = root(old.root)
+  local n = root(old.root,domain)
   if not n then return nil end
   -- Cache only verification of identical immutable text; re-evaluate time and
   -- the configured root/floor every time. Do not expose the cached table.
   if memo and memo.domain == domain and memo.raw == old.raw and memo.sig == old.sig
     and memo.root == old.root and memo.n == n then
     local floor = pin(domain)
-    if floor and memo.doc.version >= floor then
+    if floor and memo.doc.version >= floor and versionInEpoch(memo.doc.version,domain) then
       -- Membership can change between builds; the raw policy is parsed anew
       -- after reload. Current linked eligibility is also checked on use.
       return memo.doc
@@ -136,9 +226,7 @@ function T.InstallPolicy(raw, sig, rootId)
   if not doc then return false,"invalid_policy" end
   for _,d in pairs(doc.delegates) do
     if not linked(d.guild) then return false,"unknown_guild" end
-    for _,n in pairs(cfg().rootKeys or {}) do
-      if d.n == n then return false,"root_as_delegate" end
-    end
+    if forbiddenDelegate(d.n,domain) then return false,"root_as_delegate" end
   end
   local old = current(domain)
   if old then
@@ -156,14 +244,26 @@ function T.InstallPolicy(raw, sig, rootId)
   return true
 end
 
+local function admitted(doc,guild)
+  return doc and linked(guild) and (not doc.members or doc.members[guild]==true)
+end
+function T.IsAdmitted(guild)
+  local domain=T.Enabled() and T.Domain()
+  local doc=domain and current(domain)
+  local c=BT.GuildCfgByName(guild)
+  return c~=nil and admitted(doc,c.key) and BT.Now()>=doc.issued and BT.Now()<doc.expires
+end
+function T.RequiresMembership() return cfg().requireMembership==true end
 function T.Status()
   local domain = T.Domain()
   if cfg().enabled ~= true or not domain then return {active=false,reason="inactive"} end
   local doc = current(domain)
   if not doc then return {active=false,reason="missing_policy"} end
   local now=BT.Now()
-  local active=now >= doc.issued and now < doc.expires
-  return {active=active,reason=active and "active" or "not_current",version=doc.version,expires=doc.expires}
+  local member=BT.MyGuildCfg()
+  local allowed=member and admitted(doc,member.key)
+  local active=allowed and now >= doc.issued and now < doc.expires
+  return {active=active,reason=active and "active" or (not allowed and "not_admitted" or "not_current"),version=doc.version,expires=doc.expires}
 end
 
 -- Verify authenticity and authorization of a delegated record. Application
@@ -176,13 +276,16 @@ local function checkRecord(record, sig, historical, cache)
   local now = BT.Now()
   if not doc or now < doc.issued or (not historical and now >= doc.expires) then return false,"no_current_policy" end
   if not token(record.delegate,40) then return false,"scope" end
-  local d = doc.delegates[record.delegate]
+  local d=doc.delegates[record.delegate]
+  if record.delegate=="root-roster" then
+    local old=stored(domain)
+    local n=old and root(old.root,domain)
+    if n then d={scope="officer-roster",guild=record.guild,subject="guild-master",issued=doc.issued,expires=doc.expires,n=n} end
+  end
   if not d or record.domain ~= domain or record.policy ~= doc.version
     or record.scope ~= d.scope or record.guild ~= d.guild or record.subject ~= d.subject
-    or not linked(d.guild) then return false,"scope" end
-  for _,n in pairs(cfg().rootKeys or {}) do
-    if d.n == n then return false,"scope" end
-  end
+    or not admitted(doc,d.guild) or not admitted(doc,BT.MyGuildCfg().key) then return false,"scope" end
+  if record.delegate~="root-roster" and forbiddenDelegate(d.n,domain) then return false,"scope" end
   if not integer(record.issued) or not integer(record.expires) or not integer(record.sequence)
     or record.sequence == 0 or record.issued < d.issued or (not historical and record.issued > now)
     or (not historical and record.expires <= now) or record.expires > d.expires
@@ -301,10 +404,15 @@ end
 function T.SyncDocuments()
   local domain = T.Enabled() and T.Domain()
   local doc = domain and current(domain)
-  local out = {}
+  local out={}
+  local rec=domain and recovery(domain)
+  if rec then
+    local x=recoveryStore(domain)
+    out[#out+1]={kind="K",guild="-",policy=rec.epoch,sequence=0,raw="K\n"..x.sig.."\n"..x.raw}
+  end
   if not doc then return out end
-  local old = stored(domain)
-  out[1] = {kind="P",guild="-",policy=doc.version,sequence=0,
+  local old=stored(domain)
+  out[#out+1]= {kind="P",guild="-",policy=doc.version,sequence=0,
     raw=table.concat({"P",old.root,old.sig,old.raw},"\n")}
   for guild in pairs(BT.Config.guilds) do
     local x = verifiedSavedRoster(domain,guild)
@@ -321,13 +429,19 @@ end
 function T.WantsDocument(kind,guild,policy,sequence)
   local domain = T.Enabled() and T.Domain()
   if not domain or not integer(policy) or policy == 0 or not integer(sequence) then return false end
-  local doc = current(domain)
-  if kind == "P" then
+  local doc=current(domain)
+  if kind=="K" then
+    local old=recovery(domain)
+    return modulus(cfg().recoveryKey) and guild=="-" and sequence==0 and policy<=999
+      and recoveryFloor(domain)~=nil and policy>=recoveryFloor(domain)
+      and (not old or policy>old.epoch)
+  end
+  if kind=="P" then
     local floor = pin(domain)
     return guild == "-" and sequence == 0 and floor ~= nil and policy >= floor
-      and (not doc or policy > doc.version)
+      and versionInEpoch(policy,domain) and (not doc or policy > doc.version)
   end
-  if kind ~= "R" or not linked(guild) or not doc or policy ~= doc.version or sequence == 0
+  if kind ~= "R" or not admitted(doc,guild) or not admitted(doc,BT.MyGuildCfg().key) or not doc or policy ~= doc.version or sequence == 0
     or BT.Now() < doc.issued or BT.Now() >= doc.expires then return false end
   local old = verifiedSavedRoster(domain,guild)
   return not old or sequence > old.record.sequence
@@ -336,7 +450,12 @@ end
 function T.ImportDocument(raw,kind,guild,policy,sequence)
   if type(raw) ~= "string" or #raw > MAX_POLICY_BYTES+1024
     or not T.WantsDocument(kind,guild,policy,sequence) then return false end
-  if kind == "P" then
+  if kind=="K" then
+    local sig,body=raw:match("^K\n([^\n]+)\n(.+)$")
+    local d=body and parseRecovery(body,T.Domain())
+    if not d or d.epoch~=policy then return false end
+    return T.InstallRecovery(body,sig)
+  elseif kind=="P" then
     local rootId,sig,body = raw:match("^P\n([^\n]+)\n([^\n]+)\n(.+)$")
     local domain = T.Domain()
     local doc = body and parse(body,domain)
@@ -353,4 +472,76 @@ function T.ImportDocument(raw,kind,guild,policy,sequence)
       issued=issued,expires=expires,sequence=seq,payload=payload},sig,true)
   end
   return false
+end
+
+-- Local provisioning accepts exactly the same signed public envelopes as sync.
+function T.ImportSigned(raw)
+  if type(raw)~="string" or #raw>MAX_POLICY_BYTES+1024 then return false end
+  if raw:sub(1,2)=="K\n" then
+    local _,body=raw:match("^K\n([^\n]+)\n(.+)$")
+    local d=body and parseRecovery(body,T.Domain())
+    return d and T.ImportDocument(raw,"K","-",d.epoch,0) or false
+  elseif raw:sub(1,2)=="P\n" then
+    local _,_,body=raw:match("^P\n([^\n]+)\n([^\n]+)\n(.+)$")
+    local d=body and parse(body,T.Domain())
+    return d and T.ImportDocument(raw,"P","-",d.version,0) or false
+  elseif raw:sub(1,2)=="R\n" then
+    local head=raw:match("^R\n([^\n]+)\n")
+    if not head then return false end
+    local _,p,_,_,g,_,_,_,seq=head:match("^([^|]+)|(%d+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|(%d+)|(%d+)|(%d+)|([^|]+)$")
+    return T.ImportDocument(raw,"R",g,number(p),number(seq))
+  end
+  return false
+end
+
+-- Public document importer. Never paste a private key into this window.
+local importWindow
+function T.OpenImport()
+  if not T.Enabled() then BT.Print(BT.L.bst_inactive);return end
+  if not T.Domain() then BT.Print(BT.L.bst_unavailable);return end
+  if not importWindow then
+    local w=BT.UI.Window("BlacktideTrustImport",560,340,"bst_title")
+    importWindow=w
+    local content=w.content
+    local info=BT.UI.Text(content,"GameFontHighlight")
+    info:SetPoint("TOPLEFT",0,0);info:SetWidth(510);info:SetJustifyH("LEFT")
+    info:SetText(BT.L.bst_import_info)
+    local entry=BT.UI.EditBox(content,510,200)
+    entry:SetPoint("TOPLEFT",0,-36);entry:SetMultiLine(true);entry:SetMaxLetters(25024)
+    local button=CreateFrame("Button",nil,content,"UIPanelButtonTemplate")
+    button:SetPoint("TOPLEFT",0,-245);button:SetSize(140,30);button:SetText(BT.L.bst_import)
+    button:SetScript("OnClick",function()
+      local raw=entry:GetText()
+      entry:SetText("");entry:ClearFocus()
+      local ok=T.ImportSigned(raw)
+      BT.Print(ok and BT.L.bst_accepted or BT.L.bst_rejected)
+      if ok and BT.TrustSync then BT.TrustSync.Announce() end
+    end)
+    local capture=CreateFrame("Button",nil,content,"UIPanelButtonTemplate")
+    capture:SetPoint("LEFT",button,"RIGHT",10,0);capture:SetSize(165,30);capture:SetText(BT.L.bst_export)
+    capture:SetScript("OnClick",function()
+      if not BT.RealOfficerSelf() then return end
+      local names={}
+      local cfg=BT.MyGuildCfg()
+      local cap=BT.CompanyOfficerMaxRank(cfg)
+      if cap==nil then return end
+      local masters=0
+      for n,m in pairs(BT.roster or {}) do
+        local rank=m.rankIndex
+        if type(rank)=="number" and rank>=0 and rank<=cap and rank==math.floor(rank) then
+          local name=BT.Officers.Full(n)
+          if not name then return end
+          names[#names+1]={name=name,rank=rank}
+          if rank==0 then masters=masters+1 end
+        end
+      end
+      if masters~=1 or #names>40 then return end
+      table.sort(names,function(a,b) return a.name:lower()<b.name:lower() end)
+      local rows={"ROSTER1"}
+      for _,v in ipairs(names) do rows[#rows+1]=tostring(v.rank).."|"..v.name end
+      entry:SetText(table.concat(rows,"\n"));entry:SetFocus();entry:HighlightText()
+    end)
+    w:HookScript("OnHide",function() entry:SetText("") end)
+  end
+  importWindow:Show()
 end

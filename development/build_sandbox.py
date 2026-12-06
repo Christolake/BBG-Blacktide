@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Create an isolated local UI sandbox; never ship it as a release."""
+import argparse
+import hashlib
+import secrets
+import shutil
+from pathlib import Path
+
+root=Path(__file__).resolve().parents[1]
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument("destination",type=Path,help="Parent directory for BlacktideDev")
+a=p.parse_args()
+out=a.destination/"BlacktideDev"
+if out.exists(): p.error("destination already exists")
+# Prevent accidental creation inside the tracked repository.
+if root==out.resolve() or root in out.resolve().parents: p.error("choose a directory outside the repository")
+out.mkdir(parents=True)
+token=secrets.token_hex(32)
+toc=(root/"Blacktide.toc").read_text()
+for line in toc.splitlines():
+    if line.endswith((".lua",".xml")) and not line.startswith("#"):
+        src=root/line
+        text=src.read_text(encoding="utf-8")
+        text=text.replace("BlacktideDB","BlacktideDevDB").replace("AddOns\\\\Blacktide\\\\","AddOns\\\\BlacktideDev\\\\")
+        # Never enroll or transmit to the live addon's channels.
+        if line=="Config.lua":
+            text+='\nBT.Config.addonPrefix="BTDEV"\nBT.Config.community.lobby="BTDevLocal"\n'
+        if line=="Comms.lua":
+            needle='local function rawSend(dist, target, msg)\n'
+            if needle not in text: raise RuntimeError("Comms transport changed; sandbox build stopped")
+            text=text.replace(needle,needle+'  if true then return end -- sandbox cannot transmit\n')
+            text=text.replace('BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChannelID, localID, chName)\n','BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChannelID, localID, chName)\n  if true then return end -- sandbox cannot receive\n')
+        if line=="Network.lua":
+            needle="function N.Join()\n"
+            if needle not in text: raise RuntimeError("Network join changed; sandbox build stopped")
+            text=text.replace(needle,needle+"  if true then return end -- sandbox does not enter channels\n")
+        if line=="Main.lua":
+            text=text.replace('"/bt"','"/btdev"').replace('"/blacktide"','"/blacktidedev"').replace("SLASH_BLACKTIDE","SLASH_BLACKTIDEDEV").replace('SlashCmdList["BLACKTIDE"]','SlashCmdList["BLACKTIDEDEV"]')
+        (out/line).write_text(text,encoding="utf-8")
+shutil.copytree(root/"Media",out/"Media")
+if (root/"Bindings.xml").exists() and not (out/"Bindings.xml").exists():
+    shutil.copy2(root/"Bindings.xml",out/"Bindings.xml")
+sandbox=(root/"development/Sandbox.lua").read_text().replace("__LOCAL_TOKEN_HASH__",hashlib.sha256(token.encode()).hexdigest())
+(out/"Sandbox.lua").write_text(sandbox,encoding="utf-8")
+toc=toc.replace("BlacktideDB","BlacktideDevDB").replace("Security.lua\n","Security.lua\nSandbox.lua\n")
+toc=toc.replace("Blacktide|r","BlacktideDev (LOCAL TEST)|r")
+(out/"BlacktideDev.toc").write_text(toc,encoding="utf-8")
+print("Local sandbox created. Disable production Blacktide before loading it.")
+print("Save this temporary local credential in your personal vault:",token)
+print("Use /btdev dev in Artissanus Gherræ. Never use your backup private key.")

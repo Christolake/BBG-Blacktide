@@ -5,6 +5,7 @@ local BT = { db={}, Now=function() return now end, Trim=function(s) return s:mat
   GuildName=function() return guild end, Identity=function() return domain end,
   On=function() end, After=function() end }
 assert(loadfile("Config.lua"))("Blacktide", BT)
+BT.Config.trust.requireMembership=false
 local function guildCfg(g)
   for _,c in pairs(BT.Config.guilds) do if c.displayName == g then return c end end
 end

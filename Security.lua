@@ -442,7 +442,9 @@ function S.HasKey() return myKey() ~= nil end
 function S.KeyName() local k = myKey(); return k and k.name end
 
 -- may this character sign community lists? (key + officer of the authority guild)
+local function bst() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
 function S.CanRule()
+  if bst() then return false end
   return S.HasKey() and S.IsAuthorityGuild(BT.GuildName()) and BT.IsOfficerSelf()
 end
 
@@ -451,6 +453,7 @@ end
 -- The key is what counts - a check here only keeps the button from a
 -- character that has no business signing.
 function S.CanSignOfficers()
+  if bst() then return false end
   if not S.HasKey() or not BT.IsOfficerSelf() then return false end
   local g = BT.GuildName()
   if S.IsAuthorityGuild(g) then return true end
@@ -478,6 +481,7 @@ function S.VerifyAuthority(msg, sigHex)
 end
 
 function S.SignAuthority(msg, done)
+  if bst() then done(nil,"bst_offline_signing") return end
   local k = myKey()
   if not k then done(nil, "no key") return end
   S.SignAsync(msg, k.d, k.n, done)
@@ -486,6 +490,7 @@ end
 -- Import a private key (hex). It must belong to one of the ring's public
 -- keys: for each, sign a test message and verify it.
 function S.ImportKey(dHex, done)
+  if bst() then done(false);return end
   dHex = tostring(dHex or ""):gsub("%s", ""):lower()
   local keys = ring()
   if not dHex:match("^%x+$") or #keys == 0 then done(false) return end

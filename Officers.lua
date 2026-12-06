@@ -344,7 +344,7 @@ local function companyCfgs()
   local out = {}
   if not mine then return out end
   for _, cfg in pairs(BT.Config.guilds) do
-    if cfg.company == mine then out[#out + 1] = cfg end
+    if cfg.company == mine and BT.CompanyOf(cfg.displayName)==mine then out[#out + 1] = cfg end
   end
   table.sort(out, function(a, b) return a.displayName:lower() < b.displayName:lower() end)
   return out

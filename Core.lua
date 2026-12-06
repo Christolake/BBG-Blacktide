@@ -416,9 +416,18 @@ end
 -- The company (Config "company"): guilds that are one crew (Blacktide and The
 -- Tide Rises). nil = not in a company.
 local identityMatches
-function BT.CompanyOf(g)
+function BT.ConfiguredCompanyOf(g)
   local cfg = BT.GuildCfgByName(g)
   if cfg and cfg.company == "blacktide" and identityMatches(cfg) then return cfg.company end
+end
+function BT.CompanyOf(g)
+  local c=BT.ConfiguredCompanyOf(g)
+  if not c then return nil end
+  local t=BT.Trust
+  if type(t)=="table" and t.Enabled() and t.RequiresMembership() then
+    if not t.IsAdmitted(BT.GuildName()) or not t.IsAdmitted(g) then return nil end
+  end
+  return c
 end
 -- Another explicitly configured guild of my company, never my own identity.
 function BT.IsSisterGuild(g)
@@ -650,23 +659,10 @@ local function maxRank()
 end
 BT.OfficerMaxRank = maxRank
 
--- Test mode for the addon's developer: shows MY client the officer tools (Quarterdeck...)
--- to test them. Two locks, both on my own computer: BlacktideDB.devMode = true must be
--- edited into the saved-variables file by hand (no command or setting does it), and
--- /bt dev switches it on for ONE session (a reload turns it off).
--- Inside the guild it reaches nobody: other members decide who is an officer from the
--- game server's roster, so what a test-mode client sends as an officer is ignored.
--- Allied guilds have no roster of my guild, so test mode never sends to the BBG Armada
--- as an officer (A.SendAnnouncement checks BT.RealOfficerSelf). And it only exists when
--- running from a checkout: the packager comments the @debug@ block out of every release,
--- so packaged builds always answer false (issue #14).
-function BT.DevOfficer()
-  local on = false
-  --@debug@
-  on = BT.devOfficer == true and BT.db ~= nil and BT.db.devMode == true
-  --@end-debug@
-  return on
-end
+-- No development override in the production addon. An isolated local
+-- sandbox build can replace these stubs; it is not included in releases.
+function BT.DevOfficer() return false end
+function BT.ToggleDevOfficer() return false end
 
 -- Officer by the real guild rank alone (never test mode).
 function BT.RealOfficerSelf()

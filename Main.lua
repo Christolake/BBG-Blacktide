@@ -608,8 +608,10 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif sub == "show" then BT.Network.ShowChannel()
     elseif sub == "clear" then BT.Network.ClearChannel()
     else BT.Print(L.help_channel) end
+  elseif cmd == "bst" then
+    BT.Trust.OpenImport()
   elseif cmd == "authority" then
-    BT.Security.OpenKeyWindow()
+    if BT.Trust.Enabled() then BT.Trust.OpenImport() else BT.Security.OpenKeyWindow() end
   elseif cmd == "chat" then
     local sub = rest:lower():match("^%s*(%S*)")
     if sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
@@ -643,17 +645,13 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.GuildLog.Open()                 -- who promoted / demoted / invited whom (officers)
   elseif cmd == "debug" then
     debug()
-  elseif cmd == "dev" and BT.db and BT.db.devMode == true then
-    -- developer test mode (see BT.DevOfficer in Core.lua); not in /bt help on purpose
-    BT.devOfficer = not BT.devOfficer
-    BT.Print(BT.devOfficer and "|cffff4040[TEST MODE]|r officer tools unlocked on THIS client only. Other players are not affected. A /reload turns it off."
-      or "|cffff4040[TEST MODE]|r off.")
+  elseif cmd=="dev" and BT.ToggleDevOfficer() then
     if M.RefreshLocks then M.RefreshLocks() end
     if BT.Settings and BT.Settings.RefreshAnnounce then BT.Settings.RefreshAnnounce() end
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_musters", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_musters", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

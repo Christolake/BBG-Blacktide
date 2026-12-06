@@ -33,7 +33,7 @@ local function sisterGuilds()
   if not company then return out end
   local myCfg = BT.GuildCfgByName(mine)
   for _, cfg in pairs(BT.Config.guilds) do
-    if cfg.company == company and cfg ~= myCfg then
+    if cfg.company == company and cfg ~= myCfg and BT.IsSisterGuild(cfg.displayName) then
       local name = cfg.displayName
       for k in pairs((BT.db and BT.db.crewRoster) or {}) do
         local c = BT.GuildCfgByName(k)

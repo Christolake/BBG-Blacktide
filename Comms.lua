@@ -338,8 +338,12 @@ local function sendOn(id, kind, ...)
 end
 
 -- private community channel (members of community guilds only)
+local function credentialKind(kind) return kind=="BTA" or kind=="BTR" or kind=="BTD" end
+local function bootstrap(kind)
+  return credentialKind(kind) and bstEnabled() and BT.Trust.Domain()~=nil
+end
 function Comms.Community(kind, ...)
-  if not COMMUNITY_KINDS[kind] or not BT.HasSisterGuild() then return false end
+  if not COMMUNITY_KINDS[kind] or (not BT.HasSisterGuild() and not bootstrap(kind)) then return false end
   if not BT.InGuild() or not BT.db then return false end
   local id = Comms.CommunityId()
   if not id then return false end
@@ -451,7 +455,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   if dist == "CHANNEL" then
     which = channelKind(localID, chName) or channelKind(nil, target)
     if which == "community" then
-      if not COMMUNITY_KINDS[kind] or not BT.HasSisterGuild() then Comms.Note("community", "kind not allowed: " .. kind) return end
+      if not COMMUNITY_KINDS[kind] or (not BT.HasSisterGuild() and not bootstrap(kind)) then Comms.Note("community", "kind not allowed: " .. kind) return end
       if not BT.InGuild() then Comms.Note("community", "I am not in a community guild") return end
     elseif which == "fleet" then
       if not FLEET_KINDS[kind] then Comms.Note("fleet", "kind not allowed: " .. kind) return end
@@ -467,11 +471,18 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
     gname = BT.SafeName(gname)
     if gname == "" then Comms.Note(which, "no guild name") return end
     if which == "community" then
-      if not BT.SameGuild(gname, BT.GuildName()) and not BT.IsSisterGuild(gname) then return end
-      -- who is this, really? (my roster / the guild the game showed / pinned)
-      local ok, isOwn, verified = BT.Network.Authenticate(who, gname)
-      if not ok then Comms.Note("community", "sender not confirmed as " .. gname) return end
-      own, vouched = isOwn, verified ~= false
+      if bootstrap(kind) and type(BT.ConfiguredCompanyOf)=="function" and BT.Trust.RequiresMembership and BT.Trust.RequiresMembership() then
+        if BT.ConfiguredCompanyOf(gname)~="blacktide" then return end
+        own=BT.SameGuild(gname,BT.GuildName())
+        if own and not BT.roster[who] then return end
+        if not own and BT.roster[who] then return end
+        vouched=false -- only signed documents, never authority from this route
+      else
+        if not BT.SameGuild(gname,BT.GuildName()) and not BT.IsSisterGuild(gname) then return end
+        local ok,isOwn,verified=BT.Network.Authenticate(who,gname)
+        if not ok then Comms.Note("community","sender not confirmed as "..gname) return end
+        own,vouched=isOwn,verified~=false
+      end
       Comms.Note("community", nil, gname)
     elseif which == "fleet" then
       -- the Fleet: my roster, the other ship's roster from the signed officers,

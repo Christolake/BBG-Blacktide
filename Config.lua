@@ -77,11 +77,14 @@ BT.Config = {
     },
   },
 
-  -- BST is a separate trust foundation. No production root is configured
-  -- until leadership confirms its public key. Never place a private key here.
+  -- BST anchors below reuse the existing public keys, with separate roles.
+  -- Keep disabled until leadership has provisioned the signed documents.
   trust = {
     enabled = false,
     rootKeys = {},
+    recoveryKey = nil,
+    recoveryMinEpoch = {},
+    requireMembership = true,
     policyMinVersion = {},
   },
 
@@ -268,4 +271,11 @@ BT.Config = {
 function BT.CompanyOfficerMaxRank(cfg)
   if not cfg or cfg.company ~= "blacktide" then return nil end
   return cfg.key == "blacktide" and cfg.displayName == "Blacktide" and 3 or 2
+end
+
+-- Existing public keys only: identical moduli, distinct BST capabilities.
+-- The shared Officer key remains in the legacy ring but is not a BST issuer.
+for _,key in ipairs(BT.Config.authority.keys) do
+  if key.name=="Guild Master" then BT.Config.trust.rootKeys.gm=key.n
+  elseif key.name=="Backup (offline)" then BT.Config.trust.recoveryKey=key.n end
 end

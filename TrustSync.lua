@@ -25,7 +25,8 @@ local function route(dist)
   if dist=="GUILD" then return "GUILD" end
   if dist=="CHANNEL" and C.fromChannel=="fleet" then return "FLEET" end
   if dist=="CHANNEL" and C.fromChannel=="community" and C.fromGuild
-    and (BT.SameGuild(C.fromGuild,BT.GuildName()) or BT.IsSisterGuild(C.fromGuild)) then return "RECOVERY" end
+    and (BT.SameGuild(C.fromGuild,BT.GuildName()) or BT.IsSisterGuild(C.fromGuild)
+      or (type(BT.ConfiguredCompanyOf)=="function" and BT.ConfiguredCompanyOf(C.fromGuild)=="blacktide")) then return "RECOVERY" end
 end
 local function send(r,kind,...)
   if not active() then return false end

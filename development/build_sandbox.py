@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 sys.dont_write_bytecode=True
 from test_assets import factories, fixtures
+from heraldry_assets import generate as generate_heraldry
 
 root=Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser(description=__doc__)
@@ -80,9 +81,10 @@ for line in toc.splitlines():
             text=text.replace('  elseif cmd == "bst" then','  elseif cmd == "bst" and rest:lower():match("^%s*preview") then\n    BT.TrustSetup.Preview(rest:lower():match("preview%s+(%w+)"))\n  elseif cmd == "bst" and rest:lower():match("^%s*renewpreview") then\n    BT.TrustRenewal.Preview(rest:lower():match("renewpreview%s+(%w+)"))\n  elseif cmd == "bst" then')
             needle='  elseif cmd=="dev" and BT.ToggleDevOfficer() then'
             if needle not in text: raise RuntimeError("Local command hook changed")
-            text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="practice" then\n    if BT.DevPractice then BT.DevPractice.Command(rest) else BT.Print("Build with --practice first.") end\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
+            text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="heraldry" or cmd=="warcrest" then\n    BT.DevHeraldry.Open()\n  elseif cmd=="practice" then\n    if BT.DevPractice then BT.DevPractice.Command(rest) else BT.Print("Build with --practice first.") end\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
         (out/line).write_text(text,encoding="utf-8")
 shutil.copytree(root/"Media",out/"Media")
+generate_heraldry(out/"Media"/"Heraldry")
 if (root/"Bindings.xml").exists() and not (out/"Bindings.xml").exists():
     shutil.copy2(root/"Bindings.xml",out/"Bindings.xml")
 sandbox=(root/"development/Sandbox.lua").read_text(encoding="utf-8").replace("__LOCAL_TOKEN_HASH__",hashlib.sha256(token.encode()).hexdigest())
@@ -90,9 +92,9 @@ sandbox=(root/"development/Sandbox.lua").read_text(encoding="utf-8").replace("__
 toc=toc.replace("BlacktideDB","BlacktideDevDB").replace("Security.lua\n","Security.lua\nSandbox.lua\n")
 (out/"TestFactories.lua").write_text(factories(root),encoding="utf-8")
 (out/"TestFixtures.lua").write_text(fixtures(root),encoding="utf-8")
-for name in ("TestEngine.lua","TestCenter.lua","TestNetwork.lua","TestSimulation.lua","TestMVP.lua","TestPilot.lua"):
+for name in ("TestEngine.lua","TestCenter.lua","TestNetwork.lua","TestSimulation.lua","TestMVP.lua","TestPilot.lua","Heraldry.lua","HeraldryUI.lua"):
     shutil.copy2(root/"development"/name,out/name)
-toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\nTestNetwork.lua\nTestSimulation.lua\nTestMVP.lua\nTestPilot.lua\n"
+toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\nTestNetwork.lua\nTestSimulation.lua\nTestMVP.lua\nTestPilot.lua\nHeraldry.lua\nHeraldryUI.lua\n"
 if a.practice:
     for name in ("PracticeContext.lua","PracticeUI.lua"):
         shutil.copy2(root/"development"/name,out/name)
@@ -107,3 +109,5 @@ print("Use /btdev dev in the local Artissanus test guild or on a TTR officer. Ne
 print("Open /btdev security after authenticating locally.")
 
 print("For two-client tests copy this SAME generated build to both clients; use /btdev net, then /btdev sim or /btdev mvp. For the native pilot use /btdev pilot status.")
+
+print("Open /btdev heraldry for the local Warcrest Forge preview (no authentication needed).")

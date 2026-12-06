@@ -31,4 +31,5 @@ jobs:
           python3 development/test_assets.py "$tmp"
           for f in development/*.lua "$tmp"/*.lua; do luac5.1 -p "$f" || exit 1; done
           lua5.1 tests/dev_test_center.lua "$tmp"
+          lua5.1 tests/heraldry.lua
           rm -rf "$tmp"

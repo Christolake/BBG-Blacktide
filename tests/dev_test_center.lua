@@ -130,6 +130,34 @@ testRank=3;update()
 assert(not session.DevAuthenticated() and not session.DevOfficer())
 print("TTR test-network eligibility passed")
 
+-- The named primary-guild developer needs the same local test credential,
+-- never gains the real officer override, and is pilot-only for transport.
+current="Blacktide";testRank=6
+local fullName="Lakhae"
+session.UnitFullName=function() return fullName end
+session.me="Lakhae"
+local pilotStarts,netStarts,pilotStops=0,0,0
+session.DevPilot={Start=function() pilotStarts=pilotStarts+1 end,Stop=function() pilotStops=pilotStops+1 end}
+session.DevNetwork={Start=function() netStarts=netStarts+1 end,Stop=function() end}
+assert(not session.ToggleDevOfficer()) -- first name alone is not enough
+fullName="Lakhae Other";session.me="Lakhae Sunblight"
+assert(not session.ToggleDevOfficer()) -- conflicting full identity
+fullName="Lakhae Sunblight";session.me="Lakhae"
+assert(session.ToggleDevOfficer() and dialog:IsShown())
+field:SetText("wrong");buttons[1].click()
+assert(not session.DevAuthenticated() and pilotStarts==0 and netStarts==0)
+assert(session.ToggleDevOfficer())
+field:SetText("test only");buttons[1].click()
+assert(session.DevAuthenticated() and session.DevTestSide()=="L" and not session.DevOfficer())
+assert(pilotStarts==1 and netStarts==0)
+assert(session.Config.guilds.blacktide==nil and next(session.Config.authority.keys)==nil and not session.Config.trust.enabled)
+current="Unrelated Guild";update()
+assert(not session.DevAuthenticated() and pilotStops==1 and not session.ToggleDevOfficer())
+current="Blacktide";session.me="Lakhae Sunblight";fullName="Lakhae"
+assert(session.DevTestSide()=="L") -- roster-resolved full name
+current="The Tide Rises";assert(not session.DevTestSide()) -- non-officer TTR unchanged
+print("Named Blacktide developer pilot access and isolation passed")
+
 -- Queue the actual addon-whisper packets between independent mock clients.
 local clock=10
 GetTime=function() return clock end
@@ -333,7 +361,7 @@ local function pilotTest(countClients)
     local idx=i
     active[i]=true;handlers[i]={}
     local b={me=allNames[i],db={marker="isolated"},DevAuthenticated=function()return active[idx] end,
-      DevTestSide=function()return idx==3 and "A" or "T" end,
+      DevTestSide=function()return idx==1 and "L" or (idx==3 and "A" or "T") end,
       DevTestFactories=sentinel.DevTestFactories,DevTestEngine=E,
       On=function(event,fn) handlers[idx][event]=fn end,
       After=function(delay,fn) pending[#pending+1]={idx,now+delay,fn} end,

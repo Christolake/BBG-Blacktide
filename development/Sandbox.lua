@@ -14,7 +14,16 @@ BT.Config.trust={enabled=false,rootKeys={},policyMinVersion={}}
 -- the development officer override or production guild configuration there.
 function BT.DevTestSide()
   if isolated() then return "A" end
-  if not BT.db or BT.GuildName()~="The Tide Rises" or not GetGuildInfo then return nil end
+  if not BT.db then return nil end
+  local guild=BT.GuildName()
+  -- Named developer may participate in synthetic QA from the primary guild.
+  -- This is not an officer override and never enables the production transport.
+  if guild=="Blacktide" then
+    local full=BT.UnitFullName and BT.UnitFullName("player")
+    if full=="Lakhae Sunblight" or (BT.me=="Lakhae Sunblight" and (not full or full=="Lakhae")) then return "L" end
+    return nil
+  end
+  if guild~="The Tide Rises" or not GetGuildInfo then return nil end
   local _,_,rank=GetGuildInfo("player")
   if issecretvalue and issecretvalue(rank) then return nil end
   if type(rank)=="number" and rank>=0 and rank<=2 then return "T" end
@@ -43,7 +52,7 @@ local function acceptLogin()
   closeLogin()
   active=side~=nil and side==expectedSide and type(token)=="string" and BT.Security.SHA256(token)==HASH
   authenticatedSide=active and side or nil
-  if active and BT.DevNetwork then BT.DevNetwork.Start(token) end
+  if active and BT.DevNetwork and side~="L" then BT.DevNetwork.Start(token) end
   if active and BT.DevPilot then BT.DevPilot.Start(token) end
   BT.Print(active and "Sandbox preview enabled." or "Sandbox credential rejected.")
   if BT.Main and BT.Main.RefreshLocks then BT.Main.RefreshLocks() end
@@ -78,7 +87,7 @@ local function buildLogin()
 end
 function BT.ToggleDevOfficer()
   local side=BT.DevTestSide()
-  if not side then closeLogin();BT.Print("Sandbox: use Artissanus Gherræ or an eligible TTR officer.");return false end
+  if not side then closeLogin();BT.Print("Sandbox: use an eligible test character.");return false end
   if active then logout();BT.Print("Sandbox preview disabled.");return true end
   if not login and not buildLogin() then BT.Print("Sandbox: login dialog unavailable.");return false end
   loginSide=side

@@ -121,7 +121,79 @@ StaticPopupDialogs=nativeDialogs
 assert(loadfile("Roleplay.lua"))("Blacktide",BT)
 assert(StaticPopupDialogs==nativeDialogs and next(nativeDialogs)==nil,"bounty dialog must not register at addon load")
 assert(loadfile("Professions.lua"))("Blacktide",BT)
+-- Campfire: only the three implemented tools are visible. The eight artwork
+-- pairs are ready, but the five future functions have no click actions.
+local originalGrid=BT.UI.Grid
+local campfire
+BT.UI.Grid=function(parent,opt)
+  local result=originalGrid(parent,opt)
+  if opt.layeredArt then campfire=result end
+  return result
+end
 local board=BT.Roleplay.Build()
+BT.UI.Grid=originalGrid
+local campColor="a65c4e"
+BT.Network={OwnColor=function() return campColor end}
+local mustersOn, bountyOn, donorsOpens, mustersOpens=true,true,0,0
+BT.Voyages.On=function() return mustersOn end
+BT.Voyages.UpcomingCount=function() return 2 end
+BT.Voyages.Refresh=function() mustersOpens=mustersOpens+1 end
+BT.Bounty.Enabled=function() return bountyOn end
+BT.Bank.OpenBoard=function() donorsOpens=donorsOpens+1 end
+board.OnShowTab()
+assert(campfire and #campfire.data==3 and campfire.cols==3 and campfire.maxCards==3)
+assert(campfire.frame:GetWidth()==720 and 184+campfire.frame:GetHeight()<=482)
+assert(campfire.cards[1].icon:GetWidth()==108 and campfire.cards[1].icon.point[3]==30)
+local campNames={"bountyBoard","musters","topDonors","gamePit","companyHonors",
+  "trainingGrounds","companyChronicles","fieldContracts"}
+for i,name in ipairs(campNames) do
+  for _,suffix in ipairs({"","Fill"}) do
+    local file=assert(io.open("Media/campfire/"..name..suffix..".tga","rb"))
+    local header=file:read(18)
+    assert(header:byte(3)==2 and header:byte(13)==0 and header:byte(14)==1
+      and header:byte(15)==0 and header:byte(16)==1 and header:byte(17)==32)
+    local raw=file:read("*a");file:close()
+    if suffix=="Fill" then
+      local count=0
+      for x=1,256*256*4,4 do
+        local b,g,r,a=raw:byte(x,x+3)
+        assert(b==g and g==r,"Campfire fill must be grayscale")
+        if a>0 then count=count+1 end
+      end
+      assert(count>100 and count<256*256,"Campfire fill has selective alpha")
+    end
+  end
+  if i<=3 then
+    local c=campfire.cards[i]
+    assert(c.icon.texture:match("campfire\\"..name.."$"))
+    assert(c.iconFill.texture:match("campfire\\"..name.."Fill$"))
+    assert(c.iconFill.allPoints==c.icon and c.iconFill:IsShown())
+    assert(rawget(c.icon,"vertexColor")==nil)
+  end
+end
+campColor="48c7ad";BT.UI.RefreshLabels()
+for _,c in ipairs(campfire.cards) do
+  assert(math.abs(c.iconFill.vertexColor[2]-199/255)<.0001)
+  assert(rawget(c.icon,"vertexColor")==nil)
+end
+board.onAction("ACCEPT")
+assert(board.canBack() and board.titleKey=="bounty_board")
+assert(board.onBack())
+board.onAction("RIGHT");board.onAction("ACCEPT")
+assert(board.titleKey=="voy_title" and mustersOpens>0)
+assert(board.onBack())
+board.onAction("RIGHT");board.onAction("ACCEPT")
+assert(donorsOpens==1 and not board.canBack())
+campfire.cards[3]:Click();assert(donorsOpens==2)
+mustersOn=false;BT.Roleplay.RefreshHub()
+assert(campfire.data[2].dim and campfire.data[2].key=="voyages_soon")
+campfire.cards[2]:Click();assert(not board.canBack())
+BT.db.voyagesOn=false; bountyOn=false; BT.Roleplay.RefreshHub()
+assert(campfire.data[1].dim and campfire.data[2].key=="off")
+campfire.cards[1]:Click();assert(not board.canBack())
+BT.db.voyagesOn=nil;bountyOn=true;BT.Network=nil
+BT.Roleplay.RefreshHub()
+print("Campfire: eight registered asset pairs, three active cards, live tint, gamepad and disabled actions OK")
 BT.Roleplay.OpenBoard()
 assert(hasText("Enemy"),"list target displayed")
 assert(hasText("50000"),"list reward displayed")
@@ -304,7 +376,7 @@ for i,key in pairs({[2]="crew",[3]="rules",[4]="stats",[5]="guild",[6]="bank",[7
   local oldFocus=GetCurrentKeyBoardFocus;GetCurrentKeyBoardFocus=nil
   assert(council.onBack());GetCurrentKeyBoardFocus=oldFocus
 end
--- Campfire still uses the original compact layout.
+-- Other hubs can retain the original compact layout without layered art.
 local compact=realGrid(make("Frame"),{cols=3,cardW=232,cardH=176,gap=12,max=3})
 assert(compact.cards[1].icon:GetWidth()==64 and not compact.cards[1].title.wrap and not rawget(compact.cards[1],"iconFill"))
 -- A client without vertex offsets still receives the correct flat badge.

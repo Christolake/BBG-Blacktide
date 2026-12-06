@@ -211,7 +211,48 @@ shadow and highlight, and local brightness to suggest raised stitching.
   Confirm exact tabard appearance, seams, contrast, and frame performance
   in the real WoW Forever client before expanding the renderer to Houses.
 
-## 10. Acceptance checklist
+## 10. The Campfire — approved eight-icon set
+
+[Approved master sheet](visual-reference/campfire-approved.png) ·
+[Original, Sanguine, Tidesage and Argentum comparison](visual-reference/campfire-themes.jpg).
+
+The Campfire is the social and roleplay hub of the Horde-aligned Company.
+Keep the same rugged field-camp art direction as War Council. The three
+implemented sections use their **existing official localized names** from
+`Locale.lua` and share the layered-art grid renderer; the other five icon
+pairs are prepared for future features, not exposed as working cards.
+
+| Order | English name | Art basename | Status |
+|---|---|---|---|
+| 1 | Bounty Board | bountyBoard | Active; Se Busca in Spanish |
+| 2 | Musters | musters | Active when supported/enabled; Levas in Spanish |
+| 3 | Top Donors | topDonors | Active; Mayores Donantes in Spanish |
+| 4 | The Game Pit | gamePit | Future; original cards, ivory d20 and d6 |
+| 5 | Company Honors | companyHonors | Future; dark medal with blank heraldry surface |
+| 6 | Training Grounds | trainingGrounds | Future; sparring dummy |
+| 7 | Company Chronicles | companyChronicles | Future; open field chronicle |
+| 8 | Field Contracts | fieldContracts | Future; leather dispatch satchel |
+
+Future names are proposals until those features are implemented. Preserve
+the nomenclature tests and the Company/Guild/Clans distinction; do not
+reintroduce Voyages as a visible label. Internal identifiers remain unchanged.
+
+All eight pairs in `Media/campfire` follow the Base/Fill convention in §8.
+The medal's blank heraldry surface is reserved but not yet bound to a
+live tabard. To reproduce the approved textures and preview:
+
+```sh
+python development/campfire_layers.py docs/visual-reference/campfire-approved.png Media/campfire --preview campfire-preview.png
+```
+
+The generator requires Pillow, NumPy and SciPy. It segments the eight
+independent alpha silhouettes, registers the handcrafted accent regions to
+the same 256px canvas, and checks grayscale fill, alpha composition and
+preservation of non-accent pixels. Smoke checks cover the three current
+cards, tint refresh, activation, and disabled/coming-soon states. Real
+client visual and interaction validation remains required.
+
+## 11. Acceptance checklist
 
 - [ ] Matches the approved materials, palette, lighting and illustrated depth.
 - [ ] Can be recognized without its text at small size.

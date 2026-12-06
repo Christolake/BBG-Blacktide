@@ -1050,6 +1050,8 @@ strings.en = {
   hint_roleplay = "[A] Open   [LB/RB] Tabs   [B] Close",
   rp_more = "More roleplay tools",
   rp_more_sub = "Coming soon: campaigns, events and more.",
+  campfire_bounty_desc = "Bounties & rivalries",
+  campfire_musters_desc = "Events & gatherings",
   bounty_hub_sub = "Wanted posters of the Blacktide. %d active.",
 
   -- bounty board
@@ -2288,6 +2290,8 @@ strings.es = {
   hint_roleplay = "[A] Abrir   [LB/RB] Pestañas   [B] Cerrar",
   rp_more = "Más herramientas de roleplay",
   rp_more_sub = "Próximamente: campañas, eventos y más.",
+  campfire_bounty_desc = "Recompensas y rivalidades",
+  campfire_musters_desc = "Eventos y reuniones",
   bounty_hub_sub = "Carteles de SE BUSCA de la Blacktide. %d activos.",
 
   bounty_board = "Se Busca",

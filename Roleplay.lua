@@ -215,6 +215,7 @@ local function setView(v)
     BT.Main.UpdateTitle()
     BT.Main.UpdateHint()
   end
+  if v == "hub" then R.RefreshHub() end
   if v == "board" then R.RefreshBoard() end
   if v == "detail" then R.RefreshDetail() end
   if v == "voyages" then BT.Voyages.Refresh() end
@@ -226,19 +227,27 @@ end
 -- ============================================================================
 local hubList
 
+local CAMPFIRE_ICON = "Interface\\AddOns\\Blacktide\\Media\\campfire\\"
+
+local function hubCard(key, art, title, desc, sub, dim)
+  local icon = CAMPFIRE_ICON .. art
+  return { key = key, icon = icon, iconFill = icon .. "Fill", title = title,
+           desc = desc, sub = sub, dim = dim }
+end
+
 local function hubItems()
   local n = #BT.Bounty.List("active")
   local bountyOn = BT.Bounty.Enabled()
   local voyOff = BT.db and BT.db.voyagesOn == false
+  local voyOn = not voyOff and BT.Voyages.On()
   return {
-    bountyOn and { key = "bounty", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bountyBoard", title = L.bounty_board, sub = BT.Lf("bounty_hub_sub", n) }
-      or { key = "off", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bountyBoard", title = L.bounty_board, sub = L.module_off, dim = true },
-    voyOff and { key = "off", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = L.module_off, dim = true } or
-    BT.Voyages.On()
-      and { key = "voyages", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = BT.Lf("voy_hub_sub", BT.Voyages.UpcomingCount()) }
-      or { key = "voyages_soon", icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages", title = L.voy_title, sub = L.voy_soon, dim = true },
-    -- Top donors: for every member (names and totals published by the officers)
-    { key = "donors", icon = "Interface\\AddOns\\Blacktide\\Media\\quarterdeck\\shipsTreasury", title = L.bank_board_card, sub = L.bank_board_card_sub },
+    hubCard(bountyOn and "bounty" or "off", "bountyBoard", L.bounty_board,
+      L.campfire_bounty_desc, bountyOn and BT.Lf("bounty_hub_sub", n) or L.module_off, not bountyOn),
+    hubCard(voyOn and "voyages" or (voyOff and "off" or "voyages_soon"), "musters", L.voy_title,
+      L.campfire_musters_desc, voyOn and BT.Lf("voy_hub_sub", BT.Voyages.UpcomingCount())
+        or (voyOff and L.module_off or L.voy_soon), not voyOn),
+    -- Names and totals published by officers; visible to every member.
+    hubCard("donors", "topDonors", L.bank_board_card, L.bank_board_card_sub, ""),
   }
 end
 
@@ -256,9 +265,12 @@ local function buildHub()
   blurb:SetPoint("TOP", crest, "BOTTOM", 0, -6)
   blurb:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
-  -- a grid of cards (one row of 3)
-  hubList = UI.Grid(hub, { cols = 3, cardW = 232, cardH = 176, gap = 12, max = 3 })
-  hubList.frame:SetPoint("TOP", 0, -160)
+  -- The three implemented Campfire tools share War Council's floating art
+  -- and live guild tint. Future art is prepared in Media/campfire but is
+  -- deliberately not presented as an available action.
+  hubList = UI.Grid(hub, { cols = 3, cardW = 232, cardH = 202, gap = 12,
+    max = 3, artOverhang = 30, iconSize = 108, layeredArt = true })
+  hubList.frame:SetPoint("TOP", 0, -184)
   hubList.onActivate = function(it)
     if it.key == "bounty" then setView("board")
     elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages")

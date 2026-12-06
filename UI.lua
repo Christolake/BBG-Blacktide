@@ -1719,8 +1719,8 @@ function UI.Grid(parent, opt)
     c:SetPoint("TOPLEFT", col * (self.cardW + self.gap), -row * (self.cardH + self.gapY))
     c:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 12,
                     insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    -- Only the War Council opts into the floating, unframed art layout.
-    -- Preserve the existing Campfire grid and button/action semantics.
+    -- Illustrated hubs opt into floating, unframed art. Other grids retain
+    -- the compact default layout and existing button/action semantics.
     local art = self.artOverhang
     c.icon = c:CreateTexture(nil, "ARTWORK")
     c.artHeraldry, c.artKey = false, false

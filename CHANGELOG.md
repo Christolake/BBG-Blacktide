@@ -4,6 +4,8 @@
 
 - War Council: eight original Blacktide illustrations, floating artwork, room for localized card titles and live summaries, clearer controller selection and separate notification badges.
 
+- The Campfire: original dynamically tinted Bounty Board, Musters and Top Donors artwork; five additional Base/Fill icon pairs reserved for future features.
+
 ## 1.3.0-beta5 (development beta)
 
 - Includes the reworked UI and its existing feature improvements.

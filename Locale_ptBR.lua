@@ -1047,6 +1047,8 @@ BT.strings.pt = {
   hint_roleplay = "[A] Abrir   [LB/RB] Abas   [B] Fechar",
   rp_more = "Mais ferramentas de roleplay",
   rp_more_sub = "Em breve: campanhas, eventos e mais.",
+  campfire_bounty_desc = "Recompensas e rivalidades",
+  campfire_musters_desc = "Eventos e reuniões",
   bounty_hub_sub = "Os cartazes de procurado da Blacktide. %d ativos.",
 
   -- bounty board

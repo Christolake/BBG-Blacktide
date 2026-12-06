@@ -670,6 +670,34 @@ function UI.EditBox(parent, w, h)
   return e
 end
 
+-- Multiline edit boxes auto-grow with their text in the WoW client.
+-- Constrain the visible area (not the editable text) so it cannot cover controls.
+function UI.ScrollEditBox(parent, w, h)
+  local viewport = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
+  viewport:SetSize(w - 26, h)
+  if viewport.SetClipsChildren then viewport:SetClipsChildren(true) end
+  local field = UI.EditBox(viewport, w - 26, h)
+  field:SetMultiLine(true)
+  viewport:SetScrollChild(field)
+  field:HookScript("OnTextChanged", function(self)
+    if self:GetText() == "" then
+      self:SetHeight(h)
+      viewport:SetVerticalScroll(0)
+    end
+  end)
+  field:HookScript("OnCursorChanged", function(_, _, y, _, lineHeight)
+    if type(y) ~= "number" or type(lineHeight) ~= "number" then return end
+    local top = viewport:GetVerticalScroll()
+    local bottom = -y + lineHeight
+    if -y < top then
+      viewport:SetVerticalScroll(math.max(0, -y))
+    elseif bottom > top + h then
+      viewport:SetVerticalScroll(math.min(viewport:GetVerticalScrollRange(), math.max(0, bottom - h)))
+    end
+  end)
+  return field, viewport
+end
+
 -- Placeholder text for an EditBox (disappears when there is text).
 function UI.Placeholder(edit, key)
   local fs = UI.Text(edit, "GameFontDisableSmall", key)

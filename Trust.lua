@@ -669,8 +669,8 @@ function T.OpenImport()
     local info=BT.UI.Text(content,"GameFontHighlight")
     info:SetPoint("TOPLEFT",0,0);info:SetWidth(510);info:SetJustifyH("LEFT")
     importInfo=info
-    local entry=BT.UI.EditBox(content,510,200)
-    entry:SetPoint("TOPLEFT",0,-36);entry:SetMultiLine(true);entry:SetMaxLetters(25024)
+    local entry,viewport=BT.UI.ScrollEditBox(content,510,200)
+    viewport:SetPoint("TOPLEFT",0,-36);entry:SetMaxLetters(25024)
     local button=CreateFrame("Button",nil,content,"UIPanelButtonTemplate")
     button:SetPoint("TOPLEFT",0,-245);button:SetSize(140,30);button:SetText(BT.L.bst_import)
     importButton=button

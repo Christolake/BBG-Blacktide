@@ -35,6 +35,7 @@ local UI={
   end,
   Text=function() return widget("Text") end,
   EditBox=function() return widget("EditBox") end,
+  ScrollEditBox=function() return widget("EditBox"),widget("ScrollFrame") end,
   Button=function(_,w,h,_,fn) local f=widget("Button");f.width=w;f.click=fn;return f end,
 }
 local cfg={key="blacktide",company="blacktide",displayName="Blacktide"}

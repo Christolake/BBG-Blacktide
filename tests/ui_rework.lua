@@ -32,6 +32,9 @@ function methods:GetVerticalScrollRange() return 100 end
 function methods:GetVerticalScroll() return rawget(self,"scroll") or 0 end
 function methods:SetVerticalScroll(v) self.scroll=v end
 function methods:SetScript(e,fn) self.scripts[e]=fn end
+function methods:HookScript(e,fn) self.scripts[e]=fn end
+function methods:SetClipsChildren(v) self.clips=v end
+function methods:SetScrollChild(child) self.child=child end
 function methods:GetScript(e) return self.scripts[e] end
 function methods:Click(btn) if self.scripts.OnClick then self.scripts.OnClick(self,btn or "LeftButton") end end
 function methods:GetHighlightTexture() return nil end
@@ -83,6 +86,18 @@ local function hasText(needle)
   return false
 end
 assert(loadfile("UI.lua"))("Blacktide",BT)
+-- Pasting a full signed document may enlarge its EditBox, but never the
+-- enclosing viewport. Verify scroll-to-caret and clearing its content.
+local editor,viewport=BT.UI.ScrollEditBox(make("Frame"),630,116)
+assert(viewport.kind=="ScrollFrame" and viewport.child==editor and viewport.clips)
+editor:SetText(string.rep("a",2200));editor:SetHeight(650)
+editor.scripts.OnTextChanged(editor)
+assert(viewport:GetHeight()==116 and viewport:GetWidth()==604 and editor:GetHeight()==650)
+editor.scripts.OnCursorChanged(editor,0,-184,1,16)
+assert(viewport:GetVerticalScroll()==84)
+editor:SetText("");editor.scripts.OnTextChanged(editor)
+assert(editor:GetHeight()==116 and viewport:GetVerticalScroll()==0)
+
 local originalDialogs=StaticPopupDialogs
 local nativeDialogs={}
 StaticPopupDialogs=nativeDialogs

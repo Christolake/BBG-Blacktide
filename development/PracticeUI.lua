@@ -2,14 +2,19 @@ local _,BT=...
 local W={}
 BT.DevPractice=W
 local K=BT.DevPracticeKeys
-local context,role,win,field,status,hint,signBtn
+local context,role,win,field,viewport,status,hint,signBtn
 local signing=false
 local secretField=false
 local serial=0
 local queue,receiving={},nil
 local function say(s)BT.Print("[BST PRACTICE] "..s)end
 local function allowed()return BT.DevAuthenticated() and context~=nil end
-local function clear()if field then field:SetText("");field:ClearFocus();field:SetPassword(false);field:SetMultiLine(true);secretField=false end end
+local function clear()
+  if field then
+    field:SetText("");field:ClearFocus();field:SetPassword(false);field:SetMultiLine(true)
+    field:SetHeight(116);viewport:SetVerticalScroll(0);secretField=false
+  end
+end
 local function refresh()
   if not allowed() then return end
   local t=context.Trust
@@ -127,8 +132,8 @@ local function build()
     local f=U.Text(c,"GameFontHighlightSmall");f:SetPoint("TOPLEFT",12,y);f:SetWidth(630);f:SetJustifyH("LEFT");return f
   end
   status=text(0);hint=text(-130)
-  field=U.EditBox(c,630,116);field:SetPoint("TOPLEFT",12,-165)
-  field:SetMultiLine(true);field:SetMaxLetters(25024);field:SetAutoFocus(false)
+  field,viewport=U.ScrollEditBox(c,630,116);viewport:SetPoint("TOPLEFT",12,-165)
+  field:SetMaxLetters(25024);field:SetAutoFocus(false)
   local function button(label,x,y,fn)
     local b=U.Button(c,145,29,nil,function()if allowed()then fn()end end)
     b:SetPoint("BOTTOMLEFT",x,y);b:SetLabel(label);return b
@@ -139,9 +144,22 @@ local function build()
   end)
   button("Add public file",167,76,function()
     if secretField then clear();notice("Use the public file field, not a private key.");return end
-    local raw=field:GetText():gsub("\r\n","\n");clear()
-    local ok=context.Trust.ImportSigned(raw)
-    notice(ok and "Public document accepted." or "Public document refused.");refresh()
+    local raw=field:GetText():gsub("\r\n","\n"):gsub("^\239\187\191",""):gsub("\n+$","")
+    clear()
+    local ok,reason=context.Trust.ImportSigned(raw)
+    if ok then
+      notice("Public document accepted.")
+    else
+      local kind=raw:sub(1,1)
+      local issued=kind=="P" and tonumber(raw:match("\nBST2|[^|]+|%d+|(%d+)|")) or nil
+      local sig=kind=="P" and raw:match("^P\n[^\n]+\n([^\n]+)\n") or nil
+      local why=issued and issued>context.Now()+300 and "Document clock is ahead of game time."
+        or kind=="P" and (not sig or #sig~=512) and "Incomplete approval: copy the entire file."
+        or "Check that this file was signed with the same practice kit and imported in order."
+      notice("Public document refused. "..why)
+      if reason then say("Verifier: "..tostring(reason)) end
+    end
+    refresh()
   end)
   button("Sync with peer",322,76,function()
     if not BT.DevNetwork.IsPaired() then notice("Pair both clients first.");return end

@@ -138,7 +138,7 @@ function W.ShouldAuto()
     and not (type(BT.db.bstSetupSeen)=="table" and BT.db.bstSetupSeen[k])
     and not (InCombatLockdown and InCombatLockdown())
 end
-local win, heading, subtitle, body, notice, entry, action, back, nextBtn, later
+local win, heading, subtitle, body, notice, entry, entryScroll, action, back, nextBtn, later
 local page=1
 local function clear()
   entry:SetText(""); entry:ClearFocus()
@@ -167,7 +167,7 @@ local function render()
     if BT.Trust.Enabled() then notice:SetText(s.ready and "|cff70df78"..l.good.."|r" or l.wait) end
   end
   body:SetText(msg)
-  entry:SetShown(page==2 or (page==4 and BT.Trust.Enabled()))
+  entryScroll:SetShown(page==2 or (page==4 and BT.Trust.Enabled()))
   action:SetShown(page==2 or page==4 or page==5)
   action:SetEnabled(page~=4 or BT.Trust.Enabled())
   action:SetLabel(page==2 and l.export or page==4 and l.import or l.refresh)
@@ -202,7 +202,7 @@ local function build()
   heading=line("GameFontNormalLarge",-27)
   body=line("GameFontHighlight",-60)
   notice=line("GameFontHighlightSmall",-305)
-  entry=UI.EditBox(c,586,105);entry:SetPoint("TOPLEFT",12,-188);entry:SetMultiLine(true);entry:SetMaxLetters(25024)
+  entry,entryScroll=UI.ScrollEditBox(c,586,105);entryScroll:SetPoint("TOPLEFT",12,-188);entry:SetMaxLetters(25024)
   back=UI.Button(c,105,30,nil,function() if page>1 then page=page-1;render() end end)
   back:SetPoint("BOTTOMLEFT",12,0)
   later=UI.Button(c,155,30,nil,function() win:Hide() end);later:SetPoint("LEFT",back,"RIGHT",7,0)

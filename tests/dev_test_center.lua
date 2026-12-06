@@ -112,7 +112,7 @@ local function netClient(name,which)
   assert(loadfile("development/TestNetwork.lua"))("BlacktideDev",bt)
   return bt
 end
-local a,b=netClient("alice","A"),netClient("bob","T")
+local a,b=netClient("Alice Test","A"),netClient("Bob Test","T")
 local token=string.rep("1",64)
 a.DevNetwork.Start(token);b.DevNetwork.Start(token)
 local function command(bt,cmd) currentSender=bt.me;bt.DevNetwork.Command(cmd) end
@@ -129,14 +129,18 @@ local function seen(needle)
   for _,m in ipairs(logs) do if m:find(needle,1,true) then return true end end
 end
 command(a,"chat");assert(#wire==0)
-command(a,"pair bob");flush()
-command(b,"pair alice");flush()
-assert(seen("alice:[QA ONLY] Paired") and seen("bob:[QA ONLY] Paired"))
+command(a,"pair Bob  Test");assert(#wire==0,"malformed name accepted")
+command(a,"pair Alice Test");assert(#wire==0,"self pairing accepted")
+command(a,"pair Bob Test");assert(wire[1][5]=="Bob Test","full target spelling lost");flush()
+command(b,"pair Alice Test");flush()
+assert(seen("Alice Test:[QA ONLY] Paired") and seen("Bob Test:[QA ONLY] Paired"))
 command(a,"chat")
 local packet=wire[1]
-flush();assert(seen("bob:[QA ONLY] Received synthetic chat"))
+local forged={packet[1],packet[2],packet[3],"Alice Other",packet[5]}
+local beforeForgery=#logs;deliver(forged);assert(#logs==beforeForgery,"different surname accepted")
+flush();assert(seen("Bob Test:[QA ONLY] Received synthetic chat"))
 local before=#logs;deliver(packet);assert(#logs==before,"replayed message accepted")
-command(b,"horn");flush();assert(seen("alice:[QA ONLY] Received synthetic officer announcement"))
+command(b,"horn");flush();assert(seen("Alice Test:[QA ONLY] Received synthetic officer announcement"))
 command(a,"chat private guild text");assert(#wire==0,"arbitrary content transmitted")
-b.DevNetwork.Stop();command(a,"muster");flush();assert(not seen("bob:[QA ONLY] Received synthetic muster"))
+b.DevNetwork.Stop();command(a,"muster");flush();assert(not seen("Bob Test:[QA ONLY] Received synthetic muster"))
 print("Two-client QA handshake, transport, replay, isolation and logout passed")

@@ -4,7 +4,7 @@ local _, BT = ...
 local N={}
 BT.DevNetwork=N
 local PREFIX="BTDEVQA1"
-local key,peer,nonce,remote,side,ready
+local key,peer,peerTarget,nonce,remote,side,ready
 local outgoing,incoming=0,0
 local sent,received=0,0
 local budgetAt,budget=0,0
@@ -22,14 +22,17 @@ local function hmac(secret,msg)
   return BT.Security.SHA256(table.concat(o)..hexBytes(BT.Security.SHA256(table.concat(i)..msg)))
 end
 local function cleanName(s)
-  if type(s)~="string" or #s<1 or #s>80 or s:find("[%s%c|]") then return nil end
+  -- Forever names can contain a first name and surname separated by a
+  -- literal space. Keep the whole sender identity, including realm suffix.
+  if type(s)~="string" or #s<1 or #s>80 or s:find("[%c|]") then return nil end
+  if not s:match("^%S+$") and not s:match("^%S+ %S+$") then return nil end
   return s:lower()
 end
 local function allowed()
   return key and BT.DevAuthenticated() and side==BT.DevTestSide()
 end
 local function clearPeer()
-  peer,nonce,remote,ready=nil,nil,nil,false
+  peer,peerTarget,nonce,remote,ready=nil,nil,nil,nil,false
   outgoing,incoming,sent,received=0,0,0,0
   budgetAt,budget=0,0
 end
@@ -54,7 +57,7 @@ local function transmit(kind,to)
   local body=table.concat({"1",side,nonce,to or "-",tostring(outgoing),kind},"|")
   local fn=C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
   if not fn then return false end
-  local ok,res=pcall(fn,PREFIX,body.."|"..hmac(key,body),"WHISPER",peer)
+  local ok,res=pcall(fn,PREFIX,body.."|"..hmac(key,body),"WHISPER",peerTarget)
   if not ok or res==false then return false end
   return true
 end
@@ -67,8 +70,8 @@ function N.Command(input)
   cmd=cmd:lower()
   if cmd=="pair" then
     local name=cleanName(arg)
-    if not name or name==cleanName(BT.me) then say("Use the other character's exact game name, not the RP name.");return end
-    clearPeer();peer=name;nonce=freshNonce()
+    if not name or name==cleanName(BT.me) then say("Use the other character's full game name, e.g. Firstname Lastname (not a custom RP name).");return end
+    clearPeer();peer=name;peerTarget=arg;nonce=freshNonce()
     if transmit("HELLO") then say("Pairing requested. Both clients must pair using the same generated build.")
     else say("Unable to send test whisper.") end
   elseif cmd=="retry" then

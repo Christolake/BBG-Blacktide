@@ -15,6 +15,8 @@ function methods:CreateFontString() return make("FontString",self) end
 function methods:SetSize(w,h) self.w,self.h=w,h end
 function methods:SetPoint(...) self.point={...} end
 function methods:SetTexture(texture) self.texture=texture end
+function methods:SetVertexColor(...) self.vertexColor={...} end
+function methods:SetAllPoints(anchor) self.allPoints=anchor end
 function methods:SetWordWrap(wrap) self.wrap=wrap end
 function methods:SetHitRectInsets(...) self.hitInsets={...} end
 function methods:SetBackdropBorderColor(...) self.borderColor={...} end
@@ -191,6 +193,8 @@ BT.AddonUsers=function()return 1,2 end
 BT.Bank.Summary=function() return "Bank" end
 BT.IsOfficerSelf=function()return true end
 assert(loadfile("Quarterdeck.lua"))("Blacktide",BT)
+local selectedColor="a65c4e"
+BT.Network={OwnColor=function() return selectedColor end}
 local council=BT.Quarterdeck.Build()
 council.OnShowTab()
 assert(#grid.data==8 and grid.cols==4 and grid.frame:GetWidth()==732 and grid.frame:GetHeight()==436)
@@ -201,13 +205,38 @@ local filenames={"warHorn","rankRoster","rankRegulations","guildLedger","warchie
 for i,name in ipairs(filenames) do
   local card=grid.cards[i]
   assert(card.icon.texture:match("warCouncil\\"..name.."$"))
+  assert(card.iconFill.texture:match("warCouncil\\"..name.."Fill$"))
+  assert(card.iconFill.allPoints==card.icon and card.iconFill:IsShown())
+  assert(rawget(card.icon,"vertexColor")==nil,"base artwork must not be tinted")
+  assert(math.abs(card.iconFill.vertexColor[1]-166/255)<0.0001)
   assert(card.title.wrap and card.desc.wrap and card.title:GetHeight()==30 and card.desc:GetHeight()==28)
   assert(card.sub.wrap and card.sub:GetHeight()==50)
   local asset=assert(io.open("Media/quarterdeck/warCouncil/"..name..".tga","rb"))
   local h=asset:read(18)
   assert(h:byte(3)==2 and h:byte(13)==0 and h:byte(14)==1 and h:byte(15)==0 and h:byte(16)==1 and h:byte(17)==32)
   asset:close()
+  local fill=assert(io.open("Media/quarterdeck/warCouncil/"..name.."Fill.tga","rb"))
+  local fh=fill:read(18)
+  assert(fh:byte(3)==2 and fh:byte(13)==0 and fh:byte(14)==1 and fh:byte(15)==0 and fh:byte(16)==1 and fh:byte(17)==32)
+  local raw=fill:read("*a");fill:close()
+  local colored,clear=0,0
+  for offset=1,256*256*4,4 do
+    local blue,green,red,alpha=raw:byte(offset,offset+3)
+    assert(blue==green and green==red,"fill must be neutral grayscale")
+    if alpha>0 then colored=colored+1 else clear=clear+1 end
+  end
+  assert(colored>100 and clear>100,"selective alpha, not a whole-icon tint")
 end
+selectedColor="48c7ad"
+BT.UI.RefreshLabels()
+for _, card in ipairs(grid.cards) do
+  local tint=card.iconFill.vertexColor
+  assert(math.abs(tint[1]-72/255)<0.0001 and math.abs(tint[2]-199/255)<0.0001 and math.abs(tint[3]-173/255)<0.0001)
+  assert(rawget(card.icon,"vertexColor")==nil)
+end
+selectedColor="invalid"
+BT.UI.RefreshLabels()
+assert(math.abs(grid.cards[1].iconFill.vertexColor[1]-166/255)<0.0001)
 assert(grid.data[5].alert==2 and grid.data[8].alert==1)
 local tooltipOwner,tooltipText
 GameTooltip={SetOwner=function(_,owner)tooltipOwner=owner end,SetText=function(_,v)tooltipText=v end,
@@ -236,7 +265,7 @@ for i,key in pairs({[2]="crew",[3]="rules",[4]="stats",[5]="guild",[6]="bank",[7
 end
 -- Campfire still uses the original compact layout.
 local compact=realGrid(make("Frame"),{cols=3,cardW=232,cardH=176,gap=12,max=3})
-assert(compact.cards[1].icon:GetWidth()==64 and not compact.cards[1].title.wrap)
+assert(compact.cards[1].icon:GetWidth()==64 and not compact.cards[1].title.wrap and not rawget(compact.cards[1],"iconFill"))
 BT.UI.Grid=realGrid
-print("War Council: eight transparent assets, layout, badges, hover, mouse and controller smoke OK")
+print("War Council: eight registered base/fill assets, live guild tint, layout, badges, hover, mouse and controller smoke OK")
 print("UI smoke OK")

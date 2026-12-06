@@ -132,13 +132,61 @@ For a concept sheet, request distinct objects in a clearly separated regular gri
 
 The supplied reference sheet is a consolidated PNG derived from approved art. It is intended for generation consistency; actual runtime TGA files should be exported independently with alpha and validated in the game client. No changes to authorization, document signing, or any gameplay mechanism are implied by this guide.
 
-## 8. Acceptance checklist
+## 8. Dynamic guild-color art (mandatory for new themed icons)
+
+Each themed icon is one illustration exported as two perfectly registered
+transparent RGBA textures, not two independently generated illustrations.
+
+- `featureName.tga` — **Base / no fill**: original colors for the fixed
+  materials (iron, bronze, wood, ivory, parchment, gold and the white
+  insignia). The replaceable accent area is reserved for the second layer.
+- `featureNameFill.tga` — **Fill**: only the replaceable accent (cloth,
+  leather, wax, small colored markers or a gem as appropriate), with neutral
+  grayscale highlights and shadows and alpha everywhere else.
+- One chosen guild RGB color is applied to the fill at runtime with
+  `SetVertexColor`. Do not tint the base or the entire illustration. No
+  separate images for each guild, palette choice or color combination.
+- Both exports must use exactly the same 256 × 256 canvas, scale, position,
+  silhouette and alpha registration. Composite coverage must match the
+  approved master; avoid halos, seams, clipped contours and tinted insignia.
+- Generate/approve the full-color master once; derive the registered base
+  and grayscale fill from that same master. Do not ask an AI to redraw
+  the second pass: even small shifts cause doubled outlines.
+- Test against Sanguine (`#A65C4E`, Blacktide), Tidesage
+  (`#48C7AD`, The Tide Rises), and a light palette choice such as Argentum
+  (`#D5F5FF`). The artwork follows the guild's selected color or tabard
+  fallback and refreshes with the existing theme. The white Kraken remains
+  fixed; heraldry customization is a separate feature.
+
+For future AI art prompts, append:
+
+```text
+Design exactly one independently tintable accent material/color family.
+Reserve it for the same crimson cloth, leather, wax or colored details
+throughout the illustration. Keep all metal, bone, gold, parchment,
+white insignia and background transparency fixed. Use distinct borders
+and material transitions so the accent can be extracted from the master
+as a registered grayscale alpha layer. Preserve shading, wear, highlights
+and silhouette. Do not generate a separate alternate-color drawing.
+```
+
+[War Council — original, Sanguine and Tidesage comparison](visual-reference/war-council-themes.jpg).
+
+The eight current masks were extracted from the approved full-color TGAs in
+commit `8c9a3d2`. To reproduce the exports from those masters in a separate
+directory, run `python development/war_council_layers.py SOURCE OUTPUT --preview PREVIEW.png`
+(Pillow and NumPy required). The generator is development-only. Future
+icons should use their own approved semantic masks rather than these
+eight hard-coded regions.
+
+## 9. Acceptance checklist
 
 - [ ] Matches the approved materials, palette, lighting and illustrated depth.
 - [ ] Can be recognized without its text at small size.
 - [ ] Distinct from other icons in the same window.
 - [ ] Correct standalone silhouette; clean, genuinely transparent margins.
 - [ ] Uses original insignia/art and does not copy proprietary game assets.
+- [ ] Base and grayscale fill are registered, with no unintended tint on fixed materials.
 - [ ] Looks coherent with both guild themes and under mouse/gamepad focus.
 - [ ] Verified in the actual game client before marking integration complete.
 

@@ -483,6 +483,19 @@ local function hexRGB(h)
   return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255 }
 end
 
+-- Art uses the raw chosen guild color, not the normalized window chrome.
+-- The fallback follows the same tabard/default theme order as RefreshTheme.
+function UI.ArtAccent()
+  local own = BT.Network and BT.Network.OwnColor and hexRGB(BT.Network.OwnColor())
+  if own then return unpack(own) end
+  local _, edge = tabardColors()
+  if edge then return unpack(edge) end
+  local cfg = BT.MyGuildCfg and BT.MyGuildCfg()
+  local th = (cfg and cfg.theme) or (BT.Config and BT.Config.guilds and BT.Config.guilds.blacktide and BT.Config.guilds.blacktide.theme)
+  if th and th.edge then return unpack(th.edge) end
+  return 166 / 255, 92 / 255, 78 / 255 -- Sanguine before guild data is available
+end
+
 function UI.RefreshTheme()
   if not BT.db then return end
   local main, edge
@@ -1579,6 +1592,7 @@ function UI.Grid(parent, opt)
   self.maxCards = opt.max or 9
   self.gapY = opt.gapY or self.gap
   self.artOverhang = opt.artOverhang
+  self.layeredArt = opt.layeredArt
   local rows = math.ceil(self.maxCards / self.cols)
   local f = CreateFrame("Frame", nil, parent)
   f:SetSize(self.cols * self.cardW + (self.cols - 1) * self.gap, rows * self.cardH + (rows - 1) * self.gapY)
@@ -1597,6 +1611,11 @@ function UI.Grid(parent, opt)
     local iconSize = opt.iconSize or 64
     c.icon:SetSize(iconSize, iconSize)
     c.icon:SetPoint("TOP", 0, art or -10)
+    if self.layeredArt then
+      c.iconFill = c:CreateTexture(nil, "ARTWORK", nil, 1)
+      c.iconFill:SetAllPoints(c.icon)
+      c.iconFill:Hide()
+    end
     c.title = c:CreateFontString(nil, "OVERLAY", art and "GameFontNormal" or "GameFontNormalLarge")
     c.title:SetPoint("TOP", c.icon, "BOTTOM", 0, art and -4 or -8)
     c.title:SetWidth(self.cardW - 16)
@@ -1677,6 +1696,14 @@ function Grid:Refresh()
       c:SetBackdropBorderColor(unpack(selected and (self.artOverhang and C.accent or C.border) or C.borderDim))
       c.icon:SetTexture(it.icon)
       c.icon:SetDesaturated(it.dim and true or false)
+      if self.layeredArt then
+        c.iconFill:SetShown(it.iconFill ~= nil)
+        if it.iconFill then
+          c.iconFill:SetTexture(it.iconFill)
+          c.iconFill:SetVertexColor(UI.ArtAccent())
+          c.iconFill:SetDesaturated(it.dim and true or false)
+        end
+      end
       c.title:SetText(it.title or "")
       local tc = it.dim and C.dim or C.accent
       c.title:SetTextColor(tc[1], tc[2], tc[3])

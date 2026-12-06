@@ -51,7 +51,7 @@ local function hubData()
   local out = {}
   for _, it in ipairs(ITEMS) do
     local ok, s = pcall(it.sub)
-    out[#out + 1] = { key = it.key, icon = it.icon, title = L[it.title], desc = L[it.title .. "_desc"], sub = ok and s or "",
+    out[#out + 1] = { key = it.key, icon = it.icon, iconFill = it.icon .. "Fill", title = L[it.title], desc = L[it.title .. "_desc"], sub = ok and s or "",
                       alert = it.alert and it.alert() or 0 }
   end
   return out
@@ -124,7 +124,7 @@ function Q.Build()
   -- Main content is 740 x 482 at its reference size; reserve space above
   -- both rows for the floating art, and below for the window hints.
   hubList = UI.Grid(hub, { cols = 4, cardW = 174, cardH = 202,
-    gap = 12, gapY = 32, max = 8, artOverhang = 30, iconSize = 108 })
+    gap = 12, gapY = 32, max = 8, artOverhang = 30, iconSize = 108, layeredArt = true })
   hubList.frame:SetPoint("TOP", 0, -35)
   hubList.onActivate = function(it)
     if not it then return end

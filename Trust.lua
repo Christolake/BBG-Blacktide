@@ -3,7 +3,7 @@ local T = {}
 BT.Trust = T
 
 -- BST v1: independent verification and roster authorization.
--- No network handler or live signing workflow is provided here.
+-- Transport only handles signed public documents; live signing is separate.
 local DAY = 86400
 local MAX_POLICY_AGE = 30 * DAY
 local MAX_POLICY_BYTES, MAX_DELEGATES, MAX_PAYLOAD = 24000, 24, 4096
@@ -241,11 +241,12 @@ local function cachedRoster(domain,guild)
   return c[guild]
 end
 
-function T.InstallOfficerRoster(record,sig)
+local function installRoster(record,sig,historical)
   if not T.Enabled() or not BT.db then return false,"inactive" end
   local domain = T.Domain()
   if not domain or not rosterPayload(record) then return false,"invalid_roster" end
-  local ok,why = checkRecord(record,sig,false)
+  if type(record.issued) ~= "number" or record.issued > BT.Now() then return false,"freshness" end
+  local ok,why = checkRecord(record,sig,historical)
   if not ok then return false,why end
   local byGuild = rosterStore(domain)
   local old = byGuild and byGuild[record.guild]
@@ -271,6 +272,8 @@ function T.InstallOfficerRoster(record,sig)
   return true
 end
 
+function T.InstallOfficerRoster(record,sig) return installRoster(record,sig,false) end
+
 function T.RosterNames(guild)
   if not T.Enabled() then return nil end
   local domain = T.Domain()
@@ -281,4 +284,73 @@ function T.RosterNames(guild)
   if type(old) ~= "table" or type(old.record) ~= "table" or old.record.guild ~= c.key then return nil end
   if not checkRecord(old.record,old.sig,false,cachedRoster(domain,c.key)) then return nil end
   return rosterPayload(old.record)
+end
+
+-- Public signed documents only. The transport never touches private keys.
+-- Retain expired snapshots for synchronization of revision barriers, never
+-- for granting permission. A newer policy invalidates earlier rosters.
+local function verifiedSavedRoster(domain,guild)
+  local store = rosterStore(domain)
+  local x = store and store[guild]
+  if type(x) ~= "table" or type(x.record) ~= "table" or x.record.guild ~= guild
+    or not rosterPayload(x.record)
+    or not checkRecord(x.record,x.sig,true,cachedRoster(domain,guild)) then return nil end
+  return x
+end
+
+function T.SyncDocuments()
+  local domain = T.Enabled() and T.Domain()
+  local doc = domain and current(domain)
+  local out = {}
+  if not doc then return out end
+  local old = stored(domain)
+  out[1] = {kind="P",guild="-",policy=doc.version,sequence=0,
+    raw=table.concat({"P",old.root,old.sig,old.raw},"\n")}
+  for guild in pairs(BT.Config.guilds) do
+    local x = verifiedSavedRoster(domain,guild)
+    if x then
+      local r = x.record
+      local head = table.concat({r.domain,string.format("%.0f",r.policy),r.delegate,r.scope,r.guild,r.subject,
+        string.format("%.0f",r.issued),string.format("%.0f",r.expires),string.format("%.0f",r.sequence),x.sig},"|")
+      out[#out+1] = {kind="R",guild=guild,policy=r.policy,sequence=r.sequence,raw="R\n"..head.."\n"..r.payload}
+    end
+  end
+  return out
+end
+
+function T.WantsDocument(kind,guild,policy,sequence)
+  local domain = T.Enabled() and T.Domain()
+  if not domain or not integer(policy) or policy == 0 or not integer(sequence) then return false end
+  local doc = current(domain)
+  if kind == "P" then
+    local floor = pin(domain)
+    return guild == "-" and sequence == 0 and floor ~= nil and policy >= floor
+      and (not doc or policy > doc.version)
+  end
+  if kind ~= "R" or not linked(guild) or not doc or policy ~= doc.version or sequence == 0
+    or BT.Now() < doc.issued or BT.Now() >= doc.expires then return false end
+  local old = verifiedSavedRoster(domain,guild)
+  return not old or sequence > old.record.sequence
+end
+
+function T.ImportDocument(raw,kind,guild,policy,sequence)
+  if type(raw) ~= "string" or #raw > MAX_POLICY_BYTES+1024
+    or not T.WantsDocument(kind,guild,policy,sequence) then return false end
+  if kind == "P" then
+    local rootId,sig,body = raw:match("^P\n([^\n]+)\n([^\n]+)\n(.+)$")
+    local domain = T.Domain()
+    local doc = body and parse(body,domain)
+    if not doc or doc.version ~= policy then return false end
+    return T.InstallPolicy(body,sig,rootId)
+  elseif kind == "R" and #raw <= MAX_PAYLOAD+1024 then
+    local head,payload = raw:match("^R\n([^\n]+)\n(.+)$")
+    if not head then return false end
+    local domain,p,d,scope,g,subject,issued,expires,seq,sig =
+      head:match("^([^|]+)|(%d+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|(%d+)|(%d+)|(%d+)|([^|]+)$")
+    p,issued,expires,seq = number(p),number(issued),number(expires),number(seq)
+    if g ~= guild or p ~= policy or seq ~= sequence or domain ~= T.Domain() then return false end
+    return installRoster({domain=domain,policy=p,delegate=d,scope=scope,guild=g,subject=subject,
+      issued=issued,expires=expires,sequence=seq,payload=payload},sig,true)
+  end
+  return false
 end

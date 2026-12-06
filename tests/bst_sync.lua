@@ -1,0 +1,126 @@
+-- Two independent clients with genuine signed fixtures and an asynchronous wire.
+local F=dofile("tests/bst_roster_fixture.lua")
+local wall,clock=F.now,0
+local oldTime=GetTime
+GetTime=function() return clock end
+local peers,queue,wire={}, {}, {}
+local function after(delay,fn) queue[#queue+1]={t=clock+delay,fn=fn} end
+local function advance(seconds)
+  local untilAt=clock+seconds
+  while true do
+    local best
+    for i,j in ipairs(queue) do if j.t<=untilAt and (not best or j.t<queue[best].t) then best=i end end
+    if not best then break end
+    local j=table.remove(queue,best);clock=j.t;j.fn()
+  end
+  clock=untilAt
+end
+local function deliver(to,from,route,kind,...)
+  local c=to.Comms
+  c.fromChannel=route=="FLEET" and "fleet" or route=="LOBBY" and "lobby" or route=="COMMUNITY" and "community" or nil
+  c.handlers[kind](from,route=="GUILD" and "GUILD" or route=="WHISPER" and "WHISPER" or "CHANNEL","tiderises",...)
+  c.fromChannel=nil
+end
+local function new(name,guild)
+  local BT={db={},roster={},Now=function() return wall end,Trim=function(s) return s:match("^%s*(.-)%s*$") end,
+    GuildName=function() return guild end,Identity=function() return "US:RPPVP:Horde:blacktide" end,
+    IsMe=function(s) return s==name end,On=function() end,After=after}
+  assert(loadfile("Config.lua"))("Blacktide",BT)
+  BT.Config.guilds.future={key="future",displayName="Tides Still Rises",company="blacktide",officerMaxRank=2}
+  function BT.GuildCfgByName(g) for _,c in pairs(BT.Config.guilds) do if c.displayName==g then return c end end end
+  BT.MyGuildCfg=function() return BT.GuildCfgByName(guild) end
+  BT.CompanyOf=function(g) local c=BT.GuildCfgByName(g);return c and c.company end
+  BT.SameGuild=function(a,b) return a==b end
+  local handlers={}
+  local function send(r,k,...)
+    local fields={}
+    for i=1,select("#",...) do fields[i]=tostring(select(i,...)) end
+    wire[#wire+1]={from=name,route=r,kind=k,fields=fields}
+    for _,to in ipairs(peers) do
+      if to~=BT and (r=="FLEET" or to.GuildName()==guild) then
+        after(0.01,function() deliver(to,name,r,k,unpack(fields)) end)
+      end
+    end
+    return true
+  end
+  BT.Comms={handlers=handlers,On=function(k,fn) handlers[k]=fn end,
+    Broadcast=function(k,...) return send("GUILD",k,...) end,
+    Fleet=function(k,...) return send("FLEET",k,...) end}
+  assert(loadfile("Security.lua"))("Blacktide",BT)
+  assert(loadfile("Trust.lua"))("Blacktide",BT)
+  assert(loadfile("Officers.lua"))("Blacktide",BT)
+  assert(loadfile("TrustSync.lua"))("Blacktide",BT)
+  peers[#peers+1]=BT
+  BT.Config.trust.rootKeys.gm=F.root
+  return BT
+end
+local a,b=new("Alice","Blacktide"),new("Dora","The Tide Rises")
+local function bootstrap(x) x.Config.trust.enabled=true end
+local function policy(x,k) return x.Trust.InstallPolicy(F[k].raw,F[k].sig,"gm") end
+local function roster(x,k) return x.Trust.InstallOfficerRoster(F[k].record,F[k].sig) end
+bootstrap(a)
+check(policy(a,"v1") and roster(a,"first"),"BST sync source has valid documents")
+a.TrustSync.Announce();advance(5)
+check(not b.Trust.Status().active,"disabled receiver ignores synchronization")
+bootstrap(b)
+advance(90);a.TrustSync.Announce();advance(45)
+check(b.Trust.Status().active and b.Trust.Status().version==1,"root policy transferred across Company")
+advance(90);a.TrustSync.Announce();advance(45)
+check(b.Trust.RosterNames("The Tide Rises") and b.Trust.RosterNames("The Tide Rises")[2]=="Officer","signed roster transferred after policy")
+local c=new("Member","The Tide Rises");bootstrap(c)
+advance(90);b.TrustSync.Announce();advance(45)
+check(c.Trust.Status().active,"ordinary member can receive signed policy from guildmate")
+advance(90);b.TrustSync.Announce();advance(45)
+check(c.Trust.RosterNames("The Tide Rises")~=nil,"guildmate relays independently verified roster")
+-- Valid document bound to exact advertised metadata; tampering and wrong version denied.
+local docs=a.Trust.SyncDocuments()
+check(#docs==2 and docs[1].kind=="P","export contains only signed current documents")
+local q=new("Late","Artissanus Gherræ");bootstrap(q)
+check(not q.Trust.ImportDocument(docs[1].raw,"P","-",1,0),"standalone guild cannot import")
+local d=new("Late","Blacktide");bootstrap(d)
+local p=docs[1]
+check(not d.Trust.ImportDocument(p.raw,"P","-",2,0),"policy metadata substitution rejected")
+check(not d.Trust.ImportDocument(p.raw.."x","P","-",1,0),"modified signed policy rejected")
+-- Unsolicited/other-route chunks and invalid advertisements do not persist.
+local function feed(to,from,r,k,...)
+  local fields={...};for i,v in ipairs(fields) do fields[i]=tostring(v) end
+  deliver(to,from,r,k,unpack(fields))
+end
+local hash=a.Security.SHA256(p.raw)
+local before=#wire
+feed(d,"Stranger","LOBBY","BTA","P","-",1,0,hash,#p.raw)
+feed(d,"Stranger","COMMUNITY","BTA","P","-",1,0,hash,#p.raw)
+feed(d,"Stranger","WHISPER","BTA","P","-",1,0,hash,#p.raw)
+feed(d,"Stranger","GUILD","BTA","P","-",1,0,hash,999999999)
+feed(d,"Stranger","GUILD","BTD",hash:sub(1,16),1,1,"01")
+check(#wire==before and not d.Trust.Status().active,"unsolicited, disallowed and oversized traffic ignored")
+-- A complete transfer with a matching digest is still not a signature.
+local fake=p.raw.."x"
+local fakeHash=d.Security.SHA256(fake)
+local encoded=(fake:gsub(".",function(ch) return string.format("%02x",ch:byte()) end))
+local total=math.ceil(#encoded/120)
+feed(d,"Forger","GUILD","BTA","P","-",1,0,fakeHash,#fake)
+for i=total,1,-1 do
+  local part=encoded:sub((i-1)*120+1,i*120)
+  feed(d,"Forger","GUILD","BTD",fakeHash:sub(1,16),i,total,part)
+  if i>1 then feed(d,"Forger","GUILD","BTD",fakeHash:sub(1,16),i,total,part) end
+end
+check(not d.Trust.Status().active,"complete forged signed document refused despite matching digest")
+-- Start intentionally incomplete transfer, then ensure timeout permits recovery.
+feed(d,"Stranger","GUILD","BTA","P","-",1,0,hash,#p.raw)
+feed(d,"Impostor","GUILD","BTD",hash:sub(1,16),1,1,"01")
+feed(d,"Stranger","FLEET","BTD",hash:sub(1,16),1,1,"01")
+advance(25)
+check(not d.Trust.Status().active,"partial transfer cannot authorize")
+advance(120);a.TrustSync.Announce();advance(60)
+check(d.Trust.Status().active,"timed out transfer recovers")
+-- Superseding/expired roster barriers propagate to late recipients.
+check(roster(a,"second"),"new signed roster replaces prior one")
+wall=F.now+101
+advance(120);a.TrustSync.Announce();advance(45)
+check(not b.Trust.RosterNames("The Tide Rises") and not roster(b,"first"),"expired replacement propagates replay barrier")
+check(policy(a,"v2"),"new signed revocation source")
+advance(120);a.TrustSync.Announce();advance(45)
+check(b.Trust.Status().version==2 and not b.Trust.RosterNames("The Tide Rises"),"revocation distributed")
+check(not roster(b,"first"),"previous policy cannot restore roster")
+GetTime=oldTime

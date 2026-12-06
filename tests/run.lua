@@ -270,6 +270,7 @@ dofile("tests/ui_rework.lua")
 dofile("tests/terminology.lua")
 dofile("tests/trust.lua")
 dofile("tests/bst_roster.lua")
+dofile("tests/bst_sync.lua")
 
 -- ---------------------------------------------------------------------------
 print(string.format("%d passed, %d failed", passed, failed))

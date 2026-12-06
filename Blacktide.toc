@@ -30,6 +30,7 @@ Trust.lua
 Comms.lua
 Registry.lua
 Officers.lua
+TrustSync.lua
 Fleet.lua
 Emblem.lua
 UI.lua

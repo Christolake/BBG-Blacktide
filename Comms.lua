@@ -265,7 +265,9 @@ local WHISPER_KINDS = {
   FK = true,                   -- the Fleet channel, officer to officer of the other ship (Fleet.lua checks the signed list)
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
+local BST_KINDS = { BTA=true, BTR=true, BTD=true }
 local FLEET_KINDS = {
+  BTA = true, BTR = true, BTD = true, -- signed BST public credential synchronization
   FIA = true, FIQ = true,      -- aggregate activity only; handler checks real officers
   GP = true,                   -- guild chat shared across the Fleet
   AP = true,                   -- officer announcement to the rest of the Fleet
@@ -404,6 +406,8 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   if not kind or kind == "" then return end
   local fn = handlers[kind]
   if not fn then return end
+  if BST_KINDS[kind] and (type(BT.Trust) ~= "table" or not BT.Trust.Enabled()
+    or not BT.Trust.Domain()) then return end
 
   local gname, own, which, vouched = nil, true, nil, true
   if dist == "CHANNEL" then

@@ -43,6 +43,15 @@ local function hear(kind, guild, sender, id)
   events.CHAT_MSG_ADDON(nil, "BLKT", kind .. "^x^" .. guild .. "^a^b", "CHANNEL", sender, "", 0, id, "")
   return got[1]
 end
+-- BST traffic is gated even before the normal Company channel checks.
+BT.Comms.On("BTA",function() got[1]="BST" end)
+check(hear("BTA","Blacktide","Alice",7)==nil,"BST transport disabled by default")
+BT.Trust={Enabled=function() return true end,Domain=function() return "US:RPPVP:Horde:blacktide" end}
+for _,k in ipairs({"BTA","BTR","BTD"}) do
+  BT.Comms.On(k,function() got[1]="BST" end)
+  check(hear(k,"Blacktide","Alice",7)=="BST","BST credential traffic uses Company channel")
+  check(hear(k,"Blacktide","Alice",5)==nil and hear(k,"Blacktide","Alice",6)==nil,"BST never uses alliance or lobby")
+end
 -- the Fleet's own kinds never come over the Armada channel or the lobby
 for _, k in ipairs({ "GP", "AP", "LK" }) do
   check(hear(k, "Blacktide", "Alice", 5) == nil, "comms: " .. k .. " on the Armada channel is dropped")
@@ -103,7 +112,7 @@ end
 for _, k in ipairs({ "FK", "LS", "LD", "LKR", "XR", "XM" }) do
   check(whisper(k, "Tia") == k .. "@WHISPER:Tia", "comms: " .. k .. " by whisper reaches its handler")
 end
-for _, k in ipairs({ "CK", "GP", "AP" }) do
+for _, k in ipairs({ "CK", "GP", "AP", "BTA", "BTR", "BTD" }) do
   check(whisper(k, "Tia") == nil, "comms: " .. k .. " by whisper is dropped")
 end
 -- versions: betas compare by number

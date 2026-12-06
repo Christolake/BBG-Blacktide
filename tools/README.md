@@ -67,3 +67,9 @@ For the local build, after building with `build_console.py`, use
 Console uses the developer-approved black scroll, white Kraken and crimson
 quill artwork in `blacktide-console-art.jpg`. Native packages embed the same
 artwork in platform-specific icon formats; the graphic is not a signing certificate.
+
+For integrated practice, use the generated disposable test kit described in
+development/README.md. Open Start-Practice.cmd on Windows (or launch Console
+with --practice), select QA-public-anchors.json, and verify the title says
+PRACTICE ONLY. The selected public anchors cannot match the production keys.
+Never enter real keys into practice or unsigned QA packages.

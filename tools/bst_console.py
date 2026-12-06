@@ -4,19 +4,21 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from pathlib import Path
 import os
+import json
 import sys
 from bst_console_core import (build_bundle, create_authority, encrypted_authority,
                               unlock_authority, create_recovery, recovery_state,
                               policy_version, read_text, write_bundle, anchors,
-                              roster, GUILDS)
+                              roster, GUILDS, modulus)
 
 BG, PANEL, GOLD, TEXT, MUTED = "#121015", "#201b1c", "#d5b680", "#ece3d4", "#c3afa0"
 
 
 class Console:
-    def __init__(self, root):
+    def __init__(self, root, practice_keys=None):
         self.root = root
-        root.title("Blacktide Security Console | Offline")
+        self.practice_keys = practice_keys
+        root.title("Blacktide Security Console | PRACTICE ONLY" if practice_keys else "Blacktide Security Console | Offline")
         root.geometry(f"{min(900, root.winfo_screenwidth()-40)}x{min(870, root.winfo_screenheight()-100)}")
         root.minsize(710, 480)
         root.configure(bg=BG)
@@ -49,7 +51,7 @@ class Console:
         heading.pack(side="left", fill="x", expand=True)
         ttk.Label(heading, text="BLACKTIDE  /  WAR COUNCIL", foreground=GOLD).pack(anchor="w")
         ttk.Label(heading, text="Security Console", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(heading, text="OFFLINE ONLY  •  Keep your private keys safe. Nothing is sent online.", foreground=MUTED).pack(anchor="w")
+        ttk.Label(heading, text=("PRACTICE ONLY  •  Use fictional QA keys, never real keys." if practice_keys else "OFFLINE ONLY  •  Keep your private keys safe. Nothing is sent online."), foreground=("#ff8989" if practice_keys else MUTED)).pack(anchor="w")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=12, pady=12)
         self.company = self.scroll_tab("Set up / renew")
@@ -308,7 +310,7 @@ class Console:
                 parent=self.root)
             return
         try:
-            epoch, public = recovery_state(recovery)
+            epoch, public = recovery_state(recovery, keys=self.practice_keys)
             version = policy_version(previous, epoch, public)
         except (ValueError, OSError, KeyError):
             messagebox.showerror("Step 3: Check your files",
@@ -350,7 +352,7 @@ class Console:
         try:
             if n and n != public:
                 raise ValueError("Incorrect authority.")
-            version, docs = build_bundle(raw, private, delegations=delegates, previous_policy=previous, recovery=recovery)
+            version, docs = build_bundle(raw, private, delegations=delegates, previous_policy=previous, recovery=recovery, keys=self.practice_keys)
         finally:
             private = None
         target = write_bundle(parent, f"Company-Seal-{version}", docs)
@@ -398,7 +400,7 @@ class Console:
         previous = self.optional(self.last_recovery, 3000)
         if (previous is None) != self.first_recovery.get():
             raise ValueError("Select previous recovery or first recovery.")
-        epoch, _ = recovery_state(previous)
+        epoch, _ = recovery_state(previous, keys=self.practice_keys)
         if not messagebox.askyesno("Review emergency recovery",
             f"Create recovery file {epoch+1}? When added in WoW, the old GM key stops working "
             "and the old approval and lists become invalid. Create new files with the new GM key. "
@@ -414,7 +416,7 @@ class Console:
         if not backup:
             return
         try:
-            epoch, docs = create_recovery(n, private, backup, previous)
+            epoch, docs = create_recovery(n, private, backup, previous, keys=self.practice_keys)
         finally:
             private = backup = None
         target = write_bundle(parent, f"Company-Recovery-{epoch}", docs)
@@ -443,18 +445,47 @@ def check_build():
         root.destroy()
 
 
+def load_practice_keys(path):
+    raw = json.loads(read_text(path, 4096))
+    if not isinstance(raw, dict) or raw.get("purpose") != "Blacktide fictional practice only":
+        raise ValueError("Choose the QA public anchors file.")
+    supplied = raw.get("keys")
+    if not isinstance(supplied, dict) or set(supplied) != {"Guild Master", "Backup (offline)"}:
+        raise ValueError("Invalid QA anchors.")
+    keys = {k: modulus(v) for k, v in supplied.items()}
+    if len(set(keys.values())) != 2 or set(keys.values()) & set(anchors().values()):
+        raise ValueError("Practice must use unrelated disposable keys.")
+    return keys
+
+
 def main():
     if sys.argv[1:] == ["--check-build"]:
         check_build()
         return
     root = tk.Tk()
     root.withdraw()
-    if not messagebox.askyesno("Blacktide Security Console",
+    practice_keys = None
+    if sys.argv[1:] == ["--practice"]:
+        path = filedialog.askopenfilename(parent=root, title="Choose QA-public-anchors.json",
+                                           filetypes=[("QA public anchors", "*.json")])
+        if not path:
+            root.destroy()
+            return
+        try:
+            practice_keys = load_practice_keys(path)
+        except (ValueError, OSError, TypeError, AttributeError):
+            messagebox.showerror("Practice not started", "Choose the fictional QA public anchors from your test kit.", parent=root)
+            root.destroy()
+            return
+    elif sys.argv[1:]:
+        root.destroy()
+        return
+    if not practice_keys and not messagebox.askyesno("Blacktide Security Console",
         "Use a trusted computer with the internet disconnected. Console works offline. "
         "Do not use it while streaming or screen sharing. Continue?", parent=root, default="no"):
         root.destroy()
         return
-    Console(root)
+    Console(root, practice_keys)
     root.deiconify()
     root.mainloop()
 

@@ -77,6 +77,10 @@ function N.SendSimulation(payload)
   if not N.IsPaired() or type(payload)~="string" or #payload>100 or payload:find("[%c|]") then return false end
   return transmit("SIM",remote,payload)
 end
+function N.SendPractice(payload)
+  if not BT.DevPractice or not N.IsPaired() or type(payload)~="string" or #payload>100 or payload:find("[%c|]") then return false end
+  return transmit("PRACTICE",remote,payload)
+end
 function N.Command(input)
   if not allowed() then say("Authenticate with /btdev dev on an eligible test character.");return end
   local cmd,arg=(input or ""):match("^%s*(%S*)%s*(.-)%s*$")
@@ -111,15 +115,16 @@ BT.On("CHAT_MSG_ADDON",function(_,prefix,msg,dist,sender)
   budget=budget+1
   local body,mac=msg:match("^(.*)|([0-9a-f]+)$")
   if not body or #mac~=64 or hmac(key,body)~=mac then return end
-  local from,n,target,seq,kind=body:match("^1|([AT])|([0-9a-f]+)|([0-9a-f-]+)|(%d+)|([A-Z]+)$")
+  local from,n,target,seq,kind=body:match("^1|([ATL])|([0-9a-f]+)|([0-9a-f-]+)|(%d+)|([A-Z]+)$")
   local payload
   if not from then
-    from,n,target,seq,payload=body:match("^1|([AT])|([0-9a-f]+)|([0-9a-f]+)|(%d+)|SIM|([^|]+)$")
+    from,n,target,seq,kind,payload=body:match("^1|([ATL])|([0-9a-f]+)|([0-9a-f]+)|(%d+)|([A-Z]+)|([^|]+)$")
     if not payload or #payload>100 or payload:find("[%c|]") then return end
-    kind="SIM"
+    if kind~="SIM" and kind~="PRACTICE" then return end
   end
   seq=tonumber(seq)
   if not from or from==side or #n~=24 or not seq or seq<1 or seq>1000000 then return end
+  if (from=="L" or side=="L") and not BT.DevPractice then return end
   if kind=="HELLO" and target=="-" then
     -- A HELLO never establishes authority. Only a response bound to our own
     -- fresh nonce can establish the test connection.
@@ -135,9 +140,12 @@ BT.On("CHAT_MSG_ADDON",function(_,prefix,msg,dist,sender)
     say("Paired with the selected test character.")
     return
   end
-  if not ready or n~=remote or seq<=incoming or (not tags[kind] and kind~="SIM") then return end
+  if not ready or n~=remote or seq<=incoming or (not tags[kind] and kind~="SIM" and kind~="PRACTICE") then return end
+  if (from=="L" or side=="L") and kind~="PRACTICE" then return end
   incoming=seq;received=received+1
-  if kind=="SIM" then
+  if kind=="PRACTICE" then
+    if BT.DevPractice and payload then BT.DevPractice.Receive(payload) end
+  elseif kind=="SIM" then
     if payload and payload:sub(1,4)=="MVP;" and BT.DevMVP then BT.DevMVP.Receive(from,payload)
     elseif payload and BT.DevSimulation then BT.DevSimulation.Receive(from,payload) end
   else say("Received "..tags[kind].." from selected test peer.") end

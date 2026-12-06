@@ -20,6 +20,9 @@ def package(build, out):
         raise FileNotFoundError("Native executable missing")
     subprocess.run([str(binary.resolve()), "--check-build"], check=True, timeout=120)
     out.mkdir(parents=True, exist_ok=False)
+    if os_name == "Windows":
+        (bundle / "Start-Practice.cmd").write_text(
+            '@echo off\nstart "" "%~dp0BlacktideSecurityConsole.exe" --practice\n', encoding="ascii")
     stem = out / f"BlacktideConsole-QA-{os_name}-{platform.machine()}"
     archive = Path(shutil.make_archive(str(stem), "zip" if os_name == "Windows" else "gztar",
                                       root_dir=dist, base_dir=bundle.name))

@@ -5,6 +5,7 @@ Run under an available local display (xvfb-run on headless Linux).
 """
 from pathlib import Path
 import tempfile
+import json
 import tkinter as tk
 from unittest import mock
 import unittest
@@ -79,6 +80,22 @@ class DesktopTests(unittest.TestCase):
         self.app.first.set(False)
         self.assertEqual(self.seal(self.fixture.gm_d), (True, False))
         self.assertTrue((self.path / "Company-Seal-2").exists())
+
+    def test_practice_mode_uses_only_disposable_anchors(self):
+        path = self.path / "practice.json"
+        payload = {"purpose": "Blacktide fictional practice only", "keys": dict(self.fixture.keys)}
+        path.write_text(json.dumps(payload), encoding="ascii")
+        keys = ui.load_practice_keys(path)
+        self.assertEqual(keys, self.fixture.keys)
+        payload["keys"]["Guild Master"] = ui.anchors()["Guild Master"]
+        path.write_text(json.dumps(payload), encoding="ascii")
+        with self.assertRaises(ValueError):
+            ui.load_practice_keys(path)
+        window = tk.Toplevel(self.root)
+        practice = ui.Console(window, keys)
+        self.assertIn("PRACTICE ONLY", window.title())
+        self.assertEqual(practice.practice_keys, keys)
+        window.destroy()
 
     def test_officer_picker_from_roster(self):
         guild = "blacktide"

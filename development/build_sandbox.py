@@ -12,6 +12,7 @@ from test_assets import factories, fixtures
 root=Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument("destination",type=Path,help="Parent directory for BlacktideDev")
+p.add_argument("--practice",action="store_true",help="Include a disposable Console test kit (requires cryptography)")
 a=p.parse_args()
 out=a.destination/"BlacktideDev"
 if out.exists(): p.error("destination already exists")
@@ -19,6 +20,10 @@ if out.exists(): p.error("destination already exists")
 if root==out.resolve() or root in out.resolve().parents: p.error("choose a directory outside the repository")
 out.mkdir(parents=True)
 token=secrets.token_hex(32)
+if a.practice:
+    from practice_kit import create
+    create(root,a.destination,out)
+    (a.destination/"Practice-ONLY"/"Sandbox-login.txt").write_text(token,encoding="ascii")
 toc=(root/"Blacktide.toc").read_text(encoding="utf-8")
 for line in toc.splitlines():
     if line.endswith((".lua",".xml")) and not line.startswith("#"):
@@ -75,7 +80,7 @@ for line in toc.splitlines():
             text=text.replace('  elseif cmd == "bst" then','  elseif cmd == "bst" and rest:lower():match("^%s*preview") then\n    BT.TrustSetup.Preview(rest:lower():match("preview%s+(%w+)"))\n  elseif cmd == "bst" and rest:lower():match("^%s*renewpreview") then\n    BT.TrustRenewal.Preview(rest:lower():match("renewpreview%s+(%w+)"))\n  elseif cmd == "bst" then')
             needle='  elseif cmd=="dev" and BT.ToggleDevOfficer() then'
             if needle not in text: raise RuntimeError("Local command hook changed")
-            text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
+            text=text.replace(needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="practice" then\n    if BT.DevPractice then BT.DevPractice.Command(rest) else BT.Print("Build with --practice first.") end\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
         (out/line).write_text(text,encoding="utf-8")
 shutil.copytree(root/"Media",out/"Media")
 if (root/"Bindings.xml").exists() and not (out/"Bindings.xml").exists():
@@ -88,6 +93,10 @@ toc=toc.replace("BlacktideDB","BlacktideDevDB").replace("Security.lua\n","Securi
 for name in ("TestEngine.lua","TestCenter.lua","TestNetwork.lua","TestSimulation.lua","TestMVP.lua","TestPilot.lua"):
     shutil.copy2(root/"development"/name,out/name)
 toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\nTestNetwork.lua\nTestSimulation.lua\nTestMVP.lua\nTestPilot.lua\n"
+if a.practice:
+    for name in ("PracticeContext.lua","PracticeUI.lua"):
+        shutil.copy2(root/"development"/name,out/name)
+    toc += "\nPracticeKeys.lua\nPracticeContext.lua\nPracticeUI.lua\n"
 toc=toc.replace("Blacktide|r","BlacktideDev (LOCAL TEST)|r")
 toc=toc.replace("## Version: 1.3.0-beta5","## Version: 1.3.0-rc1-dev")
 (out/"BlacktideDev.toc").write_text(toc,encoding="utf-8")

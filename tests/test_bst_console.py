@@ -170,6 +170,36 @@ class ConsoleTests(unittest.TestCase):
             repo = Path(__file__).resolve().parents[1]
             subprocess.run([lua, "tests/bst_console_integration.lua", tmp], cwd=repo, check=True)
 
+    def test_isolated_practice_context(self):
+        lua = shutil.which("lua5.1") or shutil.which("texlua")
+        if not lua:
+            self.skipTest("Lua verifier unavailable")
+        root = Path(__file__).resolve().parents[1]
+        sys.path.insert(0, str(root / "development"))
+        from test_assets import factories
+        rosters = {
+            "blacktide": "ROSTER1\n3|QA Blacktide Guard\n0|QA Blacktide Master\n1|QA Warchief",
+            "tiderises": "ROSTER1\n1|QA Tide Guard\n0|QA Tide Master\n2|QA Tide Officer",
+        }
+        delegates = {"blacktide": ("QA Warchief", self.bt_delegate_n),
+                     "tiderises": ("QA Tide Officer", self.ttr_delegate_n)}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "TestFactories.lua").write_text(factories(root), encoding="utf-8")
+            for name, value in {"gm.txt": self.gm_n, "backup.txt": self.backup_n,
+                                "officer-key.txt": self.ttr_delegate_d,
+                                "primary-roster.txt": rosters["blacktide"],
+                                "officer-roster.txt": rosters["tiderises"]}.items():
+                (path / name).write_text(value, encoding="ascii")
+            _, initial = c.build_bundle(rosters, self.gm_d, delegations=delegates, keys=self.keys, now=self.now)
+            c.write_bundle(path, "initial", initial)
+            _, rec = c.create_recovery(self.new_n, self.new_d, self.backup_d, keys=self.keys)
+            c.write_bundle(path, "recovery", rec)
+            _, replacement = c.build_bundle(rosters, self.new_d, delegations=delegates, keys=self.keys,
+                                            now=self.now, recovery=rec["00-recovery.txt"])
+            c.write_bundle(path, "replacement", replacement)
+            subprocess.run([lua, "tests/bst_practice.lua", tmp], cwd=root, check=True)
+
     def test_bundled_public_anchors(self):
         keys = c.anchors()
         self.assertIn("Guild Master", keys)

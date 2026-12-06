@@ -87,3 +87,53 @@ countdown, warning, simulated action, back/close and gamepad navigation.
 No real private credential or signed document is needed for these previews.
 Check that the normal addon remains disabled and sandbox data stays separate.
 These visual checks do not prove real document import or live synchronization.
+
+## Console integration practice (two clients)
+
+Run `python development/build_sandbox.py <outside-directory> --practice` (requires
+Python cryptography). In addition to BlacktideDev this produces a Practice-ONLY
+folder with disposable inputs and a separate sandbox login. Nothing from that
+folder is a real authority. Do not share a developer login outside the test team.
+Use the same generated addon on both clients. Disable normal Blacktide.
+
+1. Authenticate with /btdev dev on both, using Sandbox-login.txt.
+2. On Lakhae open /btdev practice primary and on an eligible second character
+   open /btdev practice officer. These are fictional roles, not real privileges.
+3. Pair with /btdev net pair <exact other full game name> on both.
+   If necessary use /btdev net retry.
+4. Copy officer list on each. Start Console in Practice mode using
+   Start-Practice.cmd (Windows) or the --practice argument, select
+   QA-public-anchors.json. Ensure the title says PRACTICE ONLY.
+5. Create two different update keys using Create update key. Save the two
+   fictional private update exponents separately, and the two public files.
+   Paste both exported lists into Set up / renew. Choose QA Warchief and QA Tide
+   Officer, their matching public files, First setup, and use the text from
+   QA-GM-private.txt (not a real key).
+6. Paste the three resulting public documents, one at a time in order, into
+   the primary practice window, then Add public file. On the other client use
+   Check status. On primary click Sync with peer, wait at least 45 seconds and
+   repeat until the other client has all three verified. Initial synchronization
+   can require three rounds; click again if the offer was throttled.
+7. Remove guard on the secondary. Sign update twice (first opens masked input,
+   second signs it) with QA Tide Officer's update key. Sync from secondary,
+   wait, and Check status on primary: other guild guard must be DENIED.
+   Demote self on secondary: update key DENIED. Restore roster if needed.
+8. Reload, authenticate again and reopen the same role. Signed practice data
+   should persist; re-pair explicitly. Advance 89 days to see renewal and
+   Expire list to see expired access. Restore clock before recovery. Do not
+   sign at a simulated time unless both test clocks agree.
+9. In Console Emergency create a replacement GM encrypted key and recovery
+   document with QA-Backup-private.txt. Import that public recovery in the
+   primary practice window, then check that the old approval is refused.
+   In Set up / renew select first setup and the recovery file; use the new
+   encrypted GM key, both original rosters and both update public keys.
+   Import the three replacement public files and sync (up to four rounds).
+10. Alter one character in a public signature and check that import refuses.
+    Run /btdev practice reset on both when finished.
+
+This window uses the actual Trust, Officers and TrustSync implementations with
+fictional rosters and per-kit public anchors. The test transport is an explicit
+paired whisper adapter, not the production Company channel. Only isolated
+signed practice data persists in BlacktideDevDB. It cannot enroll or contact
+real guilds. The existing onboarding and renewal previews remain presentation
+tests; this mode tests signed documents, not the exact release onboarding UI.

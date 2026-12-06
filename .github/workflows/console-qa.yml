@@ -6,6 +6,8 @@ on:
     branches: [feature/company-security]
     paths:
       - 'tools/**'
+      - 'development/**'
+      - 'tests/bst_practice.lua'
       - 'Media/pins/kraken.tga'
       - 'tests/test_bst_console*.py'
       - '.github/workflows/console-qa.yml'

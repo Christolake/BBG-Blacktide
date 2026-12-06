@@ -4,9 +4,12 @@
 
 **EN** · [ES](#español)
 
-> **Development branch — Guild Security:** This branch plans the Blacktide Security Trust restructuring. See the [bilingual project overview](docs/GUILD-SECURITY-PLAN.md). The security framework is under development; it is not activated for production.
+> **Development branch — Company Security:** This branch plans the Blacktide Security Trust restructuring. See the [bilingual project overview](docs/COMPANY-SECURITY-PLAN.md). The security framework is under development; it is not activated for production.
 
 Official addon of the **Blacktide** guild (Big Billy Games community) for WoW *Forever* (RPPVP).
+
+**Why Company?** I chose the name Company rather than Guild for Blacktide’s shared organization because it preserves our roleplay identity and follows the language of our official website, [bbgblacktide.com](https://bbgblacktide.com/), which describes Blacktide as a company of the living and the dead. A guild is an individual in-game guild; the Company is the organization that unites our linked guilds. Clans is reserved for future internal roleplay groups, not external guild alliances.
+
 
 ## Features
 - **Crest in chat and speech bubbles** when a sentence has `Blacktide` / `Black Tide` (logo right after the word) or `Tide` + `Rise/Rises/Rising/Risen` (logo at the end of the sentence): *"The Tide is Rising"*, *"For the Blacktide"*. Size: Normal / Large / Huge.
@@ -14,14 +17,14 @@ Official addon of the **Blacktide** guild (Big Billy Games community) for WoW *F
 - **Roster** tab: role filters (Tank / Healer / DPS / Hybrid), class filters, level range, online only, whisper / invite / view gear.
 - **Professions** tab: skill bars, notes, favorites, recipes and materials shared between members.
 - **The Campfire** tab with the **Bounty Board**: wanted scrolls with the target's model, auto-filled race / class / guild, rewards paid by a member or the guild bank, automatic kill detection with a guild-wide "BOUNTY CLAIMED" banner, last-seen tracking and auto bounties on players who keep killing you.
-- **War Council**: War Horn announcements, Rank & Roster, Rank Regulations, Guild Ledger, Warchief's Tent and The Coffers. Blacktide and The Tide Rises share the Guild channel.
+- **War Council**: War Horn announcements, Rank & Roster, Rank Regulations, Guild Ledger, Warchief's Tent and The Coffers. Blacktide and The Tide Rises share the Company channel.
 - **English / Spanish** and **full gamepad support**.
 
 ## Install
 Copy the `Blacktide` folder into `World of Warcraft/_classic_beta_/Interface/AddOns/` (or download the zip from Releases).
 
 ## Commands
-`/bt chat [new]` shared channel · `/bt members` Guild Members · `/bt musters [gow]` calendar · `/bt logo` chat logo · `/bt` toggle window · `/bt bounty` Bounty Board · `/bt test` test alert · `/bt emblem <text>` test logo · `/bt lang en|es` · `/bt gamepad auto|on|off` · `/bt debug` API check.
+`/bt chat [new]` shared channel · `/bt members` Company Members · `/bt musters [gow]` calendar · `/bt logo` chat logo · `/bt` toggle window · `/bt bounty` Bounty Board · `/bt test` test alert · `/bt emblem <text>` test logo · `/bt lang en|es` · `/bt gamepad auto|on|off` · `/bt debug` API check.
 
 ## Gamepad
 D-pad: move · A: accept · B: back · X / Y: extra actions (Y = filters) · LB / RB: switch tab · right stick: page up / down.
@@ -33,7 +36,9 @@ Change `## Version` in `Blacktide.toc` (the only place the version is written) a
 
 ## Español
 
-> **Rama de desarrollo — Guild Security:** consultá el [resumen bilingüe del proyecto](docs/GUILD-SECURITY-PLAN.md). El marco de seguridad está en desarrollo; no está activado en producción.
+**¿Por qué Compañía?** Elegí Company en lugar de Guild para nuestra organización compartida porque mantiene nuestra identidad de roleplay y respeta el lenguaje de nuestra [web oficial](https://bbgblacktide.com/), que presenta a Blacktide como una compañía de vivos y muertos. Cada hermandad es una entidad del juego; la Compañía une a las hermandades vinculadas. Reservamos Clanes para futuras agrupaciones internas de rol, no para alianzas externas.
+
+> **Rama de desarrollo — Company Security:** consultá el [resumen bilingüe del proyecto](docs/COMPANY-SECURITY-PLAN.md). El marco de seguridad está en desarrollo; no está activado en producción.
 Addon oficial de la hermandad **Blacktide** (comunidad Big Billy Games) para WoW *Forever* (RPPVP).
 
 **Funciones:** logo en chat y globos al escribir `Blacktide` / `Black Tide` o `Tide` + `Rise/Rises/Rising/Risen` en la misma oración; banner de inicio "THE TIDE IS RISING" con "Welcome back, Nombre" y el mensaje del día; pestaña Lista (roles Tank/Healer/DPS/Híbrido, clases, nivel); pestaña Profesiones; pestaña La Fogata con el Tablón de recompensas (carteles de SE BUSCA, detección de muertes y banner de recompensa cobrada); Consejo de Guerra (avisos, miembros, rangos y banco; chat compartido entre Blacktide y The Tide Rises); inglés/español y soporte completo de mando.

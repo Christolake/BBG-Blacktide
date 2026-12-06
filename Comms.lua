@@ -435,7 +435,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
       -- the Fleet: my roster, the other ship's roster from the signed officers,
       -- the signed officer list - never the guild a message claims (Fleet.Vouch)
       local g, verified = BT.Fleet.Vouch(who, gname)
-      if not g then Comms.Note("fleet", "sender not of the Guild (" .. tostring(gname) .. ")") return end
+      if not g then Comms.Note("fleet", "sender not of the Company (" .. tostring(gname) .. ")") return end
       gname, own, vouched = g, BT.SameGuild(g, BT.GuildName()), verified
       Comms.Note("fleet", nil, g)
     else

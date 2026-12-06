@@ -1308,9 +1308,9 @@ function N.BridgeStatus()
   local P = function(s) BT.Print(s) end
   local red, green, grey = "|cffff6655", "|cff66dd66", "|cffbbbbbb"
   local F = BT.Fleet
-  P("Guild chat - my guild: " .. tostring(BT.GuildName()) .. ", Guild: " .. (BT.HasSisterGuild() and "yes" or red .. "no|r"))
+  P("Company chat - my guild: " .. tostring(BT.GuildName()) .. ", Company: " .. (BT.HasSisterGuild() and "yes" or red .. "no|r"))
   local fid = F and F.Id and F.Id()
-  P("  Guild channel: " .. (fid and (green .. "joined|r") or (red .. "NOT joined|r")) .. "  (/bt chat)")
+  P("  Company channel: " .. (fid and (green .. "joined|r") or (red .. "NOT joined|r")) .. "  (/bt chat)")
   if not fid and F and F.ChannelName and F.ChannelName() then
     local nn = N.channelNotice[F.ChannelName():lower()]
     local count = 0
@@ -1325,19 +1325,19 @@ function N.BridgeStatus()
     for _, n in ipairs(main.channelList) do if type(n) == "string" and n:lower() == fname:lower() then inWindow = true end end
   end
   if fname and main and type(main.channelList) == "table" then
-    P("  Guild channel in the main chat window (needed to hear it, its lines stay hidden): " .. (inWindow and (green .. "yes|r") or (red .. "NO|r - /reload puts it back")))
+    P("  Company channel in the main chat window (needed to hear it, its lines stay hidden): " .. (inWindow and (green .. "yes|r") or (red .. "NO|r - /reload puts it back")))
   end
   local O = BT.Officers
   P("  signed officer list: " .. ((O and O.HasList and O.HasList()) and (green .. "yes|r") or (red .. "none|r - lines of the other guild can't be verified")))
   local s = (type(BT.Comms.stats) == "table" and BT.Comms.stats.fleet) or { ok = 0, drop = {} }
   local drops = {}
   for r, n in pairs(s.drop) do drops[#drops + 1] = r .. " x" .. n end
-  P(string.format("  Guild channel messages taken: %d%s", s.ok, #drops > 0 and ("  | dropped: " .. table.concat(drops, ", ")) or ""))
+  P(string.format("  Company channel messages taken: %d%s", s.ok, #drops > 0 and ("  | dropped: " .. table.concat(drops, ", ")) or ""))
   if F and F.WaitingOther and F.WaitingOther() then
-    P(red .. "  someone left: a new Guild channel waits until an officer of the other guild is online (then both guilds get it at once)|r")
+    P(red .. "  someone left: a new Company channel waits until officers of the linked guilds are reachable (then the linked guilds can receive it)|r")
   end
   if s.ok == 0 and GetTime() - (N.loadedAt or GetTime()) > 600 then
-    P(red .. "  nothing heard on the Guild channel for 10+ minutes: the other guild probably holds ANOTHER channel (a replacement not passed on yet). An officer of each guild online at the same time fixes it (/reload both); compare /bt chat.|r")
+    P(red .. "  nothing heard on the Company channel for 10+ minutes: the other guild probably holds ANOTHER channel (a replacement not passed on yet). An officer of each guild online at the same time fixes it (/reload both); compare /bt chat.|r")
   end
   local g = N.gpStats
   local senders = {}
@@ -1368,7 +1368,7 @@ function N.BridgeStatus()
   local fleetOk = BT.Fleet and BT.Fleet.Id and BT.Fleet.Id()
   P("  the relay here (lines of guildmates without the addon -> the other guild): " .. (relay and (BT.IsMe(relay) and (green .. "ME|r") or relay) or (red .. "nobody|r"))
     .. string.format("  | relayed by me this session: %d%s", N.relayStats.sent, N.relayStats.at and (", last " .. math.floor(GetTime() - N.relayStats.at) .. "s ago") or "")
-    .. ((relay and BT.IsMe(relay) and not fleetOk) and (red .. "  | but I am NOT on the Guild channel|r") or ""))
+    .. ((relay and BT.IsMe(relay) and not fleetOk) and (red .. "  | but I am NOT on the Company channel|r") or ""))
   P("  the bridge here: " .. (BT.Config.fleetChatBridge == false and (red .. "off in Config.lua|r")
     or not need and (grey .. "not needed (nobody online without the addon)|r")
     or (best and (BT.IsMe(best) and (green .. "ME|r") or best) or red .. "nobody|r")))

@@ -1,8 +1,10 @@
-## Development — guild terminology
+## Development — Company terminology
 
-- The addon now speaks as the guild does: Roster, War Council, Settings, The Campfire, the Guild, War Horn, Warchief's Tent, The Coffers, Guild Ledger, Grunt's Guide, Rank & Roster and Musters. Commands: `/bt chat [new]`, `/bt members`, `/bt musters [gow]`, `/bt logo`; the previous naval commands and external alliance interface are retired. Existing data and channel identifiers are preserved.
+- The addon now speaks as the guild does: Roster, War Council, Settings, The Campfire, the Company, War Horn, Warchief's Tent, The Coffers, Guild Ledger, Grunt's Guide, Rank & Roster and Musters. Commands: `/bt chat [new]`, `/bt members`, `/bt musters [gow]`, `/bt logo`; the previous naval commands and external alliance interface are retired. Existing data and channel identifiers are preserved.
 
 - Prepared for additional explicitly configured linked guilds: Blacktide retains officer ranks 0–3; all other linked guilds use 0–2. No new guild has been activated.
+
+- **Company** is the shared Blacktide organization, matching the roleplay terminology of the official website. Guild remains the individual in-game guild; Clans is reserved for future internal RP groups.
 
 # Changelog
 

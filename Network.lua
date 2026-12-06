@@ -1006,11 +1006,6 @@ BT.On("CHAT_MSG_GUILD", function(_, text, author)
     if full == BT.me then full = "" end
     -- my company's other guild: always
     if BT.HasSisterGuild() then sendCompany(text, who, class, full, false) end
-    -- the rest of the Armada: only when I chose to share (credit: CyberM00)
-    if BT.db.shareGuildChat == true and BT.Comms.CommunityId() then
-      local parts = splitParts(text)
-      for i, p in ipairs(parts) do BT.Comms.Community("GC", i, #parts, class or "", full, p) end
-    end
     return
   end
   -- a guildmate without a 1.3 addon: passed on to my company's other guild by one of us
@@ -1313,9 +1308,9 @@ function N.BridgeStatus()
   local P = function(s) BT.Print(s) end
   local red, green, grey = "|cffff6655", "|cff66dd66", "|cffbbbbbb"
   local F = BT.Fleet
-  P("Fleet chat - my guild: " .. tostring(BT.GuildName()) .. ", Fleet: " .. (BT.HasSisterGuild() and "yes" or red .. "no|r"))
+  P("Guild chat - my guild: " .. tostring(BT.GuildName()) .. ", Guild: " .. (BT.HasSisterGuild() and "yes" or red .. "no|r"))
   local fid = F and F.Id and F.Id()
-  P("  Fleet channel: " .. (fid and (green .. "joined|r") or (red .. "NOT joined|r")) .. "  (/bt fleet)")
+  P("  Guild channel: " .. (fid and (green .. "joined|r") or (red .. "NOT joined|r")) .. "  (/bt chat)")
   if not fid and F and F.ChannelName and F.ChannelName() then
     local nn = N.channelNotice[F.ChannelName():lower()]
     local count = 0
@@ -1330,30 +1325,30 @@ function N.BridgeStatus()
     for _, n in ipairs(main.channelList) do if type(n) == "string" and n:lower() == fname:lower() then inWindow = true end end
   end
   if fname and main and type(main.channelList) == "table" then
-    P("  Fleet channel in the main chat window (needed to hear it, its lines stay hidden): " .. (inWindow and (green .. "yes|r") or (red .. "NO|r - /reload puts it back")))
+    P("  Guild channel in the main chat window (needed to hear it, its lines stay hidden): " .. (inWindow and (green .. "yes|r") or (red .. "NO|r - /reload puts it back")))
   end
   local O = BT.Officers
-  P("  signed officer list: " .. ((O and O.HasList and O.HasList()) and (green .. "yes|r") or (red .. "none|r - lines of the other ship can't be verified")))
+  P("  signed officer list: " .. ((O and O.HasList and O.HasList()) and (green .. "yes|r") or (red .. "none|r - lines of the other guild can't be verified")))
   local s = (type(BT.Comms.stats) == "table" and BT.Comms.stats.fleet) or { ok = 0, drop = {} }
   local drops = {}
   for r, n in pairs(s.drop) do drops[#drops + 1] = r .. " x" .. n end
-  P(string.format("  Fleet channel messages taken: %d%s", s.ok, #drops > 0 and ("  | dropped: " .. table.concat(drops, ", ")) or ""))
+  P(string.format("  Guild channel messages taken: %d%s", s.ok, #drops > 0 and ("  | dropped: " .. table.concat(drops, ", ")) or ""))
   if F and F.WaitingOther and F.WaitingOther() then
-    P(red .. "  someone left: a new Fleet channel waits until an officer of the other ship is online (then both ships get it at once)|r")
+    P(red .. "  someone left: a new Guild channel waits until an officer of the other guild is online (then both guilds get it at once)|r")
   end
   if s.ok == 0 and GetTime() - (N.loadedAt or GetTime()) > 600 then
-    P(red .. "  nothing heard on the Fleet channel for 10+ minutes: the other ship probably holds ANOTHER channel (a replacement not passed on yet). An officer of each ship online at the same time fixes it (/reload both); compare /bt fleet.|r")
+    P(red .. "  nothing heard on the Guild channel for 10+ minutes: the other guild probably holds ANOTHER channel (a replacement not passed on yet). An officer of each guild online at the same time fixes it (/reload both); compare /bt chat.|r")
   end
   local g = N.gpStats
   local senders = {}
   for n, v in pairs(g.senders) do senders[#senders + 1] = n .. (v == "verified" and "" or " (?)") end
-  P(string.format("  the other ship's chat lines heard: %d (%s%d verified|r, %s%d unverified (?)|r)%s", g.heard, green, g.verified, red, g.unverified,
+  P(string.format("  the other guild's chat lines heard: %d (%s%d verified|r, %s%d unverified (?)|r)%s", g.heard, green, g.verified, red, g.unverified,
     g.at and (", last " .. math.floor(GetTime() - g.at) .. "s ago") or ""))
-  P("  from: " .. (#senders > 0 and table.concat(senders, ", ") or (red .. "nobody yet|r - is someone of the other ship with the addon (1.3.0-beta3+) online and writing?")))
-  -- the other ship's roster (verifies its members, not only its officers)
+  P("  from: " .. (#senders > 0 and table.concat(senders, ", ") or (red .. "nobody yet|r - is someone of the other guild with the addon (1.3.0-beta3+) online and writing?")))
+  -- the other guild's roster (verifies its members, not only its officers)
   for _, sg in ipairs(BT.Crew and BT.Crew.SisterGuilds and BT.Crew.SisterGuilds() or {}) do
     local t = BT.Crew.SyncedAt and BT.Crew.SyncedAt(sg)
-    P("  " .. sg .. "'s member roster: " .. (t and (green .. "known|r, " .. math.floor((BT.Now() - t) / 60) .. " min old") or (red .. "not received|r - its members show as (?) until officers of both ships meet")))
+    P("  " .. sg .. "'s member roster: " .. (t and (green .. "known|r, " .. math.floor((BT.Now() - t) / 60) .. " min old") or (red .. "not received|r - its members show as (?) until officers of both guilds meet")))
   end
   -- who bridges here
   local best, need, withNew, withOld, without = nil, false, {}, {}, {}
@@ -1365,15 +1360,15 @@ function N.BridgeStatus()
     end
   end
   P(string.format("  online here: %d with 1.3.0-beta4+, %d with an older 1.3 addon, %d without", #withNew, #withOld, #without))
-  -- who passes our guildmates' lines (those without the addon) to the other ship
+  -- who passes our guildmates' lines (those without the addon) to the other guild
   local relay
   for name, m in pairs(BT.roster or {}) do
     if (m.online or BT.IsMe(name)) and sendsOwnGP(name) and (not relay or name < relay) then relay = name end
   end
   local fleetOk = BT.Fleet and BT.Fleet.Id and BT.Fleet.Id()
-  P("  the relay here (lines of guildmates without the addon -> the other ship): " .. (relay and (BT.IsMe(relay) and (green .. "ME|r") or relay) or (red .. "nobody|r"))
+  P("  the relay here (lines of guildmates without the addon -> the other guild): " .. (relay and (BT.IsMe(relay) and (green .. "ME|r") or relay) or (red .. "nobody|r"))
     .. string.format("  | relayed by me this session: %d%s", N.relayStats.sent, N.relayStats.at and (", last " .. math.floor(GetTime() - N.relayStats.at) .. "s ago") or "")
-    .. ((relay and BT.IsMe(relay) and not fleetOk) and (red .. "  | but I am NOT on the Fleet channel|r") or ""))
+    .. ((relay and BT.IsMe(relay) and not fleetOk) and (red .. "  | but I am NOT on the Guild channel|r") or ""))
   P("  the bridge here: " .. (BT.Config.fleetChatBridge == false and (red .. "off in Config.lua|r")
     or not need and (grey .. "not needed (nobody online without the addon)|r")
     or (best and (BT.IsMe(best) and (green .. "ME|r") or best) or red .. "nobody|r")))
@@ -1967,38 +1962,7 @@ end
 -- ---------------------------------------------------------------------------
 local lastAsk, lastSync = 0, 0
 
-function N.AskMembership(force)
-  if BT.InGuild() or not BT.GuildName() then return end
-  if not force and GetTime() - lastAsk < 30 then return end
-  lastAsk = GetTime()
-  BT.Comms.CommunityAny("CM")
-  BT.Registry.Announce()          -- and pull the newest guild list
-end
-
-BT.Comms.On("CM", function(sender, dist, gk)
-  if dist ~= "CHANNEL" or BT.Comms.fromOwn or not BT.InGuild() then return end
-  local g = BT.Comms.fromGuild
-  if BT.Registry.IsMember(g) then
-    BT.Registry.Announce()        -- they are in: their list is just old, sync it
-    return
-  end
-  -- anyone can claim any guild name here: one request per name every 10 min,
-  -- at most 30 waiting guilds kept, and the chat notice only for whoever can
-  -- actually approve (Blacktide's leaders with the key)
-  if not BT.Security.Allow("join_ask", g, 600) then return end
-  local first = not (BT.db.communitySeen[g] and BT.db.communitySeen[g].pending)
-  BT.db.communitySeen[g] = { t = BT.Now(), online = 0, last = sender, pending = true }
-  BT.Security.Cap(BT.db.communitySeen, 60, "t")
-  if first and BT.Security.CanRule() then BT.Print(BT.Lf("community_wants_join_msg", g, sender)) end
-  changed()
-end)
-
--- still not a member: ask again every 2 minutes
-C_Timer.NewTicker(120, function()
-  if BT.db and not BT.InGuild() and BT.GuildName() and BT.Comms.LobbyId() then
-    N.AskMembership(true)
-  end
-end)
+function N.AskMembership() end -- External guild admissions are retired in this branch.
 
 -- Community tab opened: refresh online counts (one member of every guild
 -- answers with its online count) and check that everybody has the same
@@ -2011,54 +1975,7 @@ function N.SyncNow()
 end
 
 -- Registry changes: refresh, banners, and unlock my guild when it gets in.
-local wasMember
-BT.Registry.OnChange(function(changedEntries)
-  local mine = BT.GuildName()
-  for _, x in ipairs(changedEntries or {}) do
-    if BT.db.communitySeen[x.name] then BT.db.communitySeen[x.name].pending = nil end
-    local fresh = (BT.Now() - (tonumber(x.t) or 0)) < 600
-    if x.status == "member" and fresh and mine and x.name:lower() ~= mine:lower() and BT.InGuild() then
-      local by = BT.Security.AuthorityGuild() or "?"
-      BT.Alerts.Push({
-        title = L.alert_t_community,
-        text = BT.Lf("community_joined", "|cff" .. N.AllyColor(x.name) .. x.name .. "|r", by),
-        chat = BT.Lf("community_joined", x.name, by),
-        sound = "milestone",
-      })
-    end
-  end
-  local now = mine and BT.Registry.IsMember(mine) and not BT.GuildCfgByName(mine)
-  if now and wasMember == false then
-    BT.Print(BT.Lf("community_now_member", mine))
-    N.Join()
-    BT.After(4, function() if BT.Bounty then BT.Bounty.RequestCommunitySync(true) end end)
-  end
-  wasMember = now and true or false
+BT.Registry.OnChange(function()
   changed()
   if BT.Recruit and BT.Recruit.OnRegistry then BT.Recruit.OnRegistry() end
 end)
-
-BT.On("PLAYER_LOGIN", function()
-  BT.After(10, function()
-    local g = BT.GuildName()
-    wasMember = (g and BT.Registry.IsMember(g)) and true or false
-  end)
-end)
-
--- ---------------------------------------------------------------------------
---  Sharing my guild chat: a personal choice, asked once (credit: CyberM00 -
---  opt-in). Allied guilds read what is shared, so nobody shares by default.
--- ---------------------------------------------------------------------------
-local asked = false
-local function askShare()
-  if asked or not BT.db or BT.db.shareGuildChat ~= nil then return end
-  if BT.HasSisterGuild() then return end          -- (my company's guilds always share: no question)
-  if not BT.InGuild() or not BT.Comms.CommunityId() then return end
-  asked = true
-  UI.Menu(L.share_chat_q, {
-    { text = L.share_chat_yes, onClick = function() BT.db.shareGuildChat = true; BT.Print(L.share_chat_on) end },
-    { text = L.share_chat_no, onClick = function() BT.db.shareGuildChat = false; BT.Print(L.share_chat_off) end },
-  })
-end
-N.AskShare = askShare
-BT.On("PLAYER_LOGIN", function() BT.After(25, askShare) end)

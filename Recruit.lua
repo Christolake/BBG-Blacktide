@@ -57,7 +57,9 @@ function R.Guilds()
     end
   end
   add(BT.Config.guilds.blacktide and BT.Config.guilds.blacktide.displayName)
-  for _, g in ipairs(BT.db and BT.Registry.Members() or {}) do add(g) end
+  for _, cfg in pairs(BT.Config.guilds or {}) do
+    if cfg.company == "blacktide" then add(cfg.displayName) end
+  end
   return out
 end
 

@@ -22,7 +22,6 @@ local TAB_DEFS = {
   { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\crewManifest" },
   { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\tavern" },
   { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
-  { key = "network",     build = function() return BT.Network.BuildNetwork() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bbgArmada" },
   { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\rigging" },
 }
 
@@ -351,10 +350,6 @@ local function gate()
     return false
   end
   if win and win:IsShown() then win:Hide() end
-  if BT.GuildName() then
-    BT.Network.AskMembership(true)   -- (re)apply and pull the newest guild list
-    BT.Print(BT.Lf("community_not_member", BT.GuildName()))
-  end
   BT.Recruit.OpenAsk()
   return false
 end
@@ -537,7 +532,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     M.UpdateMinimap()
   elseif cmd == "alert" or cmd == "alerts" then
     flip("alerts")
-  elseif cmd == "chat" then
+  elseif cmd == "logo" then
     flip("emblemChat")
   elseif cmd == "sound" then
     flip("alertSound")
@@ -599,7 +594,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else
       BT.Roleplay.OpenBoard()
     end
-  elseif cmd == "voyages" or cmd == "voyage" then
+  elseif cmd == "musters" or cmd == "muster" then
     BT.Voyages.Slash((rest or ""):lower())
   elseif cmd == "emblem" then
     BT.Print(BT.Emblem.Process(rest))
@@ -615,7 +610,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else BT.Print(L.help_channel) end
   elseif cmd == "authority" then
     BT.Security.OpenKeyWindow()
-  elseif cmd == "fleet" then
+  elseif cmd == "chat" then
     local sub = rest:lower():match("^%s*(%S*)")
     if sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
   elseif cmd == "guide" or cmd == "handbook" then
@@ -630,7 +625,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Rivals.Open("unpaid")                    -- bounty gold owed for more than 3 days
   elseif cmd == "rivals" or cmd == "rival" then
     BT.Rivals.Open()                            -- enemy guilds against the Fleet (kills / deaths)
-  elseif cmd == "crew" then
+  elseif cmd == "members" then
     BT.Crew.Open()                              -- the company crew: both guilds, alts under their main
   elseif cmd == "main" then
     if rest:lower():match("^%s*debug") then BT.Links.Debug() else BT.Links.OpenMine() end   -- my characters, pick my main
@@ -642,29 +637,6 @@ SlashCmdList["BLACKTIDE"] = function(input)
   elseif cmd == "registry" then
     BT.Registry.Debug()
     BT.Registry.Announce()
-  elseif cmd == "armada" then
-    -- what the BBG Armada link sees (issue #19): channels, traffic, drops
-    local C, N = BT.Comms, BT.Network
-    local name = N.ChannelName()
-    BT.Print("BBG Armada - Armada channel: " .. (name and ((C.CommunityId() and "joined" or "|cffff6655set but NOT joined|r") .. " (" .. name .. ")") or "|cffff6655not set|r") ..
-             "  | lobby: " .. (C.LobbyId() and "joined" or "|cffff6655not joined|r") .. "  | my guild in the Armada: " .. tostring(BT.InGuild()))
-    for _, w in ipairs({ "community", "lobby" }) do
-      local s = C.stats[w]
-      local parts = {}
-      for r, n in pairs(s.drop) do parts[#parts + 1] = r .. " x" .. n end
-      BT.Print(string.format("  %s: %d received%s", w, s.ok, #parts > 0 and ("  | dropped: " .. table.concat(parts, ", ")) or ""))
-    end
-    local heard = {}
-    for g, t in pairs(C.stats.heard) do heard[#heard + 1] = string.format("%s (%ds ago)", g, math.floor(GetTime() - t)) end
-    BT.Print("  heard from: " .. (#heard > 0 and table.concat(heard, ", ") or "|cffff6655nobody yet|r (other guilds must use the same channel name and password)"))
-    -- who I am (region : ruleset : faction : guild), and what the other guilds said they are
-    BT.Print("  my identity: " .. BT.Identity())
-    for g, s in pairs(BT.db.communitySeen or {}) do
-      if s.ruleset or s.faction then
-        local other = (s.ruleset and s.ruleset ~= BT.Ruleset()) or (s.faction and s.faction ~= BT.Faction())
-        BT.Print(string.format("    %s: %s %s%s", g, s.ruleset or "?", s.faction or "?", other and "  |cffffaa33(not mine)|r" or ""))
-      end
-    end
   elseif cmd == "intelligence" or cmd == "intel" then
     BT.Intelligence.OpenDebug() -- read-only; Lakhae or actual officers
   elseif cmd == "guildlog" then
@@ -680,8 +652,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     if BT.Settings and BT.Settings.RefreshAnnounce then BT.Settings.RefreshAnnounce() end
   else
     BT.Print(L.help_title)
-    for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_officers", "help_guide", "help_fleet", "help_crew", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_armada", "help_debug" }) do
+    for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
+                         "help_lang", "help_gamepad", "help_bounty", "help_musters", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
     end
   end

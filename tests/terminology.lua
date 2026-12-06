@@ -1,0 +1,53 @@
+-- User-facing naming and retired slash commands. Exercise the actual dispatcher.
+local noop = function() end
+local messages, calls = {}, {}
+local function called(s) calls[#calls+1] = s end
+local T = { db = { emblemChat = false }, UI = { OnRefresh = noop }, On = noop, After = noop,
+  Print = function(s) messages[#messages+1] = s end,
+  Err = function(_, e) error(e) end,
+  Fleet = { Show = function() called("chat") end, New = function() called("chat new") end },
+  Crew = { Open = function() called("members") end },
+  Voyages = { Slash = function(sub) called("musters " .. sub) end },
+}
+local saved = { Blacktide = _G.Blacktide, CreateFrame = CreateFrame, SlashCmdList = SlashCmdList, DEFAULT_CHAT_FRAME = DEFAULT_CHAT_FRAME }
+CreateFrame = function() return { SetScript = noop } end
+SlashCmdList = {}
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, s) messages[#messages+1] = s end }
+assert(loadfile("Locale.lua"))("Blacktide", T)
+assert(loadfile("Locale_frCA.lua"))("Blacktide", T)
+assert(loadfile("Locale_ptBR.lua"))("Blacktide", T)
+assert(loadfile("Main.lua"))("Blacktide", T)
+local slash = SlashCmdList.BLACKTIDE
+for _, pair in ipairs({{"chat","chat"},{"chat new","chat new"},{"members","members"},{"muster","musters "},{"musters gow","musters gow"}}) do
+  slash(pair[1]); check(calls[#calls] == pair[2], "renamed command: " .. pair[1])
+end
+slash("logo"); check(T.db.emblemChat == true, "logo toggles existing preference")
+slash("logo"); check(T.db.emblemChat == false, "logo toggles off")
+for _, old in ipairs({"fleet","fleet new","crew","armada","clans","voyage","voyages"}) do
+  local n=#calls; messages={}; slash(old)
+  check(#calls==n and #messages>1 and messages[1]==T.L.help_title, "retired command falls through: " .. old)
+end
+local expected = {
+  en={"Roster","War Council","Settings","The Campfire","Guild","War Horn","Warchief's Tent","The Coffers","Guild Ledger","Grunt's Guide","Musters","Rank & Roster","Guild Members"},
+  es={"Lista","Consejo de Guerra","Ajustes","La Fogata","Hermandad","Cuerno de Guerra","Tienda del Jefe de Guerra","Las Arcas","Libro de la Hermandad","Guía del Bruto","Levas","Rangos y Lista","Miembros de la Hermandad"},
+  fr={"Liste","Conseil de guerre","Paramètres","Le Feu de camp","Guilde","Cor de guerre","Tente du chef de guerre","Les Coffres","Registre de la guilde","Guide du grunt","Rassemblements","Grades et liste","Membres de la guilde"},
+  pt={"Lista","Conselho de Guerra","Configurações","A Fogueira","Guilda","Trombeta de Guerra","Tenda do Chefe Guerreiro","Os Cofres","Registro da Guilda","Guia do Grunhido","Convocações","Patentes e Lista","Membros da Guilda"},
+}
+local keys={"tab_players","tab_announce","tab_settings","tab_roleplay","fleet_word","qd_announce","qd_guild","qd_bank","qd_stats","hb_title_member","voy_title","qd_crew","crew_title"}
+for lang, labels in pairs(expected) do
+  T.SetLanguage(lang)
+  for i,k in ipairs(keys) do check(T.L[k]==labels[i], lang .. " label: " .. k) end
+  for _, key in ipairs({"help_chat","help_members","help_musters","help_logo"}) do
+    check(type(T.strings[lang][key])=="string", lang .. " help: " .. key)
+  end
+  local bad = {}
+  for k,v in pairs(T.strings[lang]) do
+    if type(v)=="string" then
+      for _,old in ipairs({"fleet","crew","armada","voyage","voyages"}) do
+        if v:find("/bt "..old.."%f[^%w]") then bad[#bad+1]=k end
+      end
+    end
+  end
+  check(#bad==0, lang.." retired command in "..table.concat(bad,", "))
+end
+_G.Blacktide, CreateFrame, SlashCmdList, DEFAULT_CHAT_FRAME = saved.Blacktide, saved.CreateFrame, saved.SlashCmdList, saved.DEFAULT_CHAT_FRAME

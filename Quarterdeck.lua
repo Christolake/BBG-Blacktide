@@ -22,10 +22,7 @@ BT.Quarterdeck = Q
 
 local ICON = "Interface\\AddOns\\Blacktide\\Media\\quarterdeck\\"
 local ITEMS = {
-  { key = "announce", icon = ICON .. "fleetDispatch", title = "qd_announce", sub = function()
-      local name = BT.Network.ChannelName()
-      return L.qd_announce_sub .. "  |  " .. (name and ("|cff66ff66" .. L.off_chan_on .. "|r") or ("|cffff6666" .. L.off_chan_off .. "|r"))
-    end },
+  { key = "announce", icon = ICON .. "fleetDispatch", title = "qd_announce", sub = function() return L.qd_announce_sub end },
   { key = "crew",     icon = ICON .. "officersMuster", title = "qd_crew",     sub = function() return BT.Ranks.CrewSummary() end },
   { key = "rules",    icon = ICON .. "rankRegulations", title = "qd_rules",    sub = function() return BT.Ranks.RulesSummary() end },
   { key = "stats",    icon = ICON .. "crewLedger", title = "qd_stats",    sub = function()

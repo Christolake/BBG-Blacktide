@@ -50,6 +50,14 @@ for _, k in ipairs({ "GP", "AP", "LK" }) do
   check(hear(k, "Blacktide", "Alice", 7) == k .. "@fleet:Blacktide", "comms: " .. k .. " on the Fleet channel from a guildmate is heard")
 end
 check(hear("LH", "Blacktide", "Alice", 6) == nil, "comms: LH on the lobby is dropped")
+-- Only signed-list and officer discovery traffic remains on the recovery channel.
+check(hear("LH", "Blacktide", "Alice", 5) == "LH@community:Blacktide", "recovery: local officer hello preserved")
+check(hear("LH", "The Tide Rises", "Tia", 5) == "LH@community:The Tide Rises", "recovery: sister officer hello preserved")
+check(hear("LH", "Sea Wolves", "Wolf", 5) == nil, "recovery: external guild rejected")
+for _, k in ipairs({"AC", "B1"}) do
+  check(hear(k, "Blacktide", "Alice", 5) == nil, "retired alliance reception: " .. k)
+  check(not BT.Comms.Community(k, "test"), "retired alliance transmission: " .. k)
+end
 -- Armada traffic is not taken on the Fleet channel
 check(hear("AC", "Blacktide", "Alice", 7) == nil, "comms: AC on the Fleet channel is dropped")
 check(hear("B1", "Blacktide", "Alice", 7) == nil, "comms: B1 on the Fleet channel is dropped")

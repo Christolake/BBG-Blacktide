@@ -30,7 +30,6 @@ local ACTIONS = {
   unlinked         = { "hb_a_unlinked", function() BT.Links.OpenUnlinked() end },
   my_chars         = { "hb_a_my_chars", function() BT.Links.OpenMine() end },
   crew             = { "hb_a_crew", function() BT.Crew.Open() end },
-  armada           = { "hb_a_armada", tab("network") },
   captains_cabin   = { "hb_a_captains_cabin", quarterdeck("guild") },
   test_banner      = { "hb_a_test_banner", function() if BT.Alerts.TestAnnouncements then BT.Alerts.TestAnnouncements() end end },
   departures       = { "hb_a_departures", function() BT.Ranks.ShowFiltered({ departed = true }); if BT.Quarterdeck then BT.Quarterdeck.Open("crew") end end },
@@ -44,12 +43,12 @@ local ACTIONS = {
   gow_events       = { "hb_a_gow_events", function() BT.Voyages.OpenGoWEvents() end },
 }
 
-local SECTIONS = { "fleet", "officers", "announce", "bank", "links", "armada", "chars", "crew", "rivals", "chat" }
+local SECTIONS = { "fleet", "officers", "announce", "bank", "links", "chars", "crew", "rivals", "chat" }
 
 local ENTRIES = {
   { id = "fleet",        section = "fleet",    who = "both" },
-  { id = "fleet_channel", section = "fleet",   who = "officer", cmd = "/bt fleet  -  /bt fleet new", actions = { "fleet_new" } },
-  { id = "fleet_sync",   section = "fleet",    who = "member", cmd = "/bt fleet", actions = { "fleet_sync" } },
+  { id = "fleet_channel", section = "fleet",   who = "officer", cmd = "/bt chat  -  /bt chat new", actions = { "fleet_new" } },
+  { id = "fleet_sync",   section = "fleet",    who = "member", cmd = "/bt chat", actions = { "fleet_sync" } },
   { id = "sign",         section = "officers", who = "officer", cmd = "/bt authority  -  /bt officers publish", actions = { "authority", "officers_publish" } },
   { id = "renew",        section = "officers", who = "officer", cmd = "/bt officers", actions = { "officers_status", "officers_publish" } },
   { id = "resign",       section = "officers", who = "officer", cmd = "/bt officers", actions = { "officers_status", "officers_publish" } },
@@ -64,19 +63,17 @@ local ENTRIES = {
   { id = "notes",        section = "links",    who = "officer", actions = { "unlinked" } },
   { id = "departures",   section = "links",    who = "officer", actions = { "departures", "unlinked" } },
   { id = "rankbymain",   section = "links",    who = "officer", actions = { "rules" } },
-  { id = "crew_sync",    section = "crew",     who = "officer", cmd = "/bt crew", actions = { "crew" } },
-  { id = "channel",      section = "armada",   who = "officer", cmd = "/bt channel", actions = { "armada" } },
-  { id = "approve",      section = "armada",   who = "officer", cmd = "/bt authority", actions = { "armada", "authority" } },
+  { id = "crew_sync",    section = "crew",     who = "officer", cmd = "/bt members", actions = { "crew" } },
   { id = "my_chars",     section = "chars",    who = "member", cmd = "/bt main", actions = { "my_chars" } },
   { id = "relog",        section = "chars",    who = "member", cmd = "/bt main debug", actions = { "my_chars" } },
-  { id = "crew",         section = "crew",     who = "member", cmd = "/bt crew", actions = { "crew" } },
+  { id = "crew",         section = "crew",     who = "member", cmd = "/bt members", actions = { "crew" } },
   { id = "chat",         section = "chat",     who = "both" },
   { id = "rivals",       section = "rivals",     who = "both", cmd = "/bt rivals", actions = { "rivals" } },
   { id = "grudgekeeper", section = "rivals",     who = "both", cmd = "/bt grudges", actions = { "grudges" } },
   { id = "bountynews",   section = "rivals",     who = "both", cmd = "/bt bounty" },
   { id = "bountypay",    section = "rivals",     who = "both", cmd = "/bt unpaid", actions = { "unpaid" } },
   { id = "hunters",      section = "rivals",     who = "both", cmd = "/bt hunters", actions = { "hunters" } },
-  { id = "gowcalendar",  section = "announce",   who = "officer", cmd = "/bt voyages calendar", actions = { "gow_events" } },
+  { id = "gowcalendar",  section = "announce",   who = "officer", cmd = "/bt musters calendar", actions = { "gow_events" } },
 }
 local byId = {}
 for _, e in ipairs(ENTRIES) do byId[e.id] = e end
@@ -115,7 +112,6 @@ function H.Pending(officer)
     local read = d and d.readAt
     if not read or BT.Now() - read > 7 * DAY then out[#out + 1] = { text = L.hb_p_bank, entry = "bank_read" } end
   end
-  if officer and not BT.Network.ChannelName() then out[#out + 1] = { text = L.hb_p_channel, entry = "channel" } end
   if officer and BT.HasSisterGuild() and not BT.Fleet.ChannelName() then out[#out + 1] = { text = L.hb_p_fleet, entry = "fleet_channel" } end
   -- a roster sync with an officer of the other ship stayed incomplete (retried twice)
   if officer and BT.Crew and BT.Crew.FailedSyncs then

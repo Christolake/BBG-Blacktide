@@ -203,7 +203,7 @@ function B.List(filter)
   local out = {}
   for _, b in pairs(db()) do
     local st = B.State(b)
-    if b.target and st ~= "removed" then
+    if b.target and not b.from and st ~= "removed" then
       if filter == "all" or (filter == "active" and st == "active") or (filter == "closed" and st ~= "active") then
         out[#out + 1] = b
       end

@@ -78,9 +78,9 @@ function BR.Text(description)
     "- Game: build " .. tostring(build) .. ", interface " .. tostring(iface),
     "- Language: " .. tostring(GetLocale and GetLocale() or "?") .. " / addon " .. tostring(BT.db.lang),
     "- Gamepad mode: " .. tostring(BT.db.gamepad) .. (BT.GamePad and BT.GamePad.UIActive() and " (active)" or ""),
-    "- In an Armada guild: " .. (BT.InGuild() and "yes" or "no") ..
-      (BT.Registry and (" | Armada list v" .. tostring(BT.Registry.Version())) or ""),
-    "- Armada channel: " .. (BT.Comms.CommunityId() and "connected" or "not connected") ..
+    "- In a configured guild: " .. (BT.InGuild() and "yes" or "no") ..
+      (BT.Registry and (" | Legacy registry v" .. tostring(BT.Registry.Version())) or ""),
+    "- Recovery channel: " .. (BT.Comms.CommunityId() and "connected" or "not connected") ..
       " | lobby: " .. (BT.Comms.LobbyId() and "connected" or "not connected"),
     "",
     "**Recent addon errors**",

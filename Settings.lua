@@ -113,7 +113,6 @@ local function buildOptions()
     toggle("emblemBubbles", "opt_emblem_bubbles"),
     cycle("emblemBubbleSize", "opt_emblem_bubble_size", EMBLEM_SIZES, function(v) return L["esize_" .. tostring(v or BT.db.emblemSize)] end),
     toggle("communityChat", "opt_community_chat"),
-    toggle("shareGuildChat", "opt_share_chat"),
     toggle("chatShowVia", "opt_chat_via"),
     toggle("wmPanel", "opt_wm_panel", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
 
@@ -242,15 +241,10 @@ local annSection = "announce"
 local function annItems()
   local items = {}
   if annSection == "announce" then
-    items[#items + 1] = { kind = "target" }
     items[#items + 1] = { text = L.announce_custom, kind = "custom" }
     for _, text in ipairs(L.presets) do
       items[#items + 1] = { text = text, kind = "preset" }
     end
-    -- the Armada channel the announcements travel on (and how to link guilds)
-    items[#items + 1] = { kind = "header", text = L.off_sec_community }
-    items[#items + 1] = { kind = "channel" }
-    items[#items + 1] = { kind = "howto", text = L.off_howto_item }
   elseif annSection == "guild" then
     items[#items + 1] = { kind = "motd", text = L.qd_motd_item }
     items[#items + 1] = { kind = "gcolor" }
@@ -273,7 +267,7 @@ local function confirmSend(text)
   if not text or text:gsub("%s", "") == "" then BT.Print(L.off_box_empty) return end
   UI.Menu(L.announce_confirm, {
     { text = L.yes, onClick = function()
-        if BT.Alerts.SendAnnouncement(text, annCommunity) then BT.Print(L.announce_sent) end
+        if BT.Alerts.SendAnnouncement(text, false) then BT.Print(L.announce_sent) end
       end },
     { text = L.no },
   })

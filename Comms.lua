@@ -234,11 +234,9 @@ end
 local LOBBY_KINDS = {
   RV = true, RD = true,        -- the community list (signed, Registry.lua)
   OV = true, OD = true,        -- the company officers list (signed, Officers.lua)
-  CM = true,                   -- "may my guild join?"
   JR = true,                   -- join request (player -> guild)
 }
 local COMMUNITY_KINDS = {
-  CH = true, GC = true, AC = true, AQ = true, AR = true,     -- hello, chat, announcement, roster
   -- (GP, AP, LK - the Fleet's own traffic - travel on the Fleet channel since 1.3.0-beta3)
   -- Two exceptions, on purpose: how the Fleet gets started. LH carries no data
   -- (only "an officer is here"): it is how officers of the two ships meet
@@ -249,7 +247,6 @@ local COMMUNITY_KINDS = {
   -- other ship's officers are.
   LH = true,                                                  -- "an officer is here": bank ledger (no data, 1.3)
   OV = true, OD = true,                                       -- the signed officer list (Officers.lua)
-  B1 = true, B2 = true, B3 = true, B4 = true, B5 = true, BN = true, BK = true, BQ = true, BR = true, BV = true,   -- bounties
 }
 -- addon messages accepted by whisper (one-to-one answers); everything else
 -- must come on the guild channel or one of the two channels above
@@ -302,6 +299,7 @@ end
 
 -- private community channel (members of community guilds only)
 function Comms.Community(kind, ...)
+  if not COMMUNITY_KINDS[kind] or not BT.HasSisterGuild() then return false end
   if not BT.InGuild() or not BT.db then return false end
   local id = Comms.CommunityId()
   if not id then return false end
@@ -411,11 +409,11 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   if dist == "CHANNEL" then
     which = channelKind(localID, chName) or channelKind(nil, target)
     if which == "community" then
-      if not COMMUNITY_KINDS[kind] then Comms.Note("community", "kind not allowed: " .. kind) return end
+      if not COMMUNITY_KINDS[kind] or not BT.HasSisterGuild() then Comms.Note("community", "kind not allowed: " .. kind) return end
       if not BT.InGuild() then Comms.Note("community", "I am not in a community guild") return end
     elseif which == "fleet" then
       if not FLEET_KINDS[kind] then Comms.Note("fleet", "kind not allowed: " .. kind) return end
-      if not BT.HasSisterGuild() then Comms.Note("fleet", "my guild is not in a Fleet") return end
+      if not BT.HasSisterGuild() then Comms.Note("fleet", "my guild has no linked guild") return end
     elseif which == "lobby" then
       if not LOBBY_KINDS[kind] then Comms.Note("lobby", "kind not allowed: " .. kind) return end
     else
@@ -427,6 +425,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
     gname = BT.SafeName(gname)
     if gname == "" then Comms.Note(which, "no guild name") return end
     if which == "community" then
+      if not BT.SameGuild(gname, BT.GuildName()) and not BT.IsSisterGuild(gname) then return end
       -- who is this, really? (my roster / the guild the game showed / pinned)
       local ok, isOwn, verified = BT.Network.Authenticate(who, gname)
       if not ok then Comms.Note("community", "sender not confirmed as " .. gname) return end
@@ -436,7 +435,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
       -- the Fleet: my roster, the other ship's roster from the signed officers,
       -- the signed officer list - never the guild a message claims (Fleet.Vouch)
       local g, verified = BT.Fleet.Vouch(who, gname)
-      if not g then Comms.Note("fleet", "sender not of the Fleet (" .. tostring(gname) .. ")") return end
+      if not g then Comms.Note("fleet", "sender not of the Guild (" .. tostring(gname) .. ")") return end
       gname, own, vouched = g, BT.SameGuild(g, BT.GuildName()), verified
       Comms.Note("fleet", nil, g)
     else

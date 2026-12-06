@@ -507,14 +507,6 @@ function BT.MyGuildCfg()
   local cfg = BT.GuildCfgByName(g)
   if cfg and not identityMatches(cfg) then return nil end
   if cfg then return cfg end
-  -- a guild that accepted the BBG Community invitation (see Network.lua)
-  if g and BT.Network and BT.Network.IsApproved() then
-    if not generic[g] then
-      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false, logo = false, crest = false, pin = false, chatLogo = false, officerMaxRank = 3 },
-        { __index = BT.Config.guilds.blacktide })
-    end
-    return generic[g]
-  end
   return nil
 end
 

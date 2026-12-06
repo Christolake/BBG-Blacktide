@@ -1173,7 +1173,6 @@ local function updateForm()
   f.class:SetLabel("< " .. (fState.class ~= "" and (BT.ClassHex(fState.class) .. BT.Bounty.ClassName(fState.class) .. "|r") or L.unknown) .. " >")
   f.days:SetLabel("< " .. durationText(fState.days) .. " >")
   f.payer:SetLabel("< " .. payerText(fState.payer) .. " >")
-  f.share:SetLabel("< " .. (fState.share and L.share_all or L.share_guild) .. " >")
   f.payerOther:SetShown(fState.payer == "other")
 
   local name = BT.Short(BT.Trim(f.name:GetText()))
@@ -1242,7 +1241,7 @@ local function submit()
     target = f.name:GetText(), race = fState.race, class = fState.class, sex = fState.sex,
     level = f.level:GetText(), guild = f.guild:GetText(), rank = f.rank:GetText(),
     reason = f.reason:GetText(), days = fState.days, reward = gold * 10000 + silver * 100,
-    payer = payer, seen = f.seen:GetText(), full = f.full:GetText(), share = fState.share,
+    payer = payer, seen = f.seen:GetText(), full = f.full:GetText(), share = false,
   }, fState.editId)
   if not b then
     f.msg:SetText("|cffff6655" .. L[err or "bounty_err_name"] .. "|r")
@@ -1397,11 +1396,6 @@ local function buildForm()
     local here = UI.Button(r, 80, 24, "form_here", function() form.seen:SetText(BT.Bounty.ZoneText()) end)
     here:SetPoint("LEFT", form.seen, "RIGHT", 8, 0)
   end, { activate = function() form.seen:SetFocus() end, right = function() form.seen:SetText(BT.Bounty.ZoneText()) end })
-
-  -- share with the BBG Community
-  local function setShare() fState.share = not fState.share; updateForm() end
-  addRow("form_share", 30, function(r) form.share = cycler(r, setShare) end,
-    { activate = setShare, left = setShare, right = setShare })
 
   -- buttons
   addRow(nil, 34, function(r)

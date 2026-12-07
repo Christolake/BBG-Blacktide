@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <g fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- A curved animal horn, broad flared bell and narrow mouthpiece. -->
+    <path d="M49 8 C38 18 28 18 18 25 C8 32 8 43 16 49 C21 53 27 53 33 49 L39 44 L33 39 C29 43 25 43 23 40 C19 33 35 32 59 32"/>
+    <ellipse cx="54" cy="20" rx="7" ry="14" transform="rotate(-18 54 20)"/>
+    <path d="M20 25 L27 32 M10 40 L22 45 M33 39 L40 45"/>
+  </g>
+</svg>

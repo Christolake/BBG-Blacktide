@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <g fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Rear standard and snarling horned helmet in the foreground. -->
+    <path d="M40 7 H59 V37 L49.5 31 L40 37 V7 Z M49.5 3 V7 M49.5 32 V56"/>
+    <path d="M9 32 C7 27 4 22 4 12 C8 18 12 20 16 21 M31 21 C36 20 39 17 42 12 C42 22 39 28 36 32"/>
+    <path d="M9 35 V27 Q23 14 36 27 V35 L32 42 L32 47 L23 52 L13 47 V42 Z"/>
+    <path d="M10 34 L19 37 M35 34 L27 37 M23 25 V41 M7 51 Q23 46 39 51 L43 59 H3 Z"/>
+  </g>
+</svg>

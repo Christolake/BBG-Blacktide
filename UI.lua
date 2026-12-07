@@ -1745,6 +1745,14 @@ function UI.TopTab(bar, x, width, titleKey, tipTextKey, officer, onClick)
     if flagged and not self.alertBg:IsShown() then self.alertBg:Show(); pulse:Play()
     elseif not flagged and self.alertBg:IsShown() then pulse:Stop(); self.alertBg:Hide() end
   end
+  function b:SetLayout(x, width)
+    self.tabX = x
+    self:ClearAllPoints()
+    self:SetPoint("TOPLEFT", x, 0)
+    self:SetWidth(width)
+    self.label:SetWidth(width - 28)
+    if self.officerLabel then self.officerLabel:SetWidth(width - 28) end
+  end
   function b:SetActive(on) self.active=not not on; self:Paint(); if self.active and not self.locked then bar:SelectTab(self) end end
   function b:SetLocked(on) self.locked=not not on; self:Paint() end
   function b:SetAlert(n, red)

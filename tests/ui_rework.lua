@@ -1041,8 +1041,29 @@ do
     if f.kind=="Button" and ((not useHorde and type(rawget(f,"tabBar"))=="table") or
       (useHorde and rawget(f,"baseY")~=nil and f.parent==main)) then buttons[#buttons+1]=f end
   end
-  assert(#buttons==5,"all five destinations remain available")
-  assert(buttons[1].locked)
+  assert(#buttons==5,"all five destinations retain stable indices")
+  local function assertVisibleTabs(expected)
+    local count=0
+    for i,b in ipairs(buttons) do
+      if b:IsShown() then
+        count=count+1
+        if not useHorde then
+          local x = expected==4 and 26+(count-1)*181 or (count==1 and 26 or 26+186+(count-2)*135)
+          assert(b.tabX==x, "horizontal tabs reflow without gaps")
+          assert(b:GetWidth()==(expected==5 and i==1 and 186 or expected==5 and 135 or 181))
+        else
+          assert(b.baseY==-54-(count-1)*52,"side tabs reflow without gaps")
+        end
+      end
+    end
+    assert(count==expected)
+    assert(buttons[1]:IsShown()==(expected==5))
+    if useHorde then
+      assert(main.padRB.point[5]==-54-(expected-1)*52-48-18)
+    end
+  end
+  assertVisibleTabs(4)
+  assert(buttons[1].locked and not panels.announce:IsShown())
   buttons[1]:Click()
   assert(BT.Main.IsTabShown("players"),"mouse cannot select locked tab")
   main.ctx.onAction("NEXT")
@@ -1053,8 +1074,19 @@ do
   assert(BT.Main.IsTabShown("settings"))
   main.ctx.onAction("NEXT")
   assert(BT.Main.IsTabShown("players"),"LB/RB wrap over locked tab")
+  main.ctx.onAction("PREV")
+  assert(BT.Main.IsTabShown("settings"),"reverse wrap skips hidden War Council")
+  main.ctx.onAction("NEXT")
   officer=true
   BT.Main.RefreshLocks()
+  assertVisibleTabs(5)
+  assert(BT.Main.IsTabShown("players"),"promotion preserves current tab")
+  if not useHorde then
+    local bar=buttons[2].tabBar
+    local tick=bar:GetScript("OnUpdate")
+    if tick then tick(bar,.16) end
+    assert(bar.indicatorX==buttons[2].tabX+3 and bar.indicatorW==buttons[2]:GetWidth()-6)
+  end
   buttons[1]:Click()
   assert(BT.Main.IsTabShown("announce"))
   if not useHorde then
@@ -1122,7 +1154,15 @@ do
   assert(BT.Main.qdAlert==0 and miniCount==1)
   BT.Main.RefreshLocks()
   assert(BT.Main.IsTabShown("players"),"demoted officer no longer sees War Council")
+  assertVisibleTabs(4)
+  assert(not panels.announce:IsShown())
+  if not useHorde then
+    local bar=buttons[2].tabBar
+    local tick=bar:GetScript("OnUpdate")
+    if tick then tick(bar,.16) end
+    assert(bar.indicatorX==buttons[2].tabX+3 and bar.indicatorW==buttons[2]:GetWidth()-6)
+  end
   BT.UI.Window=origWindow
   SlashCmdList,_G.BlacktideToggle,_G.BlacktideOpenTab=savedSlash,savedToggle,savedOpen
 end
-print("Main tabs: layout, five destinations, alerts, officer locks, mouse, LB/RB and nested title OK")
+print("Main tabs: layout, hidden officer destination, rank changes, alerts, mouse, LB/RB and nested title OK")

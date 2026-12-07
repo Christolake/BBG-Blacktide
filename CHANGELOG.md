@@ -2,6 +2,8 @@
 
 ## 1.3.0-rc1 (development)
 
+- War Council is hidden from non-officers in all skins; the remaining tabs reflow, including controller navigation, when officer permissions change (adapted from HackHellfury's PR #30).
+
 - Modular local skin registry: Blacktide (website contribution, commit 7b40615) and Horde (original immersive UI), with independent fonts, dynamic guild color policies, banners, heatmaps and card animation. Both retain the original artwork and gamepad navigation.
 
 - The addon now looks like the guild website: near-black windows with fine edges, bone headings and text, blood red as the one accent (officers may set it to the guild colour in Warchief's Tent), the Cinzel and EB Garamond fonts (Settings: Fonts, to keep the game's), and chat messages in the same colours. Available as the default Blacktide skin; the original immersive UI is available as Horde. Settings → Skin, then /reload.

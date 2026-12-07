@@ -13,9 +13,10 @@ local win
 local tabs = {}
 local tabAlerts = {}
 local current = 1
+local layoutTabs
 
--- Quarterdeck (officers) is first: locked and greyed for everyone else, who
--- start on the next tab.
+-- War Council (officers) is first: hidden from everyone else, who
+-- start on the next tab. Keep stable indices for commands and controller navigation.
 local function notOfficer() return not BT.IsOfficerSelf() end
 -- Tab icons: our own set (Media/tabs).
 local TAB_DEFS = {
@@ -83,7 +84,7 @@ local function selectTab(idx, dir)
     win:SetScale(desired)
   end
   closeChildren(TAB_DEFS[idx] and TAB_DEFS[idx].key)      -- (the windows of the tab being left)
-  for i, t in ipairs(tabs) do t.button:SetLocked(isLocked(i)) end
+  layoutTabs()
   for i, t in ipairs(tabs) do
     t.panel:SetShown(i == idx)
     t.button:SetActive(i == idx)
@@ -335,6 +336,45 @@ local function build()
   end
   local lastY = -54 - (#TAB_DEFS - 1) * 52 - 48
   win.padLB, win.padRB = padTabIcon("PADLSHOULDER", -36), padTabIcon("PADRSHOULDER", lastY - 18)
+  -- Reflow both navigation styles when the officer permission changes. Keep
+  -- the full tab array so commands and shoulder navigation retain stable indices.
+  local lastOfficer
+  layoutTabs = function()
+    local officer = not isLocked(1)
+    if lastOfficer == officer then return end
+    lastOfficer = officer
+    local count = #TAB_DEFS - (officer and 0 or 1)
+    local normalWidth = math.floor((available - (officer and 186 or 0)) / (count - (officer and 1 or 0)))
+    local position, left = 0, 26
+    for i, t in ipairs(tabs) do
+      local b, show = t.button, not isLocked(i)
+      b:SetLocked(not show)
+      b:SetShown(show)
+      if show then
+        position = position + 1
+        if horizontal then
+          local width = i == 1 and 186 or normalWidth
+          b:SetLayout(left, width)
+          left = left + width
+        else
+          b.baseY = -54 - (position - 1) * 52
+          b:SetActive(b.active)
+        end
+      end
+    end
+    if horizontal then
+      -- The selected tab may have moved or resized even if its key is unchanged.
+      tabBar.selectedTab = false
+      if not isLocked(current) and tabs[current].button.active then
+        tabBar:SelectTab(tabs[current].button)
+      end
+    else
+      win.padRB:ClearAllPoints()
+      win.padRB:SetPoint("CENTER", win, "TOPRIGHT", 21, -54 - (count - 1) * 52 - 48 - 18)
+    end
+  end
+  layoutTabs()
+
   local function updatePadTabs()
     local on = BT.GamePad.UIActive() and BT.GamePad.HasFocus(win)
     for tex, token in pairs({ [win.padLB] = "PADLSHOULDER", [win.padRB] = "PADRSHOULDER" }) do
@@ -379,10 +419,10 @@ local function build()
   win.backBtn:SetPadKey("PAD2")
   win.backBtn:Hide()
   win:HookScript("OnHide", function() closeChildren(nil) end)   -- (closing the main window closes its children)
-  -- rank changes (promoted / demoted): the lock follows
+  -- rank changes (promoted / demoted): hide/reveal and reflow immediately
   local function refreshLocks()
     if win:IsShown() and isLocked(current) then selectTab(current + 1) end
-    for i, t in ipairs(tabs) do t.button:SetLocked(isLocked(i)) end
+    layoutTabs()
   end
   BT.On("GUILD_ROSTER_UPDATE", refreshLocks)
   M.RefreshLocks = refreshLocks

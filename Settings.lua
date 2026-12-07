@@ -27,7 +27,7 @@ end
 
 -- Personal badge preferences; both settings surfaces edit the same saved keys.
 -- Turning off an indicator does not discard a task, request or unread bounty.
-local function noticeOptions()
+local function noticeOptions(includeCouncil)
   local function notice(key,label,officer)
     return {
       label=function() return L[label] end,
@@ -41,7 +41,7 @@ local function noticeOptions()
     }
   end
   local out={notice("bountyNotices","opt_bounty_notices")}
-  if BT.IsOfficerSelf() then
+  if includeCouncil and BT.IsOfficerSelf() then
     out[#out+1]=notice("councilJoinNotices","opt_notice_joins",true)
     out[#out+1]=notice("councilBookNotices","opt_notice_book",true)
   end
@@ -289,7 +289,10 @@ local function annItems()
     items[#items + 1] = { kind = "glog", text = L.glog_item }
     items[#items + 1] = { kind = "unlinked", text = L.links_unlinked_item }
     items[#items + 1] = { kind = "header", text = L.opt_sec_notices }
-    for _,o in ipairs(noticeOptions()) do items[#items+1]={kind="notice",option=o} end
+    for _,o in ipairs(noticeOptions(true)) do items[#items+1]={kind="notice",option=o} end
+    if BT.Quarterdeck and BT.Quarterdeck.NoticeCount("guild")>0 then
+      items[#items+1]={kind="dismiss",text=L.dismiss_notification}
+    end
   elseif annSection == "bank" then
     items[#items + 1] = { kind = "bankinfo" }
     items[#items + 1] = { kind = "bankboard", text = L.bank_board_item }
@@ -448,7 +451,8 @@ function S.BuildAnnounce()
   end
   local function pick(it)
     if not it or not BT.IsOfficerSelf() then return end
-    if it.kind == "notice" then it.option.change(); annList:Refresh(); refreshSettings()
+    if it.kind == "dismiss" then BT.Quarterdeck.DismissNotice("guild"); refreshAnnounce()
+    elseif it.kind == "notice" then it.option.change(); refreshAnnounce(); refreshSettings()
     elseif it.kind == "preset" then confirmSend(it.text)
     elseif it.kind == "custom" then confirmSend(annBox:GetText())
     elseif it.kind == "requests" then BT.Recruit.OpenRequests()

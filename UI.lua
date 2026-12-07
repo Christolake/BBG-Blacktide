@@ -2140,6 +2140,35 @@ function UI.Grid(parent, opt)
       c.sub:SetHeight(self.cardH - 122)
     end
     UI.AddAlert(c, c.artAnchor or c.icon, 18, art ~= nil)
+    if art and opt.alertSwirl then
+      -- Draw behind the illustration, not over its icon or text.
+      local anchor=c.artAnchor
+      local glows={}
+      for i=1,2 do
+        local t=anchor:CreateTexture(nil,"BACKGROUND")
+        t:SetTexture("Interface\\AddOns\\Blacktide\\Media\\swirl")
+        t:SetBlendMode("ADD")
+        t:SetSize(iconSize*1.36,iconSize*1.36)
+        t:SetPoint("CENTER")
+        t:SetVertexColor(unpack(i==1 and C.accent or C.bloodText))
+        local ag=t:CreateAnimationGroup()
+        ag:SetLooping("REPEAT")
+        local spin=ag:CreateAnimation("Rotation")
+        spin:SetDegrees(i==1 and 360 or -360);spin:SetDuration(i==1 and 3 or 5)
+        glows[i]={tex=t,animation=ag}
+        t:Hide()
+      end
+      c.alertSwirl=glows
+      local badge=c.SetAlert
+      function c:SetAlert(n,red)
+        badge(self,n,red)
+        local on=(tonumber(n) or 0)>0
+        for _,g in ipairs(glows) do
+          if on and not g.tex:IsShown() then g.tex:Show();g.animation:Play()
+          elseif not on and g.tex:IsShown() then g.animation:Stop();g.tex:Hide() end
+        end
+      end
+    end
     -- HIGHLIGHT is always above ARTWORK; use BORDER for illustrated cards.
     c.hl = c:CreateTexture(nil, art and "BORDER" or "HIGHLIGHT")
     c.hl:SetPoint("TOPLEFT", 3, -3)

@@ -47,15 +47,57 @@ local body
 local view = "hub"
 local split, contentFocus = false, false
 
+-- Acknowledgement is local to character/guild and never changes pending data.
+-- Prune resolved items, so a later recurrence raises a new notification.
+local function pendingKeys(section)
+  local set={}
+  if section=="guild" then
+    for name,r in pairs(BT.db.joinReq or {}) do
+      set[name.."\031"..tostring(r.t or 0)]=true
+    end
+  elseif section=="handbook" then
+    for _,p in ipairs(BT.Handbook.Pending(true)) do
+      set[p.entry.."\031"..p.text]=true
+    end
+  end
+  return set
+end
+local function dismissed(section)
+  BT.db.councilDismissed=BT.db.councilDismissed or {}
+  local scope=tostring(BT.me or "").."\031"..tostring(BT.GuildName() or "")
+  local all=BT.db.councilDismissed
+  all[scope]=all[scope] or {}
+  all[scope][section]=all[scope][section] or {}
+  return all[scope][section]
+end
+function Q.NoticeCount(section)
+  if not BT.db or not BT.IsOfficerSelf() then return 0 end
+  if section~="guild" and section~="handbook" then return 0 end
+  local current,ack=pendingKeys(section),dismissed(section)
+  local n=0
+  for k in pairs(ack) do if not current[k] then ack[k]=nil end end
+  for k in pairs(current) do if not ack[k] then n=n+1 end end
+  local pref=section=="guild" and "councilJoinNotices" or "councilBookNotices"
+  return BT.db[pref]~=false and n or 0
+end
+function Q.DismissNotice(section)
+  if not BT.db or not BT.IsOfficerSelf() then return end
+  if section~="guild" and section~="handbook" then return end
+  local ack=dismissed(section)
+  for k in pairs(pendingKeys(section)) do ack[k]=true end
+  Q.UpdateAlert()
+  if BT.Handbook.Refresh then BT.Handbook.Refresh() end
+end
+
 -- the cards, with their live lines
 local function hubData()
   local out = {}
   for _, it in ipairs(ITEMS) do
     local count=it.alert and it.alert() or 0
-    local enabled=not BT.db or ((it.key~="guild" or BT.db.councilJoinNotices~=false) and (it.key~="handbook" or BT.db.councilBookNotices~=false))
+    local notice=it.alert and Q.NoticeCount(it.key) or 0
     local ok, s = pcall(it.sub,count)
     out[#out + 1] = { key = it.key, icon = it.icon, iconFill = it.icon .. "Fill", heraldry = it.heraldry, title = L[it.title], desc = L[it.title .. "_desc"], sub = ok and s or "",
-                      alert = enabled and count or 0 }
+                      alert = notice }
   end
   return out
 end
@@ -82,8 +124,7 @@ function Q.UpdateAlert()
     book=BT.Handbook.PendingCount()
   end
   if BT.Main and BT.Main.SetCouncilAlerts then
-    BT.Main.SetCouncilAlerts(BT.db and BT.db.councilJoinNotices~=false and joins or 0,
-      BT.db and BT.db.councilBookNotices~=false and book or 0)
+    BT.Main.SetCouncilAlerts(Q.NoticeCount("guild"),Q.NoticeCount("handbook"))
   end
   local changed=joins~=lastJoin or book~=lastBook
   lastJoin,lastBook=joins,book
@@ -219,7 +260,7 @@ function Q.Build()
     panel.councilMenu=hubList
   else
     hub:SetAllPoints()
-    hubList=UI.Grid(hub,{cols=4,cardW=174,cardH=202,gap=12,gapY=36,max=8,artOverhang=30,iconSize=108,layeredArt=true})
+    hubList=UI.Grid(hub,{cols=4,cardW=174,cardH=202,gap=12,gapY=36,max=8,artOverhang=30,iconSize=108,layeredArt=true,alertSwirl=BT.Skins.Current().id~="blacktide"})
     hubList.frame:SetPoint("TOP",0,-40)
     hubList.onActivate=function(it)
       if not it then return end

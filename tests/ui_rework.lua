@@ -522,10 +522,11 @@ BT.Ranks={CrewSummary=function()return "Roster" end,RulesSummary=function()retur
   CrewZone=function()return "list" end,OnChange=noop}
 BT.Settings={BuildAnnounce=function()return viewFrame(nil) end,ShowSection=function(v)openedView=v end}
 BT.Intelligence={Build=viewFrame,CanView=function()return true end,RequestHistory=noop}
-BT.Handbook={PendingCount=function()return 1 end,Open=function(fromHub)openedHub=fromHub end,BuildOfficer=viewFrame}
+BT.Handbook={Pending=function()return {{entry="one",text="First task"}} end,PendingCount=function()return 1 end,Open=function(fromHub)openedHub=fromHub end,BuildOfficer=viewFrame}
 BT.AddonUsers=function()return 1,2 end
 BT.Bank.Summary=function() return "Bank" end
 BT.IsOfficerSelf=function()return true end
+BT.db.joinReq={One={t=1},Two={t=2}}
 assert(loadfile("Quarterdeck.lua"))("Blacktide",BT)
 local selectedColor="a65c4e"
 BT.Network={OwnColor=function() return selectedColor end,OwnColorChoice=function() return selectedColor end}
@@ -536,9 +537,12 @@ local joins,bookCount
 BT.Main={SetCouncilAlerts=function(j,b) joins,bookCount=j,b end}
 BT.Quarterdeck.UpdateAlert()
 assert(joins==2 and bookCount==1)
-local oldRecruit,oldPending=BT.Recruit.Count,BT.Handbook.PendingCount
+local oldRecruit,oldPending,oldTasks,oldRequests=BT.Recruit.Count,BT.Handbook.PendingCount,BT.Handbook.Pending,BT.db.joinReq
 BT.Recruit.Count=function() return 0 end
-BT.Handbook.PendingCount=function() return 2 end
+BT.db.joinReq={}
+local tasks={{entry="one",text="First task"},{entry="two",text="Second task"}}
+BT.Handbook.Pending=function() return tasks end
+BT.Handbook.PendingCount=function() return #tasks end
 BT.Quarterdeck.UpdateAlert()
 assert(joins==0 and bookCount==2,"Handbook alone alerts")
 BT.db.councilBookNotices=false
@@ -548,11 +552,19 @@ assert(BT.Handbook.PendingCount()==2,"muting does not change tasks")
 BT.db.councilBookNotices=true
 BT.Quarterdeck.UpdateAlert()
 assert(bookCount==2)
+BT.Quarterdeck.DismissNotice("handbook")
+assert(bookCount==0 and BT.Handbook.PendingCount()==2)
+BT.Quarterdeck.UpdateAlert()
+assert(bookCount==0,"dismissal survives polling")
+tasks[#tasks+1]={entry="three",text="New task"}
+BT.Quarterdeck.UpdateAlert()
+assert(bookCount==1,"new task alerts after dismissal")
 BT.IsOfficerSelf=function() return false end
 BT.Quarterdeck.UpdateAlert()
 assert(joins==0 and bookCount==0,"no officer alerts for members")
 BT.IsOfficerSelf=function() return true end
-BT.Recruit.Count,BT.Handbook.PendingCount=oldRecruit,oldPending
+BT.Recruit.Count,BT.Handbook.PendingCount,BT.Handbook.Pending,BT.db.joinReq=oldRecruit,oldPending,oldTasks,oldRequests
+BT.db.councilDismissed={}
 BT.Quarterdeck.UpdateAlert()
 BT.Main=savedMain
 if useHorde then
@@ -628,6 +640,13 @@ BT.UI.RefreshLabels()
 assert(book[7]:IsShown() and book[7].texture:match("blacktideHeraldry$"))
 BT.Plates=nil
 assert(grid.data[5].alert==2 and grid.data[8].alert==1)
+assert(grid.cards[8].alertSwirl[1].tex:IsShown())
+assert(grid.cards[8].alertSwirl[1].tex.parent==grid.cards[8].artAnchor)
+BT.Quarterdeck.DismissNotice("handbook")
+assert(not grid.cards[8].alertSwirl[1].tex:IsShown() and grid.data[8].alert==0)
+BT.db.councilDismissed={}
+BT.Quarterdeck.UpdateAlert()
+assert(grid.cards[8].alertSwirl[1].tex:IsShown())
 local tooltipOwner,tooltipText
 GameTooltip={SetOwner=function(_,owner)tooltipOwner=owner end,SetText=function(_,v)tooltipText=v end,
   AddLine=noop,Show=noop,IsOwned=function(_,owner)return tooltipOwner==owner end,Hide=function()tooltipOwner=nil end}
@@ -886,10 +905,7 @@ do
   local savedOfficer=BT.IsOfficerSelf
   BT.IsOfficerSelf=function()return true end
   settings.OnShowTab()
-  local bookOption=assert(option("opt_notice_book"))
-  assert(bookOption.value()=="on")
-  bookOption.change()
-  assert(BT.db.councilBookNotices==false and bookOption.value()=="off")
+  assert(not option("opt_notice_book") and not option("opt_notice_joins") and option("opt_bounty_notices"))
   local savedNetwork, savedMax=BT.Network,BT.OfficerMaxRank
   BT.Network={OwnColor=function()return nil end,OwnColorChoice=function()return "tabard" end,
     RankName=function()return "Officer" end,CanSetOfficerRank=function()return false end}
@@ -901,9 +917,11 @@ do
   for _,it in ipairs(annOptions.data) do
     if it.kind=="notice" and it.option.label()=="opt_notice_book" then item=it end
   end
-  assert(item and item.option.value()=="off","same preference in Tent")
+  assert(item and item.option.value()=="on","officer preference available in Tent only")
   annOptions.onActivate(item)
-  assert(BT.db.councilBookNotices==true and bookOption.value()=="on")
+  assert(BT.db.councilBookNotices==false)
+  annOptions.onActivate(item)
+  assert(BT.db.councilBookNotices==true)
   BT.IsOfficerSelf=function()return false end
   settings.OnShowTab()
   assert(not option("opt_notice_book") and option("opt_bounty_notices"))

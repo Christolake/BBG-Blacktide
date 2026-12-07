@@ -98,6 +98,7 @@ BT.defaults = {
   bountyNotices = true,       -- unread bounties and nearby-target minimap glow
   councilJoinNotices = true,  -- personal: join-request badges
   councilBookNotices = true,  -- personal: Officer Handbook badges
+  councilDismissed = {},      -- local acknowledgement snapshots by character/guild
   bountySay = true,
   wmNotify = false,           -- Company messages are quiet by default
   wmPanel = true,             -- a "Fleet" panel in Whisper Messenger, when it is installed (WhisperLink.lua)           -- new bounties in guild chat for members without the addon (Network.lua)

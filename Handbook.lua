@@ -166,6 +166,9 @@ local function rows()
   out[#out + 1] = { kind = "head", text = L.hb_s_pending }
   if #shownP == 0 then out[#out + 1] = { kind = "ok", text = L.hb_all_good } end
   for _, r in ipairs(shownP) do out[#out + 1] = r end
+  if mode=="officer" and BT.Quarterdeck and BT.Quarterdeck.NoticeCount("handbook")>0 then
+    out[#out+1]={kind="dismiss",text=L.dismiss_notification}
+  end
   for _, s in ipairs(SECTIONS) do
     local items = {}
     for _, e in ipairs(ENTRIES) do
@@ -188,7 +191,7 @@ local function show(it)
   for _, b in ipairs(actBtns) do b:Hide() end
   if not e then
     title:SetText(it and it.text or "")
-    body:SetText(it and it.kind == "ok" and L.hb_all_good_b or "")
+    body:SetText(it and (it.kind=="ok" and L.hb_all_good_b or it.kind=="dismiss" and L.dismiss_notification_help) or "")
     cmdLine:SetText("")
     return
   end
@@ -262,8 +265,13 @@ local function open(asOfficer)
       end
     end
     list.onSelect = function(it) show(it) end
-    list.onClick = function(it) show(it) end
-    list.onActivate = function() run(1) end
+    local function dismiss(it)
+      if it and it.kind=="dismiss" and BT.Quarterdeck then
+        BT.Quarterdeck.DismissNotice("handbook"); refresh(); return true
+      end
+    end
+    list.onClick = function(it) if not dismiss(it) then show(it) end end
+    list.onActivate = function(it) if not dismiss(it) then run(1) end end
 
     -- the answer
     title = UI.Text(c, BT.Font("GameFontNormalLarge"))

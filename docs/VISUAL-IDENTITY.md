@@ -288,3 +288,15 @@ stretching them with the central sheet. Parchment and ribbon stay fixed;
 target class colors, portraits, bounty text and rewards remain live data.
 Long reasons and payment details scroll within the sheet, independently of
 the action buttons. The older pinned cards remain in grid mode.
+
+### Writing a Kill Order
+
+The create/edit window uses the same nine-slice parchment as the Bounty Board.
+Its fields are grouped into target identity (including last sighting), the
+order itself and its reward. A local-only draft displays the roleplay or
+character name in class color, the available likeness, identity and reward.
+User-entered markup is escaped in the draft. The multiline reason has a
+bounded scrolling viewport; submit/cancel and validation feedback remain
+outside the artwork. The shared window chrome retains the guild theme, while
+the parchment and crimson ribbon remain fixed. Posting rules and network
+messages are unchanged.

@@ -1136,6 +1136,9 @@ strings.en = {
   -- bounty form
   bounty_form_title = "New bounty",
   bounty_form_edit = "Edit bounty",
+  form_section_target = "Target",
+  form_section_order = "Kill order",
+  form_section_reward = "Reward",
   form_name = "Name",
   form_use_target = "Use my target",
   form_race = "Race",
@@ -2377,6 +2380,9 @@ strings.es = {
 
   bounty_form_title = "Nueva recompensa",
   bounty_form_edit = "Editar recompensa",
+  form_section_target = "Objetivo",
+  form_section_order = "Orden de captura",
+  form_section_reward = "Recompensa",
   form_name = "Nombre",
   form_use_target = "Usar mi objetivo",
   form_race = "Raza",

@@ -5,7 +5,7 @@ local frames={}
 local methods={}
 local vertexAvailable=true
 local function make(kind,parent)
-  local f=setmetatable({kind=kind,parent=parent,visible=true,w=100,h=16,value="",scripts={}}, {__index=function(t,k) return methods[k] or noop end})
+  local f=setmetatable({kind=kind,parent=parent,visible=true,w=100,h=16,value="",scripts={}}, {__index=function(t,k) if k=="glowNative" then return rawget(t,k) end; return methods[k] or noop end})
   frames[#frames+1]=f
   return f
 end
@@ -271,6 +271,66 @@ assert(header:byte(3)==2 and header:byte(13)==0 and header:byte(14)==2 and heade
 print("Bounty warrants: both open views, nine slices, fixed palette, scroll wheel, selection reset and asset validation OK")
 board.onBack()
 assert(hasText("Enemy"),"back to list")
+-- The real create/edit window uses the same parchment, with the edit controls
+-- grouped in the sheet and publish/cancel in a separate footer.
+UISpecialFrames=UISpecialFrames or {}
+tinsert=table.insert
+BT.InGuild=function() return true end
+BT.Short=function(v) return v end
+BT.Trim=function(v) return (v:gsub("^%s+",""):gsub("%s+$","")) end
+BT.U=function() return false end
+BT.IsOfficerSelf=function() return false end
+BT.Bounty.DECIDE="@decide"
+BT.Bounty.GUILDBANK="@bank"
+BT.Bounty.DURATIONS={0,1,3,7,14,30}
+BT.Bounty.Lookup=function() return nil end
+BT.Bounty.ZoneText=function() return "Durotar" end
+BT.Bounty.Get=function(id) for _,b in ipairs(bounties) do if b.id==id then return b end end end
+local submitted,edited,accepted
+BT.Bounty.Save=function(data,id)
+  submitted,edited=data,id
+  if not accepted then return nil,"bounty_err_reason" end
+  return bounties[1]
+end
+BT.Roleplay.OpenForm(nil,{target="Foe",full="Foe of the Tide",guild="Stormguard",level=60,class="MAGE",reward=123400,seen="Durotar",reason="Test order"})
+local f
+for _, fr in ipairs(frames) do
+  if type(rawget(fr,"sheet"))=="table" and fr:IsVisible() then f=fr;break end
+end
+assert(f and f:GetWidth()==780 and f:GetHeight()==710)
+assert(#f.sheet.warrantSlices==9 and f.sheet.warrantSlices[1].texture=="Interface\\AddOns\\Blacktide\\Media\\bountyOpenScroll")
+assert(hasText("form_section_target") and hasText("form_section_order") and hasText("form_section_reward"))
+assert(f.reasonViewport.child==f.reason and f.reasonViewport.clips)
+assert(f.reasonViewport:GetHeight()==60 and f.draftName:GetText():find("Foe of the Tide",1,true))
+assert(f.draftWho:GetText():find("Stormguard",1,true) and f.draftReward:GetText()=="123400")
+assert(f.submit.parent.parent==f.content,"action is outside the artwork")
+assert(f.gold:GetText()=="12" and f.silver:GetText()=="34")
+f.gold:SetText("21"); f.gold:GetScript("OnTextChanged")(f.gold)
+assert(f.draftReward:GetText()=="213400" and not submitted,"draft is local only")
+f.full:SetText("Foe |Tbad|t");f.full:GetScript("OnTextChanged")(f.full)
+assert(f.draftName:GetText():find("||Tbad||t",1,true),"typed markup escaped")
+-- All rows fit the scroll, and remain accessible in order by controller.
+local rows={}
+for _,fr in ipairs(frames) do if fr.parent==f.sheet and type(rawget(fr,"sel"))=="table" then rows[#rows+1]=fr end end
+assert(#rows==12 and rows[1].sel:IsShown())
+for _,r in ipairs(rows) do assert(-r.point[3]+r:GetHeight()<=539,"field stays above bottom roll") end
+for i=1,11 do f.ctx.onAction("DOWN");assert(rows[i+1].sel:IsShown()) end
+f.ctx.onAction("RIGHT") -- non-officer skips bank, goes to other
+assert(f.payerOther:IsShown())
+f.ctx.onAction("RIGHT") -- decide
+assert(not f.payerOther:IsShown() and f.draftReward:GetText()=="reward_tbd")
+f.ctx.onAction("ALT")
+assert(submitted.payer=="@decide" and f:IsShown() and f.msg:GetText():find("bounty_err_reason",1,true))
+f.ctx.onAction("BACK")
+assert(not f:IsShown())
+BT.Roleplay.OpenForm("a")
+assert(f.title:GetText()=="bounty_form_edit" and f.submit.label:GetText()=="bounty_save")
+assert(f.name:GetText()=="Enemy" and f.reason:GetText()=="test")
+accepted=true
+f.submit:Click()
+assert(edited=="a" and submitted.target=="Enemy" and submitted.reason=="test" and submitted.reward==50000)
+assert(not f:IsShown())
+print("Kill Order form: shared artwork, field geometry, live draft, markup escaping, scrollable reason, payer navigation, validation, cancel and edit submission OK")
 bounties = {}
 BT.Roleplay.RefreshBoard()
 assert(hasText("bounty_empty"),"empty list has an empty state")

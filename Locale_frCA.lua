@@ -1133,6 +1133,9 @@ BT.strings.fr = {
   -- bounty form
   bounty_form_title = "Nouvelle prime",
   bounty_form_edit = "Modifier la prime",
+  form_section_target = "Cible",
+  form_section_order = "Ordre de traque",
+  form_section_reward = "Récompense",
   form_name = "Nom",
   form_use_target = "Utiliser ma cible",
   form_race = "Race",

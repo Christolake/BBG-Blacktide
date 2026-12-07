@@ -1133,6 +1133,9 @@ BT.strings.pt = {
   -- bounty form
   bounty_form_title = "Nova recompensa",
   bounty_form_edit = "Editar recompensa",
+  form_section_target = "Alvo",
+  form_section_order = "Ordem de captura",
+  form_section_reward = "Recompensa",
   form_name = "Nome",
   form_use_target = "Usar meu alvo",
   form_race = "Raça",

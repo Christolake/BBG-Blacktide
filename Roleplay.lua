@@ -1319,6 +1319,27 @@ local function setFormSel(i)
   for j, r in ipairs(fRows) do r.sel:SetShown(j == fSel) end
 end
 
+-- Draft text stays local: never broadcast or look up a partially typed name.
+-- Escape markup so typed names cannot inject textures into the preview.
+local function draftText(field)
+  return (field:GetText() or ""):gsub("|", "||")
+end
+
+local function updateDraft()
+  local f = form
+  if not f or not f.draftName or not fState.payer then return end
+  local target, full = draftText(f.name), draftText(f.full)
+  local display = full ~= "" and full or target
+  f.draftName:SetText(display == "" and L.unknown or BT.ClassHex(fState.class) .. display .. "|r")
+  local guild = draftText(f.guild)
+  local level = tonumber(f.level:GetText()) or 0
+  local identity = whoLine({target=target, full=full, level=level, race=fState.race, class=fState.class, sex=fState.sex})
+  f.draftWho:SetText(identity .. "\n" .. (guild ~= "" and "<" .. guild .. ">" or L.bounty_no_guild))
+  local gold, silver = tonumber(f.gold:GetText()) or 0, tonumber(f.silver:GetText()) or 0
+  local amount = math.floor(math.max(0, math.min(gold * 10000 + silver * 100, 99999999)))
+  f.draftReward:SetText(fState.payer == "decide" and L.reward_tbd or BT.Bounty.Money(amount))
+end
+
 local function updateForm()
   local f = form
   f.race:SetLabel("< " .. BT.Bounty.RaceName(fState.race) .. " >")
@@ -1340,6 +1361,7 @@ local function updateForm()
     setPortrait(f.preview, { target = name, race = fState.race, class = fState.class, sex = fState.sex })
     f.modelNote:SetText(L.model_form_hint)
   end
+  updateDraft()
 end
 
 -- fill the form from what we know about the typed name (only empty fields
@@ -1406,32 +1428,59 @@ local function submit()
 end
 
 local function buildForm()
-  form = UI.Window("BlacktideBountyForm", 700, 668, "bounty_form_title", { plaqueW = 300 })
+  form = UI.Window("BlacktideBountyForm", 780, 710, "bounty_form_title", { plaqueW = 300 })
   form.hintFn = function() return L.hint_bounty_form end
   local c = form.content
-  local LBL_W, CTRL_X = 150, 156
-  local y = 0
+  local sheet = makeWarrant(c)
+  sheet:SetPoint("TOPLEFT", 0, 0)
+  sheet:SetPoint("BOTTOMRIGHT", 0, 55)
+  form.sheet = sheet
+  local heading = UI.Text(sheet, "GameFontNormal", "wanted")
+  font(heading, MORPHEUS, 25)
+  ink(heading, true)
+  heading:SetPoint("TOP", 0, -5)
 
-  local function addRow(labelKey, h, build, handlers)
-    local r = CreateFrame("Frame", nil, c)
-    r:SetPoint("TOPLEFT", 0, -y)
-    r:SetSize(470, h)
+  local LBL_W, CTRL_X, ROW_W = 150, 156, 470
+  local y = 41
+
+  local function section(key)
+    local label = UI.Text(sheet, "GameFontNormal", key)
+    font(label, MORPHEUS, 17)
+    ink(label, true)
+    label:SetPoint("TOPLEFT", 26, -y)
+    label:SetWidth(ROW_W)
+    label:SetJustifyH("LEFT")
+    local rule = sheet:CreateTexture(nil, "ARTWORK")
+    rule:SetPoint("TOPLEFT", 26, -y - 20)
+    rule:SetSize(ROW_W, 1)
+    rule:SetColorTexture(.35, .13, .05, .45)
+    y = y + 25
+  end
+
+  local function addRow(labelKey, h, build, handlers, footer)
+    local r = CreateFrame("Frame", nil, footer and c or sheet)
+    if footer then r:SetPoint("BOTTOMRIGHT", -6, 5); r:SetSize(294, h)
+    else r:SetPoint("TOPLEFT", 26, -y); r:SetSize(ROW_W, h) end
     r.sel = r:CreateTexture(nil, "BACKGROUND")
     r.sel:SetAllPoints()
-    r.sel:SetColorTexture(unpack(C.sel))
+    if footer then r.sel:SetColorTexture(unpack(C.sel))
+    else r.sel:SetColorTexture(.42, .08, .04, .19) end
     r.sel:Hide()
     if labelKey then
       local lb = UI.Text(r, "GameFontNormal", labelKey)
-      lb:SetPoint("TOPLEFT", 6, -((math.min(h, 30) - 12) / 2))
-      lb:SetWidth(LBL_W - 8)
+      font(lb, STANDARD_TEXT_FONT, 12)
+      ink(lb, false)
+      lb:SetPoint("TOPLEFT", 6, -3)
+      lb:SetSize(LBL_W - 8, 24)
       lb:SetJustifyH("LEFT")
-      lb:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+      lb:SetJustifyV("MIDDLE")
+      lb:SetWordWrap(true)
     end
     build(r)
     for k, v in pairs(handlers or {}) do r[k] = v end
     r:EnableMouse(false)
     fRows[#fRows + 1] = r
-    y = y + h + 4
+    if not footer then y = y + h + 2 end
     return r
   end
 
@@ -1442,7 +1491,7 @@ local function buildForm()
   end
 
   local function cycler(r, onCycle)
-    local b = UI.Button(r, 200, 24, nil, function(_, btn) onCycle(btn == "RightButton" and -1 or 1) end)
+    local b = UI.Button(r, 178, 24, nil, function(_, btn) onCycle(btn == "RightButton" and -1 or 1) end)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:SetPoint("TOPLEFT", CTRL_X, -3)
     return b
@@ -1450,13 +1499,14 @@ local function buildForm()
 
   local function focus(e) return function() e:SetFocus() end end
 
+  section("form_section_target")
   -- name
   addRow("form_name", 30, function(r)
     form.name = edit(r, 160)
     form.name:SetMaxLetters(40)
     form.name:SetScript("OnEnterPressed", function(s) s:ClearFocus(); lookupTyped() end)
     form.name:HookScript("OnEditFocusLost", function() lookupTyped() end)
-    local t = UI.Button(r, 140, 24, "form_use_target", useTarget)
+    local t = UI.Button(r, 146, 24, "form_use_target", useTarget)
     t:SetPoint("LEFT", form.name, "RIGHT", 8, 0)
   end, { activate = function() form.name:SetFocus() end })
 
@@ -1486,10 +1536,20 @@ local function buildForm()
   addRow("form_rank", 30, function(r) form.rank = edit(r, 220); form.rank:SetMaxLetters(40) end,
     { activate = function() form.rank:SetFocus() end })
 
+  -- last seen
+  addRow("form_seen", 30, function(r)
+    form.seen = edit(r, 220)
+    form.seen:SetMaxLetters(60)
+    local here = UI.Button(r, 80, 24, "form_here", function() form.seen:SetText(BT.Bounty.ZoneText()) end)
+    here:SetPoint("LEFT", form.seen, "RIGHT", 8, 0)
+  end, { activate = function() form.seen:SetFocus() end, right = function() form.seen:SetText(BT.Bounty.ZoneText()) end })
+
+  section("form_section_order")
   -- reason (multi line)
   addRow("form_reason", 66, function(r)
-    form.reason = edit(r, 310, 60)
-    form.reason:SetMultiLine(true)
+    local field, viewport = UI.ScrollEditBox(r, 310, 60)
+    viewport:SetPoint("TOPLEFT", CTRL_X, -3)
+    form.reason, form.reasonViewport = field, viewport
     form.reason:SetMaxLetters(160)
     form.reason:SetTextInsets(6, 6, 4, 4)
     form.reason:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
@@ -1500,6 +1560,7 @@ local function buildForm()
   addRow("form_active", 30, function(r) form.days = cycler(r, setDays) end,
     { activate = function() setDays(1) end, left = function() setDays(-1) end, right = function() setDays(1) end })
 
+  section("form_section_reward")
   -- reward
   local function addGold(d)
     local g = math.max(0, (tonumber(form.gold:GetText()) or 0) + d)
@@ -1533,7 +1594,7 @@ local function buildForm()
   end
   addRow("form_payer", 30, function(r)
     form.payer = cycler(r, setPayer)
-    form.payerOther = UI.EditBox(r, 110, 24)
+    form.payerOther = UI.EditBox(r, 126, 24)
     form.payerOther:SetPoint("LEFT", form.payer, "RIGHT", 8, 0)
     form.payerOther:SetMaxLetters(40)
   end, { activate = function()
@@ -1541,49 +1602,64 @@ local function buildForm()
          end,
          left = function() setPayer(-1) end, right = function() setPayer(1) end })
 
-  -- last seen
-  addRow("form_seen", 30, function(r)
-    form.seen = edit(r, 220)
-    form.seen:SetMaxLetters(60)
-    local here = UI.Button(r, 80, 24, "form_here", function() form.seen:SetText(BT.Bounty.ZoneText()) end)
-    here:SetPoint("LEFT", form.seen, "RIGHT", 8, 0)
-  end, { activate = function() form.seen:SetFocus() end, right = function() form.seen:SetText(BT.Bounty.ZoneText()) end })
-
-  -- buttons
+  -- Publishing controls and feedback stay off the parchment.
   addRow(nil, 34, function(r)
-    form.submit = UI.Button(r, 150, 28, "bounty_post", submit)
-    form.submit:SetPoint("TOPLEFT", CTRL_X, -3)
+    form.submit = UI.Button(r, 180, 28, "bounty_post", submit)
+    form.submit:SetPoint("TOPLEFT", 3, -3)
     local cancel = UI.Button(r, 100, 28, "cancel", function() form:Hide() end)
-    cancel:SetPoint("LEFT", form.submit, "RIGHT", 10, 0)
-  end, { activate = submit })
+    cancel:SetPoint("LEFT", form.submit, "RIGHT", 8, 0)
+  end, { activate = submit }, true)
 
   form.msg = UI.Text(c, "GameFontHighlight")
-  form.msg:SetPoint("TOPLEFT", CTRL_X, -y - 2)
-  form.msg:SetWidth(470 - CTRL_X)
+  form.msg:SetPoint("BOTTOMLEFT", 12, 7)
+  form.msg:SetSize(414, 36)
   form.msg:SetJustifyH("LEFT")
+  form.msg:SetJustifyV("MIDDLE")
+  form.msg:SetWordWrap(true)
 
-  -- likeness preview on the right
-  local mbox = CreateFrame("Frame", nil, c, "BackdropTemplate")
-  mbox:SetSize(170, 240)
-  mbox:SetPoint("TOPRIGHT", 0, 0)
-  mbox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-  mbox:SetBackdropColor(0.02, 0.012, 0.012, 1)
-  mbox:SetBackdropBorderColor(unpack(C.border))
+  -- Likeness and live draft: no player data is sent until Submit.
+  local mbox = CreateFrame("Frame", nil, sheet, "BackdropTemplate")
+  mbox:SetSize(186, 180)
+  mbox:SetPoint("TOPRIGHT", -28, -47)
+  mbox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
+  mbox:SetBackdropColor(.10, .07, .04, .85)
+  mbox:SetBackdropBorderColor(INK[1], INK[2], INK[3], 1)
   form.model = CreateFrame("PlayerModel", nil, mbox)
   form.model:SetPoint("TOPLEFT", 2, -2)
   form.model:SetPoint("BOTTOMRIGHT", -2, 2)
   form.preview = mbox:CreateTexture(nil, "ARTWORK")
-  form.preview:SetSize(110, 110)
+  form.preview:SetSize(126, 126)
   form.preview:SetPoint("CENTER")
-  form.modelNote = UI.Text(c, "GameFontHighlightSmall")
-  form.modelNote:SetPoint("TOP", mbox, "BOTTOM", 0, -6)
-  form.modelNote:SetWidth(170)
-  form.modelNote:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-  local help = UI.Text(c, "GameFontHighlightSmall", "form_help")
-  help:SetPoint("TOPRIGHT", form.modelNote, "BOTTOMRIGHT", 0, -12)
-  help:SetWidth(170)
+  form.modelNote = text(sheet, 10)
+  form.modelNote:SetPoint("TOP", mbox, "BOTTOM", 0, -4)
+  form.modelNote:SetSize(186, 30)
+  form.draftName = text(sheet, 18, MORPHEUS)
+  font(form.draftName, MORPHEUS, 18, "OUTLINE")
+  form.draftName:SetPoint("TOP", form.modelNote, "BOTTOM", 0, -3)
+  form.draftName:SetSize(186, 46)
+  form.draftWho = text(sheet, 11)
+  form.draftWho:SetPoint("TOP", form.draftName, "BOTTOM", 0, -2)
+  form.draftWho:SetSize(186, 48)
+  local rewardLabel = UI.Text(sheet, "GameFontNormal", "form_reward")
+  font(rewardLabel, MORPHEUS, 16)
+  ink(rewardLabel, true)
+  rewardLabel:SetPoint("TOP", form.draftWho, "BOTTOM", 0, -5)
+  form.draftReward = text(sheet, 18, nil, true)
+  form.draftReward:SetPoint("TOP", rewardLabel, "BOTTOM", 0, -3)
+  form.draftReward:SetSize(186, 28)
+  local help = UI.Text(sheet, "GameFontHighlightSmall", "form_help")
+  font(help, STANDARD_TEXT_FONT, 10)
+  ink(help, false)
+  help:SetPoint("TOP", form.draftReward, "BOTTOM", 0, -8)
+  help:SetPoint("BOTTOMRIGHT", -28, 50)
+  help:SetWidth(186)
   help:SetJustifyH("LEFT")
-  help:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+  help:SetJustifyV("TOP")
+  help:SetWordWrap(true)
+  for _, field in ipairs({form.name, form.full, form.guild, form.level, form.gold, form.silver}) do
+    field:HookScript("OnTextChanged", updateDraft)
+  end
+  UI.OnRefresh(function() if form:IsShown() then updateForm() end end)
 
   -- gamepad
   form.ctx.onAction = function(action)

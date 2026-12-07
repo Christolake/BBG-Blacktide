@@ -2,6 +2,8 @@
 
 ## 1.3.0-rc1 (development)
 
+- Security consolidation (credit: CyberM00): bounded tabard cache, roster-checked generic update notices, bounded guild-only bounty sync with officer-first fallback, and hardened recovery of stored community channel credentials and late login requests. Historical contribution documents are archived under docs/ for reference only.
+
 - War Council is hidden from non-officers in all skins; the remaining tabs reflow, including controller navigation, when officer permissions change (adapted from HackHellfury's PR #30).
 
 - Modular local skin registry: Blacktide (website contribution, commit 7b40615) and Horde (original immersive UI), with independent fonts, dynamic guild color policies, banners, heatmaps and card animation. Both retain the original artwork and gamepad navigation.

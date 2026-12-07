@@ -36,21 +36,48 @@ BT.Registry = stub()
 assert(loadfile("Network.lua"))("Blacktide", BT)
 local N = BT.Network
 local function chan() return N.Data().chan end
-check(chan().rev == NOW, "channel: a stored revision far in the future is brought back to now on load")
+check(chan() == nil, "channel: poisoned stored credentials are discarded")
+for _, invalid in ipairs({-1, 1.5, "bad", NOW + 999999}) do
+  BT.db.communityByGuild.Blacktide.chan = {name="BBGold", pw="Passw0rd22", rev=invalid}
+  check(chan() == nil, "channel: invalid saved revision is discarded")
+end
+BT.db.communityByGuild.Blacktide.chan = {name="BBGold", pw="Passw0rd22", rev=NOW}
 -- a CK by whisper is never believed, even from our officer
 handlers.CK(officer, "WHISPER", "x", NOW + 10, "BBGwhisper", "Passw0rd22")
 check(chan().name == "BBGold", "channel: a whispered CK is ignored")
--- a CK far in the future is ignored on the guild channel too
 handlers.CK(officer, "GUILD", "x", NOW + 99999, "BBGfuture", "Passw0rd22")
 check(chan().name == "BBGold", "channel: a CK far in the future is ignored")
--- a member is not believed
+handlers.CK(officer, "GUILD", "x", NOW + 0.5, "BBGfraction", "Passw0rd22")
+check(chan().name == "BBGold", "channel: fractional revisions rejected")
 handlers.CK("Mem", "GUILD", "x", NOW + 10, "BBGmember", "Passw0rd22")
 check(chan().name == "BBGold", "channel: a CK from a member is ignored")
 handlers.CK(officer .. "-OtherRealm", "GUILD", "x", NOW + 10, "BBGfake", "Passw0rd22")
-check(chan().name == "BBGold", "channel: a CK from our officer's name on another realm is ignored")
--- the normal path: our officer on the guild channel
+check(chan().name == "BBGold", "channel: foreign namesake officer ignored")
 handlers.CK(officer, "GUILD", "x", NOW + 10, "BBGnew", "Passw0rd22")
-check(chan().name == "BBGnew" and chan().rev == NOW + 10, "channel: our officer's CK on the guild channel is stored")
+check(chan().name == "BBGnew" and chan().rev == NOW + 10, "channel: legitimate CK stored")
+
+-- A login after the last CK must get its own answer, even inside the cooldown.
+local oldAfter, oldBroadcast, oldRealOfficer = BT.After, BT.Comms.Broadcast, BT.RealOfficerSelf
+local timers, replies, isOfficer = {}, 0, true
+BT.RealOfficerSelf = function() return isOfficer end
+BT.After = function(delay, fn) timers[#timers+1] = {delay=delay, fn=fn} end
+BT.Comms.Broadcast = function(kind) if kind == "CK" then replies=replies+1 end end
+clock=105
+handlers.KQ("Mem", "GUILD", "x", 0)
+check(#timers == 1 and timers[1].delay >= 25, "channel: late login waits out cooldown")
+handlers.KQ("Mem", "GUILD", "x", 0)
+check(#timers == 1, "channel: repeated requester rate limited")
+handlers.CK(officer, "GUILD", "x", NOW+11, "bad", "x")
+clock=131; timers[1].fn()
+check(replies==1, "channel: invalid CK cannot cancel pending recovery")
+clock=200; handlers.KQ("Mem", "GUILD", "x", 0)
+isOfficer=false; timers[2].fn()
+check(replies==1, "channel: demoted officer cannot send delayed credentials")
+isOfficer=true; clock=270; handlers.KQ("Mem", "GUILD", "x", 0)
+BT.roster.Mem=nil; timers[3].fn()
+check(replies==1, "channel: departed requester cannot receive delayed credentials")
+BT.roster.Mem={rankIndex=7}
+BT.After, BT.Comms.Broadcast, BT.RealOfficerSelf = oldAfter, oldBroadcast, oldRealOfficer
 
 -- #28: capture the real registered chat filters, not a copy of their code.
 local filters = {}

@@ -49,6 +49,13 @@ N.PALETTE = {
 local function cc() return BT.Config.community end
 -- The community settings belong to a GUILD (the saved data is shared by all
 -- characters of the account, who may be in different guilds).
+-- A revision is a non-negative whole server timestamp, within clock skew.
+local function channelRevision(value)
+  local rev = tonumber(value)
+  if not rev or rev < 0 or rev ~= math.floor(rev) or rev > BT.Now() + 300 then return nil end
+  return rev
+end
+
 local function cfgData()
   local g = BT.GuildName() or "-"
   BT.db.communityByGuild = BT.db.communityByGuild or {}
@@ -63,10 +70,11 @@ local function cfgData()
     end
     BT.db.communityByGuild[g] = d
   end
-  -- (older versions stored a channel revision of any size: one far ahead of
-  -- the clock would block every real change, so it is brought back to now)
-  local now = BT.Now()
-  if d.chan and (tonumber(d.chan.rev) or 0) > now + 300 then d.chan.rev = now end
+  -- Discard invalid legacy credentials rather than rehabilitating them.
+  if d.chan then
+    local rev = type(d.chan) == "table" and channelRevision(d.chan.rev)
+    if not rev then d.chan = nil else d.chan.rev = rev end
+  end
   -- a guild never lists itself (old shared lists could contain it)
   for i = #d.allies, 1, -1 do
     if g ~= "-" and type(d.allies[i].name) == "string" and d.allies[i].name:lower() == g:lower() then table.remove(d.allies, i) end
@@ -525,14 +533,18 @@ function N.ChannelName()
   return c and c.name or nil
 end
 
-local function sendChannel(target)
+local ckGuild, ckSentAt
+local function lastCK()
+  return ckGuild == BT.GuildName() and ckSentAt or -math.huge
+end
+local function markCK()
+  ckGuild, ckSentAt = BT.GuildName(), GetTime()
+end
+local function sendChannel()
   local c = cfgData().chan
   if not c then return end
-  if target then
-    BT.Comms.Whisper(target, "CK", c.rev or 0, c.name or "", c.pw or "")
-  else
-    BT.Comms.Broadcast("CK", c.rev or 0, c.name or "", c.pw or "")
-  end
+  markCK()
+  BT.Comms.Broadcast("CK", c.rev or 0, c.name or "", c.pw or "")
 end
 
 local function storeChannel(name, pw, rev, by)
@@ -575,34 +587,39 @@ function N.ShowChannel()
   BT.Print(BT.Lf("channel_show", c.name, c.pw or ""))
 end
 
-local ckSentAt = 0                                    -- (the last CK seen on the guild channel)
 BT.Comms.On("CK", function(sender, dist, gk, rev, name, pw)
-  -- only a real officer of my guild (server roster), on the GUILD channel
-  -- (whispers can come from anyone, any realm), and never "from the future"
   if dist ~= "GUILD" or not BT.IsOfficerName(sender) then return end
-  ckSentAt = GetTime()
-  rev = tonumber(rev) or 0
+  rev = channelRevision(rev)
+  if not rev or rev == 0 then return end
+  local cleared = name == nil or name == ""
+  if not cleared and not (validChannel(name) and validPassword(pw)) then return end
+  if cleared and pw ~= nil and pw ~= "" then return end
   local old = cfgData().chan
-  if rev <= ((old and old.rev) or 0) or rev > BT.Now() + 300 then return end
-  if name == nil or name == "" then
-    storeChannel(nil, nil, rev, sender)
-  elseif validChannel(name) and validPassword(pw) then
-    storeChannel(name, pw, rev, sender)
+  if old and rev < old.rev then return end
+  if old and rev == old.rev then
+    -- An identical response can satisfy somebody else's pending request.
+    if (old.name or "") == (name or "") and (old.pw or "") == (pw or "") then markCK() end
+    return
   end
+  markCK()
+  if cleared then storeChannel(nil, nil, rev, sender) else storeChannel(name, pw, rev, sender) end
 end)
 
--- login: "send me the channel"; an officer answers on the GUILD channel (the
--- only way CK is believed: a whisper can come from anyone), at most every 30 s
+-- Coalesce requests, but do not drop a player who logged in after the last
+-- broadcast. Recheck the real officer rank and requester before answering.
 BT.Comms.On("KQ", function(sender, dist, gk, rev)
   if dist ~= "GUILD" or not BT.RealOfficerSelf() or not BT.roster[sender] then return end
+  rev = channelRevision(rev)
+  if not rev then return end
   local c = cfgData().chan
-  if not c or (c.rev or 0) <= (tonumber(rev) or 0) then return end
-  local asked = GetTime()
-  BT.After(1 + math.random() * 4, function()
-    if ckSentAt >= asked - 30 then return end                  -- (someone just sent it)
-    if not BT.Security.Allow("KQ_answer", "me", 30) then return end
-    ckSentAt = GetTime()
-    sendChannel()
+  if not c or c.rev <= rev then return end
+  local guild, asked = BT.GuildName(), GetTime()
+  if not BT.Security.Allow("KQ", guild .. ":" .. sender, 60) then return end
+  local wait = math.max(1 + math.random() * 4, 30 - (asked - lastCK()))
+  BT.After(wait, function()
+    if BT.GuildName() ~= guild or not BT.RealOfficerSelf() or not BT.roster[sender] or lastCK() >= asked then return end
+    local current = cfgData().chan
+    if current and current.rev > rev then sendChannel() end
   end)
 end)
 

@@ -893,45 +893,32 @@ local function syncPayload()
   return out
 end
 
--- Sync requests: from my guild (login) or from an allied guild (community).
--- One member answers (the first to say BZ / BZC), everybody merges.
-local syncPendingC, syncTokenC = false, 0
+-- Guild-only sync requests (login); one member answers, everybody merges.
 BT.Comms.On("BQ", function(sender, dist, gk)
-  if not guildOnly(dist) then return end
-  if dist == "GUILD" and type(BT.BountyPay) == "table" and not BT.IsMe(BT.Short(sender)) and Sec.Allow("bounty_pay_say", BT.Short(sender), 120) then
+  if dist ~= "GUILD" or not BT.roster[sender] then return end
+  if not Sec.Allow("bounty_sync", (BT.GuildName() or "") .. ":" .. sender, 30) then return end
+  if type(BT.BountyPay) == "table" and not BT.IsMe(BT.Short(sender)) and Sec.Allow("bounty_pay_say", BT.Short(sender), 120) then
     BT.After(4 + math.random() * 10, BT.BountyPay.SayMine)          -- (my shares, payments and receipts)
   end
-  local community = (dist == "CHANNEL")
-  if community and BT.Comms.fromOwn then return end   -- my guild already syncs on the guild channel
-  local list = syncPayload()
-  if #list == 0 then return end
-  if community then
-    syncTokenC = syncTokenC + 1
-    local token = syncTokenC
-    syncPendingC = true
-    BT.After(3 + math.random() * 12, function()
-      if not syncPendingC or token ~= syncTokenC then return end
-      syncPendingC = false
-      BT.Comms.Broadcast("BZC")
-      commOnly = true
-      for _, b in ipairs(syncPayload()) do if b.share ~= false then sendAll(b) end end
-      commOnly = false
-    end)
-    return
-  end
+  if #syncPayload() == 0 or syncPending then return end
   syncToken = syncToken + 1
-  local token = syncToken
+  local token, guild = syncToken, BT.GuildName()
   syncPending = true
-  BT.After(2 + math.random() * 10, function()
+  -- Officers answer first, members remain a fallback if none are online.
+  local delay = BT.RealOfficerSelf() and (0.5 + math.random() * 2) or (6 + math.random() * 8)
+  BT.After(delay, function()
     if not syncPending or token ~= syncToken then return end
     syncPending = false
+    if BT.GuildName() ~= guild or not BT.roster[sender] then return end
     BT.Comms.Broadcast("BZ")
     for _, b in ipairs(syncPayload()) do sendAll(b) end
   end)
 end)
 
-BT.Comms.On("BZ", function() syncPending = false end)
-BT.Comms.On("BZC", function(sender, dist) if dist == "GUILD" then syncPendingC = false end end)
+BT.Comms.On("BZ", function(sender, dist)
+  if dist == "GUILD" and BT.roster[sender] then syncPending = false end
+end)
+BT.Comms.On("BZC", function() end) -- retired community sync; keep wire kind reserved
 
 -- Ask the allied guilds for their board (login, new alliance). Max once a minute.
 local lastCommunitySync = 0

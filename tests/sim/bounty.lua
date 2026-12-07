@@ -107,4 +107,26 @@ check(B.Lookup("NeverSeen").level == nil and B.DisplayLevel({target="NeverSeen",
 check(B.DisplayLevel({target="NeverSeen",level=59}) == 59, "bounty: numeric posted level shown even if live unit hides it")
 B.FindUnit = prior
 UnitRace,UnitClass,UnitLevel,UnitSex = priorRace,priorClass,priorLevel,priorSex
+-- Sync requests are limited, officers answer first and members still fall back.
+local timers, sent, clock, isOfficer = {}, {}, 100, true
+GetTime=function() return clock end
+BT.After=function(delay, fn) timers[#timers+1]={delay=delay,fn=fn} end
+BT.RealOfficerSelf=function() return isOfficer end
+BT.Comms.Broadcast=function(kind) sent[#sent+1]=kind end
+handlers.BQ("Stranger","GUILD","x")
+handlers.BQ("Mem","CHANNEL","x")
+check(#timers==0,"bounty sync: reject outsider and retired channel")
+handlers.BQ("Mem","GUILD","x")
+check(#timers==1 and timers[1].delay>=0.5 and timers[1].delay<=2.5,"bounty sync: officers answer first")
+handlers.BQ("Mem","GUILD","x")
+check(#timers==1,"bounty sync: duplicate request rate limited")
+handlers.BZ("Stranger","GUILD")
+timers[1].fn()
+check(sent[1]=="BZ","bounty sync: unknown sender cannot cancel response")
+clock=131; isOfficer=false
+handlers.BQ("Mem","GUILD","x")
+check(#timers==2 and timers[2].delay>=6 and timers[2].delay<=14,"bounty sync: members remain fallback")
+handlers.BZ(officer,"GUILD")
+local before=#sent; timers[2].fn()
+check(#sent==before,"bounty sync: officer response suppresses fallback")
 BT = nil

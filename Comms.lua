@@ -555,7 +555,7 @@ end
 local warned = false
 local heardThisSession, answerPending, lastAnswer = {}, false, 0
 Comms.On("H", function(sender, dist, gk, version)
-  if dist ~= "GUILD" then return end
+  if dist ~= "GUILD" or not BT.roster[sender] then return end
   version = tostring(version or "")
   if #version > 16 or not version:match("^%d+%.%d+%.%d+%-?%a*%d*$") then return end   -- "1.2.3" or "1.2.3-beta1"
   BT.db.versions[sender] = version
@@ -577,7 +577,7 @@ Comms.On("H", function(sender, dist, gk, version)
   end
   if not warned and version and versionNewer(version, BT.Config.version) then
     warned = true
-    BT.Print(BT.Lf("update_available", version))
+    BT.Print(BT.L.update_available) -- do not display a peer's claimed version
   end
 end)
 

@@ -842,7 +842,7 @@ BT.strings.fr = {
   -- messages
   loaded = "v%s chargé. Tape /bt pour ouvrir la fenêtre.",
   not_in_guild = "Tu n'es pas dans une guilde. Tape /bt join pour demander à rejoindre Blacktide ou une guilde alliée.",
-  update_available = "Une version plus récente (%s) est disponible.",
+  update_available = "Une version plus récente pourrait être disponible. Consultez la page officielle des versions.",
   help_title = "Commandes :",
   help_toggle = "/bt - ouvrir ou fermer la fenêtre",
   help_minimap = "/bt minimap - afficher ou cacher l'icône de la minicarte",

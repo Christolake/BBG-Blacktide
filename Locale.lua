@@ -845,7 +845,7 @@ strings.en = {
   -- messages
   loaded = "v%s loaded. Type /bt to open the window.",
   not_in_guild = "You are not in a guild. Type /bt join to ask to join Blacktide or an allied guild.",
-  update_available = "A newer version (%s) is available.",
+  update_available = "A newer version may be available. Check the official release page.",
   help_title = "Commands:",
   help_toggle = "/bt - open or close the window",
   help_minimap = "/bt minimap - show or hide the minimap icon",
@@ -2121,7 +2121,7 @@ strings.es = {
 
   loaded = "v%s cargado. Escribí /bt para abrir la ventana.",
   not_in_guild = "No estás en una hermandad. Escribí /bt join para pedir entrar en la Blacktide o en una hermandad aliada.",
-  update_available = "Hay una versión más nueva (%s).",
+  update_available = "Puede haber una versión más reciente. Consultá la página oficial de versiones.",
   help_title = "Comandos:",
   help_toggle = "/bt - abre o cierra la ventana",
   help_minimap = "/bt minimap - muestra u oculta el icono del minimapa",

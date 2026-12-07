@@ -123,4 +123,18 @@ end
 -- versions: betas compare by number
 check(BT.Comms.VersionAtLeast("1.3.0-beta5", "1.3.0-beta4") and not BT.Comms.VersionAtLeast("1.3.0-beta3", "1.3.0-beta4")
   and BT.Comms.VersionAtLeast("1.3.0", "1.3.0-beta4") and not BT.Comms.VersionAtLeast("1.2.9", "1.3.0-beta4"), "comms: versions compare (betas by number)")
+-- Version notices are only peer hints, never output the claimed version.
+local notices = {}
+BT.Print=function(v) notices[#notices+1]=v end
+BT.L.update_available="Check official release page."
+BT.Now=function() return 1800000000 end
+local function hello(sender, version)
+  events.CHAT_MSG_ADDON(nil, "BLKT", "H^x^"..version, "GUILD", sender, "", 0, 0, "")
+end
+hello("Stranger", "9.9.9")
+check(not BT.db.versions.Stranger and #notices==0, "version: non-roster sender rejected")
+hello("Alice", "9.9.9")
+check(BT.db.versions.Alice=="9.9.9" and #notices==1 and notices[1]==BT.L.update_available, "version: known guildmate, generic notice only")
+hello("Alice", "9.9.9|Tbad")
+check(BT.db.versions.Alice=="9.9.9" and #notices==1, "version: malformed payload ignored")
 BT = nil

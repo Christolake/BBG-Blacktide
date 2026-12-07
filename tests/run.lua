@@ -308,6 +308,7 @@ for _, realm in ipairs({ true, false }) do
 end
 SIM_NAME = nil
 dofile("tests/protocol_handlers.lua")
+dofile("tests/tabard_cache.lua")
 dofile("tests/ui_rework.lua")
 dofile("tests/theme.lua")
 dofile("tests/terminology.lua")

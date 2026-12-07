@@ -842,7 +842,7 @@ BT.strings.pt = {
   -- messages
   loaded = "v%s carregado. Digite /bt para abrir a janela.",
   not_in_guild = "Você não está em uma guilda. Digite /bt join para pedir para entrar na Blacktide ou em uma guilda aliada.",
-  update_available = "Uma versão mais nova (%s) está disponível.",
+  update_available = "Uma versão mais recente pode estar disponível. Consulte a página oficial de versões.",
   help_title = "Comandos:",
   help_toggle = "/bt - abrir ou fechar a janela",
   help_minimap = "/bt minimap - mostrar ou esconder o ícone do minimapa",

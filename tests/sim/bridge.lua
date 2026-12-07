@@ -248,4 +248,14 @@ check(#sent==old,"BST pending bridge line is dropped on channel generation chang
 stamp=nil;before=#fleetSent
 events.CHAT_MSG_GUILD(nil,"not joined","Aaron")
 check(#fleetSent==before and not N.IBridge(),"BST disconnected client does not elect itself")
+
+
+local rendered
+DEFAULT_CHAT_FRAME.AddMessage=function(_, line) rendered=line end
+BT.Links={Tag=function() return " MAIN-TAG" end}
+N.ShowChat("The Tide Rises","Tess","MAGE","ExtraName","hello","Relay",true)
+check(rendered:find("(?)",1,true) and not rendered:find("ExtraName",1,true) and not rendered:find("MAIN-TAG",1,true)
+  and rendered:find("Relay",1,true), "chat: unverified line hides identity embellishments but retains provenance")
+N.ShowChat("The Tide Rises","Tess","MAGE","ExtraName","hello","Relay",false)
+check(rendered:find("ExtraName",1,true) and rendered:find("MAIN-TAG",1,true), "chat: verified line retains identity embellishments")
 BT = nil

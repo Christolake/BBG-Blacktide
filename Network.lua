@@ -858,7 +858,21 @@ function N.Join()
   end)
 end
 
+local lastGuild, guildEpoch
+guildEpoch = 0
+local function askGuildAfter(delay, guild)
+  local epoch = guildEpoch
+  BT.After(delay, function()
+    local current = BT.GuildName()
+    if guildEpoch ~= epoch or (guild and current ~= guild) or not current or not IsInGuild or not IsInGuild() then return end
+    local d = cfgData()
+    BT.Comms.Broadcast("CQ", d.rev)
+    BT.Comms.Broadcast("KQ", d.chan and d.chan.rev or 0)
+  end)
+end
+
 BT.On("PLAYER_LOGIN", function()
+  lastGuild = BT.GuildName()
   if ChatFrame_AddMessageEventFilter then
     for _, ev in ipairs({ "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER", "CHAT_MSG_CHANNEL",
                           "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE" }) do
@@ -868,13 +882,7 @@ BT.On("PLAYER_LOGIN", function()
   -- (someone may untick our channels in the chat settings: put them back, quietly)
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(300, hideChannel) end
   BT.After(8, N.Join)
-  BT.After(20, function()
-    if IsInGuild and IsInGuild() then
-      BT.Comms.Broadcast("CQ", cfgData().rev)
-      local ch = cfgData().chan
-      BT.Comms.Broadcast("KQ", ch and ch.rev or 0)
-    end
-  end)
+  askGuildAfter(20, lastGuild)
   BT.After(30, function()
     local now = BT.Now()
     for g, s in pairs(BT.db.communitySeen) do
@@ -882,12 +890,15 @@ BT.On("PLAYER_LOGIN", function()
     end
   end)
 end)
-local lastGuild
 BT.On("PLAYER_GUILD_UPDATE", function()
-  -- (it fires often: rejoin only when the guild changed, or a channel is still missing)
+  -- Repeated roster events are not new memberships. Bind the deferred request
+  -- to this membership, even if the player leaves and rejoins the same guild.
   local g = BT.GuildName()
-  if g == lastGuild and BT.Comms.CommunityId() and BT.Comms.LobbyId() then return end
-  lastGuild = g
+  if g ~= lastGuild then
+    lastGuild = g
+    guildEpoch = guildEpoch + 1
+    if g then askGuildAfter(20, g) end
+  elseif BT.Comms.CommunityId() and BT.Comms.LobbyId() then return end
   BT.After(3, N.Join)
 end)
 
@@ -953,8 +964,8 @@ function N.ShowChat(gname, sender, class, full, text, via, unverified)
   N.MarkShown(gname, sender, text)
   if BT.IsSisterGuild(gname) then N.AddFleetLine(gname, sender, class, text, unverified, via) end
   local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. sender .. "|r]|h"
-  if full and full ~= "" and full ~= sender then link = link .. " |cffddd6cc\"" .. full .. "\"|r" end
-  if BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
+  if not unverified and full and full ~= "" and full ~= sender then link = link .. " |cffddd6cc\"" .. full .. "\"|r" end
+  if not unverified and BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
   -- Provenance stays visible, but the relay player's name lives in a
   -- standard clickable player link instead of taking a full extra name.
   if via then link = link .. N.RelayMarker(via) end

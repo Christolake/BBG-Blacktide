@@ -44,4 +44,22 @@ C.Paced("Dora",1,"LS2","valid");policy=3;drain()
 check(#sent==2,"queued new ledger summary discarded on policy replacement")
 C.Paced("Dora",1,"LD2","valid");drain()
 check(#sent==3,"new ledger data delivered under current policy")
+-- Legacy officer-only recovery also needs send-time guild/rank checks.
+BT.Trust.Enabled=function() return false end
+local guild="Blacktide"
+BT.GuildName=function() return guild end
+C.Broadcast("FK",1,"BBGFtest","password")
+C.Broadcast("CK",1,"BBGtest","password")
+C.Broadcast("KQ",0)
+guild="The Tide Rises";drain()
+check(#sent==3,"queued legacy recovery cannot leak to a different guild")
+C.Broadcast("FK",1,"BBGFtest","password")
+C.Broadcast("CK",1,"BBGtest","password")
+officer=false;drain()
+check(#sent==3,"queued legacy credentials discarded after demotion")
+officer=true
+C.Broadcast("FK",1,"BBGFtest","password")
+C.Broadcast("CK",1,"BBGtest","password")
+drain()
+check(#sent==5,"current guild credentials from current officer sent normally")
 C_Timer,SendAddonMessage,C_ChatInfo,GetTime=oldTimer,oldSend,oldChat,oldTime

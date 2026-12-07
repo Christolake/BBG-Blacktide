@@ -229,4 +229,24 @@ N.TryJoin("BBGFtest", "pw")
 check(joins == 2, "join: then it waits longer after each try that did not take (" .. joins .. ")")
 GetChannelName = function() return 7 end
 check(N.TryJoin("BBGFtest", "pw") == false, "join: nothing once joined")
+
+
+-- Guild membership changes should request credentials, even without a relog.
+local guild, askedKinds, jobs = "Blacktide", {}, {}
+local prevGuild, prevIn, prevAfter, prevBroadcast = BT.GuildName, IsInGuild, BT.After, BT.Comms.Broadcast
+BT.GuildName=function() return guild end
+IsInGuild=function() return guild~=nil end
+BT.After=function(delay,fn) if delay==20 then jobs[#jobs+1]=fn end end
+BT.Comms.Broadcast=function(kind) askedKinds[#askedKinds+1]=kind end
+for _,fn in ipairs(events.PLAYER_LOGIN or {}) do fn() end
+local function change(g)
+  guild=g; for _,fn in ipairs(events.PLAYER_GUILD_UPDATE or {}) do fn() end
+end
+change(nil); change("The Tide Rises"); change("The Tide Rises")
+check(#jobs==2, "community: only login and actual guild join schedule credential requests")
+jobs[1]()
+check(#askedKinds==0, "community: stale login request is cancelled on guild change")
+jobs[2]()
+check(#askedKinds==2 and askedKinds[1]=="CQ" and askedKinds[2]=="KQ", "community: new guild membership requests configuration and credentials")
+BT.GuildName, IsInGuild, BT.After, BT.Comms.Broadcast=prevGuild, prevIn, prevAfter, prevBroadcast
 BT = nil

@@ -116,16 +116,22 @@ end
 -- ---------------------------------------------------------------------------
 --  Passing it on
 -- ---------------------------------------------------------------------------
-local fkSeen, mineSeen = 0, 0
+local fkSeen, mineSeen = -math.huge, -math.huge
+local fkSerial, guildEpoch, lastGuild = 0, 0, nil
+local function markFK()
+  fkSeen = GetTime()
+  fkSerial = fkSerial + 1
+end
 local function broadcast()
   local d = data()
-  if d and d.name and BT.InGuild() and (not bst() or not d.due) then
-    fkSeen = GetTime()
+  if d and d.name and BT.InGuild() and BT.HasSisterGuild() and BT.RealOfficerSelf() and (not bst() or not d.due) then
     if bst() then
       local domain,p=trustContext()
-      if not domain or not BT.RealOfficerSelf() then return end
+      if not domain then return end
+      markFK()
       BT.Comms.Broadcast("FC2",domain,p,d.rev or 0,d.name,d.pw,"")
     else
+      markFK()
       BT.Comms.Broadcast("FK", d.rev or 0, d.name, d.pw)
     end
   end
@@ -225,14 +231,14 @@ local function receiveChannel(sender,dist,rev,name,pw)
     if not BT.IsOfficerName(sender) then return end       -- an officer on my roster
     local r = accept(rev, name, pw)
     if r then
-      fkSeen=GetTime()
+      markFK()
       store(name, pw, r, sender)
       F.Updated()
     else
       local d, theirs = data(), wholeRev(rev)
       if d and d.name == name and d.rev == theirs and d.pw == pw and (not bst() or not d.due) then
         -- the very channel I hold, from an officer: confirmed
-        d.confirmed = BT.Now(); mineSeen = GetTime(); fkSeen=GetTime(); F.Updated()
+        d.confirmed = BT.Now(); mineSeen = GetTime(); markFK(); F.Updated()
       elseif d and d.name and theirs and validName(name) and BT.RealOfficerSelf() and newer(d.rev or 0, d.name, theirs, name) then
         -- an officer of my guild holds one that does not stand (older, or the
         -- one that lost at the same revision): the guild hears the one that
@@ -338,20 +344,29 @@ BT.Comms.On("FC2",function(sender,dist,gk,domain,p,rev,name,pw,nonce)
   receiveChannel(sender,dist,rev,name,pw)
 end)
 
-local function receiveAsk(sender,dist,rev,mark)
-  if dist ~= "GUILD" or not BT.roster[sender] then return end
-  if not BT.RealOfficerSelf() then F.Signal(sender, rev) return end
-  local d = data()
-  if not d or not d.name then return end
-  rev = wholeRev(rev) or 0
-  -- answered: an older channel; or, at my revision, another one than mine
-  -- (the two made in the same second: the asker may hold the one that lost)
+local function needsReply(d, rev, mark)
+  if not d or not d.name or (bst() and d.due) then return false end
   local other = rev == (d.rev or 0) and tonumber(mark) ~= nil and tonumber(mark) ~= tag(d.name)
-  if (d.rev or 0) <= rev and not other and not (bst() and d.rev==rev) then return end
-  local asked = GetTime()
-  BT.After(1 + math.random() * 4, function()
-    if fkSeen >= asked - 30 or not BT.RealOfficerSelf() then return end
-    if not Sec.Allow("fleet_fkq", "me", 30) then return end
+  return (d.rev or 0) > rev or other or (bst() and d.rev == rev)
+end
+
+local function receiveAsk(sender,dist,rev,mark)
+  if dist ~= "GUILD" or not BT.HasSisterGuild() or not BT.roster[sender] then return end
+  if not BT.RealOfficerSelf() then F.Signal(sender, rev) return end
+  rev = wholeRev(rev) or 0
+  if not needsReply(data(), rev, mark) then return end
+  local guild, epoch, asked, serial = BT.GuildName(), guildEpoch, GetTime(), fkSerial
+  local secure, domain, policy = bst(), trustContext()
+  if secure and not domain then return end
+  if not Sec.Allow("fleet_fkq_request", guild .. ":" .. sender, 60) then return end
+  -- A broadcast BEFORE this request cannot satisfy a newly logged-in member.
+  -- Wait out the cooldown, but coalesce any valid answer AFTER the request.
+  local wait = math.max(1 + math.random() * 4, 30 - (asked - fkSeen))
+  BT.After(wait, function()
+    if guildEpoch ~= epoch or BT.GuildName() ~= guild or bst() ~= secure
+      or (secure and not contextMatches(domain, policy)) or fkSerial ~= serial
+      or not BT.HasSisterGuild() or not BT.RealOfficerSelf() or not BT.roster[sender] then return end
+    if not needsReply(data(), rev, mark) then return end
     broadcast()
   end)
 end
@@ -624,9 +639,10 @@ end
 
 function F.Ask(manual)
   if not BT.db or not BT.HasSisterGuild() or not BT.InGuild() then return false end
-  if not Sec.Allow(manual and "fleet_ask_manual" or "fleet_ask", "me", manual and 30 or 180) then return false end
+  local guild = BT.GuildName()
+  if not guild or not Sec.Allow(manual and "fleet_ask_manual" or "fleet_ask", guild .. ":" .. guildEpoch, manual and 30 or 180) then return false end
   local d = data()
-  local asked = GetTime()
+  local asked, epoch = GetTime(), guildEpoch
   askedAt, newerSeen = asked, false
   if bst() then
     local domain,p=trustContext()
@@ -636,7 +652,7 @@ function F.Ask(manual)
     BT.Comms.Broadcast("FKQ",(d and d.rev) or 0,(d and d.name) and tag(d.name) or nil)
   end
   BT.After(30, function()
-    if askedAt ~= asked or fkSeen >= asked or BT.RealOfficerSelf() then return end
+    if guildEpoch ~= epoch or BT.GuildName() ~= guild or askedAt ~= asked or fkSeen >= asked or BT.RealOfficerSelf() then return end
     waiting = true                                          -- (ask again when an officer comes online)
     if not retrying then                                    -- (and every 5 minutes or so meanwhile)
       retrying = true
@@ -679,8 +695,9 @@ function F.Signal(asker, rev)
   if not d or not d.name or BT.IsMe(asker) then return end
   rev = wholeRev(rev) or 0
   if (d.rev or 0) <= rev then return end
-  local asked = GetTime()
+  local asked, guild, epoch, secure = GetTime(), BT.GuildName(), guildEpoch, bst()
   BT.After(3 + math.random() * 9, function()
+    if guildEpoch ~= epoch or BT.GuildName() ~= guild or bst() ~= secure or data() ~= d or not BT.roster[asker] then return end
     if fkSeen >= asked or (fksHeard[asker] or -1e9) >= asked then return end
     if not Sec.Allow("fleet_fks", asker, 600) or not Sec.Allow("fleet_fks_me", "me", 20) then return end
     if bst() then
@@ -709,8 +726,10 @@ end)
 -- ---------------------------------------------------------------------------
 BT.On("PLAYER_LOGIN", function()
   loginAt = GetTime()
+  lastGuild = BT.GuildName()
+  local epoch = guildEpoch
   BT.After(9, F.Join)
-  BT.After(22, F.Ask)
+  BT.After(22, function() if epoch == guildEpoch then F.Ask() end end)
   BT.After(35,F.Discover)
   BT.After(95, function()
     if not BT.db or data() or not BT.HasSisterGuild() or not BT.RealOfficerSelf() then return end
@@ -718,7 +737,22 @@ BT.On("PLAYER_LOGIN", function()
     F.New()
   end)
 end)
-BT.On("PLAYER_GUILD_UPDATE", function() if not F.Id() then BT.After(3, F.Join) end end)
+BT.On("PLAYER_GUILD_UPDATE", function()
+  local guild = BT.GuildName()
+  if guild ~= lastGuild then
+    lastGuild = guild
+    guildEpoch = guildEpoch + 1
+    askedAt, waiting, warned, newerSeen = nil, false, false, false
+    fkSeen, mineSeen = -math.huge, -math.huge
+    BT.After(3, F.Join) -- also leave when membership no longer permits the channel
+    local epoch = guildEpoch
+    if guild then
+      BT.After(22, function()
+        if epoch == guildEpoch and BT.GuildName() == guild then F.Ask() end
+      end)
+    end
+  elseif not F.Id() then BT.After(3, F.Join) end
+end)
 -- not in the channel (a try that didn't take): try again now and then (TryJoin waits longer each time)
 if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(60,function()
   if bst() then

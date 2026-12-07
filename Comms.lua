@@ -55,9 +55,22 @@ Comms.IsGone = isGone
 -- BST queues cannot outlive policy, guild membership, or officer privileges.
 local officerWire={FC2=true,FH2=true,LS=true,LD=true,LS2=true,LD2=true,LKR=true,XR=true,XM=true,FIA=true,AP=true,XB=true,LH=true}
 local function bstEnabled() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
+local legacyRecovery={CK=true,KQ=true,CQ=true,FK=true,FKQ=true,FKS=true}
 local function guardFor(dist,target,msg)
-  if not bstEnabled() then return nil end
   local kind=msg:match("^([^%^]+)")
+  -- GUILD delivery goes to the guild at send time, not enqueue time. Never
+  -- deliver an old guild's queued channel credentials after a membership change.
+  if dist=="GUILD" and legacyRecovery[kind] then
+    local guild=BT.GuildName()
+    local fleet=kind=="FK" or kind=="FKQ" or kind=="FKS"
+    local officer=kind=="CK" or kind=="FK"
+    return function()
+      return guild~=nil and BT.GuildName()==guild and BT.InGuild()
+        and (not fleet or (not bstEnabled() and BT.HasSisterGuild()))
+        and (not officer or BT.RealOfficerSelf())
+    end
+  end
+  if not bstEnabled() then return nil end
   local domain=BT.Trust.Domain()
   if not domain then return nil end
   local guild=BT.GuildName()

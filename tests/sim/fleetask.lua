@@ -83,3 +83,76 @@ check(M.BT.Fleet.WholeRev("1800000000") == 1800000000 and M.BT.Fleet.WholeRev("n
 A.printed = {}
 A.BT.Fleet.Show()
 check(said(A, "fleet_heard"), "fleet: /bt fleet tells officers how many guildmates were heard on it")
+
+-- 6. A member who logs in immediately after the previous response is not lost.
+-- Isolate this case from the previous scenario's waiting timers.
+clients, byName, timers = {}, {}, {}
+local r = { Officer = {rankIndex=0, online=true}, Newbie = {rankIndex=7, online=true},
+  Other = {rankIndex=7, online=true}, Third = {rankIndex=7, online=true} }
+local O = makeClient("Officer", "Blacktide", r, 0)
+local N = makeClient("Newbie", "Blacktide", r, 7)
+local P = makeClient("Other", "Blacktide", r, 7)
+local Q = makeClient("Third", "Blacktide", r, 7)
+local replies, send = 0, O.BT.Comms.Broadcast
+O.BT.Comms.Broadcast = function(kind, ...)
+  if kind == "FK" then replies=replies+1 end
+  return send(kind, ...)
+end
+O.BT.Fleet.New()
+check(replies==1, "fleet: initial officer broadcast")
+N.BT.db.fleetChan=nil; P.BT.db.fleetChan=nil
+run(5)
+N.BT.Fleet.Ask()
+N.BT.Comms.Broadcast("FKQ", 0) -- duplicate request
+P.BT.Fleet.Ask()
+run(20)
+check(replies==1 and not chan(N), "fleet: late requests respect the broadcast cooldown")
+run(11)
+check(replies==2 and chan(N).name==chan(O).name and chan(P).name==chan(O).name,
+  "fleet: late requests are served once after cooldown")
+run(100)
+Q.BT.db.fleetChan=nil
+Q.BT.Fleet.Ask()
+local real=O.BT.RealOfficerSelf
+O.BT.RealOfficerSelf=function() return false end
+run(10)
+check(replies==2 and not chan(Q), "fleet: demoted officer cannot answer a deferred request")
+O.BT.RealOfficerSelf=real
+run(100)
+Q.BT.Fleet.Ask(true)
+r.Third=nil
+run(10)
+check(replies==2 and not chan(Q), "fleet: departed member's deferred request is refused")
+r.Third={rankIndex=7, online=true}
+
+-- 7. Guild changes during a session: request once, cancel obsolete callbacks,
+-- and leave the channel on departure. A new guild has its own asking cooldown.
+timers = {}
+local E = makeClient("Entrant", "Blacktide", {Entrant={rankIndex=7,online=true}}, 7)
+local guild, joined, left, asks = nil, false, 0, 0
+E.BT.GuildName=function() return guild end
+E.BT.InGuild=function() return guild~=nil end
+E.BT.HasSisterGuild=function() return guild=="Blacktide" or guild=="The Tide Rises" end
+local oldJoin, oldLeave, oldGet = JoinTemporaryChannel, LeaveChannelByName, GetChannelName
+JoinTemporaryChannel=function() joined=true end
+GetChannelName=function() return joined and 5 or 0 end
+LeaveChannelByName=function() joined=false;left=left+1 end
+E.BT.Network.TryJoin=function() joined=true end
+E.BT.Comms.Broadcast=function(kind) if kind=="FKQ" then asks=asks+1 end end
+local function guildEvent(g)
+  guild=g
+  for _,fn in ipairs(E.events.PLAYER_GUILD_UPDATE or {}) do fn() end
+end
+E.BT.db.fleetChan={name=chan(O).name,pw=chan(O).pw,rev=chan(O).rev}
+guildEvent("Blacktide"); run(4)
+check(joined, "fleet: joining a Company during a session joins its channel")
+guildEvent("Blacktide"); guildEvent("Blacktide")
+run(20)
+check(asks==1, "fleet: joining mid-session requests once despite repeated guild events")
+guildEvent(nil); run(4)
+check(left==1 and not joined, "fleet: leaving Company leaves its channel")
+guildEvent("Blacktide"); run(4); guildEvent("The Tide Rises"); run(24)
+check(asks==2, "fleet: canceled former guild request; new guild has its own cooldown")
+guildEvent(nil); run(4); guildEvent("The Tide Rises"); run(24)
+check(asks==3, "fleet: rejoining the same guild starts a new membership request")
+JoinTemporaryChannel, LeaveChannelByName, GetChannelName=oldJoin, oldLeave, oldGet

@@ -2,6 +2,8 @@
 
 ## 1.3.0-rc1 (development)
 
+- Company channel recovery (credit: HackHellfury): request credentials on guild membership changes, retry late officer handouts after the cooldown, discard queued recovery traffic after guild or officer changes, and hide extra identity tags on unverified chat. Retain officer-only credential authority; historical proposal archived without adopting member consensus or automatic credential carry.
+
 - Security consolidation (credit: CyberM00): bounded tabard cache, roster-checked generic update notices, bounded guild-only bounty sync with officer-first fallback, and hardened recovery of stored community channel credentials and late login requests. Historical contribution documents are archived under docs/ for reference only.
 
 - War Council is hidden from non-officers in all skins; the remaining tabs reflow, including controller navigation, when officer permissions change (adapted from HackHellfury's PR #30).

@@ -506,49 +506,50 @@ local function buildRequests()
   end
   local inviteAt, lastInvited = 0, nil
   local function makeInvite(w, name, pick, all)
-    local b = UI.Button(c, w, 30, nil, nil, name)
-    b:SetAttribute("type", "macro")
-    b:SetAttribute("macrotext", "")
-    b:RegisterForClicks("AnyUp", "AnyDown")
-    b:SetScript("PreClick", function(self, _, down)
-      if InCombatLockdown() then return end
-      self:SetAttribute("macrotext", "")
-      local useDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") or false
-      if (down and true or false) ~= useDown then return end      -- (one press = one invite)
-      local target = pick()
-      if not target then BT.Print(L.join_none_to_invite) return end
-      -- WoW Forever blocks /ginvite from macros and from text an addon puts in
-      -- the chat box (forum reports, Nov 2026); only a command the player
-      -- types / pastes, or the game's own right-click menu, invites. So by
-      -- default: the copy box, plus the player's name as a link in chat
-      -- (right-click it > Guild Invite). (BT.db.inviteHelper = false tries
-      -- the secure button again, in case a patch allows it.)
-      if BT.db.inviteHelper ~= false then
-        -- one, or (all) every pending request in a row: the helper selects
-        -- each command and moves on by itself when the game confirms the invite
-        local items = {}
-        if all then
-          for _, e in ipairs(reqData()) do
-            if not e.r.invited then items[#items + 1] = { cmd = "/ginvite " .. e.name, name = e.name } end
+    return UI.SecureButton(c, w, 30, name, function(b, proxy)
+      b:SetAttribute("type", "macro")
+      b:SetAttribute("macrotext", "")
+      b:RegisterForClicks("AnyUp", "AnyDown")
+      b:SetScript("PreClick", function(self, _, down)
+        if InCombatLockdown() then return end
+        self:SetAttribute("macrotext", "")
+        if not proxy:IsVisible() then return end
+        local useDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") or false
+        if (down and true or false) ~= useDown then return end      -- (one press = one invite)
+        local target = pick()
+        if not target then BT.Print(L.join_none_to_invite) return end
+        -- WoW Forever blocks /ginvite from macros and from text an addon puts in
+        -- the chat box (forum reports, Nov 2026); only a command the player
+        -- types / pastes, or the game's own right-click menu, invites. So by
+        -- default: the copy box, plus the player's name as a link in chat
+        -- (right-click it > Guild Invite). (BT.db.inviteHelper = false tries
+        -- the secure button again, in case a patch allows it.)
+        if BT.db.inviteHelper ~= false then
+          -- one, or (all) every pending request in a row: the helper selects
+          -- each command and moves on by itself when the game confirms the invite
+          local items = {}
+          if all then
+            for _, e in ipairs(reqData()) do
+              if not e.r.invited then items[#items + 1] = { cmd = "/ginvite " .. e.name, name = e.name } end
+            end
+          else
+            items[1] = { cmd = "/ginvite " .. target, name = target }
           end
-        else
-          items[1] = { cmd = "/ginvite " .. target, name = target }
+          for _, it in ipairs(items) do
+            BT.Print(BT.Lf("join_invite_link", "|Hplayer:" .. it.name .. "|h[" .. BT.FullName(it.name) .. "]|h"))
+          end
+          BT.Guild.RunCommands(items, function(it) R.MarkInvited(it.name) end)
+          return
         end
-        for _, it in ipairs(items) do
-          BT.Print(BT.Lf("join_invite_link", "|Hplayer:" .. it.name .. "|h[" .. BT.FullName(it.name) .. "]|h"))
-        end
-        BT.Guild.RunCommands(items, function(it) R.MarkInvited(it.name) end)
-        return
-      end
-      self:SetAttribute("macrotext", "/ginvite " .. target)
-      inviteAt, lastInvited = GetTime(), target
-      R.MarkInvited(target)
+        self:SetAttribute("macrotext", "/ginvite " .. target)
+        inviteAt, lastInvited = GetTime(), target
+        R.MarkInvited(target)
+      end)
+      b:HookScript("PostClick", function(self)
+        if not InCombatLockdown() then self:SetAttribute("macrotext", "") end
+        refreshReq()
+      end)
     end)
-    b:HookScript("PostClick", function(self)
-      if not InCombatLockdown() then self:SetAttribute("macrotext", "") end
-      refreshReq()
-    end)
-    return b
   end
   -- refused by this client: the helper from now on (and that invite again, through it)
   local function refused(msg)

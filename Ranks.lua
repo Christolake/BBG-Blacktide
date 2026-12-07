@@ -363,16 +363,20 @@ local function preClick(self, _, down)
 end
 
 local function makeApply(parent, w, h, name)
-  local b = UI.Button(parent, w, h, nil, nil, name)
-  b:SetAttribute("type", "macro")
-  b:SetAttribute("macrotext", "")
-  b:RegisterForClicks("AnyUp", "AnyDown")
-  b:SetScript("PreClick", preClick)
-  b:HookScript("PostClick", function(self)
-    if not InCombatLockdown() then self:SetAttribute("macrotext", "") end
-    changed()
+  return UI.SecureButton(parent, w, h, name, function(b, proxy)
+    b:SetAttribute("type", "macro")
+    b:SetAttribute("macrotext", "")
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    b:SetScript("PreClick", function(self, button, down)
+      if InCombatLockdown() then return end
+      if not proxy:IsVisible() then self:SetAttribute("macrotext", ""); return end
+      preClick(self, button, down)
+    end)
+    b:HookScript("PostClick", function(self)
+      if not InCombatLockdown() then self:SetAttribute("macrotext", "") end
+      changed()
+    end)
   end)
-  return b
 end
 
 -- the key binding target (Key Bindings > AddOns > Blacktide)
@@ -756,7 +760,7 @@ function K.OpenQueue()
     qApply:SetActive(true)
     qApply:SetPadKey("PAD3")
     local clr = UI.Button(c, 180, 30, "rk_clear_queue", clearAll)
-    clr:SetPoint("BOTTOMLEFT", 210, 4)                    -- (not anchored to qApply: it leaves the window in combat, UI.lua)
+    clr:SetPoint("BOTTOMLEFT", 210, 4)                    -- (only the visual button is anchored inside this window)
     clr:SetPadKey("PAD4")
     qwin.ctx.secure = { ALT = "BlacktideRankApplyQ" }   -- X: apply the next change
     qwin.ctx.onAction = function(action)

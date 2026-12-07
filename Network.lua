@@ -758,14 +758,30 @@ local function noteChannelNotice(event, ...)
   end
 end
 
+-- CHAT_MSG_CHANNEL and its notice/join/leave variants carry the channel
+-- identity in args 4 (display name), 8 (local number) and 9 (base name).
+-- Never search the message, sender or any other field for a channel name.
+local function channelName(value)
+  if type(value) ~= "string" or (issecretvalue and issecretvalue(value)) then return nil end
+  value = value:gsub("^%d+%.%s*", "")
+  return value ~= "" and value:lower() or nil
+end
 local function isOurChannel(...)
-  local names = ourChannels()
-  for i = 1, select("#", ...) do
-    local v = select(i, ...)
-    if type(v) == "string" and not (issecretvalue and issecretvalue(v)) then
-      local lv = v:lower()
-      for _, name in ipairs(names) do
-        if lv:find(name:lower(), 1, true) then return true end
+  local base = channelName(select(9, ...))
+  local display = channelName(select(4, ...))
+  local number = select(8, ...)
+  if type(number) ~= "number" or (issecretvalue and issecretvalue(number)) then number = nil end
+  for _, name in ipairs(ourChannels()) do
+    local expected = channelName(name)
+    if expected then
+      -- A known base name is authoritative; only fall back when it is absent.
+      if base then
+        if base == expected then return true end
+      elseif display then
+        if display == expected then return true end
+      elseif number and number > 0 and GetChannelName then
+        local ok, id = pcall(GetChannelName, name)
+        if ok and type(id) == "number" and not (issecretvalue and issecretvalue(id)) and id == number then return true end
       end
     end
   end

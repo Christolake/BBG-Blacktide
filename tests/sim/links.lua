@@ -263,7 +263,11 @@ end
 -- the rank rule (Ranks.lua), in The Tide Rises
 GuildControlGetNumRanks = function() return #RANKS_TTR end
 GuildControlGetRankName = function(i) return RANKS_TTR[i] end
-T2.BT.UI.Button = function() return CreateFrame() end
+T2.BT.UI.SecureButton = function(_, _, _, _, configure)
+  local proxy, action = CreateFrame(), CreateFrame()
+  configure(action, proxy)
+  return proxy
+end
 T2.BT.UI.Text = function() return CreateFrame() end
 local ok, err = pcall(function() assert(loadfile("Ranks.lua"))("Blacktide", T2.BT) end)
 check(ok, "Ranks.lua loads (" .. tostring(err) .. ")")

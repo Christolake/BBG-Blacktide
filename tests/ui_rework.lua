@@ -104,6 +104,80 @@ local function hasText(needle)
   return false
 end
 assert(loadfile("UI.lua"))("Blacktide",BT)
+-- #25: independent protected click target, no combat-time changes to
+-- its parent/anchors, and a normal window remains movable/closable.
+do
+  local oldParent, oldCreate, oldCombat, oldDriver = UIParent, CreateFrame, InCombatLockdown, RegisterStateDriver
+  local root = make("Frame")
+  UIParent = root
+  local combat, secureExecution = false, false
+  local actions, stateDrivers = {}, {}
+  InCombatLockdown = function() return combat end
+  local function protectedMutation() assert(not combat or secureExecution, "insecure protected mutation in combat") end
+  CreateFrame = function(kind, name, parent, template)
+    local f = oldCreate(kind, name, parent)
+    if template and template:find("SecureActionButtonTemplate", 1, true) then
+      assert(parent == root, "protected frame has a window parent")
+      protectedMutation()
+      actions[name] = f
+      f.attributes = {}
+      f.SetAttribute = function(self, key, val) protectedMutation(); self.attributes[key] = val end
+      f.SetPoint = function(self, point, relative, ...)
+        protectedMutation(); assert(relative == root, "secure target anchored to window")
+        methods.SetPoint(self, point, relative, ...)
+      end
+      for _, m in ipairs({ "ClearAllPoints", "SetSize", "Show", "Hide" }) do
+        local impl = methods[m]
+        f[m] = function(self, ...) protectedMutation(); return impl(self, ...) end
+      end
+    end
+    return f
+  end
+  RegisterStateDriver = function(f, key, rule) stateDrivers[f] = { key = key, rule = rule } end
+  local panel = make("Frame", root)
+  local configured = 0
+  local button = BT.UI.SecureButton(panel, 100, 30, "BlacktideIssue25Test", function(action, proxy)
+    assert(action ~= proxy and proxy.parent == panel)
+    configured = configured + 1
+    action:SetAttribute("type", "macro")
+  end)
+  button.GetLeft = function() return 100 end
+  button.GetBottom = function() return 200 end
+  local driver
+  for _, f in ipairs(frames) do if f.kind == "Frame" and f.scripts.OnUpdate then driver = f end end
+  assert(driver, "secure layout update driver missing")
+  driver.scripts.OnUpdate(driver)
+  local action = assert(actions.BlacktideIssue25Test)
+  assert(configured == 1 and action.parent == root and button.parent == panel and action:IsShown())
+  assert(action.point[2] == root and action.point[4] == 100 and action.point[5] == 200)
+  assert(stateDrivers[action].rule == "[combat] c; n")
+  action:SetAttribute("macrotext", "/test")
+  -- Execute the registered secure state snippet as the game would.
+  combat, secureExecution = true, true
+  local snippet = assert(loadstring("return function(self,newstate) " .. action.attributes["_onstate-btcombat"] .. " end"))()
+  snippet(action, "c")
+  secureExecution = false
+  assert(not action:IsShown() and action.attributes.macrotext == "")
+  panel:Hide()
+  panel:SetPoint("CENTER", root, "CENTER", 20, 20)
+  driver.scripts.OnUpdate(driver) -- no protected operations
+  local late = BT.UI.SecureButton(panel, 100, 30, "BlacktideIssue25Late", function() end)
+  assert(not actions.BlacktideIssue25Late, "no protected control created in combat")
+  combat = false
+  driver.scripts.OnUpdate(driver)
+  assert(not action:IsShown(), "closed window's target stays hidden after combat")
+  assert(actions.BlacktideIssue25Late, "deferred control created after combat")
+  panel:Show()
+  driver.scripts.OnUpdate(driver)
+  assert(action:IsShown(), "reopened window regains its secure action")
+  button.GetLeft = function() return 120 end
+  driver.scripts.OnUpdate(driver)
+  assert(action.point[4] == 120, "target follows moved window")
+  panel:Hide()
+  driver.scripts.OnUpdate(driver)
+  UIParent, CreateFrame, InCombatLockdown, RegisterStateDriver = oldParent, oldCreate, oldCombat, oldDriver
+end
+print("Combat window isolation smoke OK")
 -- Pasting a full signed document may enlarge its EditBox, but never the
 -- enclosing viewport. Verify scroll-to-caret and clearing its content.
 local editor,viewport=BT.UI.ScrollEditBox(make("Frame"),630,116)

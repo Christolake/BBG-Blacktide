@@ -68,8 +68,8 @@ end
 
 -- Returns the processed text (same text when nothing matched).
 function Emblem.Process(msg, bubble)
-  if type(msg) ~= "string" or msg == "" then return msg end
-  if issecretvalue and issecretvalue(msg) then return msg end
+  if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return msg end
+  if msg == "" then return msg end
   local lower0 = msg:lower()
   if quickReject(lower0) then return msg end
   if msg:find("Media\\logo", 1, true) or msg:find("Media\\BlacktideIcon", 1, true) then return msg end
@@ -141,8 +141,9 @@ local CHAT_EVENTS = {
 
 local function chatFilter(_, _, msg, ...)
   if not BT.db or not BT.db.emblemChat then return false end
+  if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return false end
   local ok, newMsg = pcall(Emblem.Process, msg)
-  if ok and newMsg and newMsg ~= msg then
+  if ok and type(newMsg) == "string" and not (issecretvalue and issecretvalue(newMsg)) and newMsg ~= msg then
     return false, newMsg, ...
   end
   return false

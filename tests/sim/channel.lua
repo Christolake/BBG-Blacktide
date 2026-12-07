@@ -10,7 +10,9 @@ GetRealmName = function() return SIM_REALM and "Realm" or "" end
 hooksecurefunc = noop
 local NOW = 1800000000
 local officer = "Lakynn Timesong"
+local events = {}
 BT = setmetatable({
+  On = function(event, fn) events[event] = events[event] or {}; table.insert(events[event], fn) end,
   U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = { communityByGuild = { Blacktide = { rev = 0, by = "", allies = {}, chan = { name = "BBGold", pw = "pw", rev = NOW + 999999 } } } },
   roster = { [officer] = { rankIndex = 1 }, Mem = { rankIndex = 7 } },
@@ -49,6 +51,47 @@ check(chan().name == "BBGold", "channel: a CK from our officer's name on another
 -- the normal path: our officer on the guild channel
 handlers.CK(officer, "GUILD", "x", NOW + 10, "BBGnew", "Passw0rd22")
 check(chan().name == "BBGnew" and chan().rev == NOW + 10, "channel: our officer's CK on the guild channel is stored")
+
+-- #28: capture the real registered chat filters, not a copy of their code.
+local filters = {}
+local oldFilter, oldChannelName, oldSecret = ChatFrame_AddMessageEventFilter, GetChannelName, issecretvalue
+ChatFrame_AddMessageEventFilter = function(event, fn) filters[event] = fn end
+for _, fn in ipairs(events.PLAYER_LOGIN or {}) do fn() end
+local filter = assert(filters.CHAT_MSG_CHANNEL)
+local function chat(msg, sender, display, number, base)
+  return filter(nil, "CHAT_MSG_CHANNEL", msg, sender, nil, display, nil, nil, nil, number, base)
+end
+BT.db.communityByGuild.Blacktide.chan.name = "Blacktide"
+check(not chat("Join Blacktide!", "Player", "3. General", 3, "General"), "public chat containing channel name remains visible")
+check(not chat("Hello", "Blacktide", "3. General", 3, "General"), "sender name cannot hide public chat")
+check(not chat("Hello", "Player", "3. Blacktide Fans", 3, "Blacktide Fans"), "channel matching is exact")
+check(chat("Hello", "Player", "5. BLACKTIDE", 5, "BLACKTIDE"), "private channel lines are hidden case-insensitively")
+check(chat("Hello", "Player", "5. Blacktide", 5, nil), "display channel works without base name")
+check(not chat("Blacktide", "Player", "5. Blacktide", 5, "General"), "base name takes precedence")
+check(chat("Hello", "Player", "6. BBGLobby", 6, "BBGLobby"), "internal lobby stays hidden")
+GetChannelName = function(name) return name == "Blacktide" and 5 or 0 end
+check(chat("Hello", "Player", nil, 5, nil), "channel-number fallback")
+check(not chat("Blacktide", "Player", nil, 3, nil), "unknown public channel never hides by message")
+check(not chat("Blacktide", "Player", nil, nil, nil), "missing channel metadata does not hide public chat")
+local notice = assert(filters.CHAT_MSG_CHANNEL_NOTICE)
+check(notice(nil, "CHAT_MSG_CHANNEL_NOTICE", "YOU_JOINED", nil, nil, "5. Blacktide", nil, nil, nil, 5, "Blacktide"), "private channel notices stay hidden")
+-- Emblem transformation errors/secret values must leave the original line alone.
+BT.Config.guilds = { blacktide = { emblem = { quick = { "blacktide" }, direct = { "blacktide" } }, logo = "logo" } }
+BT.db.emblemChat = true
+assert(loadfile("Emblem.lua"))("Blacktide", BT)
+events.PLAYER_LOGIN[#events.PLAYER_LOGIN]()
+local emblem = assert(filters.CHAT_MSG_CHANNEL)
+local hide, decorated, sender = emblem(nil, "CHAT_MSG_CHANNEL", "Blacktide!", "Player")
+check(not hide and decorated:find("|Tlogo:", 1, true) and sender == "Player", "emblems preserve message visibility and arguments")
+local originalProcess = BT.Emblem.Process
+BT.Emblem.Process = function() error("failed texture transformation") end
+check(emblem(nil, "CHAT_MSG_CHANNEL", "Blacktide!") == false, "failed emblem transformation keeps original")
+issecretvalue = function(value) return value == "secret message" end
+BT.Emblem.Process = function() error("secret message must not be processed") end
+check(emblem(nil, "CHAT_MSG_CHANNEL", "secret message") == false, "secret chat remains untouched")
+BT.Emblem.Process = originalProcess
+ChatFrame_AddMessageEventFilter, GetChannelName, issecretvalue = oldFilter, oldChannelName, oldSecret
+BT.db.communityByGuild.Blacktide.chan.name = "BBGnew"
 
 -- ---------------------------------------------------------------------------
 --  Who is speaking on the Armada channel: a first contact is not verified

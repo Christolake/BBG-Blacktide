@@ -572,59 +572,9 @@ function UI.Box(parent, bg, border)
   return f
 end
 
--- Secure buttons and combat: the game locks every frame that holds (or is
--- anchored to) a secure button while in combat, so a window with one could not
--- be closed (X, Escape) or moved in a fight. Just before combat starts (still
--- allowed then) each secure button is hidden and taken out of its window; it
--- goes back, where it was, when the fight ends. (It does nothing in combat.)
-local secureButtons = {}
-local detached = false
-local function detachSecure()
-  if detached then return end
-  detached = true
-  for _, b in ipairs(secureButtons) do
-    local ok = pcall(function()
-      b.btHome = { parent = b:GetParent(), shown = b:IsShown(), points = {} }
-      for i = 1, b:GetNumPoints() do b.btHome.points[i] = { b:GetPoint(i) } end
-      b:Hide()
-      b:ClearAllPoints()
-      b:SetParent(UIParent)
-    end)
-    if not ok then b.btHome = nil end
-  end
-end
-local function reattachSecure()
-  if not detached or InCombatLockdown() then return end
-  detached = false
-  for _, b in ipairs(secureButtons) do
-    local home = b.btHome
-    if home then
-      b.btHome = nil
-      pcall(function()
-        b:SetParent(home.parent)
-        b:ClearAllPoints()
-        for _, p in ipairs(home.points) do b:SetPoint(unpack(p)) end
-        if home.shown then b:Show() end
-      end)
-    end
-  end
-end
-UI.DetachSecure, UI.ReattachSecure = detachSecure, reattachSecure
-do
-  local ev = CreateFrame("Frame")
-  ev:RegisterEvent("PLAYER_REGEN_DISABLED")
-  ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-  ev:SetScript("OnEvent", function(_, e)
-    if e == "PLAYER_REGEN_DISABLED" then detachSecure() else reattachSecure() end
-  end)
-end
-
--- secureName: a SECURE button (SecureActionButtonTemplate) with that global
--- name and our look; it runs what its attributes say (a macro), so onClick is
--- not used (the caller sets its PreClick).
-function UI.Button(parent, w, h, key, onClick, secureName)
-  local b = CreateFrame("Button", secureName, parent, secureName and "SecureActionButtonTemplate,BackdropTemplate" or "BackdropTemplate")
-  if secureName and parent ~= UIParent then secureButtons[#secureButtons + 1] = b end
+-- Normal buttons never participate in the secure frame hierarchy.
+function UI.Button(parent, w, h, key, onClick)
+  local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
   b:SetSize(w, h)
   b:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 10,
                   insets = { left = 2, right = 2, top = 2, bottom = 2 } })
@@ -647,9 +597,7 @@ function UI.Button(parent, w, h, key, onClick, secureName)
   b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
   b:SetScript("OnEnter", function(s) s:SetBackdropColor(unpack(C.btnHover)) end)
   b:SetScript("OnLeave", function(s) s:SetBackdropColor(unpack(s.bgColor)) end)
-  if not secureName then
-    b:SetScript("OnClick", function(s, btn) if onClick then onClick(s, btn) end end)
-  end
+  b:SetScript("OnClick", function(s, btn) if onClick then onClick(s, btn) end end)
   function b:SetLabel(t) self.label:SetText(t) end
   -- the controller button that does the same, shown in the button before its
   -- text (only with the Gamepad UI on): b:SetPadKey("PAD3") or {"PADDLEFT", "PADDRIGHT"}
@@ -666,6 +614,72 @@ function UI.Button(parent, w, h, key, onClick, secureName)
     self:SetBackdropColor(unpack(self.bgColor))
   end
   return b
+end
+
+-- A protected frame can lock its parents AND frames it is anchored to.
+-- Use an ordinary visual button and an independent, invisible secure click
+-- target. The target only ever has UIParent as parent/anchor; screen geometry
+-- is copied as numbers out of combat. The secure state driver hides the
+-- target and clears its macro when combat starts. No protected reparenting
+-- or anchoring is needed when the player closes or drags a window in combat.
+local secureTargets = {}
+local function syncSecure(entry)
+  if InCombatLockdown() then return end
+  local proxy, action = entry.proxy, entry.action
+  if not action then
+    action = CreateFrame("Button", entry.name, UIParent, "SecureActionButtonTemplate,SecureHandlerStateTemplate")
+    action:Hide()
+    action:SetAttribute("_onstate-btcombat", [[
+      if newstate == "c" then
+        self:SetAttribute("macrotext", "")
+        self:Hide()
+      end
+    ]])
+    RegisterStateDriver(action, "btcombat", "[combat] c; n")
+    entry.configure(action, proxy)
+    action:SetScript("OnEnter", function() proxy:SetBackdropColor(unpack(C.btnHover)) end)
+    action:SetScript("OnLeave", function() proxy:SetBackdropColor(unpack(proxy.bgColor)) end)
+    entry.action = action
+  end
+  if not proxy:IsVisible() then
+    if action:IsShown() then action:Hide() end
+    return
+  end
+  local left, bottom = proxy:GetLeft(), proxy:GetBottom()
+  if not left or not bottom then
+    if action:IsShown() then action:Hide() end
+    return
+  end
+  local scale = proxy:GetEffectiveScale() / UIParent:GetEffectiveScale()
+  local x, y, w, h = left * scale, bottom * scale, proxy:GetWidth() * scale, proxy:GetHeight() * scale
+  local strata, level = proxy:GetFrameStrata(), proxy:GetFrameLevel() + 1
+  if entry.x ~= x or entry.y ~= y or entry.w ~= w or entry.h ~= h then
+    action:ClearAllPoints()
+    action:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x, y)
+    action:SetSize(w, h)
+    entry.x, entry.y, entry.w, entry.h = x, y, w, h
+  end
+  if entry.strata ~= strata then action:SetFrameStrata(strata); entry.strata = strata end
+  if entry.level ~= level then action:SetFrameLevel(level); entry.level = level end
+  if not action:IsShown() then action:Show() end
+end
+
+function UI.SecureButton(parent, w, h, name, configure)
+  local proxy = UI.Button(parent, w, h)
+  local entry = { proxy = proxy, name = name, configure = configure }
+  secureTargets[#secureTargets + 1] = entry
+  proxy:HookScript("OnShow", function() syncSecure(entry) end)
+  proxy:HookScript("OnHide", function() syncSecure(entry) end)
+  syncSecure(entry)
+  return proxy
+end
+
+do
+  local driver = CreateFrame("Frame")
+  driver:SetScript("OnUpdate", function()
+    if InCombatLockdown() then return end
+    for _, entry in ipairs(secureTargets) do syncSecure(entry) end
+  end)
 end
 
 function UI.EditBox(parent, w, h)

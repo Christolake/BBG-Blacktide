@@ -919,6 +919,8 @@ function UI.VList(parent, opt)
   self.offset = 0
   self.sel = 1
   self.showSel = true
+  self.persistentSelection = opt.persistentSelection
+  local flat = BT.Skins.Current().chrome == "flat"
 
   local f = CreateFrame("Frame", nil, parent)
   f:SetSize(opt.width or 600, self.rowH * self.nRows)
@@ -932,7 +934,7 @@ function UI.VList(parent, opt)
     r:SetPoint("RIGHT", f, "RIGHT", -12, 0)
     r.bg = r:CreateTexture(nil, "BACKGROUND")
     r.bg:SetAllPoints()
-    r.bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.03 or 0)
+    r.bg:SetColorTexture(1, 1, 1, (not flat and i % 2 == 0) and 0.03 or 0)
     r.headBg = r:CreateTexture(nil, "BACKGROUND", nil, 1)
     r.headBg:SetAllPoints()
     r.headBg:SetColorTexture(unpack(C.head))
@@ -941,6 +943,15 @@ function UI.VList(parent, opt)
     r.selTex:SetAllPoints()
     r.selTex:SetColorTexture(unpack(C.sel))
     r.selTex:Hide()
+    r.selMark = false
+    if flat then
+      r.selMark = r:CreateTexture(nil, "BORDER", nil, 1)
+      r.selMark:SetPoint("TOPLEFT", 0, 0)
+      r.selMark:SetPoint("BOTTOMLEFT", 0, 0)
+      r.selMark:SetWidth(3)
+      r.selMark:SetColorTexture(unpack(C.tabOnBorder))
+      r.selMark:Hide()
+    end
     r.hl = r:CreateTexture(nil, "HIGHLIGHT")
     r.hl:SetAllPoints()
     r.hl:SetColorTexture(unpack(C.hover))
@@ -1086,12 +1097,10 @@ function VList:Refresh()
         local ok, err = pcall(self.render, r, item, idx)
         if not ok then BT.Err("list render", err) end
       end
-      if self.showSel and idx == self.sel then
-        r.selTex:Show()
-        if self.frame:IsVisible() then UI.PadPoint(r) end
-      else
-        r.selTex:Hide()
-      end
+      local selected = idx == self.sel and not not (self.showSel or self.persistentSelection)
+      r.selTex:SetShown(selected)
+      if r.selMark then r.selMark:SetShown(selected) end
+      if selected and self.showSel and self.frame:IsVisible() then UI.PadPoint(r) end
     else
       r:Hide()
     end
@@ -1843,13 +1852,16 @@ local HERALDRY_SURFACES = {
   },
 }
 local EMBLEM_SHEET = "Interface\\GuildFrame\\GuildEmblemsLG_01"
+local FALLBACK_EMBLEM = "Interface\\AddOns\\Blacktide\\Media\\quarterdeck\\blacktideHeraldry"
 local function artTabard()
-  if not (BT.Plates and BT.Plates.MyTabard) then return end
+  local fallback = { .88, .88, .88 }
+  if not (BT.Plates and BT.Plates.MyTabard) then return -1, fallback end
   local ok, t = pcall(BT.Plates.MyTabard)
-  if not ok or type(t) ~= "table" then return end
+  if not ok or type(t) ~= "table" then return -1, fallback end
+  if t.emblem ~= nil and (tonumber(t.emblem) or 0) <= 0 then return -1, fallback end
   local style = tonumber(t.style)
   local color = hexRGB(t.ec)
-  if not style or style < 0 or style > 255 or style ~= math.floor(style) or not color then return end
+  if not style or style < 0 or style > 255 or style ~= math.floor(style) or not color then return -1, fallback end
   return style, color
 end
 
@@ -1911,6 +1923,7 @@ local function renderArtHeraldry(card, surface, style, color, dim)
   }
   local x,y = (style%16)/16,math.floor(style/16)/16
   local inset, span = .5/1024,63/1024
+  if style == -1 then x,y,inset,span = 0,0,0,1 end
   local i = 0
   for _, pass in ipairs(passes) do
     for j=1,strips do
@@ -1923,7 +1936,7 @@ local function renderArtHeraldry(card, surface, style, color, dim)
       tex:ClearAllPoints()
       tex:SetPoint("TOPLEFT",card.icon,"TOPLEFT",minX*size+pass[1],-minY*size+pass[2])
       tex:SetSize(w,h)
-      tex:SetTexture(EMBLEM_SHEET)
+      tex:SetTexture(style == -1 and FALLBACK_EMBLEM or EMBLEM_SHEET)
       tex:SetTexCoord(x+inset+span*(j-1)/strips,x+inset+span*j/strips,y+inset,y+inset+span)
       if warp then
         local ok=pcall(function()
@@ -1951,7 +1964,7 @@ function Grid:AnimateCards()
   local pending = false
   for i, c in ipairs(self.cards) do
     c.motionTarget = c.item and i == active and 1 or 0
-    c.visual:SetFrameLevel(c:GetFrameLevel() + (c.motionTarget == 1 and 3 or 1))
+    c.visual:SetFrameLevel(c.artAnchor:GetFrameLevel() + (c.motionTarget == 1 and 3 or 1))
     if c.motion ~= c.motionTarget then pending = true end
   end
   if not pending then return end
@@ -1968,7 +1981,7 @@ function Grid:AnimateCards()
         local scale = 1 + skin.cardScale * eased
         c.visual:SetScale(scale)
         c.visual:ClearAllPoints()
-        c.visual:SetPoint("CENTER", c, "CENTER", 0, skin.cardLift * eased / scale)
+        c.visual:SetPoint("CENTER", c.artAnchor, "CENTER", 0, skin.cardLift * eased / scale)
         if c.motion ~= c.motionTarget then moving = true end
       end
     end
@@ -1996,34 +2009,41 @@ function UI.Grid(parent, opt)
     -- the compact default layout and existing button/action semantics.
     local art = self.artOverhang
     local v = c
+    c.artAnchor = false
+    local iconSize = opt.iconSize or 64
     if art then
-      v = CreateFrame("Frame", nil, c, "BackdropTemplate")
-      v:SetSize(self.cardW, self.cardH)
-      v:SetPoint("CENTER", c, "CENTER", 0, 0)
+      -- The anchor is stationary. Only the illustration and its layers move;
+      -- the card backdrop, hit rectangle, text and notification stay fixed.
+      c.artAnchor = CreateFrame("Frame", nil, c)
+      c.artAnchor:SetSize(iconSize, iconSize)
+      c.artAnchor:SetPoint("TOP", 0, art)
+      c.artAnchor:EnableMouse(false)
+      v = CreateFrame("Frame", nil, c.artAnchor)
+      v:SetSize(iconSize, iconSize)
+      v:SetPoint("CENTER", c.artAnchor, "CENTER", 0, 0)
       v:EnableMouse(false)
       c.motion, c.motionTarget = 0, 0
     end
     c.visual = v
-    v:SetBackdrop(edge(3, 12))
+    c:SetBackdrop(edge(3, 12))
     c.icon = v:CreateTexture(nil, "ARTWORK")
     c.artHeraldry, c.artKey = false, false
-    local iconSize = opt.iconSize or 64
     c.icon:SetSize(iconSize, iconSize)
-    c.icon:SetPoint("TOP", 0, art or -10)
+    c.icon:SetPoint("TOP", 0, art and 0 or -10)
     if self.layeredArt then
       c.iconFill = v:CreateTexture(nil, "ARTWORK", nil, 1)
       c.iconFill:SetAllPoints(c.icon)
       c.iconFill:Hide()
     end
-    c.title = v:CreateFontString(nil, "OVERLAY", art and BT.Font("GameFontNormal") or BT.Font("GameFontNormalLarge"))
-    c.title:SetPoint("TOP", c.icon, "BOTTOM", 0, art and -4 or -8)
+    c.title = c:CreateFontString(nil, "OVERLAY", art and BT.Font("GameFontNormal") or BT.Font("GameFontNormalLarge"))
+    c.title:SetPoint("TOP", c.artAnchor or c.icon, "BOTTOM", 0, art and -4 or -8)
     c.title:SetWidth(self.cardW - 16)
     c.title:SetWordWrap(art ~= nil)
-    c.desc = v:CreateFontString(nil, "OVERLAY", BT.Font("GameFontNormalSmall"))
+    c.desc = c:CreateFontString(nil, "OVERLAY", BT.Font("GameFontNormalSmall"))
     c.desc:SetPoint("TOP", c.title, "BOTTOM", 0, -2)
     c.desc:SetWidth(self.cardW - 16)
     c.desc:SetWordWrap(art ~= nil)
-    c.sub = v:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
+    c.sub = c:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
     c.sub:SetPoint("TOP", c.desc, "BOTTOM", 0, art and -4 or -6)
     c.sub:SetWidth(self.cardW - 20)
     c.sub:SetJustifyV("TOP")
@@ -2043,10 +2063,9 @@ function UI.Grid(parent, opt)
     else
       c.sub:SetHeight(self.cardH - 122)
     end
-    UI.AddAlert(v, c.icon, 18, art ~= nil)
-    if art then c.SetAlert = function(_, ...) v:SetAlert(...) end end
+    UI.AddAlert(c, c.artAnchor or c.icon, 18, art ~= nil)
     -- HIGHLIGHT is always above ARTWORK; use BORDER for illustrated cards.
-    c.hl = v:CreateTexture(nil, art and "BORDER" or "HIGHLIGHT")
+    c.hl = c:CreateTexture(nil, art and "BORDER" or "HIGHLIGHT")
     c.hl:SetPoint("TOPLEFT", 3, -3)
     c.hl:SetPoint("BOTTOMRIGHT", -3, 3)
     c.hl:SetColorTexture(unpack(C.hover))
@@ -2104,8 +2123,8 @@ function Grid:Refresh()
     else
       c:Show()
       local selected = i == self.sel
-      c.visual:SetBackdropColor(unpack(selected and C.sel or C.panel))
-      c.visual:SetBackdropBorderColor(unpack(selected and (self.artOverhang and C.accent or C.border) or C.borderDim))
+      c:SetBackdropColor(unpack(selected and C.sel or C.panel))
+      c:SetBackdropBorderColor(unpack(selected and (self.artOverhang and C.accent or C.border) or C.borderDim))
       local surface = it.heraldry and HERALDRY_SURFACES[it.heraldry]
       c.icon:SetTexture(surface and it.icon .. "Heraldry" or it.icon)
       c.icon:SetDesaturated(it.dim and true or false)

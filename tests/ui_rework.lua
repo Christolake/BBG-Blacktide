@@ -42,6 +42,8 @@ function methods:SetScale(scale) self.scale=scale end
 function methods:GetParent() return rawget(self,"parent") end
 function methods:SetParent(p) self.parent=p end
 function methods:SetText(v) self.value=v end
+function methods:SetColorTexture(...) self.colorTexture={...} end
+function methods:SetTextColor(...) self.textColor={...} end
 function methods:GetText() return self.value end
 function methods:GetStringHeight() return 70 end
 function methods:SetShown(v) self.visible=not not v end
@@ -234,7 +236,7 @@ BT.Bank.OpenBoard=function() donorsOpens=donorsOpens+1 end
 board.OnShowTab()
 assert(campfire and #campfire.data==3 and campfire.cols==3 and campfire.maxCards==3)
 assert(campfire.frame:GetWidth()==720 and 184+campfire.frame:GetHeight()<=482)
-assert(campfire.cards[1].icon:GetWidth()==108 and campfire.cards[1].icon.point[3]==30)
+assert(campfire.cards[1].icon:GetWidth()==108 and campfire.cards[1].artAnchor.point[3]==30 and campfire.cards[1].icon.point[3]==0)
 local campNames={"bountyBoard","musters","topDonors","gamePit","companyHonors",
   "trainingGrounds","companyChronicles","fieldContracts"}
 for i,name in ipairs(campNames) do
@@ -495,7 +497,7 @@ council.OnShowTab()
 if useHorde then
 assert(#grid.data==8 and grid.cols==4 and grid.frame:GetWidth()==732 and grid.frame:GetHeight()==440)
 assert(grid.gapY>=grid.artOverhang and grid.frame.point[3]==-40 and 40+grid.frame:GetHeight()<=482)
-assert(grid.cards[1].icon:GetWidth()==108 and grid.cards[1].icon.point[3]==30)
+assert(grid.cards[1].icon:GetWidth()==108 and grid.cards[1].artAnchor.point[3]==30 and grid.cards[1].icon.point[3]==0)
 assert(grid.cards[1].hitInsets[3]==-30 and grid.cards[5].point[3]==-238)
 local filenames={"warHorn","rankRoster","rankRegulations","guildLedger","warchiefsTent","coffers","companyIntelligence","officersHandbook"}
 for i,name in ipairs(filenames) do
@@ -534,10 +536,10 @@ end
 selectedColor="invalid"
 BT.UI.RefreshLabels()
 assert(math.abs(grid.cards[1].iconFill.vertexColor[1]-(useHorde and 166 or 0xb3)/255)<0.0001,"an unreadable colour falls back to the skin default")
--- The live pilot uses only the player's own tabard. No data = clean art,
--- and no emblem from another guild. Valid atlas style/color = registered
+-- The live pilot uses only the player's own tabard, or the original
+-- Blacktide crest as a local visual fallback. Valid atlas style/color = registered
 -- book quad plus three shared-boundary cloth strips with subpixel contours.
-assert(not grid.cards[5].artHeraldry and not grid.cards[8].artHeraldry)
+assert(grid.cards[5].artHeraldry[21].texture:match("blacktideHeraldry$") and grid.cards[8].artHeraldry[7]:IsShown())
 local tabard={style=37,ec="d5f5ff"}
 BT.Plates={MyTabard=function() return tabard end}
 BT.UI.RefreshLabels()
@@ -556,13 +558,13 @@ assert(book[7].texCoord[1]~=prev and book[2].vertexColor[1]==.83,"contrasting ed
 assert(grid.cards[5].artHeraldry==tent and grid.cards[8].artHeraldry==book,"no texture churn")
 tabard={style=256,ec="ffffff"}
 BT.UI.RefreshLabels()
-assert(not tent[21]:IsShown() and not book[7]:IsShown())
+assert(tent[21]:IsShown() and book[7]:IsShown() and book[7].texture:match("blacktideHeraldry$"))
 tabard={style=2,ec="oops"}
 BT.UI.RefreshLabels()
-assert(not book[7]:IsShown())
+assert(book[7]:IsShown() and book[7].texture:match("blacktideHeraldry$"))
 BT.Plates.MyTabard=function() error("no tabard API") end
 BT.UI.RefreshLabels()
-assert(not book[7]:IsShown())
+assert(book[7]:IsShown() and book[7].texture:match("blacktideHeraldry$"))
 BT.Plates=nil
 assert(grid.data[5].alert==2 and grid.data[8].alert==1)
 local tooltipOwner,tooltipText
@@ -577,6 +579,9 @@ finishMotion()
 assert(grid.cards[1].visual.scale==1.03 and grid.cards[1].visual.point[5]*1.03==4)
 assert(grid.cards[1].hl.layer=="BORDER" and grid.cards[1].icon.layer=="ARTWORK")
 assert(grid.cards[1].icon.parent==grid.cards[1].visual)
+assert(grid.cards[1].title.parent==grid.cards[1] and grid.cards[1].desc.parent==grid.cards[1] and grid.cards[1].sub.parent==grid.cards[1])
+assert(grid.cards[1].title.point[2]==grid.cards[1].artAnchor and grid.cards[1].hl.parent==grid.cards[1])
+assert(grid.cards[1].visual.parent==grid.cards[1].artAnchor)
 grid.cards[2].scripts.OnEnter()
 local tick=grid.frame.scripts.OnUpdate
 tick(grid.frame,0.075)
@@ -631,14 +636,20 @@ else
   local menu=council.councilMenu
   assert(#menu.data==8 and menu.frame:GetWidth()==216 and openedView=="announce")
   assert(council.titleKey=="qd_announce" and not council.canBack())
+  assert(menu.rows[1].selTex:IsShown() and menu.rows[1].selMark:IsShown())
+  assert(menu.rows[1].selTex.colorTexture[1]==0x1c/255 and menu.rows[1].selMark.colorTexture[1]==0xb3/255)
+  assert(menu.rows[1].cols[1].textColor[1]==0xd8/255)
+  assert(not menu.rows[2].selTex:IsShown() and not menu.rows[2].selMark:IsShown() and menu.rows[2].bg.colorTexture[4]==0)
+  assert(menu.rows[2].cols[1].textColor[1]==0x97/255)
   council.onAction("DOWN")
   assert(council.titleKey=="qd_crew")
   council.onAction("ACCEPT")
   assert(council.canBack())
+  assert(menu.rows[2].selMark:IsShown() and menu.rows[2].selTex:IsShown(), "active section remains selected while content has focus")
   assert(council.onBack() and not council.canBack())
   for i,key in ipairs({"announce","crew","rules","stats","guild","bank","intel","handbook"}) do
     menu.rows[i]:Click()
-    assert(council.titleKey=="qd_"..key and menu.rows[i].mark:IsShown())
+    assert(council.titleKey=="qd_"..key and menu.rows[i].selMark:IsShown())
   end
 end
 -- Other hubs can retain the original compact layout without layered art.
@@ -710,6 +721,32 @@ for _,name in ipairs({"VerifiedSeal","VerifiedSealFill"}) do
   file:close()
 end
 print("War Council verified-officer seal: local / sender guild tint, gold detail, visibility and texture validation OK")
+
+-- Changing skins is explicit, no surprise reload while browsing options.
+do
+  local savedReload, savedPrint, listFactory = ReloadUI, BT.Print, BT.UI.VList
+  local reloads, notice, appearanceList = 0
+  ReloadUI=function() reloads=reloads+1 end
+  BT.Print=function(msg) notice=msg end
+  BT.UI.VList=function(...)
+    appearanceList=listFactory(...)
+    return appearanceList
+  end
+  assert(loadfile("Settings.lua"))("Blacktide",BT)
+  local settings=BT.Settings.BuildSettings()
+  settings.OnShowTab()
+  local old=BT.Skins.Current().id
+  assert(appearanceList.data[2].label()=="opt_skin")
+  appearanceList.rows[2]:Click()
+  assert(BT.db.skin~=old and BT.Skins.Current().id==old and reloads==0 and notice=="skin_reload")
+  assert(appearanceList.data[2].value():match("%*$"))
+  appearanceList.rows[4]:Click()
+  assert(reloads==1)
+  BT.db.skin=old
+  settings:Hide()
+  ReloadUI,BT.Print,BT.UI.VList=savedReload,savedPrint,listFactory
+end
+print("Appearance selector: pending skin, explicit reload action OK")
 
 -- Main navigation: run the real dispatcher and tab widgets against the same
 -- frame stand-ins. No actual guild or account data is accessed.

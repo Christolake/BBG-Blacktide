@@ -148,27 +148,21 @@ function Q.Build()
     rule:SetPoint("BOTTOMRIGHT",0,0)
     rule:SetWidth(1)
     rule:SetColorTexture(unpack(C.border))
-    hubList=UI.VList(hub,{rows=8,rowH=59,width=216,cols={{x=10,w=193,font=BT.Font("GameFontNormal")},{x=10,w=193,font=BT.Font("GameFontHighlightSmall")}},
+    hubList=UI.VList(hub,{rows=8,rowH=59,width=216,persistentSelection=true,cols={{x=10,w=193,font=BT.Font("GameFontNormal")},{x=10,w=193,font=BT.Font("GameFontHighlightSmall")}},
       buildRow=function(row)
         for i,fs in ipairs(row.cols) do
           fs:ClearAllPoints()
           fs:SetPoint("TOPLEFT",10,i==1 and -8 or -29)
           fs:SetWordWrap(true)
         end
-        row.mark=row:CreateTexture(nil,"ARTWORK")
-        row.mark:SetPoint("TOPLEFT",0,-2)
-        row.mark:SetPoint("BOTTOMLEFT",0,2)
-        row.mark:SetWidth(3)
       end})
     hubList.frame:SetPoint("TOPLEFT",0,0)
     hubList.render=function(row,it)
       local active=it.key==view
       row.cols[1]:SetText(it.title .. (it.alert>0 and (" |cffd8423f"..it.alert.."|r") or ""))
-      row.cols[1]:SetTextColor(unpack(active and C.accent or C.text))
+      row.cols[1]:SetTextColor(unpack(active and C.bloodText or C.dim))
       row.cols[2]:SetText(it.desc or "")
       row.cols[2]:SetTextColor(unpack(C.dim))
-      row.mark:SetColorTexture(unpack(C.tabOnBorder))
-      row.mark:SetShown(active)
     end
     hubList.canSelect=function(it) return it.key~="intel" or BT.Intelligence.CanView() end
     hubList.onSelect=function(it) if it then setView(it.key) end end

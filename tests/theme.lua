@@ -71,7 +71,7 @@ assert(T.Skins.Resolve("forsaken_test").palette.accent[2]==.9 and T.Skins.Resolv
 assert(loadfile("UI.lua"))("Blacktide", T)
 local C = T.UI.colors
 local fixed = { bg = "0b0a0e", panel = "15131c", border = "3a3444", accent = "e3d8c4", text = "ddd6cc", dim = "978f9a",
-                btn = "1c1925", tabOff = "110f16", tabOffBorder = "3a3444" }
+                btn = "1c1925", sel = "1c1925", tabOff = "110f16", tabOffBorder = "3a3444" }
 local function neutrals()
   for k, h in pairs(fixed) do assert(isHex(C[k], h), "fixed website colour: " .. k) end
 end
@@ -82,7 +82,7 @@ assert(isHex(C.blood, "b3141a") and isHex(C.edge, "b3141a") and isHex(C.btnActiv
 chosen = "48c7ad"
 T.UI.RefreshTheme()
 neutrals()
-for _, k in ipairs({ "blood", "edge", "sel", "btnActive", "tabOnBorder" }) do
+for _, k in ipairs({ "blood", "edge", "btnActive", "tabOnBorder" }) do
   assert(isHex(C[k], "b3141a"), k .. " remains blood red")
 end
 assert(isHex({T.UI.ArtAccent()},"b3141a"))

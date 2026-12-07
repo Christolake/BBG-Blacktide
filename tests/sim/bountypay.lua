@@ -34,12 +34,26 @@ assert(loadfile("Bounty.lua"))("Blacktide", BT)
 assert(loadfile("BountyPay.lua"))("Blacktide", BT)
 local B, P = BT.Bounty, BT.BountyPay
 local function bounty(id, by, reward, payer)
-  BT.db.bounties[id] = { id = id, target = "Victim" .. id, by = by, reward = reward, payer = payer or by, status = "active", posted = now - 100 }
+  BT.db.bounties[id] = { id = id, target = "Victim" .. id, by = by, reward = reward, payer = payer or by, status = "active", posted = now - 100, r1 = now - 100 }
   return BT.db.bounties[id]
 end
 
 -- the pot
 local b = bounty("p1", "Dale", 500000)
+check(P.Total(b)==0,"unconfirmed base reward is not advertised as funded")
+handlers.BPC("Zed","GUILD","x",b.id,b.r1,b.target,b.by,b.posted,b.reward)
+check(not P.RewardAuthorized(b),"third party cannot consent on payer's behalf")
+handlers.BPC("Dale","GUILD","x",b.id,b.r1,b.target,b.by,b.posted,b.reward+1)
+check(not P.RewardAuthorized(b),"consent is bound to exact amount")
+handlers.BPC("Dale","GUILD","x",b.id,b.r1,b.target,b.by,b.posted,b.reward)
+check(P.RewardAuthorized(b),"direct payer consent accepted")
+local proposal=bounty("third","Dale",1000,"Me")
+check(P.CanConsent(proposal),"named payer can personally accept")
+check(P.Consent(proposal.id,proposal.r1,proposal.reward),"explicit third party consent")
+proposal.reward=2000
+check(not P.RewardAuthorized(proposal),"changed reward requires new consent")
+proposal.status,proposal.slainBy,proposal.slainAt,proposal.verified="slain","Hunter",now-3600,true
+check(#P.Debts(proposal)==0,"unconsented reward never creates a debt, even after a verified kill")
 check(P.Back("p1", 200000) == true and sent[#sent][1] == "BP" and P.Total(b) == 700000, "pot: I add 20g to a 50g bounty: 70g in all, said to the guild")
 handlers.BP("Zed", "GUILD", "x", "p1", 100000, now)
 handlers.BP("Stranger", "GUILD", "x", "p1", 999999, now)

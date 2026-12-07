@@ -31,7 +31,7 @@ local ADDON, BT = ...
 --      of every member (bursts, farming, few witnesses, always the same one).
 --
 --    RK  t enemy guild class level zone race victimGUID   I killed an enemy player
---    RD  t enemy guild class level zone race              an enemy player killed me
+--    RDE t enemy guild class level zone race              an enemy player killed me
 --    RW  member t kind enemy                              I witnessed that (K or D)
 --    RQ  since                                            (GUILD) "what did I miss?"
 --    RT  rev guild                                        (GUILD, an officer) our marked rival
@@ -208,7 +208,7 @@ local function send(kind, ...)
   if BT.HasSisterGuild() and BT.Comms.Fleet then BT.Comms.Fleet(kind, ...) end
 end
 
-local function tell(e) send(e.k == "K" and "RK" or "RD", fields(e)) end
+local function tell(e) send(e.k == "K" and "RK" or "RDE", fields(e)) end
 
 -- one of mine (k: "K" a kill, "D" a death)
 local function mine(k, enemy, guid)
@@ -235,7 +235,7 @@ R.RecordDeath = function(enemy, guid) return mine("D", enemy, guid) end
 local sawKill = {}       -- victim GUID -> { killer = name, at = GetTime() }   (a groupmate's PARTY_KILL)
 local sawDeath = {}      -- our member's name (lower) -> GetTime()             (UNIT_DIED of one of us)
 local heardKill = {}     -- victim GUID -> { e = event, at }                    (an RK waiting for my observation)
-local heardDeath = {}    -- member (lower) -> { e = event, at }                 (an RD waiting for my observation)
+local heardDeath = {}    -- member (lower) -> { e = event, at }                 (an RDE waiting for my observation)
 
 local function prune(tbl, field)
   local now = GetTime()
@@ -440,9 +440,16 @@ local function heard(kind, sender, dist, t, enemy, guild, class, level, zoneName
   enemy = BT.Short(Sec.CleanName(enemy or "", 40))
   if enemy == "" or enemy == "?" or BT.roster[enemy] then return end
   vg = (type(vg) == "string" and vg:match("^Player%-[%w%-]+$") and #vg <= 40) and vg or nil
+  local enemyGuild = cleanGuild(guild)
+  if enemyGuild ~= "" and ((BT.SameGuild and BT.SameGuild(enemyGuild, BT.GuildName())) or (BT.IsSisterGuild and BT.IsSisterGuild(enemyGuild))) then return end
+  if type(BT.Fleet) == "table" and BT.Fleet.Member and BT.IsSisterGuild then
+    for _, cfg in pairs(BT.Config.guilds or {}) do
+      if BT.IsSisterGuild(cfg.displayName) and BT.Fleet.Member(cfg.displayName, enemy) == true then return end
+    end
+  end
   local e = {
     t = t, k = kind == "RK" and "K" or "D", m = BT.Short(sender), s = ship or "", e = enemy,
-    g = cleanGuild(guild), c = CLASSES[class or ""] and class or "",
+    g = enemyGuild, c = CLASSES[class or ""] and class or "",
     l = math.max(0, math.min(whole(level) or 0, 100)), z = Sec.CleanText(zoneName, 40),
     r = Sec.CleanText(race, 20), vg = (kind == "RK") and vg or nil,
   }
@@ -452,14 +459,14 @@ local function heard(kind, sender, dist, t, enemy, guild, class, level, zoneName
   end
 end
 BT.Comms.On("RK", function(sender, dist, gk, ...) heard("RK", sender, dist, ...) end)
-BT.Comms.On("RD", function(sender, dist, gk, ...) heard("RD", sender, dist, ...) end)
+BT.Comms.On("RDE", function(sender, dist, gk, ...) heard("RDE", sender, dist, ...) end)
 
 -- someone vouches for a member's event
 BT.Comms.On("RW", function(sender, dist, gk, member, t, kind, enemy)
   if not speaker(sender, dist, false) then return end
   if not Sec.Budget("rivals_w:" .. sender, WITNESS_LIMIT, 600) then return end
   t = whole(t)
-  if not t or (kind ~= "K" and kind ~= "D") or type(member) ~= "string" or type(enemy) ~= "string" then return end
+  if not t or t < BT.Now() - LIVE or t > BT.Now() + FUTURE or (kind ~= "K" and kind ~= "D") or type(member) ~= "string" or type(enemy) ~= "string" then return end
   member, enemy = BT.Short(Sec.CleanName(member, 40)), BT.Short(Sec.CleanName(enemy, 40))
   if samePlayer(member, sender) then return end                -- (nobody witnesses for themselves or their alts)
   local key = eventKey(member, kind, t, enemy)
@@ -493,7 +500,7 @@ BT.Comms.On("RQ", function(sender, dist, gk, since)
   BT.After(2 + math.random() * 8, function()
     for i = 1, math.min(#list, OWN_LIMIT) do
       local e = list[i]
-      BT.Comms.Whisper(BT.WhisperTarget(sender), e.k == "K" and "RK" or "RD", fields(e))
+      BT.Comms.Whisper(BT.WhisperTarget(sender), e.k == "K" and "RK" or "RDE", fields(e))
     end
   end)
 end)

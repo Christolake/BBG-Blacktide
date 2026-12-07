@@ -18,7 +18,11 @@ local handlers = {}
 local queue = {}
 local ticker
 
-function Comms.On(kind, fn) handlers[kind] = fn end
+function Comms.On(kind, fn)
+  assert(type(kind) == "string" and type(fn) == "function", "invalid message handler")
+  assert(not handlers[kind], "duplicate Blacktide message handler: " .. kind)
+  handlers[kind] = fn
+end
 
 function Comms.Init()
   if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
@@ -297,7 +301,7 @@ local WHISPER_KINDS = {
   LKR = true,                  -- main / alt claims passed on between officers (Links.lua)
   XM = true,                   -- "these parts of your roster didn't arrive" (Crew.lua)
   XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)
-  RK = true, RD = true,        -- my own kills / deaths, answering a guildmate's login (Rivals.lua, RQ)
+  RK = true, RDE = true,        -- my own kills / deaths, answering a guildmate's login (Rivals.lua, RQ)
   FK = true,                   -- the Fleet channel, officer to officer of the other ship (Fleet.lua checks the signed list)
   FC2 = true, FH2 = true, -- BST policy-bound officer recovery
 }
@@ -312,7 +316,7 @@ local FLEET_KINDS = {
   LK = true,                   -- a character's main / alt claim (Links.lua)
   LH = true,                   -- "an officer is here" (Ledger.lua)
   OV = true, OD = true,        -- the signed officer list (Officers.lua)
-  RK = true, RD = true,        -- a member's own kill / death of an enemy player (Rivals.lua)
+  RK = true, RDE = true,        -- a member's own kill / death of an enemy player (Rivals.lua)
   RW = true, RX = true,        -- a witness for one of them; an officer voiding a member's (Rivals.lua)
 }
 -- per sender, per minute (received)
@@ -441,7 +445,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   -- A player from ANOTHER realm keeps the realm in the name, so "Bob-Other"
   -- never passes as guildmate / officer "Bob" (credit: CyberM00). Guildmates
   -- on a connected realm are recognised through the roster.
-  if dist ~= "GUILD" and foreignRealm(sender) then
+  if foreignRealm(sender) then
     who = (BT.rosterFull and BT.rosterFull[sender:lower()]) or BT.SenderKey(sender)
   end
   local kind, gk, rest = text:match("^([^%^]*)%^([^%^]*)%^?(.*)$")

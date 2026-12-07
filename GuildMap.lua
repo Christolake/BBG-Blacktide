@@ -37,7 +37,7 @@ local OFA_PREFIX, OPENMAP_PREFIX = "OFAGuildPos", "OpenMapLoc"
 local members = {}            -- [name] = { map, x, y, cls, lvl, t, cont, world, src }
 
 local function on()
-  return BT.db and BT.db.guildMap ~= false and BT.InGuild and BT.InGuild() or false
+  return BT.db and BT.db.guildMap == true and BT.db.guildMapConsent == true and BT.InGuild and BT.InGuild() or false
 end
 
 local function onMini()

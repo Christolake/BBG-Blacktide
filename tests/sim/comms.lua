@@ -35,8 +35,12 @@ assert(loadfile("Fleet.lua"))("Blacktide", BT)                  -- (the real Vou
 BT.Fleet.Id, BT.Fleet.ChannelName = function() return 7 end, function() return "BBGFleet1" end
 BT.Crew = { SisterGuilds = function() return { "The Tide Rises" } end }
 BT.Officers = { GuildOf = function() return nil end }
+local observeProvenance, verified
 for _, k in ipairs({ "GP", "AP", "LK", "LH", "AC", "B1", "RV" }) do
-  BT.Comms.On(k, function(sender, dist) got[#got + 1] = k .. "@" .. tostring(BT.Comms.fromChannel) .. ":" .. tostring(BT.Comms.fromGuild) end)
+  BT.Comms.On(k, function(sender, dist)
+    if k == "GP" and observeProvenance then verified = BT.Comms.fromVerified; got[1] = BT.Comms.fromGuild
+    else got[#got + 1] = k .. "@" .. tostring(BT.Comms.fromChannel) .. ":" .. tostring(BT.Comms.fromGuild) end
+  end)
 end
 local function hear(kind, guild, sender, id)
   got = {}
@@ -48,7 +52,7 @@ BT.Comms.On("BTA",function() got[1]="BST" end)
 check(hear("BTA","Blacktide","Alice",7)==nil,"BST transport disabled by default")
 BT.Trust={Enabled=function() return true end,Domain=function() return "US:RPPVP:Horde:blacktide" end}
 for _,k in ipairs({"BTA","BTR","BTD"}) do
-  BT.Comms.On(k,function() got[1]="BST" end)
+  if k ~= "BTA" then BT.Comms.On(k,function() got[1]="BST" end) end
   check(hear(k,"Blacktide","Alice",7)=="BST","BST credential traffic uses Company channel")
   check(hear(k,"Blacktide","Alice",5)=="BST" and hear(k,"Blacktide","Alice",6)==nil,"BST signed documents use restricted recovery, never lobby")
 end
@@ -77,8 +81,7 @@ check(hear("GP", "Sea Wolves", "Wolf", 7) == nil, "comms: a guild outside the Fl
 check(hear("GP", "The Tide Rises", "Mem", 7) == nil, "comms: a guildmate claiming the other ship is dropped")
 -- the other ship before its roster has arrived: heard, but not verified
 got = {}
-local verified
-BT.Comms.On("GP", function() verified = BT.Comms.fromVerified; got[1] = BT.Comms.fromGuild end)
+observeProvenance = true
 hear("GP", "The Tide Rises", "Tess", 7)
 check(got[1] == "The Tide Rises" and verified == false, "comms: the other ship before its roster arrived: unverified")
 -- once its roster is known, someone not on it is dropped; someone on it is verified
@@ -102,15 +105,16 @@ check(got[1] == nil, "comms: the game showed another guild: dropped, whatever th
 -- by whisper: the officers' exchanges reach their handlers (the Fleet channel
 -- among them: it crosses to the other ship only this way); the Armada channel never
 got = {}
-for _, k in ipairs({ "FK", "LS", "LD", "LKR", "XR", "XM", "CK", "GP", "AP" }) do
+for _, k in ipairs({ "LS", "LD", "LKR", "XR", "XM", "CK" }) do
   BT.Comms.On(k, function(sender, dist) got[#got + 1] = k .. "@" .. dist .. ":" .. sender end)
 end
+check(not pcall(BT.Comms.On,"GP",function() end),"duplicate registration rejected")
 local function whisper(kind, sender)
   got = {}
   events.CHAT_MSG_ADDON(nil, "BLKT", kind .. "^x^a^b^c", "WHISPER", sender, "", 0, 0, "")
   return got[1]
 end
-for _, k in ipairs({ "FK", "LS", "LD", "LKR", "XR", "XM" }) do
+for _, k in ipairs({ "LS", "LD", "LKR", "XR", "XM" }) do
   check(whisper(k, "Tia") == k .. "@WHISPER:Tia", "comms: " .. k .. " by whisper reaches its handler")
 end
 for _, k in ipairs({ "CK", "GP", "AP", "BTA", "BTR", "BTD" }) do

@@ -37,7 +37,7 @@ BT = setmetatable({
     guilds = { blacktide = { displayName = "Blacktide", chatTag = "Blacktide", nameMatch = { "blacktide" } },
                tiderises = { displayName = "The Tide Rises", chatTag = "TTR", nameMatch = { "the tide rises" } } } },
   L = setmetatable({}, { __index = function(_, k) return k end }),
-  Lf = function(k) return k end,
+  Lf = function(k, name) return k == "chat_via" and ("(via " .. name .. ")") or k end,
   Now = function() return 1800000000 end,
   Clip = function(s, n) s = tostring(s or ""); return s:sub(1, n) end,
   Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
@@ -100,7 +100,7 @@ check(#l <= 255 and not l:find("|", 1, true) and l:sub(-3) == "..." and (l:byte(
 -- 4. a relayed line (a member of the other ship without the addon) is bridged too, under its author
 gp("Tess", true, "desde abajo", "Tmem", true)
 run(5)
-check(last() == "[TTR] Tmem: desde abajo", "bridge: a line passed on for a member without the addon is bridged under its author")
+check(last() == "[TTR] Tmem (via Tess): desde abajo", "bridge: a line passed on for a member without the addon is bridged under its author with explicit relay provenance")
 -- 5. my bridged line never goes back to the other ship
 local fb = #fleetSent
 events.CHAT_MSG_GUILD(nil, last(), me)

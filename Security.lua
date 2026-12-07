@@ -84,13 +84,13 @@ end
 -- ---------------------------------------------------------------------------
 -- plain text: no escape sequences at all
 function S.CleanText(s, max)
-  s = BT.Trim((tostring(s or ""):gsub("|", "/")))
+  s = BT.Trim((tostring(s or ""):gsub("%c", " "):gsub("|", "/")))
   return max and BT.Clip(s, max) or s
 end
 
 -- names (guilds / characters): also no separators of our own formats
 function S.CleanName(s, max)
-  return BT.Clip(BT.Trim((tostring(s or ""):gsub("[|%^;~:]", ""))), max or 40)
+  return BT.Clip(BT.Trim((tostring(s or ""):gsub("[%c|%^;~:]", ""))), max or 40)
 end
 
 -- chat lines from other guilds: only WELL-FORMED item / spell / enchant /

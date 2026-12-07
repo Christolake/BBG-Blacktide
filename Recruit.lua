@@ -29,7 +29,7 @@ BT.Recruit = R
 
 local KEEP_DAYS = 14
 
-local function clean(s, n) return BT.Clip(BT.Trim((tostring(s or ""):gsub("|", "/"))), n) end
+local function clean(s, n) return BT.Clip(BT.Trim((tostring(s or ""):gsub("%c", " "):gsub("|", "/"))), n) end
 local function reqs() return BT.db.joinReq end
 
 local function count()
@@ -136,6 +136,7 @@ BT.Comms.On("JQ", function(sender, dist, gk, name, guild, class, level, race, t,
   relayedAt[name] = GetTime()
   local cur = reqs()[name]
   t = tonumber(t) or 0
+  if t <= 0 or t > BT.Now() + 300 or t ~= math.floor(t) then return end
   if cur and (cur.t or 0) >= t then return end
   store(name, {
     guild = clean(guild, 40), class = clean(class, 12), level = tonumber(level) or 0,

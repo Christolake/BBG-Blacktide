@@ -11,7 +11,7 @@ local roster={["The Tide Rises"]={n=1,members={Member={name="Member"}}}}
 local links={member={who="Member",main="Member"}}
 local channel={name="Synthetic",pw="fixture-only",rev=1}
 local legacy={rev=1,allies={}}
-local db={lang="esES",emblemChat=false,alerts=false,alertWidth=122,alertScale=88,bgOpacity=92,
+local db={guildMap=true,lang="esES",emblemChat=false,alerts=false,alertWidth=122,alertScale=88,bgOpacity=92,
   minimapAngle=42,minimap=false,gamepad="off",voyagesOn=false,bankLog=bank,voyagesByGuild=events,
   crewRoster=roster,linkClaims=links,fleetChan=channel,community=legacy,devMode=true,
   authorityKey="obsolete fixture",prof={["Two Names-Realm"]={[171]={t=2,rank=85,ids={101}}},
@@ -35,8 +35,11 @@ check(db.fleetChan==channel and db.community==legacy,"migration preserves legacy
 check(db.prof["Two Names"][171].rank==85 and db.prof["Two Names-Realm"]==nil and db.notes["Two Names"]=="test note","migration preserves full Forever character names")
 check(db.recipes[101].out==201 and db.favorites[123]==true,"migration preserves Workshop data")
 check(db.authorityKey==nil,"obsolete saved secret removed")
+check(db.guildMap==false and db.guildMapConsent==false,"prior default-on map sharing is not treated as consent")
 check(not b.DevOfficer(),"production does not grant development access")
 check(type(db.roles)=="table" and type(db.versions)=="table","missing defaults added")
+db.guildMap=true; db.guildMapConsent=true
 load()
+check(db.guildMap==true and db.guildMapConsent==true,"explicit map opt-in persists")
 check(b.db==db and db.bankLog==bank and db.fleetChan==channel and db.prof["Two Names"][171].rank==85 and initializations==2,"migration idempotent across reloads")
 CreateFrame,BlacktideDB=oldFrame,oldDB

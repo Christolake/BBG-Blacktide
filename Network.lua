@@ -913,8 +913,8 @@ function N.ShowChat(gname, sender, class, full, text, via, unverified)
   local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. sender .. "|r]|h"
   if full and full ~= "" and full ~= sender then link = link .. " |cffbbbbbb\"" .. full .. "\"|r" end
   if BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
-  -- who passed it on: only if the player asked to see it (Rigging > Chat; /bt bridge tells it too)
-  if via and (bstChat() or BT.db.chatShowVia) then link = link .. " |cff999999" .. BT.Lf("chat_via", via) .. "|r" end
+  -- Provenance is mandatory for every relayed line.
+  if via then link = link .. " |cff999999" .. BT.Lf("chat_via", via) .. "|r" end
   if unverified then link = link .. " |cffff9933(?)|r" end
   local ok, processed = pcall(BT.Emblem.Process, text)
   if ok and processed then text = processed end
@@ -1113,7 +1113,7 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
     if firstTime(g, BT.Short(author), all) then
       if verified then N.gpStats.verified = N.gpStats.verified + 1 else N.gpStats.unverified = N.gpStats.unverified + 1 end
       N.ShowChat(g, author, class, full, all, relayed == "1" and sender or nil, not verified)
-      if verified then N.Bridge(g, author, all) end         -- (guildmates without the addon read it too)
+      if verified then N.Bridge(g, author, all, nil, relayed == "1" and sender or nil) end         -- (guildmates without the addon read it too)
     end
   end
   if total <= 1 then show(text) return end
@@ -1321,7 +1321,7 @@ function N.Bridge(g, who, text, kind, via, id)
   local body = N.PlainText(text)
   if body == "" then return end
   local name = bstChat() and (who or "?") or BT.Short(who or "?")
-  local head = "[" .. tagOf(g) .. "] " .. name .. (bstChat() and via and (" ("..BT.Lf("chat_via",via)..")") or "") .. (kind == "ann" and (" (" .. L.bridge_ann .. ")") or "") .. ": "
+  local head = "[" .. tagOf(g) .. "] " .. name .. (via and (" "..BT.Lf("chat_via",via)) or "") .. (kind == "ann" and (" (" .. L.bridge_ann .. ")") or "") .. ": "
   local line = clipUtf8(head .. body, 255)
   if #bridgeQ >= 20 then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
   -- (one person of the other ship can never make the bridge flood our chat:

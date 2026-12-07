@@ -106,7 +106,7 @@ local function die(r, id)
   run(2)
 end
 die({ { sourceName = "Mob", overkill = 0 }, { sourceName = "Grimgor", sourceGUID = "Player-1-AAA", overkill = 120 } }, 7)
-check(count("D") == 1 and sent[#sent][1] == "RD" and sent[#sent][3] == "Grimgor", "rivals: the death recap's killing blow counts as a death to them")
+check(count("D") == 1 and sent[#sent][1] == "RDE" and sent[#sent][3] == "Grimgor", "rivals: the death recap's killing blow counts as a death to them")
 check(R.LastKiller() and R.LastKiller().name == "Grimgor", "rivals: the auto bounty hears who really killed me")
 clock = clock + 5
 die({ { sourceName = "Defias Thug", sourceGUID = "Creature-0-1", overkill = 50 } }, 8)
@@ -131,9 +131,9 @@ local function hear(kind, sender, dist, t, enemy, guild, class, ch, from, verifi
   BT.Comms.fromChannel, BT.Comms.fromGuild, BT.Comms.fromVerified, BT.Comms.fromOwn = nil, nil, true, true
 end
 local before = count()
-hear("RD", "Mem", "GUILD", T - 10, "Grimgor", "Bloodfang", "ROGUE")
+hear("RDE", "Mem", "GUILD", T - 10, "Grimgor", "Bloodfang", "ROGUE")
 check(count() == before + 1, "rivals: a guildmate's death is heard")
-hear("RD", "Stranger", "GUILD", T - 11, "Grimgor", "Bloodfang", "ROGUE")
+hear("RDE", "Stranger", "GUILD", T - 11, "Grimgor", "Bloodfang", "ROGUE")
 check(count() == before + 1, "rivals: someone not on the roster is not heard")
 hear("RK", "Tess", "CHANNEL", T - 12, "Grimgor", "Bloodfang", "ROGUE", "fleet", "The Tide Rises", true)
 local tess
@@ -214,7 +214,7 @@ check(not R.Verified(evOf("Mem", "K", T + 4, "Snik Toby")), "witness: a kill by 
 -- a death: I saw one of us die (UNIT_DIED), then their RD comes
 events.UNIT_DIED(nil, "Player-1-OWN")
 BT.Comms.fromChannel, BT.Comms.fromOwn = nil, true
-handlers.RD("Mem", "GUILD", "x", T + 5, "Grimgor", "Bloodfang", "ROGUE", 60, "Hillsbrad", "Orc")
+handlers.RDE("Mem", "GUILD", "x", T + 5, "Grimgor", "Bloodfang", "ROGUE", 60, "Hillsbrad", "Orc")
 check(R.Verified(evOf("Mem", "D", T + 5, "Grimgor")), "witness: seeing one of us die vouches for their death")
 -- someone else's RW
 local e6 = evOf("Mem", "K", T + 3, "Grimgor")

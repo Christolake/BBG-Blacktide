@@ -18,6 +18,7 @@ local ADDON, BT = ...
 --    is no free-for-all "shame" list - only what the debts say.
 --
 --  Wire (GUILD channel, my guild's own bounties, guildmates on the roster):
+--    BPC id rev target poster posted copper  direct consent to the base reward
 --    BP id copper rev      my share of that bounty's pot (0 = taken out)
 --    BY id                 I paid what I owed for that bounty
 --    BI id payer state     (the hunter) from that payer: "r" came, "n" didn't
@@ -37,7 +38,7 @@ local LOCK_AFTER = 3 * 86400
 local KEEP = 30 * 86400               -- debts of kills older than this are not chased
 
 local function B() return BT.Bounty end
-local function me() return BT.Short(BT.me or "") end
+local function me() return BT.me or "" end
 local function ours(b) return b and b.target and not b.from and not b.gk end
 
 local function int(v, lo, hi)
@@ -61,10 +62,47 @@ function P.Pot(b)
   return sum, n
 end
 
+-- A relayed bounty description is not evidence that the proposed payer agreed.
+-- The payer must personally assent to these exact terms. Never infer consent
+-- from a legacy saved record or from a poster name on a B1 packet.
+local function payerOf(b)
+  return b and ((b.payer and b.payer ~= "") and b.payer or b.by)
+end
+local function personal(b)
+  local who = payerOf(b)
+  return ours(b) and who and who ~= "" and who ~= B().GUILDBANK and who ~= B().DECIDE
+end
+function P.RewardAuthorized(b)
+  if not personal(b) then return true end
+  local c = b.rewardConsent
+  return type(c) == "table" and c.who == payerOf(b) and c.rev == b.r1
+    and c.target == b.target and c.by == b.by and c.posted == b.posted and c.amount == b.reward
+end
+local function acceptConsent(b, who, rev, target, poster, posted, amount)
+  if not personal(b) or payerOf(b) ~= who or rev ~= b.r1 or target ~= b.target
+    or poster ~= b.by or posted ~= b.posted or amount ~= b.reward or amount <= 0 then return false end
+  b.rewardConsent = { who=who, rev=rev, target=target, by=poster, posted=posted, amount=amount }
+  return true
+end
+local function sendConsent(b)
+  BT.Comms.Broadcast("BPC", b.id, b.r1, b.target, b.by, b.posted, b.reward)
+end
+function P.CanConsent(b)
+  return personal(b) and B().IsActive(b) and payerOf(b) == me()
+    and not P.RewardAuthorized(b) and not P.Locked(me())
+end
+function P.Consent(id, revision, amount)
+  local b = B().Get(id)
+  if not P.CanConsent(b) or b.r1 ~= revision or b.reward ~= amount then return false end
+  if not acceptConsent(b,me(),b.r1,b.target,b.by,b.posted,b.reward) then return false end
+  sendConsent(b); changed()
+  return true
+end
+
 -- the whole bounty: the poster's reward and the pot
 function P.Total(b)
   if not b then return 0 end
-  return (b.reward or 0) + (P.Pot(b))
+  return (P.RewardAuthorized(b) and (b.reward or 0) or 0) + (P.Pot(b))
 end
 
 -- store a share (mine or a guildmate's); false when refused
@@ -113,8 +151,8 @@ function P.Debts(b)
     out[#out + 1] = { payer = payer, to = hunter, amount = amount, kind = kind, state = st, b = b }
   end
   local payer = b.payer
-  if payer ~= B().GUILDBANK and payer ~= B().DECIDE then
-    add(BT.Short((payer and payer ~= "") and payer or (b.by or "")), b.reward or 0, "reward")
+  if payer ~= B().GUILDBANK and payer ~= B().DECIDE and P.RewardAuthorized(b) then
+    add((payer and payer ~= "") and payer or (b.by or ""), b.reward or 0, "reward")
   end
   for who, s in pairs(b.pot or {}) do add(who, s.c or 0, "share") end
   return out
@@ -204,10 +242,19 @@ end
 -- ---------------------------------------------------------------------------
 local function guildmate(sender, dist)
   if dist ~= "GUILD" then return nil end
-  local who = BT.Short(sender)
+  local who = sender
   if not BT.roster[who] or BT.IsMe(who) then return nil end
   return who
 end
+
+BT.Comms.On("BPC", function(sender, dist, gk, id, rev, target, poster, posted, amount)
+  local who = guildmate(sender, dist)
+  if not who or not Sec.Budget("bounty_consent:" .. who, 30, 600) then return end
+  rev, posted, amount = int(rev,0,BT.Now()+300), int(posted,0,BT.Now()+300), int(amount,1,MAX_SHARE)
+  local b = B().Get(tostring(id or ""))
+  if not rev or not posted or not amount or not b then return end
+  if acceptConsent(b,who,rev,target,poster,posted,amount) then changed() end
+end)
 
 BT.Comms.On("BP", function(sender, dist, gk, id, copper, rev)
   local who = guildmate(sender, dist)
@@ -258,6 +305,7 @@ function P.SayMine()
   local now, n = BT.Now(), 0
   for _, b in pairs(BT.db and BT.db.bounties or {}) do
     if type(b) == "table" and ours(b) and now - (b.posted or 0) <= KEEP and n < 30 then
+      if personal(b) and payerOf(b) == me() and P.RewardAuthorized(b) then n=n+1; sendConsent(b) end
       local s = b.pot and b.pot[me()]
       if s and (s.c or 0) > 0 and B().IsActive(b) then n = n + 1; BT.Comms.Broadcast("BP", b.id, s.c, s.rev or now) end
       if b.paid and b.paid[me()] then n = n + 1; BT.Comms.Broadcast("BY", b.id) end

@@ -158,11 +158,12 @@ BT.Comms.On("FIQ", function(sender, dist, _, k, target, days)
   days = int(days,1,DAYS)
   if not g or not days or not BT.IsMe(target) then return end
   if dist == "GUILD" then
-    if not BT.roster[sender] then return end
+    if not BT.IsOfficerName(sender) then return end
     if not same(g,own()) and not BT.RealOfficerSelf() then return end
   elseif dist == "CHANNEL" then
     if BT.Comms.fromChannel ~= "fleet" or not BT.Comms.fromVerified
       or not BT.IsSisterGuild(BT.Comms.fromGuild) or not BT.RealOfficerSelf()
+      or not BT.Officers.CompanyOfficerGuild(sender)
       or not same(g,own()) then return end
   else return end
   reply(sender,g,days)

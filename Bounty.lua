@@ -57,7 +57,7 @@ local function cfg() return BT.Config.bounty end
 
 -- Text that came from another player: no escape sequences (links, textures, colors).
 local function clean(s, max)
-  s = tostring(s or ""):gsub("|", "/")
+  s = tostring(s or ""):gsub("%c", " "):gsub("|", "/")
   if max then s = BT.Clip(s, max) end
   return s
 end
@@ -92,8 +92,9 @@ B.DECIDE = "@decide"
 function B.PayerText(b)
   if b.payer == B.DECIDE then return L.payer_decide end
   if b.payer == B.GUILDBANK then return L.payer_guildbank end
-  if not b.payer or b.payer == "" then return b.by or "?" end
-  return b.payer
+  local payer = (b.payer and b.payer ~= "") and b.payer or (b.by or "?")
+  if type(BT.BountyPay) == "table" and not BT.BountyPay.RewardAuthorized(b) then return payer .. " (" .. L.pay_consent_pending .. ")" end
+  return payer
 end
 
 function B.RaceName(raceFile, sex)
@@ -512,19 +513,20 @@ function B.Save(f, id)
     b.expires = (days > 0) and (now + days * DAY) or 0
   end
   b.days = days
-  b.reward = math.max(0, math.min(tonumber(f.reward) or 0, 99999999))
+  b.reward = math.floor(math.max(0, math.min(tonumber(f.reward) or 0, 99999999)))
   if f.payer == B.DECIDE then
     b.payer, b.reward = B.DECIDE, 0
   else
-    b.payer = (f.payer == B.GUILDBANK) and B.GUILDBANK or BT.Clip(BT.Short(BT.Trim(f.payer ~= "" and f.payer or BT.me)), 40)
+    b.payer = (f.payer == B.GUILDBANK) and B.GUILDBANK or BT.Clip(BT.Trim(f.payer ~= "" and f.payer or BT.me), 40)
   end
   local seen = BT.Trim(f.seen)
   if seen ~= "" and seen ~= b.seen then
     b.seen, b.seenAt, b.seenBy = BT.Clip(seen, 60), now, BT.me
   end
-  b.r1, b.r2 = now, now
+  b.r1, b.r2 = math.max(now, (b.r1 or 0) + 1), now
 
   sendAll(b)
+  if BT.BountyPay and b.by == BT.me and b.payer == BT.me then BT.BountyPay.Consent(b.id, b.r1, b.reward) end
   if isNew then
     out(b, "BN", b.id)
     bannerNew(b)
@@ -576,9 +578,14 @@ function B.MarkSlain(id, killer)
 end
 
 -- The poster or an officer confirms a kill nobody witnessed (never their own).
+local function sameActor(a, b)
+  if a == b then return true end
+  return type(BT.Rivals) == "table" and BT.Rivals.SamePlayer and BT.Rivals.SamePlayer(a, b) or false
+end
+
 function B.ConfirmKill(id)
   local b = db()[id]
-  if not b or b.status ~= "slain" or b.verified or not B.CanManage(b) or BT.IsMe(b.slainBy) then return false end
+  if not b or b.status ~= "slain" or b.verified or not B.CanManage(b) or BT.IsMe(b.slainBy) or sameActor(BT.me, b.slainBy) then return false end
   b.verified, b.verifiedBy = true, BT.me
   if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
   send3(b)
@@ -631,7 +638,12 @@ end
 BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level, sex, guild, rank, by, posted, expires, reward, payer)
   if B.IsWiped(posted) then return end
   if not guildOnly(dist) then return end
-  rev = tonumber(rev) or 0
+  rev, posted, expires = tonumber(rev), tonumber(posted), tonumber(expires)
+  local now = BT.Now()
+  if not rev or rev ~= math.floor(rev) or rev < 0 or rev > now + 300
+    or not posted or posted ~= math.floor(posted) or posted < 0 or posted > now + 300
+    or not expires or expires ~= math.floor(expires) or expires < 0
+    or (expires ~= 0 and (expires < posted or expires > now + 30 * DAY + 300)) then return end
   by = BT.Short(clean(by, 40))
   local from = origin(dist)
   if from == "guild" and not Sec.IsGuildmate(by) then return end   -- invented poster
@@ -661,7 +673,7 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
   b.by = knownBy or by                                               -- the poster never changes
   b.posted = tonumber(posted) or 0
   b.expires = tonumber(expires) or 0
-  b.reward = math.max(0, math.min(tonumber(reward) or 0, 99999999))
+  b.reward = math.floor(math.max(0, math.min(tonumber(reward) or 0, 99999999)))
   payer = clean(payer, 40)
   -- only officers spend the guild bank: the SENDER must be a real officer of
   -- my guild (the poster, or an officer re-syncing it), or the bounty already
@@ -670,7 +682,7 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
       and (BT.IsOfficerName(sender) or wasBank)) then
     payer = b.by
   end
-  b.payer = (payer == B.GUILDBANK or payer == B.DECIDE) and payer or BT.Short(payer)
+  b.payer = payer
   if b.payer == B.DECIDE then b.reward = 0 end
   b.days = (b.expires > 0) and math.floor((b.expires - b.posted) / DAY + 0.5) or 0
   if from == "guild" then b.from = nil elseif not b.from then b.from = BT.Comms.fromGuild end
@@ -734,6 +746,7 @@ BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slain
   local b = db()[clean(id, 40)]
   if not b or not b.target then return end
   slainAt = tonumber(slainAt) or 0
+  if slainAt < 0 or slainAt > BT.Now() + 300 or slainAt ~= math.floor(slainAt) then return end
   -- status only moves forward (active -> slain / removed); a reopened bounty
   -- ignores closings dated before the reopening
   local rNew, rOld = STATUS_RANK[status] or 0, STATUS_RANK[b.status] or 0
@@ -761,7 +774,8 @@ BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slain
   -- believed from my guild only, never from the killer, never self-witnessed.
   verifiedBy = BT.Short(clean(verifiedBy, 40))
   if b.status == "slain" and not b.verified and verifiedBy ~= "?" and verifiedBy ~= b.slainBy
-     and sender ~= b.slainBy and origin(dist) == "guild" and BT.Short(clean(slainBy, 40)) == b.slainBy then
+     and sender == verifiedBy and not sameActor(sender, b.slainBy) and mayChange(sender, b)
+     and origin(dist) == "guild" and slainAt == b.slainAt and BT.Short(clean(slainBy, 40)) == b.slainBy then
     b.verified, b.verifiedBy = true, verifiedBy
   end
   if b.status == "slain" and B.CheckWitness then B.CheckWitness(b) end
@@ -986,7 +1000,7 @@ end
 function B.CheckWitness(b)
   if not b or b.witnessSent then return end
   local claimer, at = claimOf(b)
-  if not claimer or BT.IsMe(claimer) then return end
+  if not claimer or BT.IsMe(claimer) or sameActor(BT.me, claimer) then return end
   local t = deathSeen[b.target]
   if not t or math.abs(t - (at or 0)) > WITNESS_WINDOW then return end
   b.witnessSent = true
@@ -1006,7 +1020,7 @@ BT.Comms.On("BV", function(sender, dist, gk, id, t, claimer)
   if not b or not b.target then return end
   claimer = BT.Short(clean(claimer, 40))
   local who, at = claimOf(b)
-  if not who or claimer ~= who or sender == who then return end      -- nobody witnesses their own kill
+  if not who or claimer ~= who or sameActor(sender, who) then return end      -- nobody witnesses their own kill
   if not Sec.Budget("BV:" .. sender, 10, 600) then return end
   t = tonumber(t) or 0
   local now = BT.Now()

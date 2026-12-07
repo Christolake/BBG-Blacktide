@@ -92,7 +92,8 @@ BT.defaults = {
   deathsBy = {},
   seen = {},
   bountyShot = true,
-  guildMap = true,
+  guildMap = false,
+  guildMapConsent = false,
   grudgeLink = false,         -- work with Grudgekeeper (GrudgeLink.lua): off - the guild's bounties are Blacktide's own
   bountyNotices = true,       -- unread bounties on the minimap button (Main.lua)
   bountySay = true,
@@ -135,6 +136,7 @@ BT.On("ADDON_LOADED", function(_, name)
   if name ~= ADDON then return end
   BlacktideDB = BlacktideDB or {}
   merge(BlacktideDB, BT.defaults)
+  if BlacktideDB.guildMapConsent ~= true then BlacktideDB.guildMap = false end
   BT.db = BlacktideDB
   BT.db.authorityKey = nil   -- never on disk (0.8.0 - 0.8.3 saved it here): see Security.lua
   -- 90 % is the new default opacity: who still had the old default (78) moves to it, once

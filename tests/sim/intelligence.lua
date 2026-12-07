@@ -62,5 +62,11 @@ local R=makeClient("Offline","Blacktide",btRoster,6)
 install(R)
 deliver("Alice","FIQ","GUILD","Offline",table.pack("blacktide","Alice",7))
 run(5)
-check(R.BT.Intelligence.Summary("own",7).observed>=1,"history sync fills past observations")
+check(R.BT.Intelligence.Summary("own",7).observed==0,"non-officer cannot request history")
+btRoster.Offline.rankIndex=0
+R.BT.roster.Offline.rankIndex=0
+A.BT.roster.Offline.rankIndex=0
+deliver("Alice","FIQ","GUILD","Offline",table.pack("blacktide","Alice",7))
+run(5)
+check(R.BT.Intelligence.Summary("own",7).observed>=1,"officer history sync fills past observations")
 check(maxLen<=250,"wire packets stay under 250 bytes")

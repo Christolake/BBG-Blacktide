@@ -1138,6 +1138,15 @@ function R.MoneyMenu(b)
   if not Pay or not b or b.gk or b.from then return end
   local items, me = {}, BT.Short(BT.me or "")
   if BT.Bounty.IsActive(b) then
+    if Pay.CanConsent and Pay.CanConsent(b) then
+      local rev, amount = b.r1, b.reward
+      items[#items + 1] = { text = BT.Lf("pay_consent_accept", BT.Bounty.Money(amount)), onClick = function()
+        UI.Menu(BT.Lf("pay_consent_accept", BT.Bounty.Money(amount)), {
+          { text = L.pay_consent_confirm, onClick = function() Pay.Consent(b.id, rev, amount); R.RefreshDetail() end },
+          { text = L.cancel },
+        })
+      end }
+    end
     local mine = b.pot and b.pot[me] and b.pot[me].c or 0
     items[#items + 1] = { text = L.pot_add, onClick = function()
       potPopupFor = b.id

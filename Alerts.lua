@@ -1309,11 +1309,33 @@ BT.On("CHAT_MSG_COMBAT_FACTION_CHANGE", function(_, msg)
   if broadcastAllowed() then BT.Comms.Broadcast("XF", BT.Security.CleanText(faction, 50)) end
 end)
 
+-- Only names supplied by the local client's reputation API can appear in a
+-- remote exalted banner. Unknown/undiscovered or differently localized names
+-- are deliberately not displayed as authoritative free text.
+local function knownFaction(name)
+  local modern = C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetFactionDataByIndex
+  local count = modern and C_Reputation.GetNumFactions or GetNumFactions
+  if not count then return false end
+  local ok,n = pcall(count)
+  if not ok or type(n) ~= "number" then return false end
+  for i=1,math.min(n,500) do
+    if modern then
+      local success,data = pcall(C_Reputation.GetFactionDataByIndex,i)
+      if success and type(data)=="table" and data.name==name and (not data.isHeader or data.isHeaderWithRep) then return true end
+    elseif GetFactionInfo then
+      local success,nm,_,_,_,_,_,_,_,header,_,withRep = pcall(GetFactionInfo,i)
+      if success and nm==name and (not header or withRep) then return true end
+    end
+  end
+  return false
+end
+
 BT.Comms.On("XF", function(sender, dist, gk, faction)
   if dist ~= "GUILD" then return end
   faction = BT.Security.CleanText(faction, 50)
   if not faction:match("^[%a\128-\255' %-,]+$") then return end      -- (a faction's name: letters, nothing else)
-  if faction == "" or not BT.Security.Allow("exalted", sender .. ":" .. faction, 3600) then return end
+  if faction == "" or not BT.Security.Budget("exalted_sender:" .. sender, 3, 600)
+    or not knownFaction(faction) or not BT.Security.Allow("exalted", sender .. ":" .. faction, 3600) then return end
   A.AnnounceExalted(sender, faction)
 end)
 

@@ -113,12 +113,11 @@ local function buildOptions()
     toggle("emblemBubbles", "opt_emblem_bubbles"),
     cycle("emblemBubbleSize", "opt_emblem_bubble_size", EMBLEM_SIZES, function(v) return L["esize_" .. tostring(v or BT.db.emblemSize)] end),
     toggle("communityChat", "opt_community_chat"),
-    toggle("chatShowVia", "opt_chat_via"),
     toggle("wmPanel", "opt_wm_panel", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
 
     header("opt_sec_map"),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
-    toggle("guildMap", "opt_guild_map", function() if BT.GuildMap then BT.GuildMap.Apply() end end),
+    toggle("guildMap", "opt_guild_map", function() BT.db.guildMapConsent = BT.db.guildMap == true; if BT.GuildMap then BT.GuildMap.Apply() end end),
     toggle("guildMapMini", "opt_guild_minimap", function() if BT.GuildMap then BT.GuildMap.RefreshMinimap() end end),
     cycle("gmapStyle", "opt_gmap_style", { "emblem", "dot" }, function(v) return L["gmap_style_" .. (v or "emblem")] end,
       function() if BT.GuildMap then BT.GuildMap.RefreshMap() end end),

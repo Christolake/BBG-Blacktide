@@ -1,6 +1,6 @@
-local _, BT = ...
+local ADDON, BT = ...
 local H, W = BT.Heraldry, {}
-BT.DevHeraldry = W
+BT.HeraldryPreview = W
 local window, preview, sourceInfo, savedInfo, nameBox
 local rows, fields, selected = {}, {}, 1
 local design, guildKey, tabard
@@ -31,8 +31,8 @@ local function default()
 end
 local function store()
   if not BT.db then return nil end
-  if type(BT.db.devHeraldry)~="table" then BT.db.devHeraldry={} end
-  return BT.db.devHeraldry
+  if type(BT.db.heraldryPreview)~="table" then BT.db.heraldryPreview={} end
+  return BT.db.heraldryPreview
 end
 local function key()
   return tostring(BT.Identity and BT.Identity() or "")..":"..(myGuild() or "(unguilded)")
@@ -101,8 +101,8 @@ local function save()
 end
 local function build()
   local U=BT.UI
-  window=U.Window("BlacktideDevHeraldry",780,592,nil,{plaqueW=330,contentTop=50})
-  window.title:SetText("Warcrest Forge | DEVELOPMENT")
+  window=U.Window("BlacktideHeraldryPreview",780,592,nil,{plaqueW=330,contentTop=50})
+  window.title:SetText("Warcrest Forge | LOCAL PREVIEW")
   local p=window.content
   local function text(parent,value,x,y,w,font)
     local t=U.Text(parent,font or "GameFontHighlightSmall")
@@ -201,7 +201,7 @@ local function build()
   end)
 end
 function W.Open()
-  -- Cosmetic sandbox tool only: no credential required.
+  -- Cosmetic preview only: no credential or guild permissions required.
   if not BT.db or (InCombatLockdown and InCombatLockdown()) then BT.Print("Open Warcrest Forge out of combat.");return end
   if not window then build()end
   if window:IsShown() then window:Hide()end

@@ -1,5 +1,6 @@
+local addon = ... or "BlacktideDev"
 local BT={}
-assert(loadfile("development/Heraldry.lua"))("BlacktideDev",BT)
+assert(loadfile("Heraldry.lua"))(addon,BT)
 local H=BT.Heraldry
 local n=0
 local function eq(a,b) assert(a==b,tostring(a).." != "..tostring(b));n=n+1 end
@@ -36,12 +37,12 @@ end
 CreateFrame=region
 local f=H.Create({},256)
 local resolved=H.Render(f,{shape="diamond",material="oak",text="TTR",relief=false},t)
-eq(f.body.texture,"Interface\\AddOns\\BlacktideDev\\Media\\Heraldry\\diamond_oak")
+eq(f.body.texture,"Interface\\AddOns\\"..addon.."\\Media\\Heraldry\\diamond_oak")
 eq(f.emblem.coords[1],10/16);eq(f.emblem.coords[3],2/16)
 eq(f.label.text,"TTR");eq(f.shadow.shown,false)
 H.Render(f,{source="sun",label=false,rivets=false},t)
 eq(f.emblem.coords[1],0);eq(f.emblem.coords[2],1);eq(f.rivets.shown,false);eq(f.label.shown,false)
-eq(f.emblem.texture,"Interface\\AddOns\\BlacktideDev\\Media\\pins\\inti")
+eq(f.emblem.texture,"Interface\\AddOns\\"..addon.."\\Media\\pins\\inti")
 print("Heraldry: "..n.." checks passed")
 
 -- Exercise the editor against addon-owned widget stand-ins. No production
@@ -80,20 +81,20 @@ BT.UI={Box=widget,Text=widget,EditBox=widget,Button=function(_,_,_,_,fn)
 end,Window=function()
   win=widget();win.title=widget();win.content=widget();win.ctx={};return win
 end}
-assert(loadfile("development/HeraldryUI.lua"))("BlacktideDev",BT)
-BT.DevHeraldry.Open()
-eq(win:IsShown(),true);eq(win.title.text,"Warcrest Forge | DEVELOPMENT")
+assert(loadfile("HeraldryUI.lua"))(addon,BT)
+BT.HeraldryPreview.Open()
+eq(win:IsShown(),true);eq(win.title.text,"Warcrest Forge | LOCAL PREVIEW")
 win.ctx.onAction("DOWN");win.ctx.onAction("RIGHT")
 win.ctx.onAction("ALT")
-eq(BT.db.devHeraldry["sample-realm:Artissanus Gherræ"].shape,"round")
+eq(BT.db.heraldryPreview["sample-realm:Artissanus Gherræ"].shape,"round")
 eq(BT.db.unchanged,true)
 win.ctx.onAction("BACK");eq(win:IsShown(),false)
-BT.DevHeraldry.Open();win.ctx.onAction("ALT")
-eq(BT.db.devHeraldry["sample-realm:Artissanus Gherræ"].shape,"round")
+BT.HeraldryPreview.Open();win.ctx.onAction("ALT")
+eq(BT.db.heraldryPreview["sample-realm:Artissanus Gherræ"].shape,"round")
 win.ctx.onAction("ALT2");win.ctx.onAction("ALT")
-eq(BT.db.devHeraldry["sample-realm:Artissanus Gherræ"].shape,"shield")
+eq(BT.db.heraldryPreview["sample-realm:Artissanus Gherræ"].shape,"shield")
 guild="Blacktide";events.PLAYER_GUILD_UPDATE();eq(win:IsShown(),false)
-BT.DevHeraldry.Open();win.ctx.onAction("ALT")
-eq(BT.db.devHeraldry["sample-realm:Blacktide"].text,"Blacktide")
-eq(BT.db.devHeraldry["sample-realm:Artissanus Gherræ"].text,"Artissanus Gherræ")
+BT.HeraldryPreview.Open();win.ctx.onAction("ALT")
+eq(BT.db.heraldryPreview["sample-realm:Blacktide"].text,"Blacktide")
+eq(BT.db.heraldryPreview["sample-realm:Artissanus Gherræ"].text,"Artissanus Gherræ")
 print("Heraldry engine + editor: "..n.." checks passed")

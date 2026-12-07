@@ -596,6 +596,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     end
   elseif cmd == "musters" or cmd == "muster" then
     BT.Voyages.Slash((rest or ""):lower())
+  elseif cmd == "forge" or cmd == "heraldry" or cmd == "warcrest" or cmd == "heraldryforge" then
+    BT.HeraldryPreview.Open() -- temporary local-only cosmetic preview
   elseif cmd == "emblem" then
     BT.Print(BT.Emblem.Process(rest))
   elseif cmd == "bug" or cmd == "report" then

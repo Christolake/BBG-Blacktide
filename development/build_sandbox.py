@@ -88,7 +88,7 @@ for line in toc.splitlines():
             text=patch(text, '  elseif cmd == "bst" then','  elseif cmd == "bst" and rest:lower():match("^%s*preview") then\n    BT.TrustSetup.Preview(rest:lower():match("preview%s+(%w+)"))\n  elseif cmd == "bst" and rest:lower():match("^%s*renewpreview") then\n    BT.TrustRenewal.Preview(rest:lower():match("renewpreview%s+(%w+)"))\n  elseif cmd == "bst" then')
             needle='  elseif cmd=="dev" and BT.ToggleDevOfficer() then'
             if needle not in text: raise RuntimeError("Local command hook changed")
-            text=patch(text, needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="heraldry" or cmd=="warcrest" or cmd=="forge" or cmd=="heraldryforge" then\n    BT.DevHeraldry.Open()\n  elseif cmd=="practice" then\n    if BT.DevPractice then BT.DevPractice.Command(rest) else BT.Print("Build with --practice first.") end\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
+            text=patch(text, needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="practice" then\n    if BT.DevPractice then BT.DevPractice.Command(rest) else BT.Print("Build with --practice first.") end\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
         (out/line).write_text(text,encoding="utf-8")
 shutil.copytree(root/"Media",out/"Media")
 generate_heraldry(out/"Media"/"Heraldry")
@@ -99,9 +99,9 @@ sandbox=patch((root/"development/Sandbox.lua").read_text(encoding="utf-8"),"__LO
 toc=patch(patch(toc,"BlacktideDB","BlacktideDevDB"),"Security.lua\n","Security.lua\nSandbox.lua\n")
 (out/"TestFactories.lua").write_text(factories(root),encoding="utf-8")
 (out/"TestFixtures.lua").write_text(fixtures(root),encoding="utf-8")
-for name in ("TestEngine.lua","TestCenter.lua","TestNetwork.lua","TestSimulation.lua","TestMVP.lua","TestPilot.lua","Heraldry.lua","HeraldryUI.lua"):
+for name in ("TestEngine.lua","TestCenter.lua","TestNetwork.lua","TestSimulation.lua","TestMVP.lua","TestPilot.lua"):
     shutil.copy2(root/"development"/name,out/name)
-toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\nTestNetwork.lua\nTestSimulation.lua\nTestMVP.lua\nTestPilot.lua\nHeraldry.lua\nHeraldryUI.lua\n"
+toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\nTestNetwork.lua\nTestSimulation.lua\nTestMVP.lua\nTestPilot.lua\n"
 if a.practice:
     for name in ("PracticeContext.lua","PracticeUI.lua"):
         shutil.copy2(root/"development"/name,out/name)

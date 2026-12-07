@@ -1,3 +1,6 @@
+-- Temporary preview must never ship in a published version.
+local manifest=assert(io.open("Blacktide.toc","r")); local toc=manifest:read("*a"); manifest:close()
+assert(not toc:find("HeraldryUI.lua",1,true), "Remove temporary Warcrest Forge preview before publishing")
 -- Publication gate, not a QA test. Never invent an authority revision.
 local BT={}
 assert(loadfile("Config.lua"))("Blacktide", BT)

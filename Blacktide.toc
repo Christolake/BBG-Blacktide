@@ -64,5 +64,7 @@ Ranks.lua
 FleetIntelligence.lua
 Quarterdeck.lua
 BugReport.lua
+Heraldry.lua
+HeraldryUI.lua
 Main.lua
 WhisperLink.lua

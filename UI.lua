@@ -974,14 +974,14 @@ function UI.VList(parent, opt)
     r.selTex:Hide()
     r.selMark = false
     r.selParts = false
-    if flat then
+    if flat and opt.sidebarSelection then
       r.selMark = r:CreateTexture(nil, "BORDER", nil, 1)
       r.selMark:SetPoint("TOPLEFT", 0, 0)
       r.selMark:SetPoint("BOTTOMLEFT", 0, 0)
       r.selMark:SetWidth(3)
       r.selMark:SetColorTexture(unpack(C.tabOnBorder))
       r.selMark:Hide()
-      if not opt.squareSelection then
+      do
         -- Match the site's rounded left edge without stretching corner art
         -- when a list uses taller rows. The right edge stays square.
         local radius = math.min(8, math.floor(self.rowH / 2))

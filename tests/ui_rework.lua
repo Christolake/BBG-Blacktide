@@ -301,6 +301,26 @@ for _,f in ipairs(frames) do
   if type(rawget(f,"paper"))=="table" and f.paper.texture=="Interface\\AddOns\\Blacktide\\Media\\bountyRolledScroll" and rawget(f,"item")==bounties[1] then rolled=f;break end
 end
 assert(rolled,"rolled scroll list item exists")
+assert(not rolled.selMark and not rolled.selParts, "ordinary bounty rows have no sidebar accent")
+local function visibleWood()
+  local visible,count
+  count=0
+  for _,f in ipairs(frames) do
+    if f.texture=="Interface\\AddOns\\Blacktide\\Media\\bountyBoardWood" and f:IsVisible() then
+      count=count+1; visible=f
+    end
+  end
+  assert(count==1,"one wood background visible in each board mode")
+  return visible
+end
+local listGrain=visibleWood()
+local woodFrame=listGrain:GetParent()
+woodFrame:GetScript("OnSizeChanged")(woodFrame,800,400)
+assert(listGrain.texCoord[1]==0 and listGrain.texCoord[2]==1)
+assert(math.abs(listGrain.texCoord[4]-listGrain.texCoord[3]-(398/798))<0.0001)
+local woodFile=assert(io.open("Media/bountyBoardWood.tga","rb"))
+local woodHeader=woodFile:read(18);woodFile:close()
+assert(woodHeader:byte(3)==2 and woodHeader:byte(13)==0 and woodHeader:byte(14)==4 and woodHeader:byte(15)==0 and woodHeader:byte(16)==4 and woodHeader:byte(17)==32)
 assert(rolled.target:GetText():find("Enemy",1,true))
 assert(rolled.guild:GetText()=="<Stormguard>")
 assert(rolled.seen:GetText()=="Hillsbrad Foothills" and rolled.ago:GetText()=="ago")
@@ -348,8 +368,10 @@ assert(previewScroller:GetVerticalScroll()==0,"selection resets reading position
 board.onAction("UP")
 button("bounty_view_grid"):Click()
 assert(BT.db.bountyBoardView=="grid" and hasText("Enemy"),"grid displayed")
+assert(visibleWood()~=listGrain)
 button("bounty_view_list"):Click()
 assert(BT.db.bountyBoardView=="list" and hasText("Enemy"),"list restored")
+assert(visibleWood()==listGrain)
 board.onAction("ACCEPT")
 assert(board.canBack(),"detail open")
 local detailWarrant=visibleWarrant()
@@ -657,6 +679,9 @@ else
   assert(menu.rows[1].cols[1].textColor[1]==0xd8/255)
   assert(menu.rows[1].cols[1].point[2]==43 and menu.rows[1].icon.point[2]==9)
   assert(#menu.rows[1].selParts==5)
+  local ordinary=BT.UI.VList(make("Frame"),{rows=1,cols={{x=4,w=100}}})
+  ordinary:SetData({{name="row"}})
+  assert(ordinary.rows[1].selTex:IsShown() and not ordinary.rows[1].selMark and not ordinary.rows[1].selParts)
   for _,t in ipairs(menu.rows[1].selParts) do assert(t:IsShown()) end
   for _,t in ipairs(menu.rows[2].selParts) do assert(not t:IsShown()) end
   assert(not menu.rows[2].selTex:IsShown() and not menu.rows[2].selMark:IsShown() and menu.rows[2].bg.colorTexture[4]==0)

@@ -29,19 +29,32 @@ local PER_PAGE = COLS * ROWS
 local FILTERS = { "active", "closed", "all" }
 
 local panel, hub, board, detail, voy
-local boardList, listPreview, gridWood, boardInfo, listModeBtn, gridModeBtn
+local boardList, listPreview, gridWood, listWood, boardInfo, listModeBtn, gridModeBtn
 local refreshListPreview
 local view = "hub"
 
 -- ---------------------------------------------------------------------------
 --  Drawing helpers
 -- ---------------------------------------------------------------------------
-local function gradient(tex, orientation, c1, c2)
-  local ok = pcall(function()
-    tex:SetColorTexture(1, 1, 1, 1)
-    tex:SetGradient(orientation, CreateColor(c1[1], c1[2], c1[3], c1[4] or 1), CreateColor(c2[1], c2[2], c2[3], c2[4] or 1))
-  end)
-  if not ok then tex:SetColorTexture((c1[1] + c2[1]) / 2, (c1[2] + c2[2]) / 2, (c1[3] + c2[3]) / 2, 1) end
+-- The guild website's wooden board is bundled locally (no runtime download).
+-- Center-crop the square source so the plank proportions never stretch.
+local function makeWood(parent, top)
+  local wood = UI.Box(parent, WOOD, { 0.35, 0.20, 0.10, 1 })
+  wood:SetPoint("TOPLEFT", 0, top)
+  wood:SetPoint("BOTTOMRIGHT", 0, 28)
+  local grain = wood:CreateTexture(nil, "BACKGROUND", nil, 1)
+  grain:SetPoint("TOPLEFT", 1, -1)
+  grain:SetPoint("BOTTOMRIGHT", -1, 1)
+  grain:SetTexture("Interface\\AddOns\\Blacktide\\Media\\bountyBoardWood")
+  local function size(_, w, h)
+    w, h = w - 2, h - 2
+    if w <= 0 or h <= 0 then return end
+    local u, v = math.min(1,w/h), math.min(1,h/w)
+    grain:SetTexCoord((1-u)/2, (1+u)/2, (1-v)/2, (1+v)/2)
+  end
+  wood:SetScript("OnSizeChanged", size)
+  size(wood, wood:GetWidth(), wood:GetHeight())
+  return wood
 end
 
 local function font(fs, path, size, flags)
@@ -376,6 +389,7 @@ function R.RefreshBoard()
   end
   local listMode = isListMode()
   gridWood:SetShown(not listMode)
+  listWood:SetShown(listMode)
   boardInfo:SetShown(not listMode)
   boardList.frame:SetShown(listMode)
   listPreview.frame:SetShown(listMode)
@@ -592,15 +606,12 @@ local function buildBoard()
   infoText:SetJustifyV("MIDDLE")
   infoText:SetTextColor(PARCH[1], PARCH[2], PARCH[3])
 
-  -- cork / wood board
-  local wood = UI.Box(board, WOOD, { 0.35, 0.20, 0.10, 1 })
+  -- Separate backgrounds because the grid's instructions take up extra height.
+  local wood = makeWood(board, -112)
   gridWood = wood
-  wood:SetPoint("TOPLEFT", 0, -112)
-  wood:SetPoint("BOTTOMRIGHT", 0, 28)
-  local grain = wood:CreateTexture(nil, "BORDER")
-  grain:SetPoint("TOPLEFT", 1, -1)
-  grain:SetPoint("BOTTOMRIGHT", -1, 1)
-  gradient(grain, "VERTICAL", { 0.10, 0.05, 0.03, 0.9 }, { 0.26, 0.15, 0.08, 0.5 })
+  listWood = makeWood(board, -31)
+  listWood:SetFrameLevel(board:GetFrameLevel())
+  listWood:Hide()
   wood:EnableMouseWheel(true)
   wood:SetScript("OnMouseWheel", function(_, d) moveSel(-d * PER_PAGE) end)
 
@@ -609,6 +620,8 @@ local function buildBoard()
   board.empty = UI.Text(wood, BT.Font("GameFontNormalLarge"), "bounty_empty")
   board.empty:SetPoint("CENTER")
   board.empty:SetTextColor(PARCH[1], PARCH[2], PARCH[3])
+  board.empty:SetShadowColor(0, 0, 0, 1)
+  board.empty:SetShadowOffset(1, -1)
 
   huntersText = UI.Text(board, BT.Font("GameFontHighlightSmall"))
   huntersText:SetPoint("BOTTOMLEFT", 0, 29)
@@ -621,7 +634,6 @@ local function buildBoard()
   -- aperture. Its level medallion sits ABOVE the dynamic portrait, so no
   -- rectangular race icon can cover the parchment, wrap or medallion.
   boardList = UI.VList(board, {
-    squareSelection = true,
     rows = 5, rowH = 83, width = 340,
     cols = {},
     buildRow = function(r)

@@ -154,7 +154,7 @@ function Q.Build()
     rule:SetPoint("BOTTOMRIGHT",0,0)
     rule:SetWidth(1)
     rule:SetColorTexture(unpack(C.border))
-    hubList=UI.VList(hub,{rows=8,rowH=59,width=216,persistentSelection=true,cols={{x=43,w=159,font=BT.Font("GameFontNormal")},{x=43,w=159,font=BT.Font("GameFontHighlightSmall")}},
+    hubList=UI.VList(hub,{rows=8,rowH=59,width=216,persistentSelection=true,sidebarSelection=true,cols={{x=43,w=159,font=BT.Font("GameFontNormal")},{x=43,w=159,font=BT.Font("GameFontHighlightSmall")}},
       buildRow=function(row)
         row.icon:ClearAllPoints()
         row.icon:SetPoint("LEFT", 9, 0)

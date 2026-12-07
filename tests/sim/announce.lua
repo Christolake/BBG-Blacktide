@@ -70,7 +70,7 @@ check(BT.Officers.IsOfficer("The Tide Rises", "Tia"), "signed list installed")
 
 recv("AP", "Tia", "The Tide Rises", "raid at 9")
 local p = pushed[#pushed]
-check(#pushed == 1 and p.title == "alert_t_company_officer:The Tide Rises" and not p.chatOnly, "signed officer of the sister guild: officer banner")
+check(#pushed == 1 and p.title == "alert_t_company_officer:The Tide Rises" and not p.chatOnly and p.verified == true, "signed officer of the sister guild: officer banner with verified seal")
 
 recv("AP", "Mallory", "The Tide Rises", "free gold|nsecond line\nfake")
 check(#pushed == 1 and chat[#chat] == "The Tide Rises|Mallory|free gold/nsecond line fake", "not signed: plain chat line, no banner, no control chars, no escapes")
@@ -86,7 +86,7 @@ check(#pushed == 1 and #chat == nChat, "an unverified speaker on the Fleet chann
 
 recv("AC", "Wolf", "Sea Wolves", "armada news")
 local p2 = pushed[#pushed]
-check(#pushed == 2 and p2.title == "alert_t_allied" and p2.text:find("alert_unverified", 1, true) and p2.color[1] == 0.55, "allied guild with banners ticked: ALLIED banner, marked not verified, grey")
+check(#pushed == 2 and p2.title == "alert_t_allied" and p2.text:find("alert_unverified", 1, true) and p2.color[1] == 0.55 and not p2.verified, "allied guild with banners ticked: ALLIED banner, marked not verified, grey")
 recv("AC", "Shark", "Other Guild", "hi")
 check(#pushed == 2 and chat[#chat] == "Other Guild|Shark|hi", "allied guild without banners ticked: chat line")
 

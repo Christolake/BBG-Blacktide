@@ -173,20 +173,24 @@ local function build()
   f.iconGlow:SetAllPoints(f.icon)
   f.iconGlow:SetAlpha(0)
 
-  -- "Verified officer" wax seal on the crest's corner (a.verified): pressed in
+  -- War Council verified-officer seal on the crest's corner (a.verified): pressed in
   -- like a stamp a moment after the banner shows (A.OnUpdate)
   local spot = CreateFrame("Frame", nil, crest)       -- (a fixed spot: scaling the seal moves no offset)
   spot:SetSize(1, 1)
-  spot:SetPoint("CENTER", crest, "BOTTOMRIGHT", -10, 12)
+  spot:SetPoint("CENTER", crest, "BOTTOMRIGHT", -20, 19)
   local seal = CreateFrame("Frame", nil, crest)
-  seal:SetSize(66, 66)
+  seal:SetSize(84, 84)
   seal:SetPoint("CENTER", spot, "CENTER", 0, 0)
   seal:SetFrameLevel(crest:GetFrameLevel() + 3)
-  seal.tex = seal:CreateTexture(nil, "OVERLAY")
+  seal.tex = seal:CreateTexture(nil, "OVERLAY", nil, 0)
   seal.tex:SetAllPoints()
   seal.tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\VerifiedSeal")
+  -- Fixed gold art; only the neutral metal substrate is tinted.
+  seal.fill = seal:CreateTexture(nil, "OVERLAY", nil, 1)
+  seal.fill:SetAllPoints(seal.tex)
+  seal.fill:SetTexture("Interface\\AddOns\\Blacktide\\Media\\VerifiedSealFill")
   seal.shadow = seal:CreateTexture(nil, "ARTWORK")
-  seal.shadow:SetSize(70, 70)
+  seal.shadow:SetSize(88, 88)
   seal.shadow:SetPoint("CENTER", 2, -3)
   seal.shadow:SetTexture("Interface\\AddOns\\Blacktide\\Media\\VerifiedSeal")
   seal.shadow:SetVertexColor(0, 0, 0, 0.6)
@@ -466,6 +470,7 @@ local function layout(a)
   f.text:SetText(a.text or "")
   f.seal:SetShown(a.verified == true)
   f.seal:SetAlpha(0)
+  if a.verified == true then f.seal.fill:SetVertexColor(themeColor(theme)) end
   local bh = f.text:GetStringHeight() or 16
   f:SetHeight(math.max(H, 20 + 34 + 14 + bh + 26))
   f.textFrame:SetHeight(f:GetHeight())
@@ -1079,7 +1084,7 @@ local function otherGuildAnnouncement(sender, text, companyOnly)
   end
   A.Push({
     title = verified and BT.Lf("alert_t_company_officer", from) or BT.L.alert_t_allied,
-    verified = verified,                     -- the wax seal (signed officer list)
+    verified = verified,                     -- the War Council seal (signed officer list)
     text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(from) .. " |cffbbbbbb(" .. sender .. ")|r"
       .. (verified and "" or ("\n|cff999999" .. BT.L.alert_unverified .. "|r")),
     chat = BT.Network.ColoredGuild(from) .. " " .. sender .. ": " .. text,
@@ -1382,7 +1387,7 @@ function A.TestAnnouncements()
   local tag = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", level = 52 })
   local tagNoLvl = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", noLevel = true })
   local n = math.max(1, countAtLeast(maxLvl))
-  -- an officer announcement, with its "verified officer" wax seal
+  -- an officer announcement, with its War Council verified-officer seal
   A.Push({ title = BT.L.alert_t_officer, text = BT.L.alert_test_officer, sound = "officer", verified = true })
   A.Push({
     title = BT.Lf("alert_t_level_max", n, maxLvl),

@@ -409,3 +409,48 @@ BT.Plates=nil
 BT.UI.Grid=realGrid
 print("War Council: eight registered base/fill assets, live guild tint and heraldry, layout, badges, hover, mouse and controller smoke OK")
 print("UI smoke OK")
+
+-- War Council seal: same registered base/fill system as the other art,
+-- but the actual banner theme belongs to the sending guild.
+function methods:SetAlpha(a) self.alpha=a end
+function methods:GetAlpha() return rawget(self,"alpha") or 1 end
+BT.db.alerts=true
+BT.BannerIcon=function() return "crest" end
+BT.Network={OwnColor=function() return "a65c4e" end,
+  GuildColorOf=function() return "a65c4e" end}
+GetTime=function() return 1 end
+assert(loadfile("Alerts.lua"))("Blacktide",BT)
+local A=BT.Alerts
+A.Push({title="Officer",text="Local announcement",sound="officer",verified=true})
+local banner
+for _, frame in ipairs(frames) do
+  if rawget(frame,"seal") then banner=frame;break end
+end
+assert(banner and banner.seal:IsShown() and banner.seal:GetWidth()==84)
+local seal=banner.seal
+assert(seal.tex.texture:match("VerifiedSeal$") and seal.fill.texture:match("VerifiedSealFill$"))
+assert(seal.fill.allPoints==seal.tex and not rawget(seal.tex,"vertexColor"))
+assert(math.abs(seal.fill.vertexColor[1]-166/255)<.0001 and math.abs(seal.fill.vertexColor[2]-92/255)<.0001)
+A.OnUpdate(banner,9)
+A.Push({title="Sister officer",text="Remote announcement",sound="officer",verified=true,color={72/255,199/255,173/255}})
+assert(seal:IsShown() and math.abs(seal.fill.vertexColor[2]-199/255)<.0001)
+assert(not rawget(seal.tex,"vertexColor"),"fixed gold not tinted")
+A.OnUpdate(banner,9)
+A.Push({title="Allied player",text="Unverified announcement",sound="officer",verified=false,color={.55,.55,.55}})
+assert(not seal:IsShown())
+for _,name in ipairs({"VerifiedSeal","VerifiedSealFill"}) do
+  local file=assert(io.open("Media/"..name..".tga","rb"))
+  local hdr=file:read(18)
+  assert(hdr:byte(3)==2 and hdr:byte(13)==0 and hdr:byte(14)==1 and hdr:byte(15)==0 and hdr:byte(16)==1 and hdr:byte(17)==32)
+  if name=="VerifiedSealFill" then
+    local pixels=file:read(256*256*4);local filled,clear=0,0
+    for i=1,#pixels,4 do
+      local b,g,r,a=pixels:byte(i,i+3)
+      assert(b==g and g==r)
+      if a>0 then filled=filled+1 else clear=clear+1 end
+    end
+    assert(filled>100 and clear>100)
+  end
+  file:close()
+end
+print("War Council verified-officer seal: local / sender guild tint, gold detail, visibility and texture validation OK")

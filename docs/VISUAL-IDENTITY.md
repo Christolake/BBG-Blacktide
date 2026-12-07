@@ -264,3 +264,16 @@ client visual and interaction validation remains required.
 - [ ] Verified in the actual game client before marking integration complete.
 
 **The Tide is Rising.**
+
+
+## War Council verification seal
+
+The approved seal is a jagged forged-metal medallion bearing the gold lettering
+**WAR COUNCIL / VERIFIED OFFICER** and an angular gold check. Unlike navigation
+icons, this fixed inscription is a deliberate, approved exception to the
+no-lettering convention. The source master is `Art/VerifiedSeal.png`; its
+registered runtime pair is `Media/VerifiedSeal.tga` and
+`Media/VerifiedSealFill.tga`. Only the metal substrate receives the sender
+guild's banner color; the gold lettering and check remain fixed. Its existing
+stamp animation and authentication gate are retained. It never appears on an
+unverified announcement.

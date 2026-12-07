@@ -338,7 +338,7 @@ local function build(parent)
   local periods={7,30,90}
   local selectedScope,selectedPeriod=2,2
   local function label(x,y,font)
-    local t=UI.Text(f,font or "GameFontHighlightSmall")
+    local t=UI.Text(f,font or BT.Font("GameFontHighlightSmall"))
     t:SetPoint("TOPLEFT",x,y)
     return t
   end
@@ -358,7 +358,7 @@ local function build(parent)
   local sync=UI.Button(f,130,26,"fi_sync",function() I.RequestHistory(); f:Refresh() end)
   sync:SetPoint("LEFT",periodBtn,"RIGHT",8,0)
   sync:SetPadKey("PAD4")
-  local stats=label(8,-43,"GameFontNormal")
+  local stats=label(8,-43,BT.Font("GameFontNormal"))
   local coverage=label(8,-67)
   local hint=label(8,-88)
   local cells={}
@@ -386,10 +386,12 @@ local function build(parent)
       cells[d*24+h+1]=cell
     end
   end
-  local best=label(8,-349,"GameFontNormal")
+  local best=label(8,-349,BT.Font("GameFontNormal"))
   local note=label(8,-375)
   note:SetWidth(700); note:SetJustifyH("LEFT"); note:SetWordWrap(true)
-  local palette={{.16,.17,.19},{.20,.30,.30},{.22,.43,.38},{.32,.57,.43},{.59,.72,.42},{.85,.67,.32}}
+  -- the website's greys rising to bone; no data is nearly the ground, and the
+  -- single busiest hour is marked in the accent (blood red)
+  local palette={{.055,.047,.075},{.165,.145,.200},{.227,.204,.267},{.424,.384,.361},{.659,.612,.533},{.890,.847,.769}}
   function f:Refresh()
     if not I.CanView() then return end
     local choices=scopes()
@@ -406,7 +408,7 @@ local function build(parent)
     for i,c in ipairs(r.cells) do if c.avg and (not bestIndex or c.avg>max) then max,bestIndex=c.avg,i end end
     for i,c in ipairs(r.cells) do
       local tier=c.avg and (2+math.min(4,math.floor(c.avg/math.max(1,max)*4))) or 1
-      local color=palette[tier]
+      local color=(i==bestIndex) and UI.colors.blood or palette[tier]
       cells[i].tex:SetColorTexture(color[1],color[2],color[3],1)
       cells[i].data=c
     end

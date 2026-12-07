@@ -371,8 +371,8 @@ end
 -- officer's addon says it read it from the game); "" when this PC read it
 function K.PassedTag(r)
   if not r or not r.by then return "" end
-  if r.src then return "  |cff8899aa(" .. L.bank_passed_tag .. ")|r" end
-  return "  |cffff9933(" .. L.bank_unconfirmed_tag .. ")|r"
+  if r.src then return "  |cff6f9bd8(" .. L.bank_passed_tag .. ")|r" end
+  return "  |cffb89a62(" .. L.bank_unconfirmed_tag .. ")|r"
 end
 
 -- Totals per PLAYER over the same choice (main and alts together): gold in /
@@ -494,7 +494,7 @@ local function kindText(r)
   if r.item then
     return k .. ": " .. itemText(r) .. (r.cnt and r.cnt > 1 and (" x" .. r.cnt) or "")
   end
-  local sign = DEPOSIT[r.k] and "|cff66dd66+|r " or "|cffff7766-|r "
+  local sign = DEPOSIT[r.k] and "|cff6fae8f+|r " or "|cffd8423f-|r "
   return k .. ": " .. sign .. money(r.amt or 0)
 end
 
@@ -531,7 +531,7 @@ function K.OpenBoard()
     bw = UI.Window("BlacktideBankBoardFrame", 560, 520, nil, { plaqueW = 320 })
     bw.hintFn = function() return L.hint_bank_board end
     local c = bw.content
-    bw.note = UI.Text(c, "GameFontHighlightSmall")
+    bw.note = UI.Text(c, BT.Font("GameFontHighlightSmall"))
     bw.note:SetPoint("TOPLEFT", 0, -4)
     bw.note:SetPoint("RIGHT", -110, 0)
     bw.note:SetJustifyH("LEFT")
@@ -549,7 +549,7 @@ function K.OpenBoard()
       local medal = idx == 1 and "|cffffd100" or idx == 2 and "|cffd8d8d8" or idx == 3 and "|cffe0904a" or "|cffbbbbbb"
       row.cols[1]:SetText(medal .. idx .. ".|r")
       local passed = (r.passedGold or 0) > 0 or (r.passedItems or 0) > 0
-      row.cols[2]:SetText((BT.FullName and BT.FullName(r.name) or r.name) .. (passed and " |cff8899aa*|r" or ""))
+      row.cols[2]:SetText((BT.FullName and BT.FullName(r.name) or r.name) .. (passed and " |cff6f9bd8*|r" or ""))
       row.cols[3]:SetText(r.gold > 0 and money(r.gold) or "")
       row.cols[4]:SetText(r.items > 0 and BT.Lf("bank_items_n", r.items) or "")
     end
@@ -561,7 +561,7 @@ function K.OpenBoard()
       GameTooltip:Show()
     end
     bList.onLeave = function() GameTooltip:Hide() end
-    bw.empty = UI.Text(c, "GameFontDisable")
+    bw.empty = UI.Text(c, BT.Font("GameFontDisable"))
     bw.empty:SetPoint("TOP", 0, -120)
     bw.empty:SetWidth(460)
     bw.empty:SetText(L.bank_empty)
@@ -623,8 +623,8 @@ function K.RefreshLog()
   ;(members and mList or lList):SetData(rows, true)
   lw.empty:SetShown(#rows == 0)
   local g, n = K.LargeLimits()
-  lw.note:SetText((lWhoName and ("|cffffd100" .. BT.Lf("bank_player_filter", lWhoName) .. "|r   ") or "") ..
-    K.Summary() .. "   |cffff6655!|r " .. BT.Lf("bank_large_note", money(g), n))
+  lw.note:SetText((lWhoName and ("|cffe3d8c4" .. BT.Lf("bank_player_filter", lWhoName) .. "|r   ") or "") ..
+    K.Summary() .. "   |cffd8423f!|r " .. BT.Lf("bank_large_note", money(g), n))
 end
 
 local function cycleFilter(dir)
@@ -689,7 +689,7 @@ function K.OpenLog()
     search:SetPoint("TOPLEFT", 0, -30)
     UI.Placeholder(search, "bank_search")
     search:SetScript("OnTextChanged", function(_, user) if user then lWho, lWhoName = nil, nil end; K.RefreshLog() end)
-    lw.note = UI.Text(c, "GameFontHighlightSmall")
+    lw.note = UI.Text(c, BT.Font("GameFontHighlightSmall"))
     lw.note:SetPoint("LEFT", search, "RIGHT", 12, 0)
     lw.note:SetPoint("RIGHT", 0, 0)
     lw.note:SetJustifyH("LEFT")
@@ -699,7 +699,7 @@ function K.OpenLog()
       local f = CreateFrame("Frame", nil, c)
       f:SetAllPoints()
       for _, h in ipairs(list) do
-        local fs = UI.Text(f, "GameFontNormalSmall", h[1])
+        local fs = UI.Text(f, BT.Font("GameFontNormalSmall"), h[1])
         fs:SetPoint("TOPLEFT", h[2], -62)
         if h[3] then fs:SetWidth(h[3]); fs:SetJustifyH("RIGHT") end
         fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
@@ -718,10 +718,10 @@ function K.OpenLog()
     lList.render = function(row, e)
       local r = e.r
       local large = K.IsLarge(r)
-      row.cols[1]:SetText((large and "|cffff6655!|r " or "") .. "|cffbbbbbb" .. BT.Bounty.Ago(r.t) .. "|r")
+      row.cols[1]:SetText((large and "|cffd8423f!|r " or "") .. "|cffddd6cc" .. BT.Bounty.Ago(r.t) .. "|r")
       row.cols[2]:SetText("|cff" .. BT.Network.AllyColor(e.bank) .. e.bank .. "|r")
       row.cols[3]:SetText(whoText(r.who))
-      row.cols[4]:SetText((large and "|cffff6655" or "") .. kindText(r) .. (large and "|r" or "") .. K.PassedTag(r))
+      row.cols[4]:SetText((large and "|cffd8423f" or "") .. kindText(r) .. (large and "|r" or "") .. K.PassedTag(r))
     end
     lList.onEnter = function(row, e)
       local r = e.r
@@ -743,12 +743,12 @@ function K.OpenLog()
     })
     mList.frame:SetPoint("TOPLEFT", 0, -78)
     mList.render = function(row, m)
-      row.cols[1]:SetText(whoText(m.name) .. ((m.nChars or 1) > 1 and (" |cff999999(+" .. (m.nChars - 1) .. ")|r") or "") .. ((m.passed or 0) > 0 and " |cff8899aa*|r" or ""))
-      row.cols[2]:SetText(m.gIn > 0 and ("|cff66dd66" .. money(m.gIn) .. "|r") or "")
-      row.cols[3]:SetText(m.gOut > 0 and ("|cffff7766" .. money(m.gOut) .. "|r") or "")
-      row.cols[4]:SetText((m.net < 0 and "|cffff7766-" or "|cff66dd66") .. money(math.abs(m.net)) .. "|r")
+      row.cols[1]:SetText(whoText(m.name) .. ((m.nChars or 1) > 1 and (" |cff978f9a(+" .. (m.nChars - 1) .. ")|r") or "") .. ((m.passed or 0) > 0 and " |cff6f9bd8*|r" or ""))
+      row.cols[2]:SetText(m.gIn > 0 and ("|cff6fae8f" .. money(m.gIn) .. "|r") or "")
+      row.cols[3]:SetText(m.gOut > 0 and ("|cffd8423f" .. money(m.gOut) .. "|r") or "")
+      row.cols[4]:SetText((m.net < 0 and "|cffd8423f-" or "|cff6fae8f") .. money(math.abs(m.net)) .. "|r")
       row.cols[5]:SetText((m.iIn > 0 or m.iOut > 0) and ("+" .. m.iIn .. " / -" .. m.iOut) or "")
-      row.cols[6]:SetText(m.large > 0 and ("|cffff6655" .. m.large .. " !|r") or "")
+      row.cols[6]:SetText(m.large > 0 and ("|cffd8423f" .. m.large .. " !|r") or "")
     end
     mList.onClick = function(m, _, button) if button == "LeftButton" then mList.onActivate(m) end end
     mList.onEnter = function(row, m)                       -- the player's characters
@@ -767,7 +767,7 @@ function K.OpenLog()
       K.RefreshLog()
     end
 
-    lw.empty = UI.Text(c, "GameFontDisable")
+    lw.empty = UI.Text(c, BT.Font("GameFontDisable"))
     lw.empty:SetPoint("TOP", 0, -160)
     lw.empty:SetWidth(600)
     lw.empty:SetText(L.bank_empty)

@@ -144,7 +144,7 @@ local function buildSwirl()
   swirl.tex2 = swirl:CreateTexture(nil, "BACKGROUND")       -- (a second one, turning the other way)
   swirl.tex2:SetTexture("Interface\\AddOns\\Blacktide\\Media\\swirl")
   swirl.tex2:SetBlendMode("ADD")
-  swirl.tex2:SetVertexColor(1, 0.6, 0.2, 0.7)
+  swirl.tex2:SetVertexColor(BT.UI.colors.bloodText[1], BT.UI.colors.bloodText[2], BT.UI.colors.bloodText[3], 0.7)   -- the accent
   swirl.tex2:SetAllPoints()
   for i, t in ipairs({ swirl.tex, swirl.tex2 }) do
     local ag = t:CreateAnimationGroup()
@@ -506,7 +506,7 @@ local function debug()
   if #missing == 0 then
     BT.Print("All APIs present.")
   else
-    BT.Print("|cffff8844Missing:|r " .. table.concat(missing, ", "))
+    BT.Print("|cffd8423fMissing:|r " .. table.concat(missing, ", "))
   end
   if BT.Alerts and BT.Alerts.RidingDebug then BT.Alerts.RidingDebug() end
 end

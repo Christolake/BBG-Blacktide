@@ -50,7 +50,7 @@ function B.RaceKey(raceFile, raceID)
 end
 
 local STATUS_RANK = { active = 1, slain = 3, removed = 3 }
-local GOLD_NAME = "|cffffb21a"
+local GOLD_NAME = "|cffb89a62"
 local DAY = 86400
 
 local function cfg() return BT.Config.bounty end
@@ -458,7 +458,7 @@ local function bannerClaimed(b, force)
     title = L.alert_t_bounty_claimed,
     text = BT.Lf("alert_bounty_claimed", BT.PlayerTag(b.slainBy), B.Tag(b)) .. "\n" ..
            BT.Lf("alert_bounty_reward", B.Money(b.reward), B.PayerText(b)) ..
-           (b.verified and "" or ("\n|cffbbbbbb" .. L.bounty_unverified .. "|r")),
+           (b.verified and "" or ("\n|cffddd6cc" .. L.bounty_unverified .. "|r")),
     chat = BT.Lf("alert_bounty_claimed", BT.FullName(b.slainBy), B.Display(b)),
     icon = B.BANNER_DEAD,
     sound = "bounty_claimed",
@@ -1449,7 +1449,7 @@ function B.LookProbe()
   local u = "target"
   if not UnitExists(u) or not UnitIsPlayer(u) then BT.Print("probe: target a player first.") return end
   local function say(k, v) BT.Print("  " .. k .. ": " .. tostring(v)) end
-  BT.Print("|cffffd100Likeness probe|r - " .. (UnitName(u) or "?"))
+  BT.Print("|cffe3d8c4Likeness probe|r - " .. (UnitName(u) or "?"))
   local _, raceFile, raceID = UnitRace(u)
   say("race / sex", tostring(raceFile) .. " (" .. tostring(raceID) .. ") / " .. tostring(UnitSex(u)))
   say("enemy", BT.U(UnitIsEnemy, "player", u))

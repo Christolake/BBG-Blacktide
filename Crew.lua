@@ -484,11 +484,11 @@ end
 -- one status text for a character or a player
 local function stateText(state, lastSeen, rosterT, onlineName, more)
   if state == "online" then
-    return "|cff66dd66" .. (onlineName and BT.Lf("crew_online_as", onlineName) or L.crew_online) .. (more and more > 0 and (" +" .. more) or "") .. "|r"
+    return "|cff6fae8f" .. (onlineName and BT.Lf("crew_online_as", onlineName) or L.crew_online) .. (more and more > 0 and (" +" .. more) or "") .. "|r"
   elseif state == "unknown" then
-    return "|cffffaa33" .. BT.Lf("crew_unknown", ago(rosterT)) .. "|r"
+    return "|cffb89a62" .. BT.Lf("crew_unknown", ago(rosterT)) .. "|r"
   end
-  return "|cff999999" .. BT.Lf("crew_last_seen", ago(lastSeen)) .. "|r"
+  return "|cff978f9a" .. BT.Lf("crew_last_seen", ago(lastSeen)) .. "|r"
 end
 local function charState(c) return c.online and "online" or (c.unknown and "unknown" or "offline") end
 
@@ -538,7 +538,7 @@ function Cr.Refresh()
   -- when each guild's list was last synced (mine: the game, live)
   for _, g in ipairs(sisterGuilds()) do
     local r = stored(g)
-    parts[#parts + 1] = r and BT.Lf("crew_sister_from", g, ago(r.t)) .. ((BT.Now() - (r.t or 0)) > FRESH and (" |cffffaa33" .. L.crew_stale .. "|r") or "")
+    parts[#parts + 1] = r and BT.Lf("crew_sister_from", g, ago(r.t)) .. ((BT.Now() - (r.t or 0)) > FRESH and (" |cffb89a62" .. L.crew_stale .. "|r") or "")
       or BT.Lf("crew_sister_none", g)
   end
   status:SetText(table.concat(parts, "   |   "))
@@ -570,7 +570,7 @@ function Cr.Open()
 
     local heads = { { "crew_col_player", 30 }, { "crew_col_guild", 250 }, { "crew_col_rank", 420 }, { "crew_col_level", 560 }, { "crew_col_status", 610 } }
     for _, h in ipairs(heads) do
-      local fs = UI.Text(c, "GameFontNormalSmall", h[1])
+      local fs = UI.Text(c, BT.Font("GameFontNormalSmall"), h[1])
       fs:SetPoint("TOPLEFT", h[2], -34)
       fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
     end
@@ -583,8 +583,8 @@ function Cr.Open()
       local pl = it.pl
       if it.kind == "player" then
         local m = pl.main
-        row.cols[1]:SetText(#pl.chars > 1 and (expanded[pl.key] and "|cffffd100-|r" or "|cffffd100+|r") or "")
-        local extra = #pl.chars > 1 and (" |cff999999(" .. #pl.chars .. ")|r") or ""
+        row.cols[1]:SetText(#pl.chars > 1 and (expanded[pl.key] and "|cffe3d8c4-|r" or "|cffe3d8c4+|r") or "")
+        local extra = #pl.chars > 1 and (" |cff978f9a(" .. #pl.chars .. ")|r") or ""
         row.cols[2]:SetText(charLine(m) .. extra)
         row.cols[3]:SetText(guildTag(m.guild))
         row.cols[4]:SetText(rankText(m))
@@ -594,7 +594,7 @@ function Cr.Open()
       else
         local a = it.c
         row.cols[1]:SetText("")
-        row.cols[2]:SetText("    |cff999999" .. L.crew_alt .. "|r " .. charLine(a))
+        row.cols[2]:SetText("    |cff978f9a" .. L.crew_alt .. "|r " .. charLine(a))
         row.cols[3]:SetText(guildTag(a.guild))
         row.cols[4]:SetText(rankText(a))
         row.cols[5]:SetText(a.level and tostring(a.level) or "")
@@ -624,10 +624,10 @@ function Cr.Open()
     list.onClick = function(it, idx, button)               -- (mouse: left = like A, right = the menu)
       if button == "RightButton" then menu(it) else list.onActivate(it) end
     end
-    win.empty = UI.Text(c, "GameFontDisable", "crew_empty")
+    win.empty = UI.Text(c, BT.Font("GameFontDisable"), "crew_empty")
     win.empty:SetPoint("TOP", 0, -160)
     win.empty:SetWidth(600)
-    status = UI.Text(c, "GameFontHighlightSmall")
+    status = UI.Text(c, BT.Font("GameFontHighlightSmall"))
     status:SetPoint("BOTTOMLEFT", 0, 4)
     status:SetWidth(800)
     status:SetJustifyH("LEFT")

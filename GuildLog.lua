@@ -162,8 +162,8 @@ local function lineFor(e)
   local a = BT.FullName(e.a)
   local b = e.b and BT.FullName(e.b) or "?"
   if e.k == "promote" or e.k == "demote" then
-    local function rank(name, n) return (name or "?") .. (n and (" |cff999999(" .. n .. ")|r") or "") end
-    local change = (e.from and (rank(e.from, e.fn) .. "  ->  ") or "") .. "|cffffd100" .. rank(e.r, e.rn) .. "|r"
+    local function rank(name, n) return (name or "?") .. (n and (" |cff978f9a(" .. n .. ")|r") or "") end
+    local change = (e.from and (rank(e.from, e.fn) .. "  ->  ") or "") .. "|cffe3d8c4" .. rank(e.r, e.rn) .. "|r"
     return BT.Lf(e.k == "promote" and "glog_promote" or "glog_demote", a, b), change
   elseif e.k == "invite" then return BT.Lf("glog_invite", a, b), ""
   elseif e.k == "join" then return BT.Lf("glog_join", a), ""
@@ -216,7 +216,7 @@ local function build()
 
   local heads = { { "glog_col_when", 8 }, { "glog_col_what", 120 }, { "glog_col_rank", 470 } }
   for _, h in ipairs(heads) do
-    local fs = UI.Text(c, "GameFontNormalSmall", h[1])
+    local fs = UI.Text(c, BT.Font("GameFontNormalSmall"), h[1])
     fs:SetPoint("TOPLEFT", h[2], -36)
     fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   end
@@ -243,11 +243,11 @@ local function build()
     GameTooltip:Show()
   end
   list.onLeave = function() GameTooltip:Hide() end
-  win.empty = UI.Text(c, "GameFontHighlight", "glog_empty")
+  win.empty = UI.Text(c, BT.Font("GameFontHighlight"), "glog_empty")
   win.empty:SetPoint("TOP", 0, -120)
   win.empty:SetWidth(600)
   win.empty:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-  status = UI.Text(c, "GameFontHighlightSmall")
+  status = UI.Text(c, BT.Font("GameFontHighlightSmall"))
   status:SetPoint("BOTTOMLEFT", 0, 4)
   status:SetWidth(680)
   status:SetJustifyH("LEFT")

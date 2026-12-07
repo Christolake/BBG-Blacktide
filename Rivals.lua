@@ -859,7 +859,7 @@ end
 -- "12 (8)": all, and how many were witnessed
 local function nv(all, ver, color)
   if all == 0 then return "0" end
-  return "|cff" .. color .. all .. "|r |cff88cc88(" .. ver .. ")|r"
+  return "|cff" .. color .. all .. "|r |cff6fae8f(" .. ver .. ")|r"
 end
 
 local function showOnly(which)
@@ -933,7 +933,7 @@ function R.Refresh()
   bountyBtn:SetShown(v.worst ~= nil)
   bountyBtn.player = v.worst
   local lead = v.weKilled > v.killedUs and L.rivals_we_lead or (v.weKilled < v.killedUs and L.rivals_they_lead or L.rivals_even)
-  local parts = { BT.Lf("rivals_score", v.weKilled, v.killedUs, guildName(current)) .. "  |cffbbbbbb" .. lead .. "|r" }
+  local parts = { BT.Lf("rivals_score", v.weKilled, v.killedUs, guildName(current)) .. "  |cffddd6cc" .. lead .. "|r" }
   if v.worst then parts[#parts + 1] = BT.Lf("rivals_worst", classed(v.worst.name, v.worst.class), v.worst.killedUsV) end
   if v.best then parts[#parts + 1] = BT.Lf("rivals_best", v.best.name, v.best.n) end
   win.note:SetText(table.concat(parts, "     "))
@@ -999,7 +999,7 @@ function R.Open(g)
       if bountyBtn.player then R.OfferBounty(bountyBtn.player, current) end
     end)
     bountyBtn:SetPoint("LEFT", markBtn, "RIGHT", 6, 0)
-    win.note = UI.Text(c, "GameFontHighlightSmall")
+    win.note = UI.Text(c, BT.Font("GameFontHighlightSmall"))
     win.note:SetPoint("TOPLEFT", 0, -32)
     win.note:SetPoint("RIGHT", 0, 0)
     win.note:SetJustifyH("LEFT")
@@ -1008,7 +1008,7 @@ function R.Open(g)
       local f = CreateFrame("Frame", nil, c)
       f:SetAllPoints()
       for _, h in ipairs(list2) do
-        local fs = UI.Text(f, "GameFontNormalSmall", h[1])
+        local fs = UI.Text(f, BT.Font("GameFontNormalSmall"), h[1])
         fs:SetPoint("TOPLEFT", h[2], -56)
         if h[3] then fs:SetWidth(h[3]); fs:SetJustifyH("RIGHT") end
         fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
@@ -1029,11 +1029,11 @@ function R.Open(g)
     })
     list.frame:SetPoint("TOPLEFT", 0, -72)
     list.render = function(row, r)
-      row.cols[1]:SetText((r.tracked and "|cffff5544>|r " or "") .. (r.g ~= "" and ("|cffffd100" .. r.g .. "|r") or ("|cff999999" .. L.rivals_no_guild .. "|r")))
+      row.cols[1]:SetText((r.tracked and "|cffd8423f>|r " or "") .. (r.g ~= "" and ("|cffe3d8c4" .. r.g .. "|r") or ("|cff978f9a" .. L.rivals_no_guild .. "|r")))
       row.cols[2]:SetText(nv(r.killedUs, r.killedUsV, "ff7766"))
       row.cols[3]:SetText(nv(r.weKilled, r.weKilledV, "66dd66"))
-      row.cols[4]:SetText(r.worst and (r.worst.name .. " |cffbbbbbb(" .. r.worst.n .. ")|r") or "")
-      row.cols[5]:SetText("|cffbbbbbb" .. ago(r.last) .. "|r")
+      row.cols[4]:SetText(r.worst and (r.worst.name .. " |cffddd6cc(" .. r.worst.n .. ")|r") or "")
+      row.cols[5]:SetText("|cffddd6cc" .. ago(r.last) .. "|r")
     end
     list.onActivate = function(r) show("versus", r.g) end
     list.onClick = function(r, _, button) if button == "LeftButton" then show("versus", r.g) end end
@@ -1054,10 +1054,10 @@ function R.Open(g)
     })
     pList.frame:SetPoint("TOPLEFT", 0, -72)
     pList.render = function(row, p)
-      row.cols[1]:SetText(classed(p.name, p.class) .. ((p.level or 0) > 0 and (" |cffbbbbbb(" .. p.level .. ")|r") or ""))
+      row.cols[1]:SetText(classed(p.name, p.class) .. ((p.level or 0) > 0 and (" |cffddd6cc(" .. p.level .. ")|r") or ""))
       row.cols[2]:SetText(nv(p.killedUs, p.killedUsV, "ff7766"))
       row.cols[3]:SetText(nv(p.weKilled, p.weKilledV, "66dd66"))
-      row.cols[4]:SetText("|cffbbbbbb" .. ago(p.last) .. "|r")
+      row.cols[4]:SetText("|cffddd6cc" .. ago(p.last) .. "|r")
     end
     local function playerMenu(p)
       local items = {}
@@ -1088,11 +1088,11 @@ function R.Open(g)
     })
     aList.frame:SetPoint("TOPLEFT", 0, -72)
     aList.render = function(row, a)
-      row.cols[1]:SetText((a.voided and "|cff999999" or "|cffffffff") .. a.name .. "|r" .. (a.ship and a.ship ~= BT.GuildName() and (" |cffbbbbbb(" .. a.ship .. ")|r") or ""))
+      row.cols[1]:SetText((a.voided and "|cff978f9a" or "|cffffffff") .. a.name .. "|r" .. (a.ship and a.ship ~= BT.GuildName() and (" |cffddd6cc(" .. a.ship .. ")|r") or ""))
       row.cols[2]:SetText(tostring(a.kills))
       row.cols[3]:SetText(tostring(a.deaths))
       row.cols[4]:SetText(a.pct .. "%")
-      row.cols[5]:SetText(a.voided and ("|cff999999" .. L.rivals_voided .. "|r") or (a.flagged and ("|cffff9933" .. flagText(a) .. "|r") or ""))
+      row.cols[5]:SetText(a.voided and ("|cff978f9a" .. L.rivals_voided .. "|r") or (a.flagged and ("|cffb89a62" .. flagText(a) .. "|r") or ""))
     end
     aList.onActivate = auditMenu
     aList.onClick = function(a, _, button) if button == "LeftButton" then auditMenu(a) end end
@@ -1117,11 +1117,11 @@ function R.Open(g)
     hList.render = function(row, r)
       local medal = r.rank == 1 and "|cffffd100" or r.rank == 2 and "|cffd8d8d8" or r.rank == 3 and "|cffe0904a" or "|cffbbbbbb"
       row.cols[1]:SetText(medal .. r.rank .. ".|r")
-      row.cols[2]:SetText((BT.IsMe(r.name) and "|cff66dd66" or "|cffffffff") .. r.name .. "|r" .. (r.ship and r.ship ~= BT.GuildName() and (" |cffbbbbbb(" .. r.ship .. ")|r") or ""))
-      row.cols[3]:SetText(r.kills .. " |cff88cc88(" .. r.killsV .. ")|r")
+      row.cols[2]:SetText((BT.IsMe(r.name) and "|cff6fae8f" or "|cffffffff") .. r.name .. "|r" .. (r.ship and r.ship ~= BT.GuildName() and (" |cffddd6cc(" .. r.ship .. ")|r") or ""))
+      row.cols[3]:SetText(r.kills .. " |cff6fae8f(" .. r.killsV .. ")|r")
       row.cols[4]:SetText(tostring(r.deaths))
       row.cols[5]:SetText(tostring(r.bounties))
-      row.cols[6]:SetText("|cffffd100" .. r.points .. "|r")
+      row.cols[6]:SetText("|cffe3d8c4" .. r.points .. "|r")
     end
     hList.onEnter = function(row, r)                        -- the profile card
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
@@ -1143,7 +1143,7 @@ function R.Open(g)
     })
     uList.frame:SetPoint("TOPLEFT", 0, -72)
     uList.render = function(row, r)
-      row.cols[1]:SetText("|cffff7766" .. r.name .. "|r")
+      row.cols[1]:SetText("|cffd8423f" .. r.name .. "|r")
       row.cols[2]:SetText(BT.Bounty.Money(r.amount))
       row.cols[3]:SetText(tostring(#r.debts))
     end
@@ -1163,7 +1163,7 @@ function R.Open(g)
     hList.frame:Hide()
     uList.frame:Hide()
 
-    win.empty = UI.Text(c, "GameFontDisable")
+    win.empty = UI.Text(c, BT.Font("GameFontDisable"))
     win.empty:SetPoint("TOP", 0, -170)
     win.empty:SetWidth(640)
     win.empty:SetText(L.rivals_empty)

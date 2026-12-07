@@ -49,7 +49,7 @@ end
 local SHOW_DISCORD_NOTE = true        -- remove when answers can reach Discord / GoW
 local KINDS = { "raid", "pvp", "rp", "meeting", "other" }     -- wire: 1..5
 local STATE_KEYS = { "yes", "maybe", "no" }                   -- wire: 1..3
-local STATE_HEX = { "|cff66ff66", "|cffffd100", "|cffff6666" }
+local STATE_HEX = { "|cff6fae8f", "|cffe3d8c4", "|cffd8423f" }
 local KEEP_PAST = 3 * 86400           -- a finished voyage stays listed this long
 local MAX_AHEAD = 400 * 86400
 local REMIND = 3600                   -- banner this long before the start
@@ -861,7 +861,7 @@ local function current() return sel and V.Get(sel) or nil end
 -- officers: create / import, from the same menu (A on the controller)
 local function officerItems(items)
   if not BT.IsOfficerSelf() then return end
-  items[#items + 1] = { text = "|cffffd100" .. L.voy_new .. "|r", onClick = function() V.OpenForm() end }
+  items[#items + 1] = { text = "|cffe3d8c4" .. L.voy_new .. "|r", onClick = function() V.OpenForm() end }
 end
 local function gowItem(items)
   if V.HasGoW() then items[#items + 1] = { text = L.voy_gow, onClick = function() V.ImportGoW(true) end } end
@@ -894,7 +894,7 @@ local function respondMenu()
   end
   -- an officer checks a member's Guilds of WoW event (it becomes an officer's voyage), or removes it
   if e.unchecked and BT.IsOfficerSelf() then
-    items[#items + 1] = { text = "|cff66dd66" .. L.voy_check .. "|r", onClick = function() V.Save(e.id, e.t, e.kind, e.title, e.desc, "gow") end }
+    items[#items + 1] = { text = "|cff6fae8f" .. L.voy_check .. "|r", onClick = function() V.Save(e.id, e.t, e.kind, e.title, e.desc, "gow") end }
     items[#items + 1] = { text = L.voy_remove_unchecked, onClick = function() V.Delete(e.id) end }
   end
   officerItems(items)
@@ -909,9 +909,9 @@ local function refreshDetail()
   D.empty:SetShown(e == nil)
   if not e then return end
   D.title:SetText(e.title)
-  D.when:SetText(whenText(e.t) .. "   |cffbbbbbb(" .. inText(e.t) .. ")|r")
+  D.when:SetText(whenText(e.t) .. "   |cffddd6cc(" .. inText(e.t) .. ")|r")
   local from = (e.src == "gow" and L.voy_from_gow) or (e.src == "cal" and L.voy_from_cal) or nil
-  D.kind:SetText(kindName(e.kind) .. (from and ("  |cffbbbbbb- " .. from .. "|r") or ""))
+  D.kind:SetText(kindName(e.kind) .. (from and ("  |cffddd6cc- " .. from .. "|r") or ""))
   D.by:SetText(e.by and BT.Lf("voy_by", BT.PlayerTag(e.by, { noLevel = true })) or "")
   if e.unchecked then D.by:SetText(BT.Lf("voy_unchecked_by", BT.PlayerTag(e.by or "?", { noLevel = true }))) end
   D.desc:SetText((e.desc and e.desc ~= "") and e.desc or L.voy_no_desc)
@@ -956,7 +956,7 @@ function V.Build(parent)
   frame:SetAllPoints()
   frame:Hide()
 
-  local head = UI.Text(frame, "GameFontNormalLarge", "voy_title")
+  local head = UI.Text(frame, BT.Font("GameFontNormalLarge"), "voy_title")
   head:SetPoint("TOPLEFT", 8, -4)
   head:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 
@@ -978,7 +978,7 @@ function V.Build(parent)
     local st = V.MyState(e)
     row.cols[1]:SetText(whenText(e.t))
     row.cols[1]:SetTextColor(past and C.dim[1] or C.accent[1], past and C.dim[2] or C.accent[2], past and C.dim[3] or C.accent[3])
-    row.cols[2]:SetText(e.title .. (e.unchecked and ("  |cff999999" .. L.voy_unchecked_tag .. "|r") or ""))
+    row.cols[2]:SetText(e.title .. (e.unchecked and ("  |cff978f9a" .. L.voy_unchecked_tag .. "|r") or ""))
     if st == 1 then row.cols[2]:SetTextColor(0.4, 1, 0.4)
     elseif st == 2 then row.cols[2]:SetTextColor(1, 0.82, 0)
     elseif st == 3 then row.cols[2]:SetTextColor(1, 0.4, 0.4)
@@ -988,7 +988,7 @@ function V.Build(parent)
   list.onClick = function(e) if e then sel = e.id; refreshDetail() end end
   list.onActivate = function(e) if e then sel = e.id; respondMenu() end end
 
-  D.empty = UI.Text(frame, "GameFontHighlight", "voy_empty")
+  D.empty = UI.Text(frame, BT.Font("GameFontHighlight"), "voy_empty")
   D.empty:SetPoint("TOPLEFT", 372, -44)
   D.empty:SetWidth(360)
   D.empty:SetJustifyH("LEFT")
@@ -1005,29 +1005,29 @@ function V.Build(parent)
   icon:SetPoint("TOPLEFT", 0, -2)
   icon:SetTexture("Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages")
 
-  D.title = UI.Text(box, "GameFontNormalLarge")
+  D.title = UI.Text(box, BT.Font("GameFontNormalLarge"))
   D.title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, -2)
   D.title:SetWidth(300)
   D.title:SetJustifyH("LEFT")
   D.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  D.when = UI.Text(box, "GameFontHighlight")
+  D.when = UI.Text(box, BT.Font("GameFontHighlight"))
   D.when:SetPoint("TOPLEFT", D.title, "BOTTOMLEFT", 0, -4)
   D.when:SetJustifyH("LEFT")
-  D.kind = UI.Text(box, "GameFontHighlightSmall")
+  D.kind = UI.Text(box, BT.Font("GameFontHighlightSmall"))
   D.kind:SetPoint("TOPLEFT", D.when, "BOTTOMLEFT", 0, -3)
   D.kind:SetJustifyH("LEFT")
 
-  D.by = UI.Text(box, "GameFontHighlightSmall")
+  D.by = UI.Text(box, BT.Font("GameFontHighlightSmall"))
   D.by:SetPoint("TOPLEFT", icon, "BOTTOMLEFT", 0, -10)
   D.by:SetJustifyH("LEFT")
-  D.desc = UI.Text(box, "GameFontHighlight")
+  D.desc = UI.Text(box, BT.Font("GameFontHighlight"))
   D.desc:SetPoint("TOPLEFT", D.by, "BOTTOMLEFT", 0, -8)
   D.desc:SetWidth(360)
   D.desc:SetJustifyH("LEFT")
   D.desc:SetJustifyV("TOP")
   D.desc:SetHeight(110)
 
-  D.counts = UI.Text(box, "GameFontHighlight")
+  D.counts = UI.Text(box, BT.Font("GameFontHighlight"))
   D.counts:SetPoint("TOPLEFT", D.desc, "BOTTOMLEFT", 0, -8)
 
   D.btns = {}
@@ -1037,11 +1037,11 @@ function V.Build(parent)
     D.btns[i] = b
   end
 
-  D.note = UI.Text(box, "GameFontHighlight", "voy_discord_note")
+  D.note = UI.Text(box, BT.Font("GameFontHighlight"), "voy_discord_note")
   D.note:SetPoint("TOPLEFT", D.btns[1], "BOTTOMLEFT", 0, -12)
   D.note:SetWidth(350)
   D.note:SetJustifyH("LEFT")
-  D.note:SetTextColor(1, 0.82, 0)
+  D.note:SetTextColor(unpack(UI.colors.accent))
 
   V.OnChange(function() if frame:IsVisible() then V.Refresh() end end)
   C_Timer.NewTicker(30, function() if frame:IsVisible() then V.Refresh() end end)   -- "in 5 min" moves on
@@ -1086,7 +1086,7 @@ end
 
 local function submit()
   local ok, res = V.Save(fState.editId, formTime(), fState.kind, form.titleBox:GetText(), form.descBox:GetText())
-  if not ok then form.msg:SetText("|cffff6666" .. (L[res] or tostring(res)) .. "|r") return end
+  if not ok then form.msg:SetText("|cffd8423f" .. (L[res] or tostring(res)) .. "|r") return end
   sel = res
   form:Hide()
   V.Refresh()
@@ -1107,7 +1107,7 @@ local function buildForm()
     r.sel:SetColorTexture(unpack(C.sel))
     r.sel:Hide()
     if labelKey then
-      local lb = UI.Text(r, "GameFontNormal", labelKey)
+      local lb = UI.Text(r, BT.Font("GameFontNormal"), labelKey)
       lb:SetPoint("TOPLEFT", 6, -7)
       lb:SetWidth(CTRL_X - 14)
       lb:SetJustifyH("LEFT")
@@ -1162,7 +1162,7 @@ local function buildForm()
     cancel:SetPoint("LEFT", form.submit, "RIGHT", 10, 0)
   end, { activate = submit })
 
-  form.msg = UI.Text(c, "GameFontHighlight")
+  form.msg = UI.Text(c, BT.Font("GameFontHighlight"))
   form.msg:SetPoint("TOPLEFT", CTRL_X, -y - 2)
   form.msg:SetWidth(370)
   form.msg:SetJustifyH("LEFT")

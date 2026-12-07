@@ -194,7 +194,7 @@ local function show(it)
   local t, b = textOf(e)
   title:SetText(it.kind == "pending" and it.text or t)
   body:SetText(b)
-  cmdLine:SetText(e.cmd and ("|cff999999" .. BT.Lf("hb_cmd", e.cmd) .. "|r") or "")
+  cmdLine:SetText(e.cmd and ("|cff978f9a" .. BT.Lf("hb_cmd", e.cmd) .. "|r") or "")
   for i, a in ipairs(e.actions or {}) do
     local def, btn = ACTIONS[a], actBtns[i]
     if def and btn then
@@ -241,11 +241,11 @@ function H.Open(asOfficer)
     list.render = function(row, it)
       if it.kind == "head" then
         row.headBg:Show()
-        row.cols[1]:SetText("|cffffd100" .. it.text .. "|r")
+        row.cols[1]:SetText("|cffe3d8c4" .. it.text .. "|r")
       elseif it.kind == "pending" then
-        row.cols[1]:SetText("|cffff9933! |r" .. it.text)
+        row.cols[1]:SetText("|cffb89a62! |r" .. it.text)
       elseif it.kind == "ok" then
-        row.cols[1]:SetText("|cff66dd66" .. it.text .. "|r")
+        row.cols[1]:SetText("|cff6fae8f" .. it.text .. "|r")
       else
         row.cols[1]:SetText("   " .. it.text)
       end
@@ -255,17 +255,17 @@ function H.Open(asOfficer)
     list.onActivate = function() run(1) end
 
     -- the answer
-    title = UI.Text(c, "GameFontNormalLarge")
+    title = UI.Text(c, BT.Font("GameFontNormalLarge"))
     title:SetPoint("TOPLEFT", 340, -2)
     title:SetWidth(510)
     title:SetJustifyH("LEFT")
-    body = UI.Text(c, "GameFontHighlight")
+    body = UI.Text(c, BT.Font("GameFontHighlight"))
     body:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -12)
     body:SetWidth(510)
     body:SetJustifyH("LEFT")
     body:SetJustifyV("TOP")
     body:SetSpacing(3)
-    cmdLine = UI.Text(c, "GameFontHighlightSmall")
+    cmdLine = UI.Text(c, BT.Font("GameFontHighlightSmall"))
     cmdLine:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 340, 52)
     cmdLine:SetWidth(510)
     cmdLine:SetJustifyH("LEFT")

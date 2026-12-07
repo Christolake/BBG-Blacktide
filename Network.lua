@@ -31,6 +31,7 @@ BT.Network = N
 -- Colors officers can give each community guild (names are the same in
 -- every language). hex in lower case, as stored and sent.
 N.PALETTE = {
+  { name = "Blood",     hex = "b3141a" },   -- the website's red: the windows' accent when none is chosen
   { name = "Duskstone", hex = "82768f" },
   { name = "Sanguine",  hex = "a65c4e" },
   { name = "Scarlet",   hex = "f86b60" },
@@ -927,11 +928,11 @@ function N.ShowChat(gname, sender, class, full, text, via, unverified)
   N.MarkShown(gname, sender, text)
   if BT.IsSisterGuild(gname) then N.AddFleetLine(gname, sender, class, text, unverified, via) end
   local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. sender .. "|r]|h"
-  if full and full ~= "" and full ~= sender then link = link .. " |cffbbbbbb\"" .. full .. "\"|r" end
+  if full and full ~= "" and full ~= sender then link = link .. " |cffddd6cc\"" .. full .. "\"|r" end
   if BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
   -- Provenance is mandatory for every relayed line.
-  if via then link = link .. " |cff999999" .. BT.Lf("chat_via", via) .. "|r" end
-  if unverified then link = link .. " |cffff9933(?)|r" end
+  if via then link = link .. " |cff978f9a" .. BT.Lf("chat_via", via) .. "|r" end
+  if unverified then link = link .. " |cffb89a62(?)|r" end
   local ok, processed = pcall(BT.Emblem.Process, text)
   if ok and processed then text = processed end
   local line = "|cff" .. N.AllyColor(gname) .. "[" .. gname .. "]|r " .. link .. ": " .. text
@@ -1451,7 +1452,7 @@ if ChatFrame_AddMessageEventFilter then pcall(ChatFrame_AddMessageEventFilter, "
 -- /bt bridge: why the other ship's chat is (not) reaching guildmates without the addon
 function N.BridgeStatus()
   local P = function(s) BT.Print(s) end
-  local red, green, grey = "|cffff6655", "|cff66dd66", "|cffbbbbbb"
+  local red, green, grey = "|cffd8423f", "|cff6fae8f", "|cffddd6cc"
   local F = BT.Fleet
   P("Company chat - my guild: " .. tostring(BT.GuildName()) .. ", Company: " .. (BT.HasSisterGuild() and "yes" or red .. "no|r"))
   local fid = F and F.Id and F.Id()
@@ -1584,7 +1585,7 @@ function N.TestBanner(gname)
   gname = gname or N.SAMPLE_GUILD
   BT.Alerts.Push({
     title = L.alert_t_allied,
-    text = L.community_test_banner .. "\n|cffbbbbbb- " .. N.ColoredGuild(gname) .. " |cffbbbbbb(Seraphine)|r",
+    text = L.community_test_banner .. "\n|cffddd6cc- " .. N.ColoredGuild(gname) .. " |cffddd6cc(Seraphine)|r",
     sound = "officer",
     icon = BT.GuildEmblem(gname),
     color = BT.Alerts.GuildColor(gname),
@@ -1672,10 +1673,10 @@ function N.Refresh()
     myCountText:SetText("")
   end
   local id = BT.Comms.CommunityId()
-  local conn = id and ("|cff66dd66" .. L.community_connected .. "|r")
-    or (N.ChannelName() and ("|cffff6655" .. L.community_offline .. "|r") or ("|cffffaa33" .. L.channel_not_set .. "|r"))
+  local conn = id and ("|cff6fae8f" .. L.community_connected .. "|r")
+    or (N.ChannelName() and ("|cffd8423f" .. L.community_offline .. "|r") or ("|cffb89a62" .. L.channel_not_set .. "|r"))
   statusText:SetText(conn ..
-    "  |cffbbbbbb" .. BT.Lf("community_guild_count", N.VisibleMemberCount()) .. "  |  " ..
+    "  |cffddd6cc" .. BT.Lf("community_guild_count", N.VisibleMemberCount()) .. "  |  " ..
     (BT.Registry.IsSigned() and BT.Lf("community_signed_list", BT.Security.AuthorityGuild() or "?") or BT.L.community_unsigned_list) .. "|r")
   local officer = N.CanEdit()
   -- typing a guild name approves it for the whole community: key holders only
@@ -1757,16 +1758,16 @@ end
 function N.BuildNetwork()
   panel = CreateFrame("Frame")
 
-  myGuildText = UI.Text(panel, "GameFontNormalLarge")
+  myGuildText = UI.Text(panel, BT.Font("GameFontNormalLarge"))
   myGuildText:SetPoint("TOPLEFT", 0, -2)
   myGuildText:SetPoint("RIGHT", panel, "RIGHT", -340, 0)      -- (stops before the chat check box)
   myGuildText:SetJustifyH("LEFT")
   myGuildText:SetWordWrap(false)
-  myCountText = UI.Text(panel, "GameFontHighlightSmall")
+  myCountText = UI.Text(panel, BT.Font("GameFontHighlightSmall"))
   myCountText:SetPoint("TOPLEFT", 0, -22)
   myCountText:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
   -- (its own line: it no longer runs into the guild name)
-  statusText = UI.Text(panel, "GameFontHighlightSmall")
+  statusText = UI.Text(panel, BT.Font("GameFontHighlightSmall"))
   statusText:SetPoint("TOPLEFT", 0, -40)
   statusText:SetPoint("RIGHT", panel, "RIGHT", 0, 0)
   statusText:SetJustifyH("LEFT")
@@ -1777,7 +1778,7 @@ function N.BuildNetwork()
   end, 330)
   chatCheck:SetPoint("TOPRIGHT", 0, -2)
 
-  local head = UI.Text(panel, "GameFontNormal", "community_allies")
+  local head = UI.Text(panel, BT.Font("GameFontNormal"), "community_allies")
   head:SetPoint("TOPLEFT", 0, -68)
   head:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   addBtn = UI.Button(panel, 90, 24, "community_add", function()
@@ -1796,7 +1797,7 @@ function N.BuildNetwork()
 
   local heads = { { "col_guild", 30 }, { "col_color", 300 }, { "col_banners", 420 }, { "col_status", 530 } }
   for _, h in ipairs(heads) do
-    local fs = UI.Text(panel, "GameFontNormalSmall", h[1])
+    local fs = UI.Text(panel, BT.Font("GameFontNormalSmall"), h[1])
     fs:SetPoint("TOPLEFT", h[2], -94)
     fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   end
@@ -1811,7 +1812,7 @@ function N.BuildNetwork()
       -- the last column on two lines: online / last seen, then "x / y with the addon"
       r.cols[4]:ClearAllPoints()
       r.cols[4]:SetPoint("LEFT", 530, 7)
-      r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      r.sub = r:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
       r.sub:SetPoint("LEFT", 530, -8)
       r.sub:SetWidth(190)
       r.sub:SetJustifyH("LEFT")
@@ -1837,20 +1838,20 @@ function N.BuildNetwork()
     local s = it.seen
     row.sub:SetText(s and s.total and it.kind ~= "seen" and BT.Lf("addon_users", s.users or 0, s.total) or "")
     if it.kind == "blocked" then
-      row.cols[4]:SetText("|cffff5544" .. L.community_blocked .. "|r")
+      row.cols[4]:SetText("|cffd8423f" .. L.community_blocked .. "|r")
     elseif it.kind == "seen" and s and s.pending then
-      row.cols[4]:SetText("|cffffd100" .. L.community_wants_join .. "|r")
+      row.cols[4]:SetText("|cffe3d8c4" .. L.community_wants_join .. "|r")
     elseif it.kind == "seen" then
       row.cols[4]:SetText(L.community_not_allied)
     elseif s and BT.Now() - (s.t or 0) < 3600 then
       -- (an older hello: say when it was, those players may have gone)
       local old = BT.Now() - (s.t or 0) > 300
-      row.cols[4]:SetText("|cff66dd66" .. BT.Lf("community_online", s.online or 0) .. "|r" ..
-        (old and ("  |cff888888(" .. BT.Bounty.Ago(s.t) .. ")|r") or ""))
+      row.cols[4]:SetText("|cff6fae8f" .. BT.Lf("community_online", s.online or 0) .. "|r" ..
+        (old and ("  |cff978f9a(" .. BT.Bounty.Ago(s.t) .. ")|r") or ""))
     elseif s then
       row.cols[4]:SetText(BT.Lf("community_last_seen", BT.Bounty.Ago(s.t)))
     else
-      row.cols[4]:SetText("|cff888888" .. L.community_never .. "|r")
+      row.cols[4]:SetText("|cff978f9a" .. L.community_never .. "|r")
     end
   end
   list.onActivate = rowMenu
@@ -1863,13 +1864,13 @@ function N.BuildNetwork()
   end
   list.onAlt2 = testMenu
 
-  panel.empty = UI.Text(panel, "GameFontHighlight", "community_empty")
+  panel.empty = UI.Text(panel, BT.Font("GameFontHighlight"), "community_empty")
   panel.empty:SetPoint("TOPLEFT", 30, -120)
   panel.empty:SetWidth(680)
   panel.empty:SetJustifyH("LEFT")
   panel.empty:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
-  editNote = UI.Text(panel, "GameFontHighlightSmall")
+  editNote = UI.Text(panel, BT.Font("GameFontHighlightSmall"))
   editNote:SetPoint("TOPLEFT", 0, -324)
   editNote:SetWidth(740)
   editNote:SetJustifyH("LEFT")
@@ -1880,10 +1881,10 @@ function N.BuildNetwork()
   testArea = tbox
   tbox:SetPoint("TOPLEFT", 0, -350)
   tbox:SetPoint("BOTTOMRIGHT", 0, 0)
-  local tTitle = UI.Text(tbox, "GameFontNormal", "community_test_title")
+  local tTitle = UI.Text(tbox, BT.Font("GameFontNormal"), "community_test_title")
   tTitle:SetPoint("TOPLEFT", 10, -10)
   tTitle:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  local tHelp = UI.Text(tbox, "GameFontHighlightSmall", "community_test_help")
+  local tHelp = UI.Text(tbox, BT.Font("GameFontHighlightSmall"), "community_test_help")
   tHelp:SetPoint("LEFT", tTitle, "RIGHT", 10, 0)
   tHelp:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
   testGuildBtn = UI.Button(tbox, 230, 26, nil, function(_, btn)
@@ -2053,7 +2054,7 @@ function N.OpenAllyRoster(guild)
     arWin = UI.Window("BlacktideAllyRosterFrame", 560, 470, nil, { plaqueW = 320 })
     arWin.hintFn = function() return L.hint_ally_roster end
     local c = arWin.content
-    arWin.status = UI.Text(c, "GameFontHighlightSmall")
+    arWin.status = UI.Text(c, BT.Font("GameFontHighlightSmall"))
     arWin.status:SetPoint("TOPLEFT", 0, -4)
     arWin.status:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
     local refresh = UI.Button(c, 100, 24, "refresh_btn", function() N.RequestAllyRoster(arGuild) end)
@@ -2072,7 +2073,7 @@ function N.OpenAllyRoster(guild)
       if BT.SetClassIcon(row.cIcon, m.class) then row.cIcon:Show() else row.cIcon:Hide() end
       row.cols[1]:SetText(BT.ClassHex(m.class) .. BT.FullName(m.name) .. "|r")
       row.cols[2]:SetText(m.level > 0 and m.level or "")
-      row.cols[3]:SetText(m.addon and ("|cff66dd66" .. L.has_addon .. "|r") or "|cff777777-|r")
+      row.cols[3]:SetText(m.addon and ("|cff6fae8f" .. L.has_addon .. "|r") or "|cff978f9a-|r")
     end
     arList.onActivate = memberMenu
     arList.onClick = function(m) memberMenu(m) end

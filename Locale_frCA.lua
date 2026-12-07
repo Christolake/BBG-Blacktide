@@ -11,6 +11,7 @@ BT.strings.fr = {
   tab_professions = "Atelier",
   tab_announce = "Conseil de guerre",
   tab_locked_officers = "Verrouillé : officiers et maître de guilde seulement",
+  tab_locked_tag = "officiers",
   tab_settings = "Paramètres",
   tab_network = "ancien réseau",
   tab_roleplay = "Le Feu de camp",

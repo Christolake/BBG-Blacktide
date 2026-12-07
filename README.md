@@ -18,7 +18,7 @@ Official addon of the **Blacktide** guild (Big Billy Games community) for WoW *F
 - **Professions** tab: skill bars, notes, favorites, recipes and materials shared between members.
 - **The Campfire** tab with the **Bounty Board**: wanted scrolls with the target's model, auto-filled race / class / guild, rewards paid by a member or the guild bank, automatic kill detection with a guild-wide "BOUNTY CLAIMED" banner, last-seen tracking and auto bounties on players who keep killing you.
 - **War Council**: War Horn announcements, Rank & Roster, Rank Regulations, Guild Ledger, Warchief's Tent and The Coffers. Blacktide and The Tide Rises share the Company channel.
-- **Dressed like the guild website** ([bbgblacktide.com](https://bbgblacktide.com/)): near-black windows with fine edges, bone headings and blood red kept to small marks, in Cinzel and EB Garamond (bundled, SIL Open Font License). Officers may change the red accent to the guild colour; players may keep the game's fonts (Settings).
+- **Dressed like the guild website** ([bbgblacktide.com](https://bbgblacktide.com/)): near-black windows with fine edges, bone headings and blood red kept to small marks, in Cinzel and EB Garamond (bundled, SIL Open Font License), with the tabs as a row of names along the top. Officers may change the red accent to the guild colour; players may keep the game's fonts (Settings).
 - **English / Spanish** and **full gamepad support**.
 
 ## Install
@@ -42,7 +42,7 @@ Change `## Version` in `Blacktide.toc` and merge the reviewed pull request into 
 > **Rama de desarrollo — Company Security:** consultá el [resumen bilingüe del proyecto](docs/COMPANY-SECURITY-PLAN.md). El marco de seguridad está en desarrollo; no está activado en producción.
 Addon oficial de la hermandad **Blacktide** (comunidad Big Billy Games) para WoW *Forever* (RPPVP).
 
-**Funciones:** logo en chat y globos al escribir `Blacktide` / `Black Tide` o `Tide` + `Rise/Rises/Rising/Risen` en la misma oración; banner de inicio "THE TIDE IS RISING" con "Welcome back, Nombre" y el mensaje del día; pestaña Lista (roles Tank/Healer/DPS/Híbrido, clases, nivel); pestaña Profesiones; pestaña La Fogata con el Tablón de recompensas (carteles de SE BUSCA, detección de muertes y banner de recompensa cobrada); Consejo de Guerra (avisos, miembros, rangos y banco; chat compartido entre Blacktide y The Tide Rises); ventanas con el aspecto de la web de la hermandad (fondo casi negro, títulos en hueso y rojo sangre como acento; fuentes Cinzel y EB Garamond, o las del juego); inglés/español y soporte completo de mando.
+**Funciones:** logo en chat y globos al escribir `Blacktide` / `Black Tide` o `Tide` + `Rise/Rises/Rising/Risen` en la misma oración; banner de inicio "THE TIDE IS RISING" con "Welcome back, Nombre" y el mensaje del día; pestaña Lista (roles Tank/Healer/DPS/Híbrido, clases, nivel); pestaña Profesiones; pestaña La Fogata con el Tablón de recompensas (carteles de SE BUSCA, detección de muertes y banner de recompensa cobrada); Consejo de Guerra (avisos, miembros, rangos y banco; chat compartido entre Blacktide y The Tide Rises); ventanas con el aspecto de la web de la hermandad (fondo casi negro, títulos en hueso y rojo sangre como acento; fuentes Cinzel y EB Garamond, o las del juego; pestañas como una fila de nombres arriba); inglés/español y soporte completo de mando.
 
 **Instalación:** copia la carpeta `Blacktide` en `World of Warcraft/_classic_beta_/Interface/AddOns/`.
 

@@ -44,6 +44,7 @@ local C = {
   accent = hex("e3d8c4"),            -- bone: titles, headings (--gold on the site)
   text = hex("ddd6cc"),              -- running text (--text)
   dim = hex("978f9a"),               -- muted text (--muted)
+  bonedim = hex("8a7f70"),           -- quiet bone: tabs not chosen (--gold-dim)
   sel = hex("b3141a", 0.22),         -- a selected row: the accent, faint
   hover = { 1, 1, 1, 0.05 },
   btn = hex("1c1925", 1),            -- buttons (--panel-2)
@@ -1353,8 +1354,6 @@ function UI.Window(name, w, h, titleKey, opts)
   return f
 end
 
--- Vertical block tab attached to the RIGHT edge of a window.
--- tipTitleKey / tipTextKey are locale keys (looked up on hover).
 -- "Something is waiting here" (join requests...): a pulsing gold glow round
 -- an icon and a count in its corner. UI.AddAlert(frame, iconRegion) ->
 -- frame:SetAlert(n) (0 / nil hides it).
@@ -1438,62 +1437,107 @@ function UI.AddAlert(f, around, pad, badgeOnly)
   end
 end
 
-function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
-  local b = CreateFrame("Button", nil, win, "BackdropTemplate")
-  b:SetSize(48, 48)
-  b.baseY = -54 - (index - 1) * 52
-  b:SetPoint("TOPLEFT", win, "TOPRIGHT", -3, b.baseY)
-  b:SetFrameLevel(win:GetFrameLevel() + 2)
-  b:SetBackdrop(edge())
-  b.icon = b:CreateTexture(nil, "ARTWORK")
-  b.icon:SetPoint("TOPLEFT", 6, -6)
-  b.icon:SetPoint("BOTTOMRIGHT", -6, 6)
-  b.icon:SetTexture(icon)
-  b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)       -- crop the icon's own frame
-  b:SetHighlightTexture(HILITE, "ADD")
-  -- the active tab: a faint bone inner glow, edged in the accent
-  b.glow = b:CreateTexture(nil, "OVERLAY")
-  b.glow:SetTexture("Interface\\Buttons\\CheckButtonHilight")
-  b.glow:SetBlendMode("ADD")
-  b.glow:SetPoint("TOPLEFT", 3, -3)
-  b.glow:SetPoint("BOTTOMRIGHT", -3, 3)
-  b.glow:Hide()
+-- Text tab in a row along the top of a window, as on the guild website: the
+-- name in Cinzel, bone with a red rule under the chosen one, no icon.
+--   UI.TopTab(parent, labelKey, tipTextKey, onClick) -> tab
+--   tab:SetActive(on)   tab:SetLocked(on)   tab:SetAlert(count, red)
+--   tab:Fit() -> width it needs (the row lays the tabs out: UI.LayoutTabs)
+-- Locked (officers only): dimmed, with a small "officers" after the name.
+-- Something waiting: a count after the name, in the accent ("!" for a
+-- warning with no count), where the old icon tabs had a glowing badge.
+local TAB_PAD, TAB_GAP = 12, 2
+function UI.TopTab(parent, labelKey, tipTextKey, onClick)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetHeight(30)
+  b.label = UI.Text(b, BT.Font("GameFontNormal"), labelKey)
+  b.label:SetPoint("LEFT", TAB_PAD, 1)
+  b.label:SetWordWrap(false)
+  b.tag = UI.Text(b, BT.Font("GameFontHighlightSmall"), "tab_locked_tag")
+  b.tag:SetPoint("LEFT", b.label, "RIGHT", 5, -1)
+  b.tag:SetTextColor(C.bloodText[1], C.bloodText[2], C.bloodText[3])
+  b.tag:Hide()
+  b.count = UI.Text(b, BT.Font("GameFontNormal"))
+  b.count:SetPoint("LEFT", b.label, "RIGHT", 6, 0)
+  b.count:Hide()
+  b.rule = b:CreateTexture(nil, "OVERLAY")
+  b.rule:SetPoint("BOTTOMLEFT", 4, 0)
+  b.rule:SetPoint("BOTTOMRIGHT", -4, 0)
+  b.rule:SetHeight(2)
+  b.rule:Hide()
+  b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+  b.hl:SetAllPoints()
+  b.hl:SetColorTexture(unpack(C.hover))
+  local function paint(self)
+    local c = self.locked and C.dim or (self.active or self.hover) and C.accent or C.bonedim
+    self.label:SetTextColor(c[1], c[2], c[3])
+    self.rule:SetColorTexture(C.blood[1], C.blood[2], C.blood[3], 1)
+    self.rule:SetShown(self.active and true or false)
+    self.tag:SetTextColor(C.bloodText[1], C.bloodText[2], C.bloodText[3])
+    self.count:SetTextColor(C.bloodText[1], C.bloodText[2], C.bloodText[3])
+  end
+  b.Paint = paint
+  function b:Fit()
+    local w = TAB_PAD * 2 + (self.label:GetStringWidth() or 0)
+    if self.tag:IsShown() then w = w + 5 + (self.tag:GetStringWidth() or 0) end
+    if self.count:IsShown() then w = w + 6 + (self.count:GetStringWidth() or 0) end
+    return math.ceil(w)
+  end
+  local function relayout(self) if self.onResize then self.onResize() end end
   function b:SetLocked(on)
-    self.locked = on and true or false
-    self.icon:SetDesaturated(self.locked)
-    self.icon:SetVertexColor(self.locked and 0.5 or 1, self.locked and 0.5 or 1, self.locked and 0.5 or 1)
+    on = on and true or false
+    if self.locked == on then return end
+    self.locked = on
+    self.tag:SetShown(on)
+    paint(self); relayout(self)
   end
   function b:SetActive(on)
     self.active = on and true or false
-    self:ClearAllPoints()
-    if self.active then
-      self:SetBackdropColor(unpack(C.tabOn))
-      self:SetBackdropBorderColor(unpack(C.tabOnBorder))
-      self.icon:SetAlpha(1)
-      self.glow:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
-      self.glow:SetAlpha(0.35)
-      self.glow:Show()
-      self:SetPoint("TOPLEFT", win, "TOPRIGHT", -4, self.baseY)
-    else
-      self:SetBackdropColor(unpack(C.tabOff))
-      self:SetBackdropBorderColor(unpack(C.tabOffBorder))
-      self.icon:SetAlpha(0.7)
-      self.glow:Hide()
-      self:SetPoint("TOPLEFT", win, "TOPRIGHT", -10, self.baseY)
-    end
+    paint(self)
   end
-  b:SetActive(false)
-  UI.AddAlert(b, b.icon, 12)
+  function b:SetAlert(count, red)
+    count = tonumber(count) or 0
+    local text = count > 9 and "9+" or (count > 0 and tostring(count)) or (red and "!") or nil
+    if text == self.alertText then return end
+    self.alertText = text
+    self.count:SetText(text or "")
+    self.count:SetShown(text ~= nil)
+    relayout(self)
+  end
   b:SetScript("OnClick", function() if onClick then onClick() end end)
   b:SetScript("OnEnter", function(s)
-    GameTooltip:SetOwner(s, "ANCHOR_LEFT")
-    GameTooltip:SetText(BT.L[tipTitleKey], 1, 0.82, 0)
-    if tipTextKey then GameTooltip:AddLine(BT.L[tipTextKey], 0.9, 0.8, 0.7, true) end
-    if s.locked then GameTooltip:AddLine(BT.L.tab_locked_officers, 1, 0.3, 0.3, true) end
+    s.hover = true; paint(s)
+    if not tipTextKey and not s.locked then return end
+    GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+    GameTooltip:SetText(BT.L[labelKey], C.accent[1], C.accent[2], C.accent[3])
+    if tipTextKey then GameTooltip:AddLine(BT.L[tipTextKey], C.text[1], C.text[2], C.text[3], true) end
+    if s.locked then GameTooltip:AddLine(BT.L.tab_locked_officers, C.bloodText[1], C.bloodText[2], C.bloodText[3], true) end
     GameTooltip:Show()
   end)
-  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  b:SetScript("OnLeave", function(s) s.hover = false; paint(s); GameTooltip:Hide() end)
+  UI.AddFocus(b, 0)
+  b.active, b.locked = false, false
+  paint(b)
   return b
+end
+
+-- Lay a row of top tabs out from (x, y) of `anchor`, left to right; returns
+-- the row's right edge. Each tab re-lays the row when its width changes.
+function UI.LayoutTabs(tabs, anchor, x, y)
+  local function lay()
+    local cx = x
+    for _, t in ipairs(tabs) do
+      t:ClearAllPoints()
+      t:SetPoint("TOPLEFT", anchor, "TOPLEFT", cx, y)
+      t:SetWidth(t:Fit())
+      cx = cx + t:GetWidth() + TAB_GAP
+    end
+    tabs.right = cx - TAB_GAP
+    if tabs.onLayout then tabs.onLayout(tabs.right) end
+    return tabs.right
+  end
+  for _, t in ipairs(tabs) do t.onResize = lay end
+  tabs.Layout = lay
+  return lay()
 end
 
 -- ---------------------------------------------------------------------------

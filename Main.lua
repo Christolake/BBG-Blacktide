@@ -16,13 +16,14 @@ local current = 1
 -- Quarterdeck (officers) is first: locked and greyed for everyone else, who
 -- start on the next tab.
 local function notOfficer() return not BT.IsOfficerSelf() end
--- Tab icons: our own set (Media/tabs).
+-- The tabs are a row of names along the top of the window (no icons), as on
+-- the guild website.
 local TAB_DEFS = {
-  { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\quarterdeck", locked = notOfficer },
-  { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\crewManifest" },
-  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\tavern" },
-  { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
-  { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\rigging" },
+  { key = "announce",    build = function() return BT.Quarterdeck.Build() end, locked = notOfficer },
+  { key = "players",     build = function() return BT.Players.Build() end },
+  { key = "roleplay",    build = function() return BT.Roleplay.Build() end },
+  { key = "professions", build = function() return BT.Professions.Build() end },
+  { key = "settings",    build = function() return BT.Settings.BuildSettings() end },
 }
 
 -- ---------------------------------------------------------------------------
@@ -86,9 +87,9 @@ local function selectTab(idx, dir)
 end
 
 -- A tab can rename the window (panel.titleKey), e.g. the Bounty Board.
--- The title on the window's plaque: my guild's name on the Crew Manifest
--- (every guild sees its own), the tab's name on the others; a tab can show
--- its own (panel.titleKey, e.g. the Bounty Board).
+-- The title on the window's plaque: my guild's name (every guild sees its
+-- own) on every tab, since the row of tabs names the tab; a tab can show its
+-- own (panel.titleKey, e.g. the Bounty Board).
 -- The Back button (top bar, the game's red button style; (B) on the
 -- controller): shown while the tab is inside one of its sections.
 local function updateBack()
@@ -106,8 +107,7 @@ function M.UpdateTitle()
   if not win then return end
   updateBack()
   local t = tabs[current]
-  local d = TAB_DEFS[current]
-  local key = (t and t.panel.titleKey) or (d and d.key ~= "players" and ("tab_" .. d.key)) or nil
+  local key = t and t.panel.titleKey or nil        -- (the tab's name is in the row: no need to repeat it)
   if key then
     win.title.labelKey = key
     win.title:SetText(L[key])
@@ -271,23 +271,37 @@ local function build()
     panel:SetParent(win.content)
     panel:SetAllPoints(win.content)
     panel:Hide()
-    local b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, function()
-      if isLocked(i) then return end                 -- (greyed: officers only)
+    local b = UI.TopTab(win, "tab_" .. d.key, "tab_tip_" .. d.key, function()
+      if isLocked(i) then return end                 -- (dimmed: officers only)
       selectTab(i)
     end)
     tabs[i] = { button = b, panel = panel }
   end
 
-  -- controller: LB above the tabs, RB below them (like the game's windows)
-  local function padTabIcon(token, y)
+  -- The row: under the title strip, clear of the crest; a hairline under it.
+  -- Controller: LB before the first tab, RB after the last.
+  local row = {}
+  for i, t in ipairs(tabs) do row[i] = t.button end
+  win.tabRule = win:CreateTexture(nil, "ARTWORK")
+  win.tabRule:SetColorTexture(unpack(UI.colors.borderDim))
+  win.tabRule:SetHeight(1)
+  win.tabRule:SetPoint("TOPLEFT", win, "TOPLEFT", 84, -64)
+  win.tabRule:SetPoint("TOPRIGHT", win, "TOPRIGHT", -12, -64)
+  local function padTabIcon()
     local t = win:CreateTexture(nil, "OVERLAY")
-    t:SetSize(30, 30)
-    t:SetPoint("CENTER", win, "TOPRIGHT", 21, y)
+    t:SetSize(22, 22)
     t:Hide()
     return t
   end
-  local lastY = -54 - (#TAB_DEFS - 1) * 52 - 48
-  win.padLB, win.padRB = padTabIcon("PADLSHOULDER", -36), padTabIcon("PADRSHOULDER", lastY - 18)
+  win.padLB, win.padRB = padTabIcon(), padTabIcon()
+  win.padLB:SetPoint("RIGHT", row[1], "LEFT", 0, 0)
+  row.onLayout = function()
+    win.padRB:ClearAllPoints()
+    win.padRB:SetPoint("LEFT", row[#row], "RIGHT", 0, 0)
+  end
+  UI.LayoutTabs(row, win, 112, -34)
+  win.tabRow = row
+  UI.OnRefresh(function() row.Layout() end)          -- (another language: other widths)
   local function updatePadTabs()
     local on = BT.GamePad.UIActive() and BT.GamePad.HasFocus(win)
     for tex, token in pairs({ [win.padLB] = "PADLSHOULDER", [win.padRB] = "PADRSHOULDER" }) do

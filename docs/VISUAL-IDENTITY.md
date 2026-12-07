@@ -300,3 +300,17 @@ bounded scrolling viewport; submit/cancel and validation feedback remain
 outside the artwork. The shared window chrome retains the guild theme, while
 the parchment and crimson ribbon remain fixed. Posting rules and network
 messages are unchanged.
+
+## Role indicators
+
+Tank, DPS, Healer and Hybrid use the approved compact four-icon set in
+`Art/roles/role-icons-compact-proposal.png`. The detailed originals in
+`Art/roles/role-icons-detailed.png` are preserved for larger illustrations;
+they are not used at roster size. The runtime textures are 64 × 64 RGBA TGA
+in `Media/roles`, with independent transparent margins. Blue shield, scarlet
+sword, green cross and gold winged shield/vertical sword are fixed semantic
+colors, not a guild-tinted fill. The compact variants use broad color areas,
+simplified silhouettes and brighter bevels, with no baked ambient glow.
+Rebuild or check the exports with `python development/role_icon_assets.py`
+or its `--check` option (Pillow, NumPy and SciPy); it checks the presence of
+each semantic hue at 16px. The role API and file names are unchanged.

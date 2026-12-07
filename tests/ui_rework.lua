@@ -655,6 +655,10 @@ else
   assert(council.padTarget==menu.rows[1],"right-pane refresh cannot steal left focus")
   assert(menu.rows[1].selTex.colorTexture[1]==0x1c/255 and menu.rows[1].selMark.colorTexture[1]==0xb3/255)
   assert(menu.rows[1].cols[1].textColor[1]==0xd8/255)
+  assert(menu.rows[1].cols[1].point[2]==43 and menu.rows[1].icon.point[2]==9)
+  assert(#menu.rows[1].selParts==5)
+  for _,t in ipairs(menu.rows[1].selParts) do assert(t:IsShown()) end
+  for _,t in ipairs(menu.rows[2].selParts) do assert(not t:IsShown()) end
   assert(not menu.rows[2].selTex:IsShown() and not menu.rows[2].selMark:IsShown() and menu.rows[2].bg.colorTexture[4]==0)
   assert(menu.rows[2].cols[1].textColor[1]==0x97/255)
   council.onAction("DOWN")
@@ -672,6 +676,59 @@ else
     menu.rows[i]:Click()
     assert(council.titleKey=="qd_"..key and menu.rows[i].selMark:IsShown())
   end
+end
+-- Company Intelligence is real, not the stub used for the hub tests above.
+do
+  local saved={}
+  local keys={"Intelligence","Now","RealOfficerSelf","SameGuild","Identity","HasSisterGuild","IsSisterGuild"}
+  for _,k in ipairs(keys) do saved[k]=BT[k] end
+  local guilds=BT.Config.guilds
+  local uiActive=BT.GamePad.UIActive
+  BT.GamePad.UIActive=function() return true end
+  BT.Config.guilds={own={displayName="Blacktide"},sister={displayName="Sister"}}
+  BT.Now=function() return 1700000000 end
+  BT.RealOfficerSelf=function() return true end
+  BT.SameGuild=function(a,b) return a==b end
+  BT.Identity=function(g) return g end
+  BT.HasSisterGuild=function() return true end
+  BT.IsSisterGuild=function(g) return g=="Sister" end
+  assert(loadfile("FleetIntelligence.lua"))("Blacktide",BT)
+  local intel=BT.Intelligence
+  local synced=0
+  intel.RequestHistory=function() synced=synced+1 end
+  local root=make("Frame")
+  local v=intel.Build(root)
+  v:SetSize(520,482)
+  v:GetScript("OnSizeChanged")(v)
+  v:Refresh(); v:SetPadActive(true)
+  local scope=root.padTarget
+  assert(scope:GetWidth()<250)
+  v.onAction("RIGHT")
+  local period=root.padTarget
+  assert(period~=scope and period:GetWidth()<135+10)
+  v.onAction("ACCEPT")
+  v.onAction("RIGHT")
+  local sync=root.padTarget
+  assert(sync~=scope and sync~=period)
+  v.onAction("ACCEPT"); assert(synced==1)
+  v.onAction("DOWN")
+  local c=root.padTarget
+  assert(c.day==1 and c.hour==21 and c:GetWidth()<24)
+  v.onAction("LEFT"); assert(root.padTarget.hour==20)
+  v.onAction("DOWN"); assert(root.padTarget.day==2)
+  for i=1,30 do v.onAction("RIGHT"); v.onAction("DOWN") end
+  assert(root.padTarget.day==7 and root.padTarget.hour==23)
+  v:Refresh(); assert(root.padTarget.day==7 and root.padTarget.hour==23)
+  for i=1,7 do v.onAction("UP") end
+  assert(root.padTarget==sync)
+  v.onAction("ALT2"); assert(synced==2)
+  v:SetPadActive(false); root.padTarget=scope
+  v:Refresh(); assert(root.padTarget==scope)
+  v:Hide()
+  BT.Config.guilds=guilds
+  BT.GamePad.UIActive=uiActive
+  for _,k in ipairs(keys) do BT[k]=saved[k] end
+  print("Company Intelligence: responsive heatmap, controller buttons, all cells, shortcuts and focus OK")
 end
 -- Other hubs can retain the original compact layout without layered art.
 local compact=realGrid(make("Frame"),{cols=3,cardW=232,cardH=176,gap=12,max=3})

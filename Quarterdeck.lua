@@ -109,6 +109,9 @@ local function setView(v)
   panel.hintKey = (v == "crew" and BT.Ranks.CrewZone() == "bar") and "hint_rk_bar" or panel.hintKey
   if v == "rules" then BT.Ranks.RefreshRules() end
   if v == "stats" then BT.Ranks.RefreshStats() end
+  if views.intel.SetPadActive then
+    views.intel:SetPadActive(v == "intel" and (not split or contentFocus))
+  end
   if v == "intel" then BT.Intelligence.RequestHistory() end
   if split then
     if not contentFocus then panel.hintKey="hint_qd_hub" end
@@ -151,14 +154,14 @@ function Q.Build()
     rule:SetPoint("BOTTOMRIGHT",0,0)
     rule:SetWidth(1)
     rule:SetColorTexture(unpack(C.border))
-    hubList=UI.VList(hub,{rows=8,rowH=59,width=216,persistentSelection=true,cols={{x=38,w=165,font=BT.Font("GameFontNormal")},{x=38,w=165,font=BT.Font("GameFontHighlightSmall")}},
+    hubList=UI.VList(hub,{rows=8,rowH=59,width=216,persistentSelection=true,cols={{x=43,w=159,font=BT.Font("GameFontNormal")},{x=43,w=159,font=BT.Font("GameFontHighlightSmall")}},
       buildRow=function(row)
         row.icon:ClearAllPoints()
         row.icon:SetPoint("LEFT", 9, 0)
         row.icon:SetSize(24, 24)
         for i,fs in ipairs(row.cols) do
           fs:ClearAllPoints()
-          fs:SetPoint("TOPLEFT",38,i==1 and -8 or -29)
+          fs:SetPoint("TOPLEFT",43,i==1 and -8 or -29)
           fs:SetWordWrap(true)
         end
       end})

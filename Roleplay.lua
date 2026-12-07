@@ -621,6 +621,7 @@ local function buildBoard()
   -- aperture. Its level medallion sits ABOVE the dynamic portrait, so no
   -- rectangular race icon can cover the parchment, wrap or medallion.
   boardList = UI.VList(board, {
+    squareSelection = true,
     rows = 5, rowH = 83, width = 340,
     cols = {},
     buildRow = function(r)

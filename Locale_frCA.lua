@@ -120,7 +120,7 @@ BT.strings.fr = {
   fi_cell = "%.1f en ligne en moyenne; %d observations", fi_best = "Activité maximale : %s %02d:00 UTC (%.1f moy.)",
   fi_note = "Les personnages sont comptés, pas les comptes. La vue combinée exige des observations de toutes les guildes liées. Ce sont des estimations, pas des preuves de présence.",
   fi_day1 = "Lun", fi_day2 = "Mar", fi_day3 = "Mer", fi_day4 = "Jeu", fi_day5 = "Ven", fi_day6 = "Sam", fi_day7 = "Dim",
-  hint_qd_intel = "[A] Portée   [X] Période   [Y] Sync   [B] Retour",
+  hint_qd_intel = "[D-pad] Naviguer   [A] Choisir   [X] Période   [Y] Sync   [B] Retour",
   qd_stats = "Registre de la guilde", qd_stats_desc = "Statistiques de la guilde",
   qd_guild_desc = "Administration de la guilde", qd_bank_desc = "Gestion de la banque de guilde",
   join_alert_title = "DEMANDES D'ADHÉSION",

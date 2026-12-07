@@ -349,7 +349,6 @@ local function build(parent)
     f:Refresh()
   end)
   scopeBtn:SetPoint("TOPLEFT",8,-4)
-  scopeBtn:SetPadKey("PAD1")
   local periodBtn=UI.Button(f,135,26,nil,function()
     selectedPeriod=selectedPeriod%#periods+1; days=periods[selectedPeriod]; f:Refresh()
   end)
@@ -361,9 +360,12 @@ local function build(parent)
   local stats=label(8,-43,BT.Font("GameFontNormal"))
   local coverage=label(8,-67)
   local hint=label(8,-88)
-  local cells={}
+  local cells, hourLabels = {}, {}
   for h=0,23 do
-    if h%3==0 then label(85+h*26,-116):SetText(string.format("%02d",h)) end
+    if h%3==0 then
+      hourLabels[h]=label(85+h*26,-116)
+      hourLabels[h]:SetText(string.format("%02d",h))
+    end
   end
   local dayLabels={}
   for d=0,6 do
@@ -372,11 +374,12 @@ local function build(parent)
       local cell=CreateFrame("Button",nil,f)
       cell:SetSize(24,25)
       cell:SetPoint("TOPLEFT",80+h*26,-132-d*29)
+      cell.day,cell.hour=d+1,h
       cell.tex=cell:CreateTexture(nil,"ARTWORK")
       cell.tex:SetAllPoints()
       cell:SetScript("OnEnter",function(s)
         GameTooltip:SetOwner(s,"ANCHOR_RIGHT")
-        GameTooltip:SetText(L["fi_day"..(d+1)].." "..string.format("%02d:00 UTC",h))
+        GameTooltip:SetText(L["fi_day"..s.day].." "..string.format("%02d:00 UTC",s.hour))
         local c=s.data
         if c and c.avg then GameTooltip:AddLine(BT.Lf("fi_cell",c.avg,c.n),1,1,1)
         else GameTooltip:AddLine(L.fi_no_data,1,1,1) end
@@ -387,8 +390,60 @@ local function build(parent)
     end
   end
   local best=label(8,-349,BT.Font("GameFontNormal"))
-  local note=label(8,-375)
-  note:SetWidth(700); note:SetJustifyH("LEFT"); note:SetWordWrap(true)
+  local detail=label(8,-375)
+  local note=label(8,-399)
+  note:SetJustifyH("LEFT"); note:SetWordWrap(true)
+  local controls={scopeBtn,periodBtn,sync}
+  local active, control, day, hour = false, 1, 0, 0
+  local focus=CreateFrame("Frame",nil,f,"BackdropTemplate")
+  focus:SetBackdrop({edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=2})
+  focus:SetBackdropBorderColor(unpack(UI.colors.focus))
+  focus:SetFrameLevel(f:GetFrameLevel()+4)
+  focus:EnableMouse(false)
+  focus:Hide()
+  local function updateFocus()
+    local target=day==0 and controls[control] or cells[(day-1)*24+hour+1]
+    local on=active and f:IsVisible() and BT.GamePad and BT.GamePad.UIActive()
+    focus:SetShown(not not on)
+    if on then
+      focus:ClearAllPoints()
+      focus:SetPoint("TOPLEFT",target,"TOPLEFT",-1,1)
+      focus:SetPoint("BOTTOMRIGHT",target,"BOTTOMRIGHT",1,-1)
+      UI.PadPoint(target)
+    end
+    if active and day>0 then
+      local c=target.data
+      local value=c and c.avg and BT.Lf("fi_cell",c.avg,c.n) or L.fi_no_data
+      detail:SetText(L["fi_day"..day].." "..string.format("%02d:00 UTC",hour).."  —  "..value)
+    else detail:SetText("") end
+  end
+  function f:SetPadActive(on)
+    active=not not on
+    updateFocus()
+  end
+  -- The same view lives inside the narrower split council as well as the
+  -- illustrated full-width council and the standalone debug window.
+  local function layout()
+    local width=f:GetWidth()
+    if not width or width<240 then width=720 end
+    local available=width-32
+    scopeBtn:SetWidth(math.floor(available*.44))
+    periodBtn:SetWidth(math.floor(available*.28))
+    sync:SetWidth(math.floor(available*.28))
+    local start=58
+    local step=(width-start-10)/24
+    for h,t in pairs(hourLabels) do
+      t:ClearAllPoints(); t:SetPoint("TOPLEFT",start+h*step,-116)
+    end
+    for _,cell in ipairs(cells) do
+      cell:ClearAllPoints()
+      cell:SetSize(math.max(4,step-2),25)
+      cell:SetPoint("TOPLEFT",start+cell.hour*step,-132-(cell.day-1)*29)
+    end
+    for _,t in ipairs({stats,coverage,hint,best,detail,note}) do t:SetWidth(width-16) end
+  end
+  f:SetScript("OnSizeChanged",layout)
+  UI.padWatchers[#UI.padWatchers+1]=updateFocus
   -- the website's greys rising to bone; no data is nearly the ground, and the
   -- single busiest hour is marked in the accent (blood red)
   local palette=BT.Skins.Current().heatmap
@@ -415,13 +470,30 @@ local function build(parent)
     for d=1,7 do dayLabels[d]:SetText(L["fi_day"..d]) end
     best:SetText(bestIndex and BT.Lf("fi_best",L["fi_day"..(math.floor((bestIndex-1)/24)+1)],(bestIndex-1)%24,max) or L.fi_no_data)
     note:SetText(L.fi_note)
+    updateFocus()
   end
   f.onAction=function(a)
-    if a=="ACCEPT" then scopeBtn:Click(); return true end
-    if a=="ALT" then periodBtn:Click(); return true end
-    if a=="ALT2" then sync:Click(); return true end
+    if a=="LEFT" or a=="RIGHT" then
+      local delta=a=="LEFT" and -1 or 1
+      if day==0 then control=math.max(1,math.min(3,control+delta))
+      else hour=math.max(0,math.min(23,hour+delta)) end
+    elseif a=="DOWN" then
+      if day==0 then hour=({3,14,21})[control] end
+      day=math.min(7,day+1)
+    elseif a=="UP" then
+      if day==1 then control=hour<10 and 1 or (hour<17 and 2 or 3) end
+      day=math.max(0,day-1)
+    elseif a=="ACCEPT" then
+      if day==0 then controls[control]:Click() end
+    elseif a=="ALT" then periodBtn:Click()
+    elseif a=="ALT2" then sync:Click()
+    else return false end
+    updateFocus()
+    return true
   end
-  f:SetScript("OnShow",function() f:Refresh() end)
+  f:SetScript("OnShow",function() layout(); f:Refresh() end)
+  f:SetScript("OnHide",function() focus:Hide() end)
+  layout()
   return f
 end
 function I.Build(parent) view=build(parent); return view end
@@ -440,6 +512,7 @@ function I.OpenDebug()
     debugWindow.hintFn=function() return L.hint_qd_intel end
   end
   debugWindow:Show()
+  debugWindow.intel:SetPadActive(true)
   debugWindow.intel:Refresh()
   I.RequestHistory()
 end

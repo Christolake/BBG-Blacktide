@@ -120,7 +120,7 @@ BT.strings.pt = {
   fi_cell = "%.1f online em média; %d observações", fi_best = "Maior atividade: %s %02d:00 UTC (%.1f média)",
   fi_note = "Contamos personagens, não contas. A visão conjunta exige observações de todas as guildas vinculadas. São estimativas, não provas de presença.",
   fi_day1 = "Seg", fi_day2 = "Ter", fi_day3 = "Qua", fi_day4 = "Qui", fi_day5 = "Sex", fi_day6 = "Sáb", fi_day7 = "Dom",
-  hint_qd_intel = "[A] Escopo   [X] Período   [Y] Sincronizar   [B] Voltar",
+  hint_qd_intel = "[D-pad] Navegar   [A] Selecionar   [X] Período   [Y] Sincronizar   [B] Voltar",
   qd_stats = "Registro da Guilda", qd_stats_desc = "Estatísticas da guilda",
   qd_guild_desc = "Administração da guilda", qd_bank_desc = "Gestão do banco da guilda",
   join_alert_title = "PEDIDOS DE ENTRADA",

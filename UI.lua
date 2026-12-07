@@ -973,6 +973,7 @@ function UI.VList(parent, opt)
     r.selTex:SetColorTexture(unpack(C.sel))
     r.selTex:Hide()
     r.selMark = false
+    r.selParts = false
     if flat then
       r.selMark = r:CreateTexture(nil, "BORDER", nil, 1)
       r.selMark:SetPoint("TOPLEFT", 0, 0)
@@ -980,6 +981,39 @@ function UI.VList(parent, opt)
       r.selMark:SetWidth(3)
       r.selMark:SetColorTexture(unpack(C.tabOnBorder))
       r.selMark:Hide()
+      if not opt.squareSelection then
+        -- Match the site's rounded left edge without stretching corner art
+        -- when a list uses taller rows. The right edge stays square.
+        local radius = math.min(8, math.floor(self.rowH / 2))
+        r.selTex:ClearAllPoints()
+        r.selTex:SetPoint("TOPLEFT", radius, 0)
+        r.selTex:SetPoint("BOTTOMRIGHT", 0, 0)
+        r.selMark:ClearAllPoints()
+        r.selMark:SetPoint("TOPLEFT", 0, -radius)
+        r.selMark:SetPoint("BOTTOMLEFT", 0, radius)
+        r.selParts = {}
+        local function part(layer)
+          local t = r:CreateTexture(nil, "BORDER", nil, layer)
+          t:Hide()
+          r.selParts[#r.selParts + 1] = t
+          return t
+        end
+        local middle = part(0)
+        middle:SetPoint("TOPLEFT", 0, -radius)
+        middle:SetPoint("BOTTOMLEFT", 0, radius)
+        middle:SetWidth(radius)
+        middle:SetColorTexture(unpack(C.sel))
+        for _, bottom in ipairs({false, true}) do
+          for _, edge in ipairs({false, true}) do
+            local t = part(edge and 1 or 0)
+            t:SetSize(radius, radius)
+            t:SetPoint(bottom and "BOTTOMLEFT" or "TOPLEFT", 0, 0)
+            t:SetTexture(GLOW .. (edge and "selection-edge" or "selection-fill"))
+            t:SetTexCoord(0, 1, bottom and 1 or 0, bottom and 0 or 1)
+            t:SetVertexColor(unpack(edge and C.tabOnBorder or C.sel))
+          end
+        end
+      end
     end
     r.hl = r:CreateTexture(nil, "HIGHLIGHT")
     r.hl:SetAllPoints()
@@ -1129,6 +1163,7 @@ function VList:Refresh()
       local selected = idx == self.sel and not not (self.showSel or self.persistentSelection)
       r.selTex:SetShown(selected)
       if r.selMark then r.selMark:SetShown(selected) end
+      if r.selParts then for _,t in ipairs(r.selParts) do t:SetShown(selected) end end
       if selected and self.showSel and self.frame:IsVisible() then UI.PadPoint(r) end
     else
       r:Hide()

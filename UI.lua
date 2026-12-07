@@ -1776,10 +1776,10 @@ function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
   b:SetFrameLevel(win:GetFrameLevel() + 2)
   b:SetBackdrop(edge(3, 14))
   b.icon = b:CreateTexture(nil, "ARTWORK")
-  b.icon:SetPoint("TOPLEFT", 6, -6)
-  b.icon:SetPoint("BOTTOMRIGHT", -6, 6)
+  b.icon:SetPoint("TOPLEFT", 4, -4)
+  b.icon:SetPoint("BOTTOMRIGHT", -4, 4)
   b.icon:SetTexture(icon)
-  b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)       -- crop the icon's own frame
+  b.icon:SetTexCoord(0, 1, 0, 1)       -- preserve the illustrated forged-iron frame
   b:SetHighlightTexture(HILITE, "ADD")
   -- the active tab: a faint bone inner glow, edged in the accent
   b.glow = b:CreateTexture(nil, "OVERLAY")

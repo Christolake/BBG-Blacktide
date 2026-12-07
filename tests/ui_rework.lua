@@ -1071,6 +1071,15 @@ do
   else
     assert(main.crest:GetWidth()==118 and not main.sectionTitle)
     assert(buttons[1].icon and buttons[1].active)
+    local names={"quarterdeck","crewManifest","tavern","workshop","rigging"}
+    for i,name in ipairs(names) do
+      local ico=buttons[i].icon
+      assert(ico.texture=="Interface\\AddOns\\Blacktide\\Media\\tabs\\"..name)
+      assert(ico.texCoord[1]==0 and ico.texCoord[2]==1 and ico.texCoord[3]==0 and ico.texCoord[4]==1,"the complete icon frame remains visible")
+      local f=assert(io.open("Media/tabs/"..name..".tga","rb"))
+      local hdr=f:read(18); f:close()
+      assert(hdr:byte(3)==2 and hdr:byte(13)==0 and hdr:byte(14)==1 and hdr:byte(15)==0 and hdr:byte(16)==1 and hdr:byte(17)==32,"256x256 RGBA tab art")
+    end
   end
   local miniCount
   BT.Main.minimapBtn={SetAlert=function(_,n) miniCount=n end}

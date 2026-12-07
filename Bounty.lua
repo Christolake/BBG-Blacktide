@@ -306,12 +306,33 @@ local function infoFromUnit(unit)
   }
 end
 
+-- UnitLevel may return -1 (skull) or an unavailable value. A real observed
+-- level must not be overwritten by that sentinel.
+local function positiveLevel(v)
+  if issecretvalue and issecretvalue(v) then return nil end
+  local n = tonumber(v)
+  if n and n >= 1 and n <= 100 and n == math.floor(n) then return n end
+end
+
+-- Presentation only: prefer a recent numeric observation over the poster's
+-- saved level, but never guess one from the skull or the player's own level.
+function B.DisplayLevel(b)
+  local posted = positiveLevel(b.level)
+  local seen = BT.db and BT.db.seen and BT.db.seen[b.target]
+  local known = seen and positiveLevel(seen.level)
+  if known and (not posted or (seen.levelAt or seen.t or 0) >= (b.posted or 0)) then return known end
+  return posted or known
+end
+
 local function rememberInfo(name, info)
   if not name or name == "?" or BT.IsMe(name) then return end
   local seen = BT.db.seen
   local old = seen[name] or {}
   for k, v in pairs(info) do
-    if v ~= nil and v ~= "" then old[k] = v end
+    if k == "level" then
+      local n = positiveLevel(v)
+      if n then old.level, old.levelAt = n, info.t or BT.Now() end
+    elseif v ~= nil and v ~= "" then old[k] = v end
   end
   seen[name] = old
 end
@@ -344,6 +365,7 @@ function B.Lookup(name)
   if unit then
     local info = infoFromUnit(unit)
     rememberInfo(name, info)
+    info.level = positiveLevel(info.level) or positiveLevel((BT.db.seen[name] or {}).level)
     info.unit = unit
     return info
   end
@@ -351,6 +373,7 @@ function B.Lookup(name)
   if s then
     local c = {}
     for k, v in pairs(s) do c[k] = v end
+    c.level = positiveLevel(c.level)
     return c
   end
   return nil
@@ -506,7 +529,7 @@ function B.Save(f, id)
   b.target = target
   b.race = f.race or ""
   b.class = f.class or ""
-  b.level = tonumber(f.level) or 0
+  b.level = positiveLevel(f.level) or 0
   b.sex = tonumber(f.sex) or 0
   b.guild = BT.Clip(BT.Trim(f.guild), 30)
   b.rank = BT.Clip(BT.Trim(f.rank), 24)
@@ -671,7 +694,7 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
   b.target = target
   b.race = inList(race, B.RACES) and race or ""
   b.class = inList(class, B.CLASSES) and class or ""
-  b.level = math.max(0, math.min(tonumber(level) or 0, 100))
+  b.level = positiveLevel(level) or 0
   b.sex = tonumber(sex) or 0
   b.guild = clean(guild, 30)
   b.rank = clean(rank, 24)

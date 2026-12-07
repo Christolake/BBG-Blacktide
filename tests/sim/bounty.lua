@@ -86,4 +86,25 @@ check(#BT.Bounty.Unread() == 0, "notices: my own bounty is never unread for me")
 BT.Bounty.Notice(mine, "claimed")
 BT.Bounty.MarkAllRead()
 check(#BT.Bounty.Unread() == 0, "notices: all marked read at once")
+-- A skull must not erase a real level, nor invent one for an unknown enemy.
+local B = BT.Bounty
+BT.db.seen = {}
+local prior = B.FindUnit
+local priorRace,priorClass,priorLevel,priorSex = UnitRace,UnitClass,UnitLevel,UnitSex
+local actual = 60
+B.FindUnit = function() return "target" end
+UnitRace = function() return "Orc","Orc",2 end
+UnitClass = function() return "Warrior","WARRIOR" end
+UnitLevel = function() return actual end
+UnitSex = function() return 2 end
+check(B.Lookup("HighEnemy").level == 60, "bounty: positive observed level cached")
+actual = -1
+check(B.Lookup("HighEnemy").level == 60 and BT.db.seen.HighEnemy.level == 60, "bounty: skull never overwrites last genuine level")
+check(B.DisplayLevel({target="HighEnemy",level=0,posted=NOW}) == 60, "bounty: skull with saved level displays number")
+check(B.DisplayLevel({target="HighEnemy",level=58,posted=NOW-1}) == 60, "bounty: fresher observation supersedes posted level")
+check(B.DisplayLevel({target="HighEnemy",level=61,posted=NOW+1}) == 61, "bounty: newer posted numeric level preserved")
+check(B.Lookup("NeverSeen").level == nil and B.DisplayLevel({target="NeverSeen",level=-1}) == nil, "bounty: unknown skull stays unknown")
+check(B.DisplayLevel({target="NeverSeen",level=59}) == 59, "bounty: numeric posted level shown even if live unit hides it")
+B.FindUnit = prior
+UnitRace,UnitClass,UnitLevel,UnitSex = priorRace,priorClass,priorLevel,priorSex
 BT = nil

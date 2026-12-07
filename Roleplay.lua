@@ -210,9 +210,43 @@ local function setPortrait(tex, b)
   return nil
 end
 
+local function bountyLevel(b)
+  local n = BT.Bounty.DisplayLevel and BT.Bounty.DisplayLevel(b) or tonumber(b.level)
+  return n and n > 0 and n or nil
+end
+
+local function levelColor(level)
+  if not level then return 0.9, 0.9, 0.9 end
+  local difficulty = GetQuestDifficultyColor or GetCreatureDifficultyColor
+  if difficulty then
+    local ok, c = pcall(difficulty, level)
+    if ok and type(c) == "table" and type(c.r) == "number" and type(c.g) == "number" and type(c.b) == "number" then
+      return c.r, c.g, c.b
+    end
+  end
+  local own = BT.U and UnitLevel and BT.U(UnitLevel, "player")
+  if type(own) == "number" and own > 0 then
+    if level >= own + 5 then return 1, 0.12, 0.12 end
+    if level >= own + 3 then return 1, 0.5, 0.25 end
+    if level >= own - 2 then return 1, 0.82, 0 end
+    if level >= own - 5 then return 0.25, 0.75, 0.25 end
+    return 0.65, 0.65, 0.65
+  end
+  return 0.9, 0.9, 0.9
+end
+local function showLevel(fs, b)
+  local n = bountyLevel(b)
+  fs:SetText(n and tostring(n) or "?")
+  fs:SetTextColor(levelColor(n))
+end
+
 local function whoLine(b, omitLevel)
   local parts = {}
-  if not omitLevel and (b.level or 0) > 0 then parts[#parts + 1] = BT.Lf("level_n", b.level) end
+  local n = not omitLevel and bountyLevel(b)
+  if n then
+    local r,g,bl=levelColor(n)
+    parts[#parts + 1] = string.format("|cff%02x%02x%02x", math.floor(r*255+.5), math.floor(g*255+.5), math.floor(bl*255+.5)) .. BT.Lf("level_n", n) .. "|r"
+  end
   if b.race and b.race ~= "" then parts[#parts + 1] = BT.Bounty.RaceName(b.race, b.sex) end
   if b.class and b.class ~= "" then parts[#parts + 1] = BT.Bounty.ClassName(b.class) end
   if b.full and b.full ~= "" and b.full ~= b.target then table.insert(parts, 1, "(" .. b.target .. ")") end
@@ -681,8 +715,9 @@ local function buildBoard()
       r.poster:SetTextColor(1, 0.91, 0.78)
       r.reward:SetTextColor(1, 0.82, 0.24)
       r.selTex:SetDrawLayer("OVERLAY", 2)
-      r.selTex:SetColorTexture(1, 0.73, 0.14, 0.09)
-      UI.AddFocus(r, 0)
+      r.selTex:SetColorTexture(0, 0, 0, 0)
+      -- Keep the gamepad cursor, without drawing a yellow rectangle on paper.
+      UI.AddFocus(r, 0):SetBackdropBorderColor(0, 0, 0, 0)
     end,
   })
   boardList.frame:SetPoint("TOPLEFT", 0, -36)
@@ -711,15 +746,8 @@ local function buildBoard()
     local reward = b.payer == BT.Bounty.DECIDE and total == 0 and L.reward_tbd or BT.Bounty.Money(total)
     font(row.reward, STANDARD_TEXT_FONT, 12, "OUTLINE")
     if not fits(row.reward, reward, 69) then font(row.reward, STANDARD_TEXT_FONT, 9, "OUTLINE") end
-    local level = tonumber(b.level) or 0
-    row.level:SetText(level > 0 and tostring(level) or "?")
-    local difficulty = GetQuestDifficultyColor or GetCreatureDifficultyColor
-    local col
-    if level > 0 and difficulty then
-      local ok, result = pcall(difficulty, level)
-      if ok and type(result) == "table" then col = result end
-    end
-    row.level:SetTextColor(col and col.r or 0.9, col and col.g or 0.9, col and col.b or 0.9)
+    showLevel(row.level, b)
+    row.paper:SetAlpha(row.dataIndex == boardSel and 1 or 0.85)
     local poster = BT.FullName(b.by) or "?"
     -- Only show an origin we actually know; do not infer a guild from a
     -- character's name or the target's guild.
@@ -761,6 +789,7 @@ local function buildBoard()
   local levelLabel=text(preview,10,nil,false)
   levelLabel:SetPoint("TOPRIGHT",-24,-40); levelLabel:SetText(L.form_level)
   local level=text(preview,22)
+  font(level, STANDARD_TEXT_FONT, 22, "OUTLINE")
   level:SetPoint("TOP",levelLabel,"BOTTOM",0,-2)
   local who = text(preview, 12, nil, false, "LEFT")
   who:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -5)
@@ -815,7 +844,7 @@ local function buildBoard()
     setPortrait(portrait, b)
     portrait:SetDesaturated(not BT.Bounty.IsActive(b))
     name:SetText(BT.Bounty.Display(b))
-    level:SetText((tonumber(b.level) or 0)>0 and tostring(b.level) or "?")
+    showLevel(level, b)
     who:SetText(whoLine(b,true) .. "\n" .. guildLine(b))
     -- Let long names and guilds wrap without colliding with the reward.
     sc:ClearAllPoints()
@@ -873,7 +902,7 @@ function R.RefreshDetail()
   end
 
   D.name:SetText(BT.Bounty.Display(b))
-  D.level:SetText((tonumber(b.level) or 0)>0 and tostring(b.level) or "?")
+  showLevel(D.level, b)
   D.who:SetText(whoLine(b,true))
   D.guild:SetText(guildLine(b))
   D.reason:SetText(b.reason or "")
@@ -1040,6 +1069,7 @@ local function buildDetail()
   levelLabel:SetPoint("TOPRIGHT",-43,-46)
   levelLabel:SetText(L.form_level)
   D.level=text(s,30)
+  font(D.level, STANDARD_TEXT_FONT, 30, "OUTLINE")
   D.level:SetPoint("TOP",levelLabel,"BOTTOM",0,-3)
 
   -- Live likeness remains available, in the compact portrait header.

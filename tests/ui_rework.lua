@@ -294,7 +294,9 @@ bounties[1].guild="Stormguard"
 bounties[1].level=60
 bounties[1].seen="Hillsbrad Foothills"
 bounties[1].seenAt=1
-GetQuestDifficultyColor=function(level) assert(level==60); return {r=1,g=0.5,b=0} end
+GetQuestDifficultyColor=function(level) assert(level==60); return {r=1,g=0.1,b=0.1} end
+BT.Bounty.DisplayLevel=function(b) return b.target=="Enemy" and 60 or nil end
+bounties[1].level=-1
 BT.Roleplay.OpenBoard()
 local rolled
 for _,f in ipairs(frames) do
@@ -334,6 +336,8 @@ assert(rolled.target:GetText():find("Enemy",1,true))
 assert(rolled.guild:GetText()=="<Stormguard>")
 assert(rolled.seen:GetText()=="Hillsbrad Foothills" and rolled.ago:GetText()=="ago")
 assert(rolled.level:GetText()=="60" and rolled.poster:GetText()=="Member • Blacktide")
+assert(rolled.level.textColor[1]==1 and rolled.level.textColor[2]==0.1,"numeric skull level uses difficulty color")
+assert(rolled.focusFrame.borderColor[4]==0 and rolled.selTex.colorTexture[4]==0,"rolled scroll has no yellow focus rectangle")
 assert(rolled.reward:GetText()=="50000")
 assert(rolled.paper:GetWidth()==328 and rolled.icon:GetWidth()==46)
 assert(hasText("Enemy"),"list target displayed")

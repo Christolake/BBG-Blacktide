@@ -1,7 +1,7 @@
 """Embed only public test fixtures and isolated module factories in BlacktideDev."""
 from pathlib import Path
 
-MODULES = ("Config", "Security", "Trust", "Officers", "TrustSync", "Network", "Alerts", "Bank", "Ledger", "Crew", "Links", "Voyages", "Professions")
+MODULES = ("Config", "Skins", "Security", "Trust", "Officers", "TrustSync", "Network", "Alerts", "Bank", "Ledger", "Crew", "Links", "Voyages", "Professions")
 FIXTURES = ("bst_governance_fixture", "bst_roster_fixture")
 
 

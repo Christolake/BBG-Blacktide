@@ -86,6 +86,9 @@ local function build(side)
     Paced=function(to,_,k,...) if to==names[other] then return send(k,...) end end}
   local function load(k) F[k]("BlacktideDev",b,env) end
   load("Config")
+  -- Use the real isolated presentation registry for banner colour resolution.
+  -- Exercise both shipped skins without reading the live client settings.
+  load("Skins"); b.db.skin=side=="A" and "blacktide" or "horde"; b.Skins.Activate(b.db)
   b.Config.trust.enabled=false
   b.Config.authority.keys={{name="Fixture",role="gm",n=fixture.n}}
   b.Config.fleetChatBridge=true

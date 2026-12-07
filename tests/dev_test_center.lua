@@ -278,7 +278,8 @@ assert(a.DevMVP.Snapshot().chat==2 and b.DevMVP.Snapshot().chat==2)
 assert(a.DevMVP.Snapshot().bridge==2 and b.DevMVP.Snapshot().bridge==2)
 clock=clock+6
 mvp(a,"horn");mvp(b,"horn");tick()
-assert(a.DevMVP.Snapshot().horn==2 and b.DevMVP.Snapshot().horn==2)
+assert(not a.DevMVP.Snapshot().failed and not b.DevMVP.Snapshot().failed
+  and a.DevMVP.Snapshot().horn==2 and b.DevMVP.Snapshot().horn==2,table.concat(logs,"\n"))
 clock=clock+6
 mvp(a,"ledger");tick()
 for _,bt in ipairs({a,b}) do

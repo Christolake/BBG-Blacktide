@@ -359,11 +359,11 @@ function BT.SetClassIcon(tex, class)
   return false
 end
 
--- Role icons: ours (Media/roles: blue shield, red sword, green cross, gold
--- winged shield for Hybrid), one matching set.
+-- Role icons: illustrated Horde set or original minimalist Blacktide set.
 local ROLE_FILES = { T = "tank", H = "heal", D = "dps", Y = "hybrid" }
 function BT.SetRoleIcon(tex, code)
-  tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\roles\\" .. (ROLE_FILES[code] or "dps"))
+  local minimal = BT.Skins and BT.Skins.Current().roleIcons == "minimal"
+  tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\roles\\" .. (minimal and "minimal\\" or "") .. (ROLE_FILES[code] or "dps"))
   tex:SetTexCoord(0, 1, 0, 1)
 end
 

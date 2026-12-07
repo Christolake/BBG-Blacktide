@@ -87,6 +87,7 @@ local function sendPosition(force)
   local moved = map ~= last.map or math.abs(x - last.x) > 0.002 or math.abs(y - last.y) > 0.002
   if not (moved and t - last.t >= SEND_EVERY or force or t - last.t >= ALIVE_EVERY) then return end
   local _, cls = UnitClass("player")
+  -- No layer ID is present in this position or in the compatible wire formats.
   -- (a rough position only: to 1 % of the map - enough to find a guildmate,
   -- not enough to track one step by step)
   local rx, ry = math.floor(x * 100 + 0.5) / 100, math.floor(y * 100 + 0.5) / 100
@@ -207,6 +208,7 @@ local function onEnter(pin)
   local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(m.map)
   if info and info.name then GameTooltip:AddLine(info.name, 0.8, 0.8, 0.8) end
   GameTooltip:AddLine(L.gmap_member, 0.4, 0.8, 1)
+  GameTooltip:AddLine(L.gmap_layer_unknown, .68, .68, .68, true)
   GameTooltip:Show()
 end
 local function onLeave() if GameTooltip then GameTooltip:Hide() end end

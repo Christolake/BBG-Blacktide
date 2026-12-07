@@ -264,7 +264,7 @@ for i,name in ipairs(campNames) do
 end
 campColor="48c7ad";BT.UI.RefreshLabels()
 for _,c in ipairs(campfire.cards) do
-  assert(math.abs(c.iconFill.vertexColor[2]-199/255)<.0001)
+  assert(math.abs(c.iconFill.vertexColor[2]-(useHorde and 199 or 0x14)/255)<.0001)
   assert(rawget(c.icon,"vertexColor")==nil)
 end
 board.onAction("ACCEPT")
@@ -483,7 +483,7 @@ BT.Ranks={CrewSummary=function()return "Roster" end,RulesSummary=function()retur
   CrewZone=function()return "list" end,OnChange=noop}
 BT.Settings={BuildAnnounce=function()return viewFrame(nil) end,ShowSection=function(v)openedView=v end}
 BT.Intelligence={Build=viewFrame,CanView=function()return true end,RequestHistory=noop}
-BT.Handbook={PendingCount=function()return 1 end,Open=function(fromHub)openedHub=fromHub end}
+BT.Handbook={PendingCount=function()return 1 end,Open=function(fromHub)openedHub=fromHub end,BuildOfficer=viewFrame}
 BT.AddonUsers=function()return 1,2 end
 BT.Bank.Summary=function() return "Bank" end
 BT.IsOfficerSelf=function()return true end
@@ -492,6 +492,7 @@ local selectedColor="a65c4e"
 BT.Network={OwnColor=function() return selectedColor end,OwnColorChoice=function() return selectedColor end}
 local council=BT.Quarterdeck.Build()
 council.OnShowTab()
+if useHorde then
 assert(#grid.data==8 and grid.cols==4 and grid.frame:GetWidth()==732 and grid.frame:GetHeight()==440)
 assert(grid.gapY>=grid.artOverhang and grid.frame.point[3]==-40 and 40+grid.frame:GetHeight()<=482)
 assert(grid.cards[1].icon:GetWidth()==108 and grid.cards[1].icon.point[3]==30)
@@ -608,6 +609,38 @@ for i,key in pairs({[2]="crew",[3]="rules",[4]="stats",[5]="guild",[6]="bank",[7
   local oldFocus=GetCurrentKeyBoardFocus;GetCurrentKeyBoardFocus=nil
   assert(council.onBack());GetCurrentKeyBoardFocus=oldFocus
 end
+else
+  for _,name in ipairs({"tank","dps","heal","hybrid"}) do
+    local f=assert(io.open("Media/roles/minimal/"..name..".tga","rb"))
+    local h=f:read(18);local raw=f:read("*a");f:close()
+    assert(h:byte(3)==2 and h:byte(13)==64 and h:byte(15)==64 and h:byte(17)==32)
+    assert(#raw>=64*64*4)
+  end
+  -- Build the real embedded Handbook as well, not just the council mock.
+  BT.HasSisterGuild=function() return false end
+  BT.Links={IsAltGuild=function() return false end,MyChars=function() return {} end}
+  BT.Bank.Available=function() return false end
+  local mockHandbook=BT.Handbook
+  assert(loadfile("Handbook.lua"))("Blacktide",BT)
+  local handbook=BT.Handbook.BuildOfficer(make("Frame"))
+  assert(not handbook:IsShown() and type(handbook.onAction)=="function")
+  handbook:Show();handbook.Refresh();handbook.onAction("DOWN")
+  assert(hasText("hb_s_pending"))
+  handbook:Hide()
+  BT.Handbook=mockHandbook
+  local menu=council.councilMenu
+  assert(#menu.data==8 and menu.frame:GetWidth()==216 and openedView=="announce")
+  assert(council.titleKey=="qd_announce" and not council.canBack())
+  council.onAction("DOWN")
+  assert(council.titleKey=="qd_crew")
+  council.onAction("ACCEPT")
+  assert(council.canBack())
+  assert(council.onBack() and not council.canBack())
+  for i,key in ipairs({"announce","crew","rules","stats","guild","bank","intel","handbook"}) do
+    menu.rows[i]:Click()
+    assert(council.titleKey=="qd_"..key and menu.rows[i].mark:IsShown())
+  end
+end
 -- Other hubs can retain the original compact layout without layered art.
 local compact=realGrid(make("Frame"),{cols=3,cardW=232,cardH=176,gap=12,max=3})
 assert(compact.cards[1].icon:GetWidth()==64 and not compact.cards[1].title.wrap and not rawget(compact.cards[1],"iconFill"))
@@ -621,7 +654,7 @@ assert(not rawget(flat.cards[1].artHeraldry[7],"vertices"))
 vertexAvailable=true
 BT.Plates=nil
 BT.UI.Grid=realGrid
-print("War Council: eight registered base/fill assets, live guild tint and heraldry, layout, badges, hover, mouse and controller smoke OK")
+print(useHorde and "War Council Horde: eight art assets, tint, heraldry, hover, mouse/controller OK" or "War Council Blacktide: eight split destinations, role textures, badges, mouse/controller OK")
 print("UI smoke OK")
 
 -- War Council seal: same registered base/fill system as the other art,
@@ -653,7 +686,7 @@ A.OnUpdate(banner,9)
 -- a colour the officers chose: the seal follows it
 BT.Network.OwnColorChoice=function() return "a65c4e" end
 A.Push({title="Officer",text="Second local announcement",sound="officer",verified=true})
-assert(math.abs(seal.fill.vertexColor[1]-166/255)<.0001 and math.abs(seal.fill.vertexColor[2]-92/255)<.0001)
+assert(math.abs(seal.fill.vertexColor[1]-(useHorde and 166 or 0xb3)/255)<.0001 and math.abs(seal.fill.vertexColor[2]-(useHorde and 92 or 0x14)/255)<.0001)
 A.OnUpdate(banner,9)
 A.Push({title="Sister officer",text="Remote announcement",sound="officer",verified=true,color={72/255,199/255,173/255}})
 assert(seal:IsShown() and math.abs(seal.fill.vertexColor[2]-199/255)<.0001)
@@ -717,7 +750,7 @@ do
   assert(BT.Main.IsTabShown("players"),"member skips War Council")
   local buttons={}
   for _,f in ipairs(frames) do
-    if f.kind=="Button" and ((not useHorde and type(rawget(f,"underline"))=="table") or
+    if f.kind=="Button" and ((not useHorde and type(rawget(f,"tabBar"))=="table") or
       (useHorde and rawget(f,"baseY")~=nil and f.parent==main)) then buttons[#buttons+1]=f end
   end
   assert(#buttons==5,"all five destinations remain available")
@@ -739,7 +772,24 @@ do
   if not useHorde then
     assert(main.crest:GetWidth()==26 and main.title:GetText()=="Blacktide")
     assert(main.plaque:GetHeight()==36 and main.content.point[3]==34)
-    assert(buttons[1].underline:IsShown() and not buttons[2].underline:IsShown())
+    local bar=buttons[1].tabBar
+    assert(bar.indicator:IsShown() and bar.selectedTab==buttons[1])
+    local tick=bar:GetScript("OnUpdate")
+    if tick then tick(bar,.16) end
+    assert(bar.indicatorX==buttons[1].tabX+3)
+    local x=bar.indicatorX
+    buttons[2]:Click()
+    tick=assert(bar:GetScript("OnUpdate"))
+    tick(bar,.05)
+    assert(bar.indicatorX>x and bar.indicatorX<buttons[2].tabX+3)
+    local middle=bar.indicatorX
+    buttons[3]:Click()
+    assert(bar.indicatorX==middle)
+    bar:GetScript("OnUpdate")(bar,.16)
+    assert(bar.indicatorX==buttons[3].tabX+3 and not bar:GetScript("OnUpdate"))
+    buttons[1]:Click()
+    bar:GetScript("OnUpdate")(bar,.16)
+    assert(main:GetWidth()==1004)
     assert(buttons[1].badge:IsShown() and buttons[1].badge:GetText()=="3")
     BT.Main.SetTabAlert("announce",0)
     assert(not buttons[1].badge:IsShown())

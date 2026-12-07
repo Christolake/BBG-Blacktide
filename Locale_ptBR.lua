@@ -1263,6 +1263,7 @@ BT.strings.pt = {
   opt_guild_minimap = "Membros da guilda no minimapa (precisa da opção do mapa)",
   gmap_level = "Nível %d %s",
   gmap_member = "Membro da guilda",
+  gmap_layer_unknown = "Camada não confirmada",
   opt_gmap_style = "Marcadores da guilda no mapa",
   gmap_style_emblem = "Ícone da guilda (Kraken, Inti...)",
   gmap_style_dot = "Ponto",

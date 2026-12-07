@@ -78,33 +78,19 @@ end
 neutrals()
 assert(isHex(C.blood, "b3141a") and isHex(C.edge, "b3141a") and isHex(C.btnActive, "b3141a"), "blood red by default")
 
--- the officers choose Tidesage: only the accent follows
+-- Blacktide ignores all guild accent choices, including a saved or directly applied theme.
 chosen = "48c7ad"
 T.UI.RefreshTheme()
 neutrals()
 for _, k in ipairs({ "blood", "edge", "sel", "btnActive", "tabOnBorder" }) do
-  assert(not isHex(C[k], "b3141a"), k .. " follows the chosen colour")
+  assert(isHex(C[k], "b3141a"), k .. " remains blood red")
 end
-assert(C.blood[2] > C.blood[1], "the accent is Tidesage")
-local r, g, b = T.UI.ArtAccent()
-assert(near(r, 0x48 / 255) and near(g, 0xc7 / 255) and near(b, 0xad / 255), "art takes the raw chosen colour")
-assert(T.db.theme and T.db.theme.accent, "the accent is saved for the next login")
--- an unreadable choice, or none: blood red again
-chosen = "nonsense"
-T.UI.RefreshTheme()
-assert(isHex(C.blood, "b3141a"))
-chosen = nil
-T.UI.RefreshTheme()
-assert(isHex(C.blood, "b3141a"))
-r, g, b = T.UI.ArtAccent()
-assert(near(r, 0xb3 / 255) and near(g, 0x14 / 255))
--- an accent read as text is lifted so it reads on the dark ground
-local l = 0.3 * C.bloodText[1] + 0.59 * C.bloodText[2] + 0.11 * C.bloodText[3]
-assert(l > 0.3, "accent text is readable")
--- a very dark chosen colour is lifted for the window marks
+assert(isHex({T.UI.ArtAccent()},"b3141a"))
 T.UI.ApplyTheme(nil, { 0.01, 0.01, 0.02 })
-assert(0.3 * C.blood[1] + 0.59 * C.blood[2] + 0.11 * C.blood[3] >= 0.119)
-T.UI.ApplyTheme(nil, nil)
+assert(isHex(C.blood,"b3141a"))
+T.db.theme={skin="blacktide",accent={0,1,0}}
+T.UI.InitSkin()
+assert(isHex(C.blood,"b3141a"))
 -- edges are one fine line
 local e = T.UI.EdgeBackdrop()
 assert(e.edgeFile == T.UI.WHITE and e.edgeSize <= 1 and e.bgFile == T.UI.WHITE)

@@ -74,6 +74,14 @@ local function selectTab(idx, dir)
   if idx < 1 then idx = #tabs end
   if idx > #tabs then idx = 1 end
   current = idx
+  if BT.Skins.Current().councilLayout == "list" then
+    local width=idx==1 and 1004 or 780
+    win:SetWidth(width)
+    local desired=BT.GamePad.UIActive() and 1.1 or 1
+    local screen=UIParent and UIParent:GetWidth()
+    if type(screen)=="number" and screen>24 then desired=math.min(desired,(screen-24)/width) end
+    win:SetScale(desired)
+  end
   closeChildren(TAB_DEFS[idx] and TAB_DEFS[idx].key)      -- (the windows of the tab being left)
   for i, t in ipairs(tabs) do t.button:SetLocked(isLocked(i)) end
   for i, t in ipairs(tabs) do

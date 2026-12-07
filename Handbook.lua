@@ -139,6 +139,7 @@ end
 -- ---------------------------------------------------------------------------
 --  The window (one for both: mode "officer" or "member")
 -- ---------------------------------------------------------------------------
+local function newHandbook(parent)
 local win, list, search, title, body, cmdLine, actBtns
 local mode = "member"
 
@@ -205,8 +206,9 @@ local function show(it)
   end
 end
 
-function H.Refresh()
+local function refresh()
   if not win or not win:IsShown() then return end
+  if parent then mode=BT.IsOfficerSelf() and "officer" or "member" end
   local data = rows()
   list:SetData(data, true)
   if not list.data[list.sel] or list.data[list.sel].kind == "head" then
@@ -218,23 +220,32 @@ end
 
 local function run(i)
   local b = actBtns[i]
+  if mode=="officer" and not BT.IsOfficerSelf() then return end
   if b and b:IsShown() and b.run then b.run() end
 end
 
-function H.Open(asOfficer)
+local function open(asOfficer)
   if not BT.db then return end
   mode = (asOfficer and BT.IsOfficerSelf()) and "officer" or "member"
   if not win then
-    win = UI.Window("BlacktideHandbookFrame", 900, 580, nil, { plaqueW = 320 })
-    win.hintFn = function() return L.hint_handbook end
-    local c = win.content
-    search = UI.EditBox(c, 300, 24)
+    if parent then
+      win=CreateFrame("Frame",nil,parent)
+      win:SetAllPoints(parent)
+      win.ctx={}
+    else
+      win=UI.Window("BlacktideHandbookFrame",900,580,nil,{plaqueW=320})
+      win.hintFn=function() return L.hint_handbook end
+    end
+    local c=parent and win or win.content
+    local left=parent and 280 or 340
+    local detail=parent and 446 or 510
+    search = UI.EditBox(c, left-40, 24)
     search:SetPoint("TOPLEFT", 0, 0)
     UI.Placeholder(search, "hb_search")
-    search:SetScript("OnTextChanged", function() H.Refresh() end)
+    search:SetScript("OnTextChanged", function() refresh() end)
     list = UI.VList(c, {
-      rows = 16, rowH = 26, width = 320,
-      cols = { { x = 8, w = 300 } },
+      rows = 16, rowH = 26, width = left-20,
+      cols = { { x = 8, w = left-40 } },
     })
     list.frame:SetPoint("TOPLEFT", 0, -32)
     list.canSelect = function(it) return it.kind ~= "head" end
@@ -256,23 +267,23 @@ function H.Open(asOfficer)
 
     -- the answer
     title = UI.Text(c, BT.Font("GameFontNormalLarge"))
-    title:SetPoint("TOPLEFT", 340, -2)
-    title:SetWidth(510)
+    title:SetPoint("TOPLEFT", left, -2)
+    title:SetWidth(detail)
     title:SetJustifyH("LEFT")
     body = UI.Text(c, BT.Font("GameFontHighlight"))
     body:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -12)
-    body:SetWidth(510)
+    body:SetWidth(detail)
     body:SetJustifyH("LEFT")
     body:SetJustifyV("TOP")
     body:SetSpacing(3)
     cmdLine = UI.Text(c, BT.Font("GameFontHighlightSmall"))
-    cmdLine:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 340, 52)
-    cmdLine:SetWidth(510)
+    cmdLine:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", left, parent and 68 or 52)
+    cmdLine:SetWidth(detail)
     cmdLine:SetJustifyH("LEFT")
     actBtns = {}
     for i = 1, 2 do
-      local b = UI.Button(c, 220, 26, nil, function() run(i) end)
-      b:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 340 + (i - 1) * 232, 14)
+      local b = UI.Button(c, parent and 214 or 220, 26, nil, function() run(i) end)
+      b:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", left + (i - 1) * (parent and 222 or 232), parent and 30 or 14)
       b:SetPadKey(i == 1 and "PAD3" or "PAD4")
       b:Hide()
       actBtns[i] = b
@@ -280,18 +291,34 @@ function H.Open(asOfficer)
 
     win.ctx.onAction = function(action)
       local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
-      if action == "BACK" then if f then f:ClearFocus() else win:Hide() end return end
+      if action == "BACK" then if f then f:ClearFocus() elseif not parent then win:Hide() end return end
       if action == "ALT" then run(1) return end
       if action == "ALT2" then run(2) return end
       if action == "MENU" then search:SetFocus() return end
       list:HandleAction(action)
     end
   end
-  win.title:SetText(mode == "officer" and L.hb_title_officer or L.hb_title_member)
-  win:Show()
-  win:Raise()
+  if not parent then
+    win.title:SetText(mode == "officer" and L.hb_title_officer or L.hb_title_member)
+    win:Show()
+    win:Raise()
+  end
   list.sel = 1
-  H.Refresh()
+  refresh()
+  return win
+end
+return {open=open,refresh=refresh}
+end
+local standalone=newHandbook()
+function H.Open(asOfficer) standalone.open(asOfficer) end
+function H.Refresh() standalone.refresh(); if H.embedded then H.embedded.refresh() end end
+function H.BuildOfficer(parent)
+  H.embedded=newHandbook(parent)
+  local f=H.embedded.open(true)
+  f.Refresh=H.embedded.refresh
+  f.onAction=f.ctx.onAction
+  f:Hide()
+  return f
 end
 
 -- what the Quarterdeck card shows: how many things need doing

@@ -417,8 +417,8 @@ end
 UI.padWatchers[#UI.padWatchers + 1] = UI.UpdateGlows
 
 -- ---------------------------------------------------------------------------
---  Theme: the website's palette (the C table above). Only the accent
---  changes, to the colour the officers chose for the guild; colours are
+--  Theme: Blacktide is fixed. Other profiles may choose an accent or tabard
+--  colour. Palette entries are
 --  changed in place, so windows built afterwards use them. Already open
 --  windows take the new edges at once and the rest as they redraw.
 -- ---------------------------------------------------------------------------
@@ -498,7 +498,14 @@ local function tabardColors()
 end
 
 function UI.ApplyTheme(main, accent)
-  if BT.Skins.Current().colorMode == "tabard" then
+  if BT.Skins.Current().colorMode == "fixed" then
+    local palette=BT.Skins.Palette()
+    for key,value in pairs(palette) do
+      local entry=C[key] or {}
+      for i=1,4 do entry[i]=value[i] end
+      C[key]=entry
+    end
+  elseif BT.Skins.Current().colorMode == "tabard" then
     applyTabard(main, accent)
   else
     applyAccent(main, accent)
@@ -519,9 +526,8 @@ function UI.InitSkin()
   end
 end
 
--- The accent: the colour my officers chose for the guild (Warchief's Tent:
--- a palette colour or the tabard's), else the website's blood red. The guild
--- default in Config.lua no longer colours the windows.
+-- Guild accent for profiles that explicitly opt in. The fixed Blacktide
+-- profile ignores the network and saved guild colour.
 local function hexRGB(h)
   if type(h) ~= "string" or not h:match("^%x%x%x%x%x%x$") then return nil end
   return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255 }
@@ -538,6 +544,7 @@ UI.ChosenAccent = chosenAccent
 
 local function guildTheme()
   local skin=BT.Skins.Current()
+  if skin.colorMode=="fixed" then return nil, hexRGB(skin.artFallback) end
   if skin.colorMode=="accent" then return nil, chosenAccent() or hexRGB(skin.artFallback) end
   local own=BT.Network and BT.Network.OwnColor and hexRGB(BT.Network.OwnColor())
   if own then return {own[1]*.75,own[2]*.75,own[3]*.75}, own end
@@ -1573,6 +1580,46 @@ function UI.TopTabBar(win)
   rule:SetPoint("BOTTOMRIGHT")
   rule:SetHeight(px())
   rule:SetColorTexture(unpack(C.border))
+  -- A single indicator follows the active destination (including controller navigation).
+  local overlay=CreateFrame("Frame",nil,bar)
+  overlay:SetAllPoints(bar)
+  overlay:SetFrameLevel(bar:GetFrameLevel()+2)
+  overlay:EnableMouse(false)
+  local indicator=overlay:CreateTexture(nil,"OVERLAY",nil,7)
+  bar.indicator=indicator
+  bar.indicatorX,bar.indicatorW,bar.selectedTab=false,false,false
+  indicator:SetHeight(2)
+  indicator:SetColorTexture(unpack(C.tabOnBorder))
+  indicator:Hide()
+  local function place(x,w)
+    bar.indicatorX,bar.indicatorW=x,w
+    indicator:ClearAllPoints()
+    indicator:SetPoint("BOTTOMLEFT",bar,"BOTTOMLEFT",x,0)
+    indicator:SetWidth(w)
+    indicator:Show()
+  end
+  function bar:SelectTab(button)
+    local x,w=button.tabX+3,button:GetWidth()-6
+    if self.selectedTab==button then return end
+    self.selectedTab=button
+    if not self.indicatorX or not self:IsVisible() then
+      self:SetScript("OnUpdate",nil)
+      place(x,w)
+      return
+    end
+    local fromX,fromW,elapsed=self.indicatorX,self.indicatorW,0
+    self:SetScript("OnUpdate",function(_,dt)
+      elapsed=math.min(.16,elapsed+dt)
+      local t=1-(1-elapsed/.16)^3
+      place(fromX+(x-fromX)*t,fromW+(w-fromW)*t)
+      if elapsed>=.16 then self:SetScript("OnUpdate",nil) end
+    end)
+  end
+  bar:SetScript("OnHide",function(self)
+    self:SetScript("OnUpdate",nil)
+    if self.selectedTab then place(self.selectedTab.tabX+3,self.selectedTab:GetWidth()-6) end
+  end)
+  UI.OnRefresh(function() indicator:SetColorTexture(unpack(C.tabOnBorder)) end)
   return bar
 end
 
@@ -1585,10 +1632,7 @@ function UI.TopTab(bar, x, width, titleKey, tipTextKey, officer, onClick)
   b.hover = b:CreateTexture(nil, "BACKGROUND")
   b.hover:SetAllPoints()
   b.hover:Hide()
-  b.underline = b:CreateTexture(nil, "ARTWORK")
-  b.underline:SetPoint("BOTTOMLEFT", 3, 0)
-  b.underline:SetPoint("BOTTOMRIGHT", -3, 0)
-  b.underline:SetHeight(2)
+  b.tabX, b.tabBar = x, bar
   b.label = UI.Text(b, BT.Font("GameFontNormal"), titleKey)
   b.label:SetPoint("CENTER", -5, officer and 6 or 0)
   b.label:SetWidth(width - 28)
@@ -1610,15 +1654,13 @@ function UI.TopTab(bar, x, width, titleKey, tipTextKey, officer, onClick)
     if self.officerLabel then
       self.officerLabel:SetTextColor(C.bloodText[1],C.bloodText[2],C.bloodText[3],self.locked and .6 or 1)
     end
-    self.underline:SetColorTexture(unpack(C.tabOnBorder))
-    self.underline:SetShown(self.active and not self.locked)
     self.hover:SetColorTexture(unpack(C.hover))
     self.hover:SetShown(not not self.hovered and not self.locked)
     local alertColor=self.alertRed and C.bloodText or C.accent
     self.badge:SetTextColor(unpack(alertColor))
     self.badge:SetShown(not self.locked and ((self.alertCount or 0)>0 or self.alertRed) and true or false)
   end
-  function b:SetActive(on) self.active=not not on; self:Paint() end
+  function b:SetActive(on) self.active=not not on; self:Paint(); if self.active and not self.locked then bar:SelectTab(self) end end
   function b:SetLocked(on) self.locked=not not on; self:Paint() end
   function b:SetAlert(n, red)
     self.alertCount=tonumber(n) or 0

@@ -253,7 +253,7 @@ local function annItems()
       if BT.Trust.Enabled() then items[#items+1]={kind="bstrenew",text=BT.TrustRenewal.Label()} end
     end
     items[#items + 1] = { kind = "motd", text = L.qd_motd_item }
-    items[#items + 1] = { kind = "gcolor" }
+    if BT.Skins.Current().colorMode ~= "fixed" then items[#items + 1] = { kind = "gcolor" } end
     items[#items + 1] = { kind = "orank" }
     items[#items + 1] = { kind = "requests" }
     items[#items + 1] = { kind = "glog", text = L.glog_item }

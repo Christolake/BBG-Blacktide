@@ -1,8 +1,8 @@
 local ADDON, BT = ...
 
 -- ============================================================================
---  Quarterdeck tab (officers): a hub, like the Tavern, opening one tool at a
---  time. Mouse and controller (A opens, B goes back to the hub).
+--  Quarterdeck tab (officers): split navigation in Blacktide, illustrated
+--  hub in Horde. Mouse and controller (A enters, B returns to navigation).
 --    Announcements   send a banner to the guild or the whole Armada
 --    Crew & ranks    roster with filters, bulk ranks, the rank queue (Ranks.lua)
 --    Rank rules      rules that say who should have which rank
@@ -41,10 +41,11 @@ local ITEMS = {
       return n > 0 and BT.Lf("qd_handbook_sub", n) or L.hb_all_good
     end, alert = function() return BT.Handbook.PendingCount() end },
 }
-local HINTS = { hub = "hint_qd_hub", crew = "hint_rk_crew", rules = "hint_rk_rules", stats = "hint_rk_stats", intel = "hint_qd_intel" }
+local HINTS = { handbook = "hint_handbook", hub = "hint_qd_hub", crew = "hint_rk_crew", rules = "hint_rk_rules", stats = "hint_rk_stats", intel = "hint_qd_intel" }
 
 local panel, hub, hubList, ann, views = nil, nil, nil, nil, {}
 local view = "hub"
+local split, contentFocus = false, false
 
 -- the cards, with their live lines
 local function hubData()
@@ -58,7 +59,15 @@ local function hubData()
 end
 
 local function refreshHub()
-  if hubList and hub:IsVisible() then hubList:SetData(hubData()) end
+  if hubList and hub:IsVisible() then
+    local data=hubData()
+    if split then hubList.showSel=not contentFocus end
+    hubList:SetData(data,split)
+    if split then
+      for i,it in ipairs(data) do if it.key==view then hubList.sel=i; break end end
+      hubList:Refresh()
+    end
+  end
 end
 
 -- join requests waiting: the Quarterdeck's tab glows (officers)
@@ -72,18 +81,20 @@ end
 -- X on the controller is the secure "Apply next" button while the crew is shown
 local function padSecure()
   if BT.Main and BT.Main.SetSecure then
-    BT.Main.SetSecure((view == "crew" and panel:IsVisible()) and BT.Ranks.SecureMap() or nil)
+    BT.Main.SetSecure((view == "crew" and panel:IsVisible() and (not split or contentFocus)) and BT.Ranks.SecureMap() or nil)
   end
 end
 
 local function setView(v)
   if v == "intel" and not BT.Intelligence.CanView() then v = "hub" end
+  if split and v == "hub" then v="announce" end
   view = v
-  hub:SetShown(v == "hub")
+  hub:SetShown(split or v == "hub")
   local section = (v == "announce" or v == "guild" or v == "bank" or v == "armada") and v or nil
   ann:SetShown(section ~= nil)
   if section then BT.Settings.ShowSection(section) end
   for k, f in pairs(views) do f:SetShown(k == v) end
+  if v == "handbook" and views.handbook and views.handbook.Refresh then views.handbook.Refresh() end
   if v == "hub" then
     panel.titleKey = "tab_announce"
     panel.hintKey = "hint_qd_hub"
@@ -97,6 +108,10 @@ local function setView(v)
   if v == "rules" then BT.Ranks.RefreshRules() end
   if v == "stats" then BT.Ranks.RefreshStats() end
   if v == "intel" then BT.Intelligence.RequestHistory() end
+  if split then
+    if not contentFocus then panel.hintKey="hint_qd_hub" end
+    refreshHub()
+  end
   padSecure()
   if BT.Main then
     BT.Main.UpdateTitle()
@@ -104,6 +119,7 @@ local function setView(v)
   end
 end
 BT.Ranks.OpenView = function(v)
+  if not BT.IsOfficerSelf() then return end
   if BT.Main then BT.Main.OpenTab("announce") end
   if panel then setView(v) end
 end
@@ -117,47 +133,100 @@ BT.On("GUILD_ROSTER_UPDATE", function() Q.UpdateAlert() end)   -- (officer or no
 function Q.Build()
   panel = CreateFrame("Frame")
 
-  -- hub
-  hub = CreateFrame("Frame", nil, panel)
-  hub:SetAllPoints()
-  -- the hub: a grid of cards (4 x 2)
-  -- Main content is 740 x 482 at its reference size; reserve space above
-  -- both rows for the floating art, and below for the window hints.
-  hubList = UI.Grid(hub, { cols = 4, cardW = 174, cardH = 202,
-    gap = 12, gapY = 36, max = 8, artOverhang = 30, iconSize = 108, layeredArt = true })
-  hubList.frame:SetPoint("TOP", 0, -40)
-  hubList.onActivate = function(it)
-    if not it then return end
-    if it.key == "handbook" then BT.Handbook.Open(true) return end      -- (its own window)
-    setView(it.key)
+  split=BT.Skins.Current().councilLayout=="list"
+  contentFocus=false
+  local body=panel
+  hub=CreateFrame("Frame",nil,panel)
+  if split then
+    hub:SetPoint("TOPLEFT",0,0)
+    hub:SetSize(218,482)
+    body=CreateFrame("Frame",nil,panel)
+    body:SetPoint("TOPLEFT",224,0)
+    body:SetPoint("BOTTOMRIGHT",0,0)
+    local rule=hub:CreateTexture(nil,"BORDER")
+    rule:SetPoint("TOPRIGHT",0,0)
+    rule:SetPoint("BOTTOMRIGHT",0,0)
+    rule:SetWidth(1)
+    rule:SetColorTexture(unpack(C.border))
+    hubList=UI.VList(hub,{rows=8,rowH=59,width=216,cols={{x=10,w=193,font=BT.Font("GameFontNormal")},{x=10,w=193,font=BT.Font("GameFontHighlightSmall")}},
+      buildRow=function(row)
+        for i,fs in ipairs(row.cols) do
+          fs:ClearAllPoints()
+          fs:SetPoint("TOPLEFT",10,i==1 and -8 or -29)
+          fs:SetWordWrap(true)
+        end
+        row.mark=row:CreateTexture(nil,"ARTWORK")
+        row.mark:SetPoint("TOPLEFT",0,-2)
+        row.mark:SetPoint("BOTTOMLEFT",0,2)
+        row.mark:SetWidth(3)
+      end})
+    hubList.frame:SetPoint("TOPLEFT",0,0)
+    hubList.render=function(row,it)
+      local active=it.key==view
+      row.cols[1]:SetText(it.title .. (it.alert>0 and (" |cffd8423f"..it.alert.."|r") or ""))
+      row.cols[1]:SetTextColor(unpack(active and C.accent or C.text))
+      row.cols[2]:SetText(it.desc or "")
+      row.cols[2]:SetTextColor(unpack(C.dim))
+      row.mark:SetColorTexture(unpack(C.tabOnBorder))
+      row.mark:SetShown(active)
+    end
+    hubList.canSelect=function(it) return it.key~="intel" or BT.Intelligence.CanView() end
+    hubList.onSelect=function(it) if it then setView(it.key) end end
+    hubList.onActivate=function(it)
+      if not it then return end
+      contentFocus=true
+      setView(it.key)
+    end
+    hubList.onClick=function(it)
+      if not it then return end
+      contentFocus=false
+      setView(it.key)
+    end
+    panel.councilMenu=hubList
+  else
+    hub:SetAllPoints()
+    hubList=UI.Grid(hub,{cols=4,cardW=174,cardH=202,gap=12,gapY=36,max=8,artOverhang=30,iconSize=108,layeredArt=true})
+    hubList.frame:SetPoint("TOP",0,-40)
+    hubList.onActivate=function(it)
+      if not it then return end
+      if it.key=="handbook" then BT.Handbook.Open(true) return end
+      setView(it.key)
+    end
   end
 
   -- the old list, one section at a time
   ann = BT.Settings.BuildAnnounce()
-  ann:SetParent(panel)
-  ann:SetAllPoints(panel)
+  ann:SetParent(body)
+  ann:SetAllPoints(body)
   ann:Hide()
 
   -- crew tools
-  views.crew = BT.Ranks.BuildCrew(panel)
-  views.rules = BT.Ranks.BuildRules(panel)
-  views.stats = BT.Ranks.BuildStats(panel)
-  views.intel = BT.Intelligence.Build(panel)
+  views.crew = BT.Ranks.BuildCrew(body)
+  views.rules = BT.Ranks.BuildRules(body)
+  views.stats = BT.Ranks.BuildStats(body)
+  views.intel = BT.Intelligence.Build(body)
   views.intel:Hide()
+  if split then views.handbook=BT.Handbook.BuildOfficer(body) end
 
   panel.onAction = function(action)
-    if view == "hub" then hubList:HandleAction(action)
+    if split and not contentFocus then hubList:HandleAction(action)
+    elseif view == "hub" then hubList:HandleAction(action)
     elseif view == "crew" then BT.Ranks.CrewAction(action)
     elseif view == "rules" then BT.Ranks.RulesAction(action)
     elseif view == "stats" then BT.Ranks.StatsAction(action)
     elseif view == "intel" then views.intel.onAction(action)
+    elseif view == "handbook" then views.handbook.onAction(action)
     elseif ann.onAction then ann.onAction(action) end
   end
-  panel.ResetView = function() view = "hub" end              -- (the window opens at the hub)
-  panel.canBack = function() return view ~= "hub" end         -- (the Back button shows)
+  panel.ResetView = function() view = "hub"; contentFocus=false end              -- (the window opens at the hub)
+  panel.canBack = function() return (split and contentFocus) or (not split and view ~= "hub") end         -- (the Back button shows)
   panel.onBack = function()
     local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
     if focus then focus:ClearFocus() return true end
+    if split then
+      if contentFocus then contentFocus=false; setView(view); return true end
+      return false
+    end
     if view ~= "hub" then setView("hub") return true end
     return false
   end
@@ -172,6 +241,7 @@ function Q.Build()
   BT.Ranks.OnChange(refreshHub)
   BT.Ranks.OnZone = function()
     padSecure()
+    if split and not contentFocus then return end
     panel.hintKey = BT.Ranks.CrewZone() == "bar" and "hint_rk_bar" or "hint_rk_crew"
     if BT.Main then BT.Main.UpdateHint() end
   end

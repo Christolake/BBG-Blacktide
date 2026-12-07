@@ -451,6 +451,7 @@ end
 -- nil = the default theme.
 function A.GuildColor(gname)
   if not gname then return nil end
+  if BT.Skins.Current().colorMode=="fixed" and gname == BT.GuildName() then return nil end
   local N = BT.Network
   -- my own guild with no colour chosen: nil, so the banner takes the accent
   if BT.Skins.Current().colorMode=="accent" and gname == BT.GuildName() and not (N and N.OwnColorChoice and N.OwnColorChoice()) then return nil end

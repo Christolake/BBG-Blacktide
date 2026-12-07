@@ -895,9 +895,15 @@ function R.RefreshDetail()
   local open = (st == "active")
   D.edit:SetShown(manage and open)
   D.remove:SetShown(manage)
+  D.remove:ClearAllPoints()
+  if manage and open then D.remove:SetPoint("LEFT", D.edit, "RIGHT", 8, 0)
+  else D.remove:SetPoint("BOTTOMLEFT", 0, 6) end
   D.slainBox:SetShown(manage and open)
   D.slainBtn:SetShown(manage and open)
   D.slainLbl:SetShown(manage and open)
+  D.scroll:ClearAllPoints()
+  D.scroll:SetPoint("TOPLEFT", 14, -12)
+  D.scroll:SetPoint("BOTTOMRIGHT", -14, manage and open and 76 or 44)
   if manage and open and not D.slainBox:HasFocus() and D.slainBox.forId ~= b.id then
     D.slainBox.forId = b.id
     D.slainBox:SetText(BT.me or "")
@@ -973,16 +979,16 @@ local function buildDetail()
   D.scroll = s
 
   local wanted = text(s, 32, MORPHEUS, true)
-  wanted:SetPoint("TOP", 0, -3)
+  wanted:SetPoint("TOP", 0, -36)
   wanted:SetText(L.wanted)
   local doa = text(s, 13, MORPHEUS)
-  doa:SetPoint("TOP", 0, -38)
+  doa:SetPoint("TOP", 0, -68)
   doa:SetText(L.dead_or_alive)
 
   -- likeness: model when near, portrait otherwise
   local mbox = CreateFrame("Frame", nil, s, "BackdropTemplate")
-  mbox:SetSize(210, 220)
-  mbox:SetPoint("TOPLEFT", 26, -78)
+  mbox:SetSize(210, 190)
+  mbox:SetPoint("TOPLEFT", 26, -100)
   mbox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
   mbox:SetBackdropColor(0.10, 0.07, 0.04, 0.85)
   mbox:SetBackdropBorderColor(INK[1], INK[2], INK[3], 1)
@@ -1012,7 +1018,7 @@ local function buildDetail()
 
   -- Text scrolls independently of the artwork, portrait and action bar.
   local sc = CreateFrame("ScrollFrame", nil, s)
-  sc:SetPoint("TOPLEFT", 262, -72)
+  sc:SetPoint("TOPLEFT", 262, -100)
   sc:SetPoint("BOTTOMRIGHT", -26, 49)
   local body = CreateFrame("Frame", nil, sc)
   body:SetSize(400, 1)
@@ -1062,7 +1068,7 @@ local function buildDetail()
   D.remove = UI.Button(detail, 90, 26, "bounty_remove", removeCurrent)
   D.remove:SetPoint("LEFT", D.edit, "RIGHT", 8, 0)
   D.slainLbl = UI.Text(detail, BT.Font("GameFontNormal"), "slain_by_lbl")
-  D.slainLbl:SetPoint("LEFT", D.remove, "RIGHT", 14, 0)
+  D.slainLbl:SetPoint("BOTTOMLEFT", 0, 40)
   D.slainBox = UI.EditBox(detail, 140, 26)
   D.slainBox:SetPoint("LEFT", D.slainLbl, "RIGHT", 6, 0)
   D.slainBox:SetMaxLetters(40)
@@ -1074,7 +1080,7 @@ local function buildDetail()
     local b = current()
     if b and R.MoneyMenu then R.MoneyMenu(b) end
   end)
-  D.money:SetPoint("BOTTOMRIGHT", 0, 6)
+  D.money:SetPoint("BOTTOMRIGHT", -108, 6)
   detailBtns = { D.edit, D.remove, D.slainBox, D.slainBtn, D.money }
   for _, b in ipairs(detailBtns) do UI.AddFocus(b, 2) end
 end

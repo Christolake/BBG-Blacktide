@@ -68,6 +68,8 @@ assert(loadfile("Security.lua"))("Blacktide", BT)
 BT.Registry = stub()
 assert(loadfile("Network.lua"))("Blacktide", BT)
 local N = BT.Network
+check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[via]|h",1,true) ~= nil,"relay marker preserves identifiable sender")
+check(not N.RelayMarker("bad|Hitem:1"):find("|H",1,true),"relay marker rejects injected link syntax")
 BT.Links = false                                       -- (no alt tags here)
 BT.Fleet = { Member = function() return true end }
 
@@ -199,17 +201,24 @@ _G.WhisperMessengerAPI = { Connect = function(who) return {
   RegisterPanel = function(id, p) registered = { id = id, p = p } return true end,
   RefreshPanelBadge = function() refreshed = refreshed + 1 return true end } end }
 local lines = {}
-CreateFrame = function(kind) local f = setmetatable({}, { __index = function() return noop end })
+CreateFrame = function(kind) local f = setmetatable({CreateTexture=stub,CreateFontString=stub}, { __index = function() return noop end })
   if kind == "ScrollingMessageFrame" then f.AddMessage = function(_, t) lines[#lines + 1] = t end; f.Clear = function() lines = {} end end
   return f end
+BT.UI.colors={bg={0,0,0,1},accent={1,1,1},dim={.5,.5,.5},tabOnBorder={.7,.1,.1,1}}
+BT.Font=function(n) return n end
 BT.db.wmPanel = true
+BT.db.wmNotify = false
 assert(loadfile("WhisperLink.lua"))("Blacktide", BT)
 BT.WhisperLink.Setup()
 check(registered and registered.id == "blacktide_fleet" and registered.p.title == "wm_fleet_title", "whisper messenger: the Fleet panel is registered through its API")
+gp("Tess", true, "silenciosa")
+check(registered.p.badge() == 0 and refreshed == 0, "whisper messenger: quiet by default")
+BT.db.wmNotify = true
 gp("Tess", true, "una nueva")
-check(registered.p.badge() == 1 and refreshed > 0, "whisper messenger: a new line counts as unread on its badge")
+gp("Tess", true, "otra nueva")
+check(registered.p.badge() == 1 and refreshed == 1, "whisper messenger: optional unread badge coalesces messages")
 registered.p.onShow(setmetatable({}, { __index = function() return noop end }))
-check(registered.p.badge() == 0 and #lines >= 2 and lines[#lines]:find("una nueva", 1, true) and lines[#lines]:find("[TTR]", 1, true), "whisper messenger: opening the panel shows the lines with their ship, and clears the badge")
+check(registered.p.badge() == 0 and #lines >= 2 and lines[#lines]:find("otra nueva", 1, true) and lines[#lines]:find("[TTR]", 1, true), "whisper messenger: opening the panel shows the lines with their ship, and clears the badge")
 _G.WhisperMessengerAPI = nil
 -- BST considers only a guild-local heartbeat in the current generation.
 BT.Trust={Enabled=function() return true end}

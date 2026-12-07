@@ -924,14 +924,23 @@ end
 -- The REAL sender is always shown (a roleplay name only beside it: it is
 -- whatever the sender's addon says); "via X" when a member passed the line
 -- on; "(?)" when the Fleet could not verify the speaker yet (Fleet.Vouch).
+function N.RelayMarker(via)
+  if type(via) ~= "string" or via == "" then return "" end
+  -- The transport sender is normally a game-provided name. Never build
+  -- hyperlink markup from a value with separators or control characters.
+  if #via > 80 or via:find("[|%c:]") then return " |cff978f9a[via]|r" end
+  return " |cff978f9a|Hplayer:" .. via .. "|h[via]|h|r"
+end
+
 function N.ShowChat(gname, sender, class, full, text, via, unverified)
   N.MarkShown(gname, sender, text)
   if BT.IsSisterGuild(gname) then N.AddFleetLine(gname, sender, class, text, unverified, via) end
   local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. sender .. "|r]|h"
   if full and full ~= "" and full ~= sender then link = link .. " |cffddd6cc\"" .. full .. "\"|r" end
   if BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
-  -- Provenance is mandatory for every relayed line.
-  if via then link = link .. " |cff978f9a" .. BT.Lf("chat_via", via) .. "|r" end
+  -- Provenance stays visible, but the relay player's name lives in a
+  -- standard clickable player link instead of taking a full extra name.
+  if via then link = link .. N.RelayMarker(via) end
   if unverified then link = link .. " |cffb89a62(?)|r" end
   local ok, processed = pcall(BT.Emblem.Process, text)
   if ok and processed then text = processed end

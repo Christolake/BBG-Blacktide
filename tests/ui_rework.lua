@@ -5,7 +5,7 @@ local frames={}
 local methods={}
 local vertexAvailable=true
 local function make(kind,parent)
-  local f=setmetatable({kind=kind,parent=parent,visible=true,w=100,h=16,value="",scripts={}}, {__index=function(t,k) if k=="glowNative" or k=="padIcons" or k=="padTokens" or k=="btOwnerTab" then return rawget(t,k) end; return methods[k] or noop end})
+  local f=setmetatable({kind=kind,parent=parent,visible=true,w=100,h=16,value="",scripts={}}, {__index=function(t,k) if k=="glowNative" or k=="padIcons" or k=="padTokens" or k=="btOwnerTab" or k=="padTarget" then return rawget(t,k) end; return methods[k] or noop end})
   frames[#frames+1]=f
   return f
 end
@@ -85,6 +85,7 @@ local BT={
   Lf=function(k,...) return k end, On=noop, After=noop, FullName=function(n) return n end,
   Err=function(w,e) errors[#errors+1]=w..": "..tostring(e) end,
   ClassHex=function() return "|cff00ff00" end, SetClassIcon=function() return false end,
+  Config={icon="Interface\\AddOns\\Blacktide\\Media\\BlacktideIcon"},
   GuildEmblem=function() return "crest" end,GuildName=function() return "Blacktide" end,
   GamePad={UIActive=function() return false end}, RequestRoster=noop, Comms={On=noop,Broadcast=noop},
   Players={OpenMenu=noop},Bank={OpenBoard=noop},Rivals={Open=noop},
@@ -355,6 +356,11 @@ local detailWarrant=visibleWarrant()
 assert(detailWarrant~=previewWarrant)
 local detailScroller=checkWarrant(detailWarrant)
 assert(hasText("test"),"full detail retains bounty reason")
+local money
+for _,f in ipairs(frames) do
+  if f.kind=="Button" and type(rawget(f,"label"))=="table" and f.label:GetText()=="pay_button" then money=f end
+end
+assert(money and money.point[1]=="BOTTOMRIGHT" and money.point[2]==-108,"payment button reserves the global Back slot")
 BT.Roleplay.RefreshDetail()
 assert(detailScroller:GetVerticalScroll()==24,"refresh preserves reading position")
 local asset=assert(io.open("Media/bountyOpenScroll.tga","rb"))
@@ -637,16 +643,31 @@ else
   assert(#menu.data==8 and menu.frame:GetWidth()==216 and openedView=="announce")
   assert(council.titleKey=="qd_announce" and not council.canBack())
   assert(menu.rows[1].selTex:IsShown() and menu.rows[1].selMark:IsShown())
+  local menuRoot=menu.frame:GetParent():GetParent()
+  assert(menuRoot==council and council.padTarget==menu.rows[1])
+  assert(menu.rows[1].icon.texture:match("minimal\\announce$"))
+  local right
+  for _,f in ipairs(frames) do
+    if f.parent==council and f~=menu.frame:GetParent() then right=f; break end
+  end
+  assert(right)
+  BT.UI.PadPoint(right)
+  assert(council.padTarget==menu.rows[1],"right-pane refresh cannot steal left focus")
   assert(menu.rows[1].selTex.colorTexture[1]==0x1c/255 and menu.rows[1].selMark.colorTexture[1]==0xb3/255)
   assert(menu.rows[1].cols[1].textColor[1]==0xd8/255)
   assert(not menu.rows[2].selTex:IsShown() and not menu.rows[2].selMark:IsShown() and menu.rows[2].bg.colorTexture[4]==0)
   assert(menu.rows[2].cols[1].textColor[1]==0x97/255)
   council.onAction("DOWN")
   assert(council.titleKey=="qd_crew")
-  council.onAction("ACCEPT")
+  council.onAction("RIGHT")
   assert(council.canBack())
+  assert(council.padTarget~=menu.rows[2])
+  local rightTarget=council.padTarget
+  BT.UI.PadPoint(menu.rows[2])
+  assert(council.padTarget==rightTarget,"left-pane refresh cannot steal right focus")
   assert(menu.rows[2].selMark:IsShown() and menu.rows[2].selTex:IsShown(), "active section remains selected while content has focus")
   assert(council.onBack() and not council.canBack())
+  assert(council.padTarget==menu.rows[2],"Back restores the left cursor")
   for i,key in ipairs({"announce","crew","rules","stats","guild","bank","intel","handbook"}) do
     menu.rows[i]:Click()
     assert(council.titleKey=="qd_"..key and menu.rows[i].selMark:IsShown())
@@ -747,6 +768,45 @@ do
   ReloadUI,BT.Print,BT.UI.VList=savedReload,savedPrint,listFactory
 end
 print("Appearance selector: pending skin, explicit reload action OK")
+
+-- Whisper Messenger: public panel API stays display-only. Quiet by default,
+-- optional unread notifications coalesce until opened / marked read.
+do
+  local oldAPI, oldNet, oldHas = _G.WhisperMessengerAPI, BT.Network, BT.HasSisterGuild
+  local definition, listener, refreshes = nil, nil, 0
+  local log={}
+  local function emit(e) log[#log+1]=e; listener(e) end
+  BT.Network={fleetLog=log, OnFleetLog=function(fn) listener=fn end,
+    AllyColor=function() return "b3141a" end,
+    RelayMarker=function(via) return " [via:"..via.."]" end}
+  BT.HasSisterGuild=function() return true end
+  _G.WhisperMessengerAPI={Connect=function() return {
+    RegisterPanel=function(_,def) definition=def; return true end,
+    RefreshPanelBadge=function() refreshes=refreshes+1 end,
+  } end}
+  function methods:AddMessage(msg) self.messages=rawget(self,"messages") or {};self.messages[#self.messages+1]=msg end
+  function methods:Clear() self.messages={} end
+  BT.db.wmPanel=true;BT.db.wmNotify=false
+  assert(loadfile("WhisperLink.lua"))("Blacktide",BT)
+  BT.WhisperLink.Setup()
+  assert(definition and listener)
+  local e={author="Friend",g="Blacktide",text="hello",via="Relay"}
+  emit(e);emit(e)
+  assert(definition.badge()==0 and refreshes==0)
+  BT.db.wmNotify=true;BT.WhisperLink.Setup()
+  emit(e);emit(e)
+  assert(definition.badge()==1 and refreshes==1)
+  definition.onShow(make("Frame"))
+  assert(definition.badge()==0 and refreshes==2)
+  emit(e);assert(refreshes==2)
+  definition.onHide()
+  emit(e);assert(definition.badge()==1)
+  BT.db.wmNotify=false;BT.WhisperLink.Setup()
+  assert(definition.badge()==0 and refreshes==4)
+  BT.db.wmPanel=false;emit(e);assert(refreshes==4)
+  _G.WhisperMessengerAPI,BT.Network,BT.HasSisterGuild=oldAPI,oldNet,oldHas
+end
+print("Whisper Messenger: quiet default, coalesced unread badge, safe panel lifecycle OK")
 
 -- Main navigation: run the real dispatcher and tab widgets against the same
 -- frame stand-ins. No actual guild or account data is accessed.

@@ -97,6 +97,7 @@ BT.defaults = {
   grudgeLink = false,         -- work with Grudgekeeper (GrudgeLink.lua): off - the guild's bounties are Blacktide's own
   bountyNotices = true,       -- unread bounties on the minimap button (Main.lua)
   bountySay = true,
+  wmNotify = false,           -- Company messages are quiet by default
   wmPanel = true,             -- a "Fleet" panel in Whisper Messenger, when it is installed (WhisperLink.lua)           -- new bounties in guild chat for members without the addon (Network.lua)
   guildMapMini = true,       -- guild pins on the minimap (needs guildMap on)
   gmapStyle = "emblem",      -- guild map pins: "emblem" (guild tabard in class color) or "dot"

@@ -83,10 +83,10 @@ function Emblem.Process(msg, bubble)
   local shield = (size == "shield")
   local px = shield and 0 or (SIZES[size or 3] or 44)
 
-  for _, cfg in pairs(BT.Config.guilds) do
+  for key, cfg in pairs(BT.Config.guilds) do
     local em = cfg.emblem
     if em then
-      local art = shield and (cfg.icon or BT.Config.icon) or (cfg.chatLogo or cfg.logo)   -- shield: one line, like the minimap button
+      local art = (key == "blacktide" or cfg.key == "blacktide") and BT.Config.icon or (shield and (cfg.icon or BT.Config.icon) or (cfg.chatLogo or cfg.logo))   -- shield: one line, like the minimap button
       local tag = " |T" .. art .. ":" .. px .. "|t"   -- (chatLogo: transparent margin = a gap between lines)
       for _, sp in ipairs(segs) do
         if count >= MAX_LOGOS then break end

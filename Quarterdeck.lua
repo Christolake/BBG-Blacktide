@@ -44,6 +44,7 @@ local ITEMS = {
 local HINTS = { handbook = "hint_handbook", hub = "hint_qd_hub", crew = "hint_rk_crew", rules = "hint_rk_rules", stats = "hint_rk_stats", intel = "hint_qd_intel" }
 
 local panel, hub, hubList, ann, views = nil, nil, nil, nil, {}
+local body
 local view = "hub"
 local split, contentFocus = false, false
 
@@ -89,6 +90,7 @@ local function setView(v)
   if v == "intel" and not BT.Intelligence.CanView() then v = "hub" end
   if split and v == "hub" then v="announce" end
   view = v
+  if split then UI.SetPadScope(panel, contentFocus and body or hub) end
   hub:SetShown(split or v == "hub")
   local section = (v == "announce" or v == "guild" or v == "bank" or v == "armada") and v or nil
   ann:SetShown(section ~= nil)
@@ -111,6 +113,7 @@ local function setView(v)
   if split then
     if not contentFocus then panel.hintKey="hint_qd_hub" end
     refreshHub()
+    UI.EnsurePadScope(panel, contentFocus and body or hub)
   end
   padSecure()
   if BT.Main then
@@ -135,7 +138,7 @@ function Q.Build()
 
   split=BT.Skins.Current().councilLayout=="list"
   contentFocus=false
-  local body=panel
+  body=panel
   hub=CreateFrame("Frame",nil,panel)
   if split then
     hub:SetPoint("TOPLEFT",0,0)
@@ -148,17 +151,23 @@ function Q.Build()
     rule:SetPoint("BOTTOMRIGHT",0,0)
     rule:SetWidth(1)
     rule:SetColorTexture(unpack(C.border))
-    hubList=UI.VList(hub,{rows=8,rowH=59,width=216,persistentSelection=true,cols={{x=10,w=193,font=BT.Font("GameFontNormal")},{x=10,w=193,font=BT.Font("GameFontHighlightSmall")}},
+    hubList=UI.VList(hub,{rows=8,rowH=59,width=216,persistentSelection=true,cols={{x=38,w=165,font=BT.Font("GameFontNormal")},{x=38,w=165,font=BT.Font("GameFontHighlightSmall")}},
       buildRow=function(row)
+        row.icon:ClearAllPoints()
+        row.icon:SetPoint("LEFT", 9, 0)
+        row.icon:SetSize(24, 24)
         for i,fs in ipairs(row.cols) do
           fs:ClearAllPoints()
-          fs:SetPoint("TOPLEFT",10,i==1 and -8 or -29)
+          fs:SetPoint("TOPLEFT",38,i==1 and -8 or -29)
           fs:SetWordWrap(true)
         end
       end})
     hubList.frame:SetPoint("TOPLEFT",0,0)
     hubList.render=function(row,it)
       local active=it.key==view
+      row.icon:SetTexture(ICON .. "minimal\\" .. it.key)
+      row.icon:SetVertexColor(unpack(active and C.bloodText or C.dim))
+      row.icon:Show()
       row.cols[1]:SetText(it.title .. (it.alert>0 and (" |cffd8423f"..it.alert.."|r") or ""))
       row.cols[1]:SetTextColor(unpack(active and C.bloodText or C.dim))
       row.cols[2]:SetText(it.desc or "")
@@ -203,7 +212,8 @@ function Q.Build()
   if split then views.handbook=BT.Handbook.BuildOfficer(body) end
 
   panel.onAction = function(action)
-    if split and not contentFocus then hubList:HandleAction(action)
+    if split and not contentFocus then
+      hubList:HandleAction(action == "RIGHT" and "ACCEPT" or action)
     elseif view == "hub" then hubList:HandleAction(action)
     elseif view == "crew" then BT.Ranks.CrewAction(action)
     elseif view == "rules" then BT.Ranks.RulesAction(action)

@@ -121,6 +121,7 @@ local function buildOptions()
     cycle("emblemBubbleSize", "opt_emblem_bubble_size", EMBLEM_SIZES, function(v) return L["esize_" .. tostring(v or BT.db.emblemSize)] end),
     toggle("communityChat", "opt_community_chat"),
     toggle("wmPanel", "opt_wm_panel", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
+    toggle("wmNotify", "opt_wm_notify", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
 
     header("opt_sec_map"),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),

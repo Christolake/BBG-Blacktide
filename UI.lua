@@ -215,7 +215,25 @@ function UI.PadScroll(root, rows)
   return true
 end
 
+-- Split panels own a focus scope. Background refreshes from the other
+-- column must not steal the controller cursor.
+local padScopes = setmetatable({}, { __mode = "k" })
+function UI.SetPadScope(owner, scope)
+  padScopes[owner] = scope
+  local win = topWindow(owner)
+  if win and scope and not inside(win.padTarget, scope) then win.padTarget = nil end
+end
+function UI.EnsurePadScope(owner, scope)
+  local win = topWindow(owner)
+  if win and not inside(win.padTarget, scope) and scope:IsVisible() then UI.PadPoint(scope, win) end
+end
 function UI.PadPoint(target, win)
+  local ancestor = target
+  while ancestor do
+    local scope = padScopes[ancestor]
+    if scope and not inside(target, scope) then return end
+    ancestor = ancestor:GetParent()
+  end
   win = win or (target and topWindow(target))
   if win then win.padTarget = target end
 end
@@ -825,6 +843,16 @@ end
 -- Check box: [x] [icon] label
 -- The whole thing (box + icon + label) is one button of exactly `width`
 -- pixels, so check boxes placed side by side never steal each other's clicks.
+function UI.CheckMark(tex)
+  if BT.Skins.Current().chrome == "flat" then
+    tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\roles\\minimal\\check")
+    tex:SetVertexColor(C.bloodText[1], C.bloodText[2], C.bloodText[3])
+  else
+    tex:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    tex:SetVertexColor(1, 1, 1)
+  end
+end
+
 function UI.Check(parent, labelKey, icon, onChange, width)
   local x = icon and 48 or 26
   local b = CreateFrame("Button", nil, parent)
@@ -838,7 +866,7 @@ function UI.Check(parent, labelKey, icon, onChange, width)
   b.box:SetBackdropBorderColor(unpack(C.border))
   b.box:EnableMouse(false)
   b.mark = b.box:CreateTexture(nil, "OVERLAY")
-  b.mark:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+  UI.CheckMark(b.mark)
   b.mark:SetPoint("CENTER")
   b.mark:SetSize(24, 24)
   b.mark:Hide()
@@ -861,6 +889,7 @@ function UI.Check(parent, labelKey, icon, onChange, width)
   b.checked = false
   function b:SetChecked(v)
     self.checked = v and true or false
+    UI.CheckMark(self.mark)
     self.mark:SetShown(self.checked)
   end
   function b:GetChecked() return self.checked end
@@ -884,7 +913,7 @@ function UI.IconToggle(parent, size, icon, onClick, tipText)
   function b:SetOn(v)
     self.on = v and true or false
     self.icon:SetAlpha(self.on and 1 or 0.3)
-    self:SetBackdropBorderColor(unpack(self.on and C.border or C.borderDim))
+    self:SetBackdropBorderColor(unpack(self.on and (BT.Skins.Current().chrome == "flat" and C.tabOnBorder or C.border) or C.borderDim))
   end
   b:SetOn(false)
   b:SetScript("OnClick", function(s) if onClick then onClick(s) end end)
@@ -1350,7 +1379,7 @@ function UI.Window(name, w, h, titleKey, opts)
       f.crest = plaque:CreateTexture(nil, "ARTWORK")
       f.crest:SetSize(26, 26)
       f.crest:SetPoint("LEFT", 12, 0)
-      f.crest:SetTexture(BT.GuildEmblem(BT.GuildName()))
+      f.crest:SetTexture(BT.Config and BT.Config.icon or BT.GuildEmblem(BT.GuildName()))
       f.title:SetPoint("LEFT", f.crest, "RIGHT", 10, 0)
       f.title:SetWidth(300)
       f.title:SetJustifyH("LEFT")

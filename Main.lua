@@ -120,7 +120,7 @@ function M.UpdateTitle()
   if win.sectionTitle then
     win.title.labelKey = nil
     win.title:SetText(BT.GuildName() or L.title)
-    if win.crest then win.crest:SetTexture(BT.GuildEmblem(BT.GuildName())) end
+    if win.crest then win.crest:SetTexture(BT.Config.icon) end
     local nested = t and t.panel.titleKey
     win.sectionTitle:SetText(nested and nested ~= ("tab_" .. d.key) and L[nested] or "")
   elseif key then

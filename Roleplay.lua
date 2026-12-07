@@ -84,6 +84,38 @@ local function makeScroll(parent, big)
   return f
 end
 
+-- Open warrant: fixed parchment and crimson bookmark, never guild-tinted.
+-- Nine slices keep the roller ends and bookmark intact as the sheet widens.
+local WARRANT = "Interface\\AddOns\\Blacktide\\Media\\bountyOpenScroll"
+local function makeWarrant(parent)
+  local f = CreateFrame("Frame", nil, parent)
+  local u, v = {0, .075, .88, 1}, {0, .13, .86, 1}
+  local left, right, top, bottom = 28, 44, 36, 46
+  f.warrantSlices = {}
+  for row = 1, 3 do
+    for col = 1, 3 do
+      local t = f:CreateTexture(nil, "BACKGROUND")
+      t:SetTexture(WARRANT)
+      t:SetTexCoord(u[col], u[col+1], v[row], v[row+1])
+      -- Each region has two opposite anchors; adjacent edges meet exactly.
+      local x1 = col == 1 and 0 or left
+      local x2 = col == 3 and 0 or -right
+      local y1 = row == 1 and 0 or -top
+      local y2 = row == 3 and 0 or bottom
+      local a = col == 3 and "TOPRIGHT" or "TOPLEFT"
+      local b = col == 1 and "BOTTOMLEFT" or "BOTTOMRIGHT"
+      if row == 3 then a = col == 3 and "BOTTOMRIGHT" or "BOTTOMLEFT"; y1 = bottom end
+      if row == 1 then b = col == 1 and "TOPLEFT" or "TOPRIGHT"; y2 = -top end
+      if col == 3 then x1 = -right end
+      if col == 1 then x2 = left end
+      t:SetPoint("TOPLEFT", f, a, x1, y1)
+      t:SetPoint("BOTTOMRIGHT", f, b, x2, y2)
+      f.warrantSlices[#f.warrantSlices+1] = t
+    end
+  end
+  return f
+end
+
 -- Race / gender of a bounty: from the saved likeness, else from the form.
 local RACE_FILE = {}
 for file, id in pairs(BT.Bounty.RACE_ID) do RACE_FILE[id] = file end
@@ -683,47 +715,57 @@ local function buildBoard()
   boardList.onSelect = selectBounty
   boardList.onActivate = function() openSelected() end
 
-  local preview = makeScroll(board, 16)
+  local preview = makeWarrant(board)
   preview:SetPoint("TOPLEFT", 358, -40)
   preview:SetPoint("BOTTOMRIGHT", -6, 63)
   listPreview = { frame = preview }
   local title = text(preview, 26, MORPHEUS, true)
-  title:SetPoint("TOP", 0, -9)
+  title:SetPoint("TOP", 0, -4)
   title:SetText(L.wanted)
   local portrait = preview:CreateTexture(nil, "ARTWORK")
-  portrait:SetSize(78, 78)
-  portrait:SetPoint("TOPLEFT", 12, -45)
+  portrait:SetSize(72, 72)
+  portrait:SetPoint("TOPLEFT", 20, -45)
   local name = text(preview, 18, MORPHEUS, false, "LEFT")
   name:SetPoint("TOPLEFT", portrait, "TOPRIGHT", 10, -4)
-  name:SetPoint("RIGHT", preview, "RIGHT", -10, 0)
-  name:SetWordWrap(false)
+  name:SetPoint("RIGHT", preview, "RIGHT", -22, 0)
+  name:SetWordWrap(true)
   font(name, MORPHEUS, 18, "OUTLINE")
   local who = text(preview, 12, nil, false, "LEFT")
   who:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -5)
-  who:SetPoint("RIGHT", preview, "RIGHT", -10, 0)
+  who:SetPoint("RIGHT", preview, "RIGHT", -22, 0)
   local sc = CreateFrame("ScrollFrame", nil, preview)
-  sc:SetPoint("TOPLEFT", 12, -132)
-  sc:SetPoint("BOTTOMRIGHT", -12, 38)
+  sc:SetPoint("TOPLEFT", 20, -132)
+  sc:SetPoint("BOTTOMRIGHT", -22, 49)
   local body = CreateFrame("Frame", nil, sc)
-  body:SetSize(340, 1)
+  body:SetSize(310, 1)
   sc:SetScrollChild(body)
+  if sc.SetClipsChildren then sc:SetClipsChildren(true) end
+  local rewardLine = text(body, 16, nil, true, "LEFT")
+  rewardLine:SetPoint("TOPLEFT")
+  rewardLine:SetPoint("RIGHT", body, "RIGHT", -2, 0)
   local desc = text(body, 12, nil, false, "LEFT")
-  desc:SetPoint("TOPLEFT")
-  desc:SetWidth(334)
+  desc:SetPoint("TOPLEFT", rewardLine, "BOTTOMLEFT", 0, -8)
+  desc:SetPoint("RIGHT", body, "RIGHT", -2, 0)
   desc:SetJustifyV("TOP")
+  local function resizeBody()
+    body:SetHeight(math.max(1, rewardLine:GetStringHeight() + desc:GetStringHeight() + 16))
+  end
+  sc:SetScript("OnSizeChanged", function(_, w)
+    if w > 0 then body:SetWidth(w); resizeBody() end
+  end)
   local function scroll(delta)
     sc:SetVerticalScroll(math.max(0, math.min(sc:GetVerticalScrollRange(), sc:GetVerticalScroll() + delta * 24)))
   end
   sc:EnableMouseWheel(true)
   sc:SetScript("OnMouseWheel", function(_, d) scroll(-d) end)
   UI.RegisterScroller(sc, scroll, function() return listModeBtn:IsShown() and sc:GetVerticalScrollRange() > 0 end)
-  local open = UI.Button(preview, 166, 24, "bounty_open_scroll", openSelected)
-  open:SetPoint("BOTTOMLEFT", 10, 8)
-  local gold = UI.Button(preview, 120, 24, "pay_button", function()
+  local open = UI.Button(preview, 156, 24, "bounty_open_scroll", openSelected)
+  open:SetPoint("BOTTOMLEFT", 26, 15)
+  local gold = UI.Button(preview, 114, 24, "pay_button", function()
     local b = boardData[boardSel]
     if b and R.MoneyMenu then R.MoneyMenu(b) end
   end)
-  gold:SetPoint("BOTTOMRIGHT", -10, 8)
+  gold:SetPoint("BOTTOMRIGHT", -32, 15)
   -- Gold remains accessible from the full scroll for the gamepad as well.
   local empty = text(preview, 13)
   empty:SetPoint("CENTER")
@@ -738,6 +780,10 @@ local function buildBoard()
     portrait:SetDesaturated(not BT.Bounty.IsActive(b))
     name:SetText(BT.ClassHex(b.class) .. BT.Bounty.Display(b) .. "|r")
     who:SetText(whoLine(b) .. "\n" .. guildLine(b))
+    -- Let long names and guilds wrap without colliding with the reward.
+    sc:ClearAllPoints()
+    sc:SetPoint("TOPLEFT", 20, -math.max(132, 63 + name:GetStringHeight() + who:GetStringHeight()))
+    sc:SetPoint("BOTTOMRIGHT", -22, 49)
     local total = BT.BountyPay and not b.gk and BT.BountyPay.Total(b) or (b.reward or 0)
     local reward = b.payer == BT.Bounty.DECIDE and total == 0 and L.reward_tbd or BT.Lf("detail_reward", BT.Bounty.Money(total), BT.Bounty.PayerText(b))
     local seen = b.seen and b.seen ~= "" and BT.Lf("detail_seen", b.seen, BT.Bounty.Ago(b.seenAt), b.seenBy or "?") or L.detail_seen_never
@@ -746,11 +792,12 @@ local function buildBoard()
     elseif BT.Bounty.State(b) == "slain" then
       status = BT.Lf("detail_slain", b.slainBy or "?", BT.Bounty.Date(b.slainAt), b.slainZone or "") .. "\n" .. (b.verified and BT.Lf("detail_verified", b.verifiedBy or "?") or L.bounty_unverified)
     elseif b.claim then status = BT.Lf("detail_claim_pending", b.claim.by, b.claim.guild or "?") end
-    desc:SetText(L.wanted_for .. "\n" .. (b.reason or "") .. "\n\n" .. reward .. "\n" ..
+    rewardLine:SetText(reward)
+    desc:SetText(L.wanted_for .. "\n" .. (b.reason or "") .. "\n\n" ..
       BT.Lf("detail_posted", BT.FullName(b.by), BT.Bounty.Date(b.posted)) .. "\n" ..
       ((b.expires or 0) > 0 and BT.Lf("detail_until", BT.Bounty.Date(b.expires)) or (L.detail_active .. " " .. L.until_slain)) .. "\n" .. seen .. "\n" .. (status or ""))
-    body:SetHeight(math.max(1, desc:GetStringHeight() + 8))
-    if previousId ~= b.id then sc:SetVerticalScroll(0); previousId = b.id end
+    resizeBody()
+    if previousId ~= b.id then sc:SetVerticalScroll(0); previousId = b.id else scroll(0) end
   end
 end
 
@@ -788,7 +835,7 @@ function R.RefreshDetail()
     end
   end
 
-  D.name:SetText(BT.Bounty.Display(b))
+  D.name:SetText(BT.ClassHex(b.class) .. BT.Bounty.Display(b) .. "|r")
   D.who:SetText(whoLine(b))
   D.guild:SetText(guildLine(b))
   D.reason:SetText(b.reason or "")
@@ -836,6 +883,13 @@ function R.RefreshDetail()
       end
       D.status:SetText((D.status:GetText() or "") .. "\n" .. BT.Lf("pay_owed_to", debts[1].to) .. " " .. table.concat(parts, ", "))
     end
+  end
+  D.resizeBody()
+  if D.previousId ~= b.id then
+    D.dataScroller:SetVerticalScroll(0)
+    D.previousId = b.id
+  else
+    D.scrollBy(0)
   end
   D.money:SetShown(Pay ~= nil and not b.gk and not b.from)
   local open = (st == "active")
@@ -913,21 +967,21 @@ local function buildDetail()
   detail:SetAllPoints()
   detail:Hide()
 
-  local s = makeScroll(detail, 16)
+  local s = makeWarrant(detail)
   s:SetPoint("TOPLEFT", 14, -12)
   s:SetPoint("BOTTOMRIGHT", -14, 44)
   D.scroll = s
 
-  local wanted = text(s, 40, MORPHEUS, true)
-  wanted:SetPoint("TOP", 0, -14)
+  local wanted = text(s, 32, MORPHEUS, true)
+  wanted:SetPoint("TOP", 0, -3)
   wanted:SetText(L.wanted)
   local doa = text(s, 13, MORPHEUS)
-  doa:SetPoint("TOP", wanted, "BOTTOM", 0, 0)
+  doa:SetPoint("TOP", 0, -38)
   doa:SetText(L.dead_or_alive)
 
   -- likeness: model when near, portrait otherwise
   local mbox = CreateFrame("Frame", nil, s, "BackdropTemplate")
-  mbox:SetSize(210, 270)
+  mbox:SetSize(210, 220)
   mbox:SetPoint("TOPLEFT", 26, -78)
   mbox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
   mbox:SetBackdropColor(0.10, 0.07, 0.04, 0.85)
@@ -956,23 +1010,50 @@ local function buildDetail()
   D.stamp:SetPoint("CENTER", mbox, "CENTER", 0, 0)
   D.stamp:SetDrawLayer("OVERLAY", 7)
 
-  -- text column
-  local anchor = s:CreateTexture(nil, "ARTWORK")
+  -- Text scrolls independently of the artwork, portrait and action bar.
+  local sc = CreateFrame("ScrollFrame", nil, s)
+  sc:SetPoint("TOPLEFT", 262, -72)
+  sc:SetPoint("BOTTOMRIGHT", -26, 49)
+  local body = CreateFrame("Frame", nil, sc)
+  body:SetSize(400, 1)
+  sc:SetScrollChild(body)
+  if sc.SetClipsChildren then sc:SetClipsChildren(true) end
+  D.dataScroller = sc
+  local anchor = body:CreateTexture(nil, "ARTWORK")
   anchor:SetSize(1, 1)
-  anchor:SetPoint("TOPLEFT", 262, -72)
-  D.name = line(s, 28, MORPHEUS, false, anchor, 0)
-  D.who = line(s, 13, nil, false, D.name, -2)
-  D.guild = line(s, 13, nil, false, D.who, -2)
-  local forLbl = line(s, 14, MORPHEUS, true, D.guild, -12)
+  anchor:SetPoint("TOPLEFT")
+  D.name = line(body, 28, MORPHEUS, false, anchor, 0)
+  font(D.name, MORPHEUS, 28, "OUTLINE")
+  D.who = line(body, 13, nil, false, D.name, -2)
+  D.guild = line(body, 13, nil, false, D.who, -2)
+  D.reward = line(body, 16, nil, true, D.guild, -10)
+  local forLbl = line(body, 14, MORPHEUS, true, D.reward, -12)
   forLbl:SetText(L.wanted_for)
-  D.reason = line(s, 13, nil, false, forLbl, -3)
-  D.reason:SetHeight(70)
-  D.reason:SetJustifyV("TOP")
-  D.reward = line(s, 15, nil, true, D.reason, -6)
-  D.posted = line(s, 12, nil, false, D.reward, -10)
-  D.active = line(s, 12, nil, false, D.posted, -3)
-  D.seen = line(s, 12, nil, false, D.active, -3)
-  D.status = line(s, 13, nil, true, D.seen, -8)
+  D.reason = line(body, 13, nil, false, forLbl, -3)
+  D.posted = line(body, 12, nil, false, D.reason, -10)
+  D.active = line(body, 12, nil, false, D.posted, -3)
+  D.seen = line(body, 12, nil, false, D.active, -3)
+  D.status = line(body, 13, nil, true, D.seen, -8)
+  local fields = {D.name, D.who, D.guild, D.reward, forLbl, D.reason, D.posted, D.active, D.seen, D.status}
+  function D.resizeBody()
+    local h = 62 -- line spacing and breathing room
+    for _, fs in ipairs(fields) do h = h + fs:GetStringHeight() end
+    body:SetHeight(h)
+  end
+  local function setBodyWidth(w)
+    if w <= 0 then return end
+    body:SetWidth(w)
+    for _, fs in ipairs(fields) do fs:SetWidth(math.max(1, w - 2)) end
+    D.resizeBody()
+  end
+  setBodyWidth(400)
+  sc:SetScript("OnSizeChanged", function(_, w) setBodyWidth(w) end)
+  function D.scrollBy(delta)
+    sc:SetVerticalScroll(math.max(0, math.min(sc:GetVerticalScrollRange(), sc:GetVerticalScroll() + delta * 24)))
+  end
+  sc:EnableMouseWheel(true)
+  sc:SetScript("OnMouseWheel", function(_, d) D.scrollBy(-d) end)
+  UI.RegisterScroller(sc, D.scrollBy, function() return sc:GetVerticalScrollRange() > 0 end)
 
   -- buttons under the scroll
   -- (Back: the window's own button, bottom right; these go left to right)

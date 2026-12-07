@@ -18,7 +18,8 @@ function methods:CreateTexture()
 end
 function methods:CreateFontString() return make("FontString",self) end
 function methods:SetSize(w,h) self.w,self.h=w,h end
-function methods:SetPoint(...) self.point={...} end
+function methods:SetPoint(...) self.point={...}; self.points=rawget(self,"points") or {}; self.points[#self.points+1]=self.point end
+function methods:ClearAllPoints() self.points={};self.point=nil end
 function methods:SetTexCoord(...) self.texCoord={...} end
 function methods:SetVertexOffset(i,x,y)
   local vertices=rawget(self,"vertices") or {}
@@ -215,8 +216,42 @@ assert(rolled.reward:GetText()=="50000")
 assert(rolled.paper:GetWidth()==328 and rolled.icon:GetWidth()==46)
 assert(hasText("Enemy"),"list target displayed")
 assert(hasText("50000"),"list reward displayed")
+-- The portrait-independent, untinted open-scroll texture is used in both
+-- detail views; each has nine contiguous UV regions and explicit anchors.
+local function visibleWarrant()
+  for _, f in ipairs(frames) do
+    if type(rawget(f,"warrantSlices"))=="table" and f:IsVisible() then return f end
+  end
+end
+local function checkWarrant(f)
+  assert(f and #f.warrantSlices==9 and not rawget(f,"pin"))
+  local u,v={0,.075,.88,1},{0,.13,.86,1}
+  for i,t in ipairs(f.warrantSlices) do
+    local row,col=math.floor((i-1)/3)+1,(i-1)%3+1
+    assert(t.texture=="Interface\\AddOns\\Blacktide\\Media\\bountyOpenScroll")
+    assert(t.texCoord[1]==u[col] and t.texCoord[2]==u[col+1])
+    assert(t.texCoord[3]==v[row] and t.texCoord[4]==v[row+1])
+    assert(#t.points==2 and t.points[1][1]=="TOPLEFT" and t.points[2][1]=="BOTTOMRIGHT")
+    assert(not rawget(t,"vertexColor"),"warrant is not guild-tinted")
+  end
+  assert(f.warrantSlices[1].points[2][4]==28 and f.warrantSlices[1].points[2][5]==-36)
+  assert(f.warrantSlices[9].points[1][4]==-44 and f.warrantSlices[9].points[1][5]==46)
+  for _,child in ipairs(frames) do
+    if child.kind=="ScrollFrame" and child.parent==f then
+      assert(child.clips and child.child and child.child:GetHeight()>1)
+      child:GetScript("OnMouseWheel")(child,-1)
+      assert(child:GetVerticalScroll()==24)
+      return child
+    end
+  end
+  error("warrant has no scrollable text")
+end
+local previewWarrant=visibleWarrant()
+local previewScroller=checkWarrant(previewWarrant)
+
 board.onAction("DOWN")
 assert(hasText("Second reason"),"list focus selects the second preview")
+assert(previewScroller:GetVerticalScroll()==0,"selection resets reading position")
 board.onAction("UP")
 button("bounty_view_grid"):Click()
 assert(BT.db.bountyBoardView=="grid" and hasText("Enemy"),"grid displayed")
@@ -224,6 +259,16 @@ button("bounty_view_list"):Click()
 assert(BT.db.bountyBoardView=="list" and hasText("Enemy"),"list restored")
 board.onAction("ACCEPT")
 assert(board.canBack(),"detail open")
+local detailWarrant=visibleWarrant()
+assert(detailWarrant~=previewWarrant)
+local detailScroller=checkWarrant(detailWarrant)
+assert(hasText("test"),"full detail retains bounty reason")
+BT.Roleplay.RefreshDetail()
+assert(detailScroller:GetVerticalScroll()==24,"refresh preserves reading position")
+local asset=assert(io.open("Media/bountyOpenScroll.tga","rb"))
+local header=asset:read(18);asset:close()
+assert(header:byte(3)==2 and header:byte(13)==0 and header:byte(14)==2 and header:byte(15)==0 and header:byte(16)==2 and header:byte(17)==32)
+print("Bounty warrants: both open views, nine slices, fixed palette, scroll wheel, selection reset and asset validation OK")
 board.onBack()
 assert(hasText("Enemy"),"back to list")
 bounties = {}

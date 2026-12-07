@@ -277,3 +277,14 @@ registered runtime pair is `Media/VerifiedSeal.tga` and
 guild's banner color; the gold lettering and check remain fixed. Its existing
 stamp animation and authentication gate are retained. It never appears on an
 unverified announcement.
+
+## Bounty Board — open warrant
+
+The list's right-hand preview and expanded order share the original blank
+open parchment (`Art/bountyOpenScroll.png`, runtime
+`Media/bountyOpenScroll.tga`, 512 × 512 RGBA). The nine-slice layout in
+`Roleplay.lua` preserves roller ends and the crimson bookmark, rather than
+stretching them with the central sheet. Parchment and ribbon stay fixed;
+target class colors, portraits, bounty text and rewards remain live data.
+Long reasons and payment details scroll within the sheet, independently of
+the action buttons. The older pinned cards remain in grid mode.

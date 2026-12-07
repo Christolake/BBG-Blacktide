@@ -25,6 +25,7 @@ subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
                 "--windowed", "--onedir", "--name", "BlacktideSecurityConsole",
                 "--distpath", str(out / "dist"), "--workpath", str(out / "build"),
                 "--specpath", str(out), "--add-data", f"{root / 'Config.lua'}:.",
-                "--add-data", f"{icon_dir / 'blacktide-console.png'}:.", *native_icon,
+                "--add-data", f"{icon_dir / 'blacktide-console.png'}:.",
+                "--add-data", f"{root / 'Media' / 'fonts'}:fonts", *native_icon,
                 str(root / "tools" / "bst_console.py")], check=True)
 print("Local build prepared in", out / "dist")

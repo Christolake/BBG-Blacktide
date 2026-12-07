@@ -25,6 +25,29 @@ local function toggle(key, labelKey, after)
   }
 end
 
+-- Personal badge preferences; both settings surfaces edit the same saved keys.
+-- Turning off an indicator does not discard a task, request or unread bounty.
+local function noticeOptions()
+  local function notice(key,label,officer)
+    return {
+      label=function() return L[label] end,
+      value=function() return BT.db[key]~=false and L.on or L.off end,
+      change=function()
+        if officer and not BT.IsOfficerSelf() then return end
+        BT.db[key]=BT.db[key]==false
+        if BT.Main and BT.Main.UpdateBountyAlert then BT.Main.UpdateBountyAlert() end
+        if BT.Quarterdeck and BT.Quarterdeck.UpdateAlert then BT.Quarterdeck.UpdateAlert() end
+      end,
+    }
+  end
+  local out={notice("bountyNotices","opt_bounty_notices")}
+  if BT.IsOfficerSelf() then
+    out[#out+1]=notice("councilJoinNotices","opt_notice_joins",true)
+    out[#out+1]=notice("councilBookNotices","opt_notice_book",true)
+  end
+  return out
+end
+
 local function cycle(key, labelKey, values, labelOf, after)
   return {
     label = function() return L[labelKey] end,
@@ -98,8 +121,10 @@ local function buildOptions()
     cycle("fonts", "opt_fonts", { "auto", "blacktide", "game" }, function(v) return L["fonts_" .. (v or "auto")] end,
       function() BT.Print(L.fonts_reload) end),
     action("opt_apply_appearance", function() if ReloadUI then ReloadUI() end end),
-    header("opt_sec_alerts"),
+    header("opt_sec_notices"),
   }
+  for _, o in ipairs(noticeOptions()) do options[#options+1]=o end
+  options[#options+1]=header("opt_sec_alerts")
   for _, kind in ipairs(BT.Alerts.KINDS) do options[#options + 1] = alertKind(kind) end
   local rest = {
     header("opt_sec_alertdisp"),
@@ -141,7 +166,6 @@ local function buildOptions()
     toggle("bountyAlerts", "opt_bounty_alerts"),
     toggle("bountyWarn", "opt_bounty_warn"),
     toggle("grudgeLink", "opt_grudge_link"),
-    toggle("bountyNotices", "opt_bounty_notices", function() if BT.Main and BT.Main.UpdateBountyAlert then BT.Main.UpdateBountyAlert() end end),
     toggle("bountySay", "opt_bounty_say"),
     toggle("bountyShot", "opt_bounty_shot"),
     cycle("autoBounty", "opt_auto_bounty", { 0, 2, 3, 4, 5 }, function(v)
@@ -173,6 +197,7 @@ local settingsPanel, settingsList
 
 local function refreshSettings()
   if not settingsPanel or not settingsPanel:IsVisible() then return end
+  buildOptions()
   settingsList:SetData(options, true)
 end
 
@@ -263,6 +288,8 @@ local function annItems()
     items[#items + 1] = { kind = "requests" }
     items[#items + 1] = { kind = "glog", text = L.glog_item }
     items[#items + 1] = { kind = "unlinked", text = L.links_unlinked_item }
+    items[#items + 1] = { kind = "header", text = L.opt_sec_notices }
+    for _,o in ipairs(noticeOptions()) do items[#items+1]={kind="notice",option=o} end
   elseif annSection == "bank" then
     items[#items + 1] = { kind = "bankinfo" }
     items[#items + 1] = { kind = "bankboard", text = L.bank_board_item }
@@ -383,6 +410,8 @@ function S.BuildAnnounce()
     if it.kind == "header" then
       t:SetText("|cffe3d8c4" .. it.text .. "|r")
       return
+    elseif it.kind == "notice" then
+      t:SetText("   "..it.option.label().."  |cffe3d8c4< "..it.option.value().." >|r")
     elseif it.kind == "requests" then
       t:SetText("   " .. BT.Lf("join_requests_item", BT.Recruit.Count()))
     elseif it.kind == "target" then
@@ -418,8 +447,9 @@ function S.BuildAnnounce()
     t:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   end
   local function pick(it)
-    if not it then return end
-    if it.kind == "preset" then confirmSend(it.text)
+    if not it or not BT.IsOfficerSelf() then return end
+    if it.kind == "notice" then it.option.change(); annList:Refresh(); refreshSettings()
+    elseif it.kind == "preset" then confirmSend(it.text)
     elseif it.kind == "custom" then confirmSend(annBox:GetText())
     elseif it.kind == "requests" then BT.Recruit.OpenRequests()
     elseif it.kind == "bstsetup" then BT.TrustSetup.Open()
@@ -468,12 +498,12 @@ function S.BuildAnnounce()
   end
   annList.onActivate = pick
   annList.onLeft = function(it)
-    if it and it.kind == "target" then pick(it) end
+    if it and (it.kind == "target" or it.kind == "notice") then pick(it) end
     if it and it.kind == "gcolor" then BT.Network.CycleOwnColor(-1); annList:Refresh() end
     if it and it.kind == "orank" then BT.Network.CycleOfficerRank(-1); annList:Refresh() end
   end
   annList.onRight = function(it)
-    if it and it.kind == "target" then pick(it) end
+    if it and (it.kind == "target" or it.kind == "notice") then pick(it) end
     if it and it.kind == "gcolor" then BT.Network.CycleOwnColor(1); annList:Refresh() end
     if it and it.kind == "orank" then BT.Network.CycleOfficerRank(1); annList:Refresh() end
   end

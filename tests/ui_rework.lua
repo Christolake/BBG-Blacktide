@@ -541,6 +541,13 @@ BT.Recruit.Count=function() return 0 end
 BT.Handbook.PendingCount=function() return 2 end
 BT.Quarterdeck.UpdateAlert()
 assert(joins==0 and bookCount==2,"Handbook alone alerts")
+BT.db.councilBookNotices=false
+BT.Quarterdeck.UpdateAlert()
+assert(joins==0 and bookCount==0)
+assert(BT.Handbook.PendingCount()==2,"muting does not change tasks")
+BT.db.councilBookNotices=true
+BT.Quarterdeck.UpdateAlert()
+assert(bookCount==2)
 BT.IsOfficerSelf=function() return false end
 BT.Quarterdeck.UpdateAlert()
 assert(joins==0 and bookCount==0,"no officer alerts for members")
@@ -872,6 +879,39 @@ do
   appearanceList.rows[4]:Click()
   assert(reloads==1)
   BT.db.skin=old
+  local optionsList=appearanceList
+  local function option(key)
+    for _,o in ipairs(optionsList.data) do if o.label()==key then return o end end
+  end
+  local savedOfficer=BT.IsOfficerSelf
+  BT.IsOfficerSelf=function()return true end
+  settings.OnShowTab()
+  local bookOption=assert(option("opt_notice_book"))
+  assert(bookOption.value()=="on")
+  bookOption.change()
+  assert(BT.db.councilBookNotices==false and bookOption.value()=="off")
+  local savedNetwork, savedMax=BT.Network,BT.OfficerMaxRank
+  BT.Network={OwnColor=function()return nil end,OwnColorChoice=function()return "tabard" end,
+    RankName=function()return "Officer" end,CanSetOfficerRank=function()return false end}
+  BT.OfficerMaxRank=function()return 3 end
+  local ann=BT.Settings.BuildAnnounce()
+  BT.Settings.ShowSection("guild")
+  local annOptions=appearanceList
+  local item
+  for _,it in ipairs(annOptions.data) do
+    if it.kind=="notice" and it.option.label()=="opt_notice_book" then item=it end
+  end
+  assert(item and item.option.value()=="off","same preference in Tent")
+  annOptions.onActivate(item)
+  assert(BT.db.councilBookNotices==true and bookOption.value()=="on")
+  BT.IsOfficerSelf=function()return false end
+  settings.OnShowTab()
+  assert(not option("opt_notice_book") and option("opt_bounty_notices"))
+  item.option.change()
+  assert(BT.db.councilBookNotices==true,"stale officer toggle rejected")
+  BT.IsOfficerSelf=savedOfficer
+  ann:Hide()
+  BT.Network,BT.OfficerMaxRank=savedNetwork,savedMax
   settings:Hide()
   ReloadUI,BT.Print,BT.UI.VList=savedReload,savedPrint,listFactory
 end

@@ -11,7 +11,8 @@ from bst_console_core import (build_bundle, create_authority, encrypted_authorit
                               policy_version, read_text, write_bundle, anchors,
                               roster, GUILDS, modulus)
 
-BG, PANEL, GOLD, TEXT, MUTED = "#121015", "#201b1c", "#d5b680", "#ece3d4", "#c3afa0"
+from console_theme import (BG, PANEL, GOLD, TEXT, MUTED, FIELD, BORDER, BUTTON, HOVER,
+                           RED, RED_TEXT, PLAQUE, apply_fonts, font_paths)
 
 
 class Console:
@@ -37,27 +38,58 @@ class Console:
             except tk.TclError:
                 if sys.platform != "darwin":
                     raise  # macOS uses its native .app icon instead
+        self.title_font, self.heading_font, self.body_font = apply_fonts(root)
+        root.option_add("*Toplevel.background", PANEL)
+        root.option_add("*Entry.background", FIELD)
+        root.option_add("*Entry.foreground", TEXT)
+        root.option_add("*Entry.insertBackground", TEXT)
+        root.option_add("*Label.background", PANEL)
+        root.option_add("*Label.foreground", TEXT)
+        root.option_add("*Button.background", BUTTON)
+        root.option_add("*Button.foreground", TEXT)
         style = ttk.Style(root)
         style.theme_use("clam")
-        style.configure(".", background=PANEL, foreground=TEXT, fieldbackground=BG)
+        style.configure(".", background=PANEL, foreground=TEXT, fieldbackground=FIELD,
+                        font=self.body_font, bordercolor=BORDER, lightcolor=BORDER, darkcolor=BORDER,
+                        selectbackground=RED, selectforeground=GOLD, troughcolor=BG,
+                        focuscolor=RED)
         style.configure("TFrame", background=PANEL)
+        style.configure("Header.TFrame", background=PLAQUE)
+        style.configure("Header.TLabel", background=PLAQUE, foreground=GOLD)
         style.configure("TLabel", background=PANEL, foreground=TEXT)
-        style.configure("Title.TLabel", foreground=GOLD, font=("Georgia", 20, "bold"))
-        style.configure("TButton", background="#48382c", foreground=TEXT, padding=9)
-        style.map("TButton", background=[("active", "#67503a")])
+        style.configure("Title.TLabel", background=PLAQUE, foreground=GOLD, font=self.title_font)
+        style.configure("TButton", background=BUTTON, foreground=TEXT, padding=8)
+        style.map("TButton", background=[("pressed", RED), ("active", HOVER)])
+        style.configure("Primary.TButton", background=RED, foreground=GOLD)
+        style.map("Primary.TButton", background=[("pressed", "#8f1015"), ("active", "#c41d23")])
+        style.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT)
+        style.map("TEntry", fieldbackground=[("readonly", FIELD), ("disabled", PANEL)])
+        style.configure("TCombobox", fieldbackground=FIELD, background=BUTTON, arrowcolor=GOLD)
+        style.map("TCombobox", fieldbackground=[("readonly", FIELD), ("disabled", PANEL)],
+                  foreground=[("disabled", MUTED), ("readonly", TEXT)])
+        for control in ("TCheckbutton", "TRadiobutton"):
+            style.configure(control, indicatorbackground=FIELD, indicatorforeground=GOLD)
+            style.map(control, indicatorbackground=[("selected", RED), ("!selected", FIELD)],
+                      background=[("active", HOVER)])
+        root.option_add("*TCombobox*Listbox.background", FIELD)
+        root.option_add("*TCombobox*Listbox.foreground", TEXT)
+        root.option_add("*TCombobox*Listbox.selectBackground", RED)
+        root.option_add("*TCombobox*Listbox.selectForeground", GOLD)
         style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", padding=(15, 10))
-        style.map("TNotebook.Tab", background=[("selected", "#48382c")], foreground=[("selected", GOLD)])
-        head = ttk.Frame(root, padding=(20, 14))
+        style.configure("TNotebook.Tab", padding=(15, 10), background=BG, foreground=MUTED,
+                        font=self.heading_font[:1]+(11,"bold"))
+        style.map("TNotebook.Tab", background=[("selected", RED), ("active", HOVER)],
+                  foreground=[("selected", GOLD), ("active", TEXT)])
+        head = ttk.Frame(root, padding=(20, 14), style="Header.TFrame")
         head.pack(fill="x", padx=12, pady=(12, 0))
         if self.icon:
             self.header_icon = self.icon.subsample(4, 4)
-            ttk.Label(head, image=self.header_icon).pack(side="left", padx=(0, 12))
-        heading = ttk.Frame(head)
+            ttk.Label(head, image=self.header_icon, style="Header.TLabel").pack(side="left", padx=(0, 12))
+        heading = ttk.Frame(head, style="Header.TFrame")
         heading.pack(side="left", fill="x", expand=True)
-        ttk.Label(heading, text="BLACKTIDE  /  WAR COUNCIL", foreground=GOLD).pack(anchor="w")
+        ttk.Label(heading, text="BLACKTIDE  /  WAR COUNCIL", style="Header.TLabel", font=self.heading_font[:1]+(11,"bold")).pack(anchor="w")
         ttk.Label(heading, text="Security Console", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(heading, text=("PRACTICE ONLY  •  Use fictional QA keys, never real keys." if practice_keys else "OFFLINE ONLY  •  Keep your private keys safe. Nothing is sent online."), foreground=("#ff8989" if practice_keys else MUTED)).pack(anchor="w")
+        ttk.Label(heading, text=("PRACTICE ONLY  •  Use fictional QA keys, never real keys." if practice_keys else "OFFLINE ONLY  •  Keep your private keys safe. Nothing is sent online."), style="Header.TLabel", foreground=(RED_TEXT if practice_keys else MUTED), wraplength=570).pack(anchor="w")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=12, pady=12)
         self.company = self.scroll_tab("Set up / renew")
@@ -82,7 +114,7 @@ class Console:
         return content
 
     def caption(self, parent, heading, message):
-        ttk.Label(parent, text=heading, font=("Georgia", 15, "bold"), foreground=GOLD).pack(anchor="w")
+        ttk.Label(parent, text=heading, font=self.heading_font, foreground=GOLD).pack(anchor="w")
         label = ttk.Label(parent, text=message, wraplength=610, justify="left")
         label.pack(fill="x", anchor="w", pady=(4, 10))
         label.bind("<Configure>", lambda event: label.configure(wraplength=max(100, event.width - 8)))
@@ -117,7 +149,7 @@ class Console:
         self.rosters = {}
         for guild, label in (("blacktide", "Blacktide officer list"), ("tiderises", "The Tide Rises officer list")):
             ttk.Label(p, text=label, foreground=GOLD).pack(anchor="w", pady=(6, 2))
-            box = tk.Text(p, height=5, wrap="none", bg=BG, fg=TEXT, insertbackground=TEXT,
+            box = tk.Text(p, height=5, wrap="none", bg=FIELD, fg=TEXT, insertbackground=TEXT, selectbackground=RED, selectforeground=GOLD, font=self.body_font,
                           relief="flat", undo=False, exportselection=False)
             box.pack(fill="both", expand=True)
             self.rosters[guild] = box
@@ -157,7 +189,7 @@ class Console:
                   foreground=MUTED, wraplength=640).pack(anchor="w")
         self.section(p, "4. Create the public files",
                      "Review the names, choose a save folder, then enter your GM key. Send only the three finished files to the officers.")
-        ttk.Button(p, text="Review and create files", command=self.guard(self.seal)).pack(pady=(8, 0), fill="x")
+        ttk.Button(p, text="Review and create files", style="Primary.TButton", command=self.guard(self.seal)).pack(pady=(8, 0), fill="x")
 
     def clear_delegate(self, guild):
         self.delegate_names[guild].set("")
@@ -217,14 +249,14 @@ class Console:
         ttk.Label(p, text="Next, open the new GM key file and enter the Backup key. "
                           "This creates a public file to add in WoW. Until it is added, nothing changes.",
                   wraplength=650).pack(anchor="w", pady=16)
-        ttk.Button(p, text="2. Review and create recovery file", command=self.guard(self.recover)).pack(fill="x")
+        ttk.Button(p, text="2. Review and create recovery file", style="Primary.TButton", command=self.guard(self.recover)).pack(fill="x")
 
     def delegate_tab(self):
         self.caption(self.delegates, "Make an officer-list update key",
                      "Each guild chooses one officer to keep its officer list up to date. That officer creates a key here. "
                      "Save the private key in your password manager. Send only the public file to Blacktide leadership. "
                      "Use the private update key in WoW under Officer List & Renewal. Never enter your GM, Officer or Backup key there.")
-        ttk.Button(self.delegates, text="Create officer-list update key", command=self.guard(self.generate_delegate)).pack(fill="x", pady=12)
+        ttk.Button(self.delegates, text="Create officer-list update key", style="Primary.TButton", command=self.guard(self.generate_delegate)).pack(fill="x", pady=12)
 
     def generate_delegate(self):
         if not messagebox.askyesno("Create update key", "Generate on a trusted offline computer. "
@@ -241,7 +273,7 @@ class Console:
         numbers = key.private_numbers()
         public, secret = f"{numbers.public_numbers.n:0512x}", f"{numbers.d:x}"
         key = numbers = None
-        dlg = tk.Toplevel(self.root); dlg.title("Your update key — keep private")
+        dlg = tk.Toplevel(self.root, bg=PANEL); dlg.title("Your update key — keep private")
         dlg.transient(self.root); dlg.grab_set()
         ttk.Label(dlg, text="Copy this private update key to your password manager. "
                   "Keep your screen private. No key is written to disk.", wraplength=500).pack(padx=16,pady=12)
@@ -255,7 +287,7 @@ class Console:
             if not saved.get():
                 return
             confirmed[0]=True;dlg.destroy()
-        ttk.Button(dlg, text="Save public file", command=finish).pack(pady=10)
+        ttk.Button(dlg, text="Save public file", style="Primary.TButton", command=finish).pack(pady=10)
         self.root.wait_window(dlg)
         # Clear only clipboard content we actually recognize; don't overwrite
         # unrelated user clipboard data.
@@ -446,6 +478,10 @@ def check_build():
         app = Console(root)
         if getattr(sys, "frozen", False) and app.icon is None:
             raise RuntimeError("Bundled Blacktide icon missing")
+        if getattr(sys, "frozen", False) and not all(p.is_file() for p in font_paths()):
+            raise RuntimeError("Bundled Blacktide fonts missing")
+        if getattr(sys, "frozen", False) and (app.title_font[0].casefold() != "cinzel" or app.body_font[0].casefold() != "eb garamond"):
+            raise RuntimeError("Bundled Blacktide fonts failed to load")
         root.update_idletasks()
     finally:
         root.destroy()

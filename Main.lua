@@ -229,6 +229,7 @@ M.PaintMinimap = paintMinimap
 
 function M.UpdateBountyAlert()
   M.bountyAlert = (BT.Bounty and BT.Bounty.Unread and BT.db and BT.db.bountyNotices ~= false) and #BT.Bounty.Unread() or 0
+  if not BT.db or BT.db.bountyNotices == false then M.nearUntil=0 end
   paintMinimap()
 end
 

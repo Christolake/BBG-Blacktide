@@ -75,6 +75,12 @@ master `blacktide-console-art.png` is used for PNG, ICO and ICNS native builds
 without a solid backdrop, and also for the header/window icon in source launches.
 The graphic is not a signing certificate.
 
+The desktop palette matches the Blacktide skin. Cinzel and EB Garamond
+are loaded process-locally from the bundled OFL fonts (no system installation
+or online downloads). Native QA startup checks verify that both fonts load.
+Source launches fall back to a system serif if a desktop cannot load them.
+Native file dialogs may retain the operating system’s appearance.
+
 For integrated practice, use the generated disposable test kit described in
 development/README.md. Open Start-Practice.cmd on Windows (or launch Console
 with --practice), select QA-public-anchors.json, and verify the title says

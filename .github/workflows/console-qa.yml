@@ -9,6 +9,7 @@ on:
       - 'development/**'
       - 'tests/bst_practice.lua'
       - 'Media/pins/kraken.tga'
+      - 'Media/fonts/**'
       - 'tests/test_bst_console*.py'
       - '.github/workflows/console-qa.yml'
   workflow_dispatch:

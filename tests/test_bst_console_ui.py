@@ -49,6 +49,13 @@ class DesktopTests(unittest.TestCase):
         self.root.geometry("710x480")
         self.root.update()
         self.assertEqual(len(self.app.tabs.tabs()), 3)
+        self.assertEqual(self.root.cget("bg"), ui.BG)
+        style = ui.ttk.Style(self.root)
+        self.assertEqual(style.lookup("TNotebook.Tab", "background", ("selected",)), ui.RED)
+        self.assertEqual(style.lookup("Primary.TButton", "background"), ui.RED)
+        self.assertEqual(style.lookup("TEntry", "fieldbackground", ("readonly",)), ui.FIELD)
+        self.assertTrue(all(path.is_file() for path in ui.font_paths()))
+
         for content in (self.app.company, self.app.emergency, self.app.delegates):
             self.app.tabs.select(content.master.master)
             self.root.update()

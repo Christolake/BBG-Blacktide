@@ -52,9 +52,10 @@ local function hubData()
   local out = {}
   for _, it in ipairs(ITEMS) do
     local count=it.alert and it.alert() or 0
+    local enabled=not BT.db or ((it.key~="guild" or BT.db.councilJoinNotices~=false) and (it.key~="handbook" or BT.db.councilBookNotices~=false))
     local ok, s = pcall(it.sub,count)
     out[#out + 1] = { key = it.key, icon = it.icon, iconFill = it.icon .. "Fill", heraldry = it.heraldry, title = L[it.title], desc = L[it.title .. "_desc"], sub = ok and s or "",
-                      alert = count }
+                      alert = enabled and count or 0 }
   end
   return out
 end
@@ -81,7 +82,8 @@ function Q.UpdateAlert()
     book=BT.Handbook.PendingCount()
   end
   if BT.Main and BT.Main.SetCouncilAlerts then
-    BT.Main.SetCouncilAlerts(joins,book)
+    BT.Main.SetCouncilAlerts(BT.db and BT.db.councilJoinNotices~=false and joins or 0,
+      BT.db and BT.db.councilBookNotices~=false and book or 0)
   end
   local changed=joins~=lastJoin or book~=lastBook
   lastJoin,lastBook=joins,book

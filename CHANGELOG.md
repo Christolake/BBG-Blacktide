@@ -2,7 +2,9 @@
 
 ## 1.3.0-rc1 (development)
 
-- The addon now looks like the guild website: near-black windows with fine edges, bone headings and text, blood red as the one accent (officers may set it to the guild colour in Warchief's Tent), the Cinzel and EB Garamond fonts (Settings: Fonts, to keep the game's), and chat messages in the same colours. The old red-tinted skin is retired.
+- Modular local skin registry: Blacktide (website contribution, commit 7b40615) and Horde (original immersive UI), with independent fonts, dynamic guild color policies, banners, heatmaps and card animation. Both retain the original artwork and gamepad navigation.
+
+- The addon now looks like the guild website: near-black windows with fine edges, bone headings and text, blood red as the one accent (officers may set it to the guild colour in Warchief's Tent), the Cinzel and EB Garamond fonts (Settings: Fonts, to keep the game's), and chat messages in the same colours. Available as the default Blacktide skin; the original immersive UI is available as Horde. Settings → Skin, then /reload.
 
 - War Council: eight original Blacktide illustrations, floating artwork, room for localized card titles and live summaries, clearer controller selection and separate notification badges.
 

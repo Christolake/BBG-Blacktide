@@ -63,6 +63,7 @@ end
 function BT.GameFonts()
   local loc = GetLocale and GetLocale() or "enUS"
   if NEEDS_GAME[loc] then return true end
+  if BT.Skins then return BT.Skins.FontPack() == "game" end
   return BT.db ~= nil and BT.db.fonts == "game"
 end
 

@@ -11,8 +11,9 @@ local function make(kind,parent)
 end
 function methods:CreateAnimationGroup() return make("AnimationGroup",self) end
 function methods:CreateAnimation() return make("Animation",self) end
-function methods:CreateTexture()
+function methods:CreateTexture(_, layer)
   local tex=make("Texture",self)
+  tex.layer=layer
   if not vertexAvailable then tex.SetVertexOffset=false end
   return tex
 end
@@ -35,7 +36,9 @@ function methods:SetWidth(w) self.w=w end
 function methods:SetHeight(h) self.h=h end
 function methods:GetWidth() return self.w end
 function methods:GetHeight() return self.h end
-function methods:GetFrameLevel() return 1 end
+function methods:GetFrameLevel() return rawget(self,"frameLevel") or 1 end
+function methods:SetFrameLevel(level) self.frameLevel=level end
+function methods:SetScale(scale) self.scale=scale end
 function methods:GetParent() return rawget(self,"parent") end
 function methods:SetParent(p) self.parent=p end
 function methods:SetText(v) self.value=v end
@@ -103,6 +106,10 @@ local function hasText(needle)
   for _, f in ipairs(frames) do if f.kind=="FontString" and f:IsVisible() and tostring(f:GetText()):find(needle,1,true) then return true end end
   return false
 end
+local useHorde=arg and arg[1]=="horde"
+assert(loadfile("Skins.lua"))("Blacktide",BT)
+BT.db.skin=useHorde and "horde" or "blacktide"
+BT.Skins.Activate(BT.db)
 assert(loadfile("Fonts.lua"))("Blacktide",BT)
 assert(loadfile("UI.lua"))("Blacktide",BT)
 -- #25: independent protected click target, no combat-time changes to
@@ -211,7 +218,11 @@ BT.UI.Grid=originalGrid
 local campColor="a65c4e"
 -- no colour chosen by the officers: the art takes the website's blood red
 BT.Network={OwnColor=function() return campColor end,OwnColorChoice=function() return nil end}
-do local r,g,b=BT.UI.ArtAccent(); assert(math.abs(r-0xb3/255)<.0001 and math.abs(g-0x14/255)<.0001 and math.abs(b-0x1a/255)<.0001,"art falls back to blood red") end
+do
+  local r,g,b=BT.UI.ArtAccent()
+  local expected=useHorde and {166,92,78} or {0xb3,0x14,0x1a}
+  assert(math.abs(r-expected[1]/255)<.0001 and math.abs(g-expected[2]/255)<.0001 and math.abs(b-expected[3]/255)<.0001,"art follows skin-specific fallback")
+end
 -- a colour the officers chose: the art follows it
 BT.Network.OwnColorChoice=function() return campColor end
 local mustersOn, bountyOn, donorsOpens, mustersOpens=true,true,0,0
@@ -481,10 +492,10 @@ local selectedColor="a65c4e"
 BT.Network={OwnColor=function() return selectedColor end,OwnColorChoice=function() return selectedColor end}
 local council=BT.Quarterdeck.Build()
 council.OnShowTab()
-assert(#grid.data==8 and grid.cols==4 and grid.frame:GetWidth()==732 and grid.frame:GetHeight()==436)
-assert(grid.gapY>=grid.artOverhang and grid.frame.point[3]==-35 and 35+grid.frame:GetHeight()<=482)
+assert(#grid.data==8 and grid.cols==4 and grid.frame:GetWidth()==732 and grid.frame:GetHeight()==440)
+assert(grid.gapY>=grid.artOverhang and grid.frame.point[3]==-40 and 40+grid.frame:GetHeight()<=482)
 assert(grid.cards[1].icon:GetWidth()==108 and grid.cards[1].icon.point[3]==30)
-assert(grid.cards[1].hitInsets[3]==-30 and grid.cards[5].point[3]==-234)
+assert(grid.cards[1].hitInsets[3]==-30 and grid.cards[5].point[3]==-238)
 local filenames={"warHorn","rankRoster","rankRegulations","guildLedger","warchiefsTent","coffers","companyIntelligence","officersHandbook"}
 for i,name in ipairs(filenames) do
   local card=grid.cards[i]
@@ -521,7 +532,7 @@ for _, card in ipairs(grid.cards) do
 end
 selectedColor="invalid"
 BT.UI.RefreshLabels()
-assert(math.abs(grid.cards[1].iconFill.vertexColor[1]-0xb3/255)<0.0001,"an unreadable colour falls back to blood red")
+assert(math.abs(grid.cards[1].iconFill.vertexColor[1]-(useHorde and 166 or 0xb3)/255)<0.0001,"an unreadable colour falls back to the skin default")
 -- The live pilot uses only the player's own tabard. No data = clean art,
 -- and no emblem from another guild. Valid atlas style/color = registered
 -- book quad plus three shared-boundary cloth strips with subpixel contours.
@@ -556,6 +567,25 @@ assert(grid.data[5].alert==2 and grid.data[8].alert==1)
 local tooltipOwner,tooltipText
 GameTooltip={SetOwner=function(_,owner)tooltipOwner=owner end,SetText=function(_,v)tooltipText=v end,
   AddLine=noop,Show=noop,IsOwned=function(_,owner)return tooltipOwner==owner end,Hide=function()tooltipOwner=nil end}
+local function finishMotion()
+  local tick=grid.frame.scripts.OnUpdate
+  if tick then tick(grid.frame,0.15) end
+  assert(not grid.frame.scripts.OnUpdate,"animation stops when at rest")
+end
+finishMotion()
+assert(grid.cards[1].visual.scale==1.03 and grid.cards[1].visual.point[5]*1.03==4)
+assert(grid.cards[1].hl.layer=="BORDER" and grid.cards[1].icon.layer=="ARTWORK")
+assert(grid.cards[1].icon.parent==grid.cards[1].visual)
+grid.cards[2].scripts.OnEnter()
+local tick=grid.frame.scripts.OnUpdate
+tick(grid.frame,0.075)
+assert(grid.cards[2].visual.scale>1 and grid.cards[2].visual.scale<1.03)
+finishMotion()
+assert(grid.cards[2].visual.scale==1.03 and grid.cards[1].visual.scale==1)
+assert(grid.cards[2].hl:IsShown() and grid.cards[2].visual.frameLevel>grid.cards[1].visual.frameLevel)
+grid.cards[2].scripts.OnLeave()
+finishMotion()
+assert(grid.cards[2].visual.scale==1 and not grid.cards[2].hl:IsShown())
 grid.cards[1].scripts.OnEnter()
 assert(tooltipOwner==grid.cards[1] and tooltipText==grid.data[1].title)
 grid.cards[1].scripts.OnLeave()
@@ -616,8 +646,9 @@ local seal=banner.seal
 assert(seal.tex.texture:match("VerifiedSeal$") and seal.fill.texture:match("VerifiedSealFill$"))
 assert(seal.fill.allPoints==seal.tex and not rawget(seal.tex,"vertexColor"))
 -- no colour chosen by the officers: the seal takes the accent, blood red
-assert(math.abs(seal.fill.vertexColor[1]-0xb3/255)<.0001 and math.abs(seal.fill.vertexColor[2]-0x14/255)<.0001)
-assert(math.abs(banner.title.textColor[1]-0xe3/255)<.0001,"the guild's own banner has a bone title")
+local fallback=useHorde and {166,92} or {0xb3,0x14}
+assert(math.abs(seal.fill.vertexColor[1]-fallback[1]/255)<.0001 and math.abs(seal.fill.vertexColor[2]-fallback[2]/255)<.0001)
+if not useHorde then assert(math.abs(banner.title.textColor[1]-0xe3/255)<.0001,"the guild's own banner has a bone title") end
 A.OnUpdate(banner,9)
 -- a colour the officers chose: the seal follows it
 BT.Network.OwnColorChoice=function() return "a65c4e" end

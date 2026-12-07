@@ -278,7 +278,7 @@ local function applyTheme(theme)
   f.ring:SetVertexColor(r, g, b)
   -- title: bone for the guild's own banners (as on the website); otherwise
   -- the theme color, lifted towards white so it always reads
-  if theme.bone then
+  if theme.bone and BT.Skins.Current().boneBanner then
     local c = BT.UI.colors.accent
     f.title:SetTextColor(c[1], c[2], c[3])
   else
@@ -453,7 +453,7 @@ function A.GuildColor(gname)
   if not gname then return nil end
   local N = BT.Network
   -- my own guild with no colour chosen: nil, so the banner takes the accent
-  if gname == BT.GuildName() and not (N and N.OwnColorChoice and N.OwnColorChoice()) then return nil end
+  if BT.Skins.Current().colorMode=="accent" and gname == BT.GuildName() and not (N and N.OwnColorChoice and N.OwnColorChoice()) then return nil end
   local h = N and N.GuildColorOf and N.GuildColorOf(gname)
   if not h and gname ~= BT.GuildName() then
     local t = BT.db.guildTabards and BT.db.guildTabards[gname]

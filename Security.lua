@@ -116,7 +116,15 @@ local function rebuildLink(kind, data)
     end
     local hex = "ffffffff"
     local qc = _G.ITEM_QUALITY_COLORS and quality and _G.ITEM_QUALITY_COLORS[quality]
-    if qc and qc.hex then hex = qc.hex:gsub("^|c", "") end
+    if qc then
+      local candidate = type(qc.hex) == "string" and qc.hex:gsub("^|c", "")
+      if candidate and candidate:match("^%x%x%x%x%x%x%x%x$") then
+        hex = candidate
+      elseif type(qc.r) == "number" and type(qc.g) == "number" and type(qc.b) == "number" then
+        local function byte(n) return math.floor(math.max(0, math.min(1, n)) * 255 + 0.5) end
+        hex = string.format("ff%02x%02x%02x", byte(qc.r), byte(qc.g), byte(qc.b))
+      end
+    end
     return "|c" .. hex .. "|Hitem" .. data .. "|h[" .. name .. "]|h|r"
   elseif kind == "spell" or kind == "enchant" then
     local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)) or (GetSpellInfo and GetSpellInfo(id))
@@ -133,13 +141,30 @@ function S.CleanChat(s)
   -- no control characters at all: a forged "\n" would start a fake line of its own
   s = tostring(s or ""):gsub("%c", " ")
   local keep = {}
-  s = s:gsub("|c(%x%x%x%x%x%x%x%x)|H(%a+)(:[%-%d:]*)|h(%[[^|%[%]]*%])|h|r", function(color, kind, data, text)
-    if not SAFE_LINKS[kind] or #data > 120 then return nil end
+  -- Modern clients use named colors (|cnIQ1:) and item links may include
+  -- a Player GUID. Neither the remote color nor the remote label is trusted.
+  s = s:gsub("|cn[%w_]+:(|H)", "|cffffffff%1")
+  s = s:gsub("|c(%x%x%x%x%x%x%x%x)|H(%a+)(:[^|]*)|h(%[[^|%[%]]*%])|h|r", function(_, kind, data, text)
+    if not SAFE_LINKS[kind] then return text end
+    if #data > 240 then return text end
+    -- Allow only numeric fields and, for items, a complete Player GUID field.
+    -- Remove the crafter GUID before rebuilding: it is not needed to inspect
+    -- the item and we must not pass untrusted identifiers through to the UI.
+    if kind == "item" then
+      data = (data .. ":"):gsub(":Player%-%d+%-%x+:", "::"):sub(1, -2)
+    end
+    if not data:match("^:%d+[:%-%d]*$") then return text end
     local ok, link = pcall(rebuildLink, kind, data)
     if not ok or not link then return text end           -- (unknown to the game: plain text, no link, no color)
     keep[#keep + 1] = link
     return "\1" .. #keep .. "\2"
   end)
+  -- A link cut by transport limits must not expose its serialized payload.
+  s = s:gsub("|cn[%w_]+:(|H)", "%1")
+  s = s:gsub("|c%x%x%x%x%x%x%x%x(|H)", "%1")
+  s = s:gsub("|H[^|]*|h(%[[^|%[%]]*%])|h", "%1")
+  s = s:gsub("|H[^|]*|h", "")
+  s = s:gsub("|H[^|]*$", "")
   s = s:gsub("|", "/")
   s = s:gsub("\1(%d+)\2", function(i) return keep[tonumber(i)] or "" end)
   return s

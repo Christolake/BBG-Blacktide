@@ -147,7 +147,8 @@ local function buildOptions()
     action("opt_my_chars", function() BT.Links.OpenMine() end),
     toggle("reopenLast", "opt_reopen_last"),
     slider("bgOpacity", "opt_bg_opacity", 50, 100, 5, 90, function() UI.RefreshTheme() end),
-    cycle("fonts", "opt_fonts", { "blacktide", "game" }, function(v) return L["fonts_" .. (v or "blacktide")] end,
+    cycle("skin", "opt_skin", BT.Skins.Ids(), BT.Skins.Name, function() BT.Print(L.skin_reload) end),
+    cycle("fonts", "opt_fonts", { "auto", "blacktide", "game" }, function(v) return L["fonts_" .. (v or "auto")] end,
       function() BT.Print(L.fonts_reload) end),
     cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
       BT.SetLanguage(BT.db.lang)

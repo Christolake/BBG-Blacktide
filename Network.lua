@@ -1111,7 +1111,6 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
   N.gpStats.heard, N.gpStats.at = N.gpStats.heard + 1, GetTime()
   N.gpStats.senders[sender] = verified and "verified" or "unverified"
   part, total = tonumber(part) or 1, math.min(tonumber(total) or 1, 3)
-  text = BT.Security.CleanChat(text)
   full = BT.Clip((full or ""):gsub("|", ""), 40)
   -- my own line must be by its sender; a relayed one names its author
   if relayed == "1" then
@@ -1127,6 +1126,7 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
   end
   local key = sender .. "|" .. author
   local function show(all)
+    all = BT.Security.CleanChat(all)
     if firstTime(g, BT.Short(author), all) then
       if verified then N.gpStats.verified = N.gpStats.verified + 1 else N.gpStats.unverified = N.gpStats.unverified + 1 end
       N.ShowChat(g, author, class, full, all, relayed == "1" and sender or nil, not verified)
@@ -1276,6 +1276,7 @@ end
 function N.PlainText(t)
   t = tostring(t or "")
   t = t:gsub("|H.-|h(.-)|h", "%1")
+  t = t:gsub("|cn[%w_]+:", "")
   t = t:gsub("|c%x%x%x%x%x%x%x%x", "")
   t = t:gsub("|r", "")
   t = t:gsub("|T.-|t", "")

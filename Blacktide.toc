@@ -25,6 +25,7 @@ Locale_frCA.lua
 Locale_ptBR.lua
 Config.lua
 Core.lua
+Skins.lua
 Fonts.lua
 Security.lua
 Trust.lua

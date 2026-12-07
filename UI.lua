@@ -20,9 +20,15 @@ local function px()
   if not h or not sc or h <= 0 or sc <= 0 then return 1 end
   return math.max(0.5, 768 / h / sc)
 end
-local function edge(inset)
+local function edge(inset, size)
+  local skin = BT.Skins.Current()
+  if skin.chrome == "classic" then
+    local i = inset or 3
+    return { bgFile = WHITE, edgeFile = skin.widgetBorder, tile = true, tileSize = 16,
+      edgeSize = size or 12, insets = { left=i, right=i, top=i, bottom=i } }
+  end
   local e = px()
-  local i = inset or e
+  local i = e
   return { bgFile = WHITE, edgeFile = WHITE, edgeSize = e, insets = { left = i, right = i, top = i, bottom = i } }
 end
 UI.EdgeBackdrop = edge
@@ -35,31 +41,7 @@ local function hex(h, a)
   return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255, a }
 end
 UI.BLOOD = "b3141a"
-local C = {
-  bg = hex("0b0a0e", 0.97),          -- the ground (site --bg)
-  panel = hex("15131c", 0.95),       -- panels and cards (--panel)
-  field = hex("0e0c13", 1),          -- edit boxes, check boxes
-  border = hex("3a3444", 1),         -- edges (--rule)
-  borderDim = hex("2a2533", 1),
-  accent = hex("e3d8c4"),            -- bone: titles, headings (--gold on the site)
-  text = hex("ddd6cc"),              -- running text (--text)
-  dim = hex("978f9a"),               -- muted text (--muted)
-  sel = hex("b3141a", 0.22),         -- a selected row: the accent, faint
-  hover = { 1, 1, 1, 0.05 },
-  btn = hex("1c1925", 1),            -- buttons (--panel-2)
-  btnHover = hex("262230", 1),
-  btnActive = hex("b3141a", 1),      -- a pressed / chosen button: the accent
-  plaque = hex("1f1b28", 1),         -- the window's title strip
-  tint = hex("0b0a0e", 1),           -- the window's flat background
-  head = hex("1c1925", 0.9),         -- list headings
-  thumb = hex("6c625c", 0.9),        -- scroll thumbs
-  tabOn = hex("1c1925", 1), tabOnBorder = hex("b3141a", 1),
-  tabOff = hex("110f16", 1), tabOffBorder = hex("3a3444", 1),
-  edge = hex("b3141a"),              -- banner lines / glow: the accent
-  blood = hex("b3141a"),             -- the accent itself
-  bloodText = hex("d8423f"),         -- the accent where it is read as text
-  focus = hex("e3d8c4", 1),          -- the controller's focus outline
-}
+local C = BT.Skins.Palette()
 UI.colors = C
 UI.WHITE = WHITE
 
@@ -463,8 +445,8 @@ end
 
 -- UI.ApplyTheme(main, edge): only `edge` counts now, as the accent (the
 -- neutrals are the website's and never change). nil = blood red.
-function UI.ApplyTheme(main, accent)
-  if type(accent) ~= "table" then accent = hex(UI.BLOOD) end
+local function applyAccent(main, accent)
+  if type(accent) ~= "table" then accent = hex(BT.Skins.Current().artFallback) end
   local a = normalize(accent, 0.12, 0.55)
   local r, g, b = a[1], a[2], a[3]
   set(C.blood, r, g, b)
@@ -476,6 +458,65 @@ function UI.ApplyTheme(main, accent)
   local l = 0.3 * r + 0.59 * g + 0.11 * b
   local k = l < 0.4 and (0.4 - l) / (1 - l) or 0
   set(C.bloodText, r + (1 - r) * k + 0.15, g + (1 - g) * k + 0.07, b + (1 - b) * k + 0.07)
+end
+
+local function applyTabard(main, edge)
+  if type(main) ~= "table" or type(edge) ~= "table" then return end
+  local m = normalize(main, 0.18, 0.6)
+  local e = normalize(edge, 0.35, 0.85)
+  local mr, mg, mb = m[1], m[2], m[3]
+  local er, eg, eb = e[1], e[2], e[3]
+  -- (window opacity: UI.ApplyWindowOpacity, the main window only)
+  set(C.bg, mr * 0.07 + 0.01, mg * 0.07 + 0.01, mb * 0.07 + 0.01, 0.97)
+  set(C.panel, mr * 0.14 + 0.01, mg * 0.14 + 0.01, mb * 0.14 + 0.01, 0.92)
+  set(C.border, er, eg, eb, 1)
+  set(C.borderDim, er * 0.5, eg * 0.5, eb * 0.5, 1)
+  set(C.sel, mr * 1.2, mg * 1.2, mb * 1.2, 0.38)
+  set(C.btn, mr * 0.4, mg * 0.4, mb * 0.4, 1)
+  set(C.btnHover, mr * 0.75, mg * 0.75, mb * 0.75, 1)
+  set(C.btnActive, mr, mg, mb, 1)
+  set(C.plaque, mr * 0.24, mg * 0.24, mb * 0.24, 1)
+  set(C.tint, 0.55 + mr * 0.45, 0.55 + mg * 0.45, 0.55 + mb * 0.45, 1)
+  set(C.head, mr * 0.8, mg * 0.8, mb * 0.8, 0.55)
+  set(C.thumb, er, eg, eb, 0.85)
+  set(C.tabOn, mr * 0.65, mg * 0.65, mb * 0.65, 1)
+  set(C.tabOnBorder, er * 1.15, eg * 1.15, eb * 1.15, 1)
+  set(C.tabOff, mr * 0.17, mg * 0.17, mb * 0.17, 1)
+  set(C.tabOffBorder, er * 0.65, eg * 0.65, eb * 0.65, 1)
+  set(C.edge, er, eg, eb)
+end
+
+-- Tabard colors of the player's guild, when the client can tell them.
+local function tabardColors()
+  if C_GuildInfo and C_GuildInfo.GetGuildTabardInfo then
+    local ok, t = pcall(C_GuildInfo.GetGuildTabardInfo, "player")
+    if ok and type(t) == "table" and t.backgroundColor and t.borderColor and t.backgroundColor.GetRGB then
+      return { t.backgroundColor:GetRGB() }, { t.borderColor:GetRGB() }
+    end
+  end
+  return nil
+end
+
+function UI.ApplyTheme(main, accent)
+  if BT.Skins.Current().colorMode == "tabard" then
+    applyTabard(main, accent)
+  else
+    applyAccent(main, accent)
+  end
+end
+
+function UI.InitSkin()
+  -- Existing modules cache C and its entries, so replace in place.
+  local palette=BT.Skins.Palette()
+  for key,value in pairs(palette) do
+    local entry=C[key] or {}
+    for i=1,4 do entry[i]=value[i] end
+    C[key]=entry
+  end
+  local saved=BT.db and BT.db.theme
+  if type(saved)=="table" and saved.skin==BT.Skins.Current().id then
+    UI.ApplyTheme(saved.main, saved.accent or saved.edge)
+  end
 end
 
 -- The accent: the colour my officers chose for the guild (Warchief's Tent:
@@ -495,22 +536,38 @@ local function chosenAccent()
 end
 UI.ChosenAccent = chosenAccent
 
--- Art uses the raw accent, not the normalized one used by the window chrome.
-function UI.ArtAccent()
-  local a = chosenAccent() or hexRGB(UI.BLOOD)
-  return a[1], a[2], a[3]
+local function guildTheme()
+  local skin=BT.Skins.Current()
+  if skin.colorMode=="accent" then return nil, chosenAccent() or hexRGB(skin.artFallback) end
+  local own=BT.Network and BT.Network.OwnColor and hexRGB(BT.Network.OwnColor())
+  if own then return {own[1]*.75,own[2]*.75,own[3]*.75}, own end
+  local main, rim=tabardColors()
+  if main and rim then return main,rim end
+  local cfg=BT.MyGuildCfg and BT.MyGuildCfg()
+  local fallback=(cfg and cfg.theme) or (BT.Config and BT.Config.guilds and BT.Config.guilds.blacktide and BT.Config.guilds.blacktide.theme)
+  if fallback and fallback.main and fallback.edge then return fallback.main,fallback.edge end
+  local a=hexRGB(skin.artFallback)
+  return {a[1]*.75,a[2]*.75,a[3]*.75},a
 end
+
+function UI.ArtAccent()
+  local _,a=guildTheme()
+  return a[1],a[2],a[3]
+end
+UI.TabardAvailable = function() return tabardColors() ~= nil end
 
 function UI.RefreshTheme()
   if not BT.db then return end
-  local accent = chosenAccent() or hexRGB(UI.BLOOD)
-  UI.ApplyTheme(nil, accent)
-  BT.db.theme = { accent = accent }
-  -- open windows follow at once (smaller widgets as they redraw)
-  for _, w in ipairs(UI.windows or {}) do
+  local main, accent=guildTheme()
+  UI.ApplyTheme(main,accent)
+  BT.db.theme={skin=BT.Skins.Current().id, main=main, accent=accent}
+  for _,w in ipairs(UI.windows or {}) do
     if w.SetBackdropColor and w.backdropInfo then
       UI.ApplyWindowOpacity(w)
       w:SetBackdropBorderColor(unpack(C.border))
+    end
+    if w.plaque and w.plaque.tex and BT.Skins.Current().chrome=="classic" then
+      w.plaque.tex:SetVertexColor(C.border[1]*.6+.4,C.border[2]*.6+.4,C.border[3]*.6+.4)
     end
   end
   UI.RefreshLabels()
@@ -564,7 +621,7 @@ end
 function UI.Button(parent, w, h, key, onClick)
   local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
   b:SetSize(w, h)
-  b:SetBackdrop(edge())
+  b:SetBackdrop(edge(2, 10))
   b.bgColor = C.btn
   b:SetBackdropColor(unpack(b.bgColor))
   b:SetBackdropBorderColor(unpack(C.border))
@@ -672,7 +729,7 @@ end
 function UI.EditBox(parent, w, h)
   local e = CreateFrame("EditBox", nil, parent, "BackdropTemplate")
   e:SetSize(w, h)
-  e:SetBackdrop(edge())
+  e:SetBackdrop(edge(2, 10))
   e:SetBackdropColor(unpack(C.field))
   e:SetBackdropBorderColor(unpack(C.borderDim))
   e:SetFontObject(BT.Font("GameFontHighlight"))
@@ -1207,37 +1264,75 @@ function UI.Window(name, w, h, titleKey, opts)
   f:SetMovable(true)
   f:EnableMouse(true)
   f:SetClampedToScreen(true)
-  -- the website's window: a flat near-black ground inside one fine edge
-  f:SetBackdrop(edge())
-  f:SetBackdropBorderColor(unpack(C.border))
-  -- a solid layer under the background, so 100 % really is opaque. Only the
-  -- main window follows the opacity option; every other window (menus,
-  -- recipes, forms...) is always opaque.
-  f.isMain = opts.main and true or false
-  f.solid = f:CreateTexture(nil, "BACKGROUND", nil, -8)
-  f.solid:SetPoint("TOPLEFT", 1, -1)
-  f.solid:SetPoint("BOTTOMRIGHT", -1, 1)
-  UI.ApplyWindowOpacity(f)
-  f:Hide()
+  local skin=BT.Skins.Current()
+  if skin.chrome=="classic" then
+    -- the game's classic dialog frame (thick carved border), tinted with the
+    -- guild colors: border = tabard border color, background = tabard color
+    f:SetBackdrop({
+      bgFile = skin.windowBackground,
+      edgeFile = skin.windowBorder,
+      tile = true, tileSize = 32, edgeSize = 32,
+      insets = { left = 11, right = 12, top = 12, bottom = 11 },
+    })
+    f:SetBackdropBorderColor(unpack(C.border))
+    -- a solid layer under the game's (half see-through) dialog background, so
+    -- 100 % really is opaque. Only the main window follows the opacity option;
+    -- every other window (menus, recipes, forms...) is always opaque.
+    f.isMain = opts.main and true or false
+    f.solid = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+    f.solid:SetPoint("TOPLEFT", 11, -12)
+    f.solid:SetPoint("BOTTOMRIGHT", -12, 11)
+    UI.ApplyWindowOpacity(f)
+    f:Hide()
 
-  -- the title on a quiet strip across the top, with a fine rule under it
-  local plaque = CreateFrame("Frame", nil, f)
-  plaque:SetPoint("TOPLEFT", 1, -1)
-  plaque:SetPoint("TOPRIGHT", -1, -1)
-  plaque:SetHeight(28)
-  plaque:SetFrameLevel(f:GetFrameLevel() + 1)
-  plaque.tex = plaque:CreateTexture(nil, "BACKGROUND")
-  plaque.tex:SetAllPoints()
-  plaque.tex:SetColorTexture(unpack(C.plaque))
-  plaque.rule = plaque:CreateTexture(nil, "BORDER")
-  plaque.rule:SetPoint("BOTTOMLEFT")
-  plaque.rule:SetPoint("BOTTOMRIGHT")
-  plaque.rule:SetHeight(px())
-  plaque.rule:SetColorTexture(unpack(C.border))
-  f.plaque = plaque
-  f.title = UI.Text(plaque, BT.Font("GameFontNormalLarge"), titleKey)
-  f.title:SetPoint("CENTER", plaque, "CENTER", 0, 0)
-  f.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+    -- title on the game's header plaque (overlaps the top edge)
+    local plaque = CreateFrame("Frame", nil, f)
+    plaque:SetSize((opts.plaqueW or 280) + 140, 64)
+    plaque:SetPoint("TOP", 0, 12)
+    plaque:SetFrameLevel(f:GetFrameLevel() + 6)
+    plaque.tex = plaque:CreateTexture(nil, "ARTWORK")
+    plaque.tex:SetAllPoints()
+    plaque.tex:SetTexture(skin.headerTexture)
+    plaque.tex:SetVertexColor(C.border[1] * 0.6 + 0.4, C.border[2] * 0.6 + 0.4, C.border[3] * 0.6 + 0.4)
+    f.plaque = plaque
+    f.title = UI.Text(plaque, BT.Font("GameFontNormal"), titleKey)
+    f.title:SetPoint("TOP", plaque, "TOP", 0, -14)
+    f.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+
+  else
+    -- the website's window: a flat near-black ground inside one fine edge
+    f:SetBackdrop(edge())
+    f:SetBackdropBorderColor(unpack(C.border))
+    -- a solid layer under the background, so 100 % really is opaque. Only the
+    -- main window follows the opacity option; every other window (menus,
+    -- recipes, forms...) is always opaque.
+    f.isMain = opts.main and true or false
+    f.solid = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+    f.solid:SetPoint("TOPLEFT", 1, -1)
+    f.solid:SetPoint("BOTTOMRIGHT", -1, 1)
+    UI.ApplyWindowOpacity(f)
+    f:Hide()
+
+    -- the title on a quiet strip across the top, with a fine rule under it
+    local plaque = CreateFrame("Frame", nil, f)
+    plaque:SetPoint("TOPLEFT", 1, -1)
+    plaque:SetPoint("TOPRIGHT", -1, -1)
+    plaque:SetHeight(28)
+    plaque:SetFrameLevel(f:GetFrameLevel() + 1)
+    plaque.tex = plaque:CreateTexture(nil, "BACKGROUND")
+    plaque.tex:SetAllPoints()
+    plaque.tex:SetColorTexture(unpack(C.plaque))
+    plaque.rule = plaque:CreateTexture(nil, "BORDER")
+    plaque.rule:SetPoint("BOTTOMLEFT")
+    plaque.rule:SetPoint("BOTTOMRIGHT")
+    plaque.rule:SetHeight(px())
+    plaque.rule:SetColorTexture(unpack(C.border))
+    f.plaque = plaque
+    f.title = UI.Text(plaque, BT.Font("GameFontNormalLarge"), titleKey)
+    f.title:SetPoint("CENTER", plaque, "CENTER", 0, 0)
+    f.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+
+  end
 
   if opts.crest then
     local crestFrame = CreateFrame("Frame", nil, f)
@@ -1444,7 +1539,7 @@ function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
   b.baseY = -54 - (index - 1) * 52
   b:SetPoint("TOPLEFT", win, "TOPRIGHT", -3, b.baseY)
   b:SetFrameLevel(win:GetFrameLevel() + 2)
-  b:SetBackdrop(edge())
+  b:SetBackdrop(edge(3, 14))
   b.icon = b:CreateTexture(nil, "ARTWORK")
   b.icon:SetPoint("TOPLEFT", 6, -6)
   b.icon:SetPoint("BOTTOMRIGHT", -6, 6)
@@ -1504,7 +1599,7 @@ local menu
 
 local function buildMenu()
   menu = CreateFrame("Frame", "BlacktideMenu", UIParent, "BackdropTemplate")
-  menu:SetBackdrop(edge())
+  menu:SetBackdrop(edge(4, 16))
   menu:SetBackdropColor(unpack(C.bg))
   menu:SetBackdropBorderColor(unpack(C.border))
   menu:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -1632,7 +1727,7 @@ local function renderArtHeraldry(card, surface, style, color, dim)
   local function layer(i, depth)
     local tex = layers[i]
     if not tex then
-      tex = card:CreateTexture(nil, "ARTWORK", nil, depth)
+      tex = card.visual:CreateTexture(nil, "ARTWORK", nil, depth)
       layers[i] = tex
       if tex.SetSnapToPixelGrid then tex:SetSnapToPixelGrid(false) end
       if tex.SetTexelSnappingBias then tex:SetTexelSnappingBias(0) end
@@ -1698,6 +1793,39 @@ local function renderArtHeraldry(card, surface, style, color, dim)
   card.artKey = key
 end
 
+-- Animate the visual only: the button hit rectangle and controller cursor
+-- stay anchored, so entering the raised artwork cannot cause hover jitter.
+function Grid:AnimateCards()
+  if not self.artOverhang then return end
+  local active = self.hovered or self.sel
+  local pending = false
+  for i, c in ipairs(self.cards) do
+    c.motionTarget = c.item and i == active and 1 or 0
+    c.visual:SetFrameLevel(c:GetFrameLevel() + (c.motionTarget == 1 and 3 or 1))
+    if c.motion ~= c.motionTarget then pending = true end
+  end
+  if not pending then return end
+  local skin=BT.Skins.Current()
+  self.frame:SetScript("OnUpdate", function(_, elapsed)
+    local moving = false
+    for _, c in ipairs(self.cards) do
+      local delta = c.motionTarget - c.motion
+      if delta ~= 0 then
+        local step = math.min(math.abs(delta), elapsed / skin.cardSeconds)
+        c.motion = c.motion + (delta > 0 and step or -step)
+        if step == math.abs(delta) then c.motion = c.motionTarget end
+        local eased = c.motion * c.motion * (3 - 2 * c.motion)
+        local scale = 1 + skin.cardScale * eased
+        c.visual:SetScale(scale)
+        c.visual:ClearAllPoints()
+        c.visual:SetPoint("CENTER", c, "CENTER", 0, skin.cardLift * eased / scale)
+        if c.motion ~= c.motionTarget then moving = true end
+      end
+    end
+    if not moving then self.frame:SetScript("OnUpdate", nil) end
+  end)
+end
+
 function UI.Grid(parent, opt)
   local self = setmetatable({ cols = opt.cols or 3, sel = 1, data = {}, cards = {} }, Grid)
   self.cardW, self.cardH, self.gap = opt.cardW or 230, opt.cardH or 150, opt.gap or 12
@@ -1714,29 +1842,38 @@ function UI.Grid(parent, opt)
     c:SetSize(self.cardW, self.cardH)
     local col, row = (i - 1) % self.cols, math.floor((i - 1) / self.cols)
     c:SetPoint("TOPLEFT", col * (self.cardW + self.gap), -row * (self.cardH + self.gapY))
-    c:SetBackdrop(edge())
     -- Illustrated hubs opt into floating, unframed art. Other grids retain
     -- the compact default layout and existing button/action semantics.
     local art = self.artOverhang
-    c.icon = c:CreateTexture(nil, "ARTWORK")
+    local v = c
+    if art then
+      v = CreateFrame("Frame", nil, c, "BackdropTemplate")
+      v:SetSize(self.cardW, self.cardH)
+      v:SetPoint("CENTER", c, "CENTER", 0, 0)
+      v:EnableMouse(false)
+      c.motion, c.motionTarget = 0, 0
+    end
+    c.visual = v
+    v:SetBackdrop(edge(3, 12))
+    c.icon = v:CreateTexture(nil, "ARTWORK")
     c.artHeraldry, c.artKey = false, false
     local iconSize = opt.iconSize or 64
     c.icon:SetSize(iconSize, iconSize)
     c.icon:SetPoint("TOP", 0, art or -10)
     if self.layeredArt then
-      c.iconFill = c:CreateTexture(nil, "ARTWORK", nil, 1)
+      c.iconFill = v:CreateTexture(nil, "ARTWORK", nil, 1)
       c.iconFill:SetAllPoints(c.icon)
       c.iconFill:Hide()
     end
-    c.title = c:CreateFontString(nil, "OVERLAY", art and BT.Font("GameFontNormal") or BT.Font("GameFontNormalLarge"))
+    c.title = v:CreateFontString(nil, "OVERLAY", art and BT.Font("GameFontNormal") or BT.Font("GameFontNormalLarge"))
     c.title:SetPoint("TOP", c.icon, "BOTTOM", 0, art and -4 or -8)
     c.title:SetWidth(self.cardW - 16)
     c.title:SetWordWrap(art ~= nil)
-    c.desc = c:CreateFontString(nil, "OVERLAY", BT.Font("GameFontNormalSmall"))
+    c.desc = v:CreateFontString(nil, "OVERLAY", BT.Font("GameFontNormalSmall"))
     c.desc:SetPoint("TOP", c.title, "BOTTOM", 0, -2)
     c.desc:SetWidth(self.cardW - 16)
     c.desc:SetWordWrap(art ~= nil)
-    c.sub = c:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
+    c.sub = v:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
     c.sub:SetPoint("TOP", c.desc, "BOTTOM", 0, art and -4 or -6)
     c.sub:SetWidth(self.cardW - 20)
     c.sub:SetJustifyV("TOP")
@@ -1756,11 +1893,14 @@ function UI.Grid(parent, opt)
     else
       c.sub:SetHeight(self.cardH - 122)
     end
-    UI.AddAlert(c, c.icon, 18, art ~= nil)
-    c.hl = c:CreateTexture(nil, "HIGHLIGHT")
+    UI.AddAlert(v, c.icon, 18, art ~= nil)
+    if art then c.SetAlert = function(_, ...) v:SetAlert(...) end end
+    -- HIGHLIGHT is always above ARTWORK; use BORDER for illustrated cards.
+    c.hl = v:CreateTexture(nil, art and "BORDER" or "HIGHLIGHT")
     c.hl:SetPoint("TOPLEFT", 3, -3)
     c.hl:SetPoint("BOTTOMRIGHT", -3, 3)
     c.hl:SetColorTexture(unpack(C.hover))
+    if art then c.hl:Hide() end
     c:SetScript("OnClick", function()
       if not c.item then return end
       self.sel = c.index
@@ -1768,6 +1908,7 @@ function UI.Grid(parent, opt)
       if self.onActivate then self.onActivate(c.item) end
     end)
     c:SetScript("OnEnter", function()
+      if art then self.hovered = c.index; c.hl:Show(); self:AnimateCards() end
       if self.onEnter and c.item then self.onEnter(c, c.item)
       elseif art and c.item and GameTooltip then
         GameTooltip:SetOwner(c, "ANCHOR_RIGHT")
@@ -1778,11 +1919,18 @@ function UI.Grid(parent, opt)
       end
     end)
     c:SetScript("OnLeave", function()
+      if art then
+        if self.hovered == c.index then self.hovered = nil end
+        c.hl:Hide(); self:AnimateCards()
+      end
       if self.onLeave then self.onLeave(c)
       elseif art and GameTooltip and GameTooltip:IsOwned(c) then GameTooltip:Hide() end
     end)
     if art then c:HookScript("OnHide", function()
       if GameTooltip and GameTooltip:IsOwned(c) then GameTooltip:Hide() end
+      if self.hovered == c.index then self.hovered = nil end
+      c.hl:Hide()
+      self:AnimateCards()
     end) end
     self.cards[i] = c
   end
@@ -1806,8 +1954,8 @@ function Grid:Refresh()
     else
       c:Show()
       local selected = i == self.sel
-      c:SetBackdropColor(unpack(selected and C.sel or C.panel))
-      c:SetBackdropBorderColor(unpack(selected and (self.artOverhang and C.accent or C.border) or C.borderDim))
+      c.visual:SetBackdropColor(unpack(selected and C.sel or C.panel))
+      c.visual:SetBackdropBorderColor(unpack(selected and (self.artOverhang and C.accent or C.border) or C.borderDim))
       local surface = it.heraldry and HERALDRY_SURFACES[it.heraldry]
       c.icon:SetTexture(surface and it.icon .. "Heraldry" or it.icon)
       c.icon:SetDesaturated(it.dim and true or false)
@@ -1824,13 +1972,15 @@ function Grid:Refresh()
       local tc = it.dim and C.dim or C.accent
       c.title:SetTextColor(tc[1], tc[2], tc[3])
       c.desc:SetText(it.desc or "")
-      c.desc:SetTextColor(C.text[1], C.text[2], C.text[3])
+      if BT.Skins.Current().chrome=="classic" then c.desc:SetTextColor(.85,.78,.62)
+      else c.desc:SetTextColor(C.text[1], C.text[2], C.text[3]) end
       c.sub:SetText(it.sub or "")
       c.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
       c:SetAlert(it.alert)
       if selected and self.frame:IsVisible() then UI.PadPoint(c) end
     end
   end
+  self:AnimateCards()
 end
 
 function Grid:Move(dx, dy)

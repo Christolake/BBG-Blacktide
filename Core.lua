@@ -116,7 +116,8 @@ BT.defaults = {
   senderGuild = {},          -- community sender -> guild (seen in game, or first claim)
   plateTags = true,          -- guild tag + emblem on friendly nameplates
   theme = nil,               -- last accent used ({ accent = {r,g,b} }), applied at load
-  fonts = "blacktide",       -- "blacktide" (the website's Cinzel / EB Garamond) or "game"
+  skin = "blacktide",        -- local presentation, never transmitted
+  fonts = "auto",            -- auto follows skin, or explicit blacktide / game
 }
 
 local function merge(dst, src)
@@ -147,7 +148,8 @@ BT.On("ADDON_LOADED", function(_, name)
   BT.MigrateNames()
   -- the accent last used (older saves kept tabard colours: those give way to
   -- blood red until the theme is worked out again after login)
-  if BT.UI and BT.UI.ApplyTheme then BT.UI.ApplyTheme(nil, BT.db.theme and BT.db.theme.accent) end
+  if BT.Skins then BT.Skins.Activate(BT.db) end
+  if BT.UI and BT.UI.InitSkin then BT.UI.InitSkin() end
   BT.db.themeMode = nil
   BT.SetLanguage(BT.db.lang)
   BT.Comms.Init()

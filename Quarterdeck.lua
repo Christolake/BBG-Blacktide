@@ -124,8 +124,8 @@ function Q.Build()
   -- Main content is 740 x 482 at its reference size; reserve space above
   -- both rows for the floating art, and below for the window hints.
   hubList = UI.Grid(hub, { cols = 4, cardW = 174, cardH = 202,
-    gap = 12, gapY = 32, max = 8, artOverhang = 30, iconSize = 108, layeredArt = true })
-  hubList.frame:SetPoint("TOP", 0, -35)
+    gap = 12, gapY = 36, max = 8, artOverhang = 30, iconSize = 108, layeredArt = true })
+  hubList.frame:SetPoint("TOP", 0, -40)
   hubList.onActivate = function(it)
     if not it then return end
     if it.key == "handbook" then BT.Handbook.Open(true) return end      -- (its own window)

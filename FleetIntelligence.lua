@@ -391,7 +391,7 @@ local function build(parent)
   note:SetWidth(700); note:SetJustifyH("LEFT"); note:SetWordWrap(true)
   -- the website's greys rising to bone; no data is nearly the ground, and the
   -- single busiest hour is marked in the accent (blood red)
-  local palette={{.055,.047,.075},{.165,.145,.200},{.227,.204,.267},{.424,.384,.361},{.659,.612,.533},{.890,.847,.769}}
+  local palette=BT.Skins.Current().heatmap
   function f:Refresh()
     if not I.CanView() then return end
     local choices=scopes()
@@ -403,12 +403,12 @@ local function build(parent)
     local r=I.Summary(scope,days,linkedGuild)
     stats:SetText(r.average and BT.Lf("fi_stats",r.average,r.peak) or L.fi_no_data)
     coverage:SetText(BT.Lf("fi_coverage",100*r.observed/r.possible,r.observed,r.possible))
-    hint:SetText(L.fi_scale)
+    hint:SetText(L[BT.Skins.Current().heatmapLegend])
     local max,bestIndex=0,nil
     for i,c in ipairs(r.cells) do if c.avg and (not bestIndex or c.avg>max) then max,bestIndex=c.avg,i end end
     for i,c in ipairs(r.cells) do
       local tier=c.avg and (2+math.min(4,math.floor(c.avg/math.max(1,max)*4))) or 1
-      local color=(i==bestIndex) and UI.colors.blood or palette[tier]
+      local color=(i==bestIndex and BT.Skins.Current().colorMode=="accent") and UI.colors.blood or palette[tier]
       cells[i].tex:SetColorTexture(color[1],color[2],color[3],1)
       cells[i].data=c
     end

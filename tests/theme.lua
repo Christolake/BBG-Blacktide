@@ -62,6 +62,10 @@ UIParent = setmetatable({}, frameMT)
 local chosen
 local T = { db = {}, L = {}, On = noop, After = noop, Font = function(n) return n end, FontFile = function(_, f) return f end,
             Network = { OwnColorChoice = function() return chosen end, OwnColor = function() return chosen end } }
+assert(loadfile("Skins.lua"))("Blacktide", T)
+T.Skins.Register("forsaken_test", {base="horde",name="Forsaken test",palette={accent={.7,.9,.5}},cardLift=3})
+assert(#T.Skins.Ids()==3 and T.Skins.Resolve("forsaken_test").chrome=="classic")
+assert(T.Skins.Resolve("forsaken_test").palette.accent[2]==.9 and T.Skins.Resolve("horde").palette.accent[2]~=.9)
 assert(loadfile("UI.lua"))("Blacktide", T)
 local C = T.UI.colors
 local fixed = { bg = "0b0a0e", panel = "15131c", border = "3a3444", accent = "e3d8c4", text = "ddd6cc", dim = "978f9a",
@@ -102,7 +106,25 @@ T.UI.ApplyTheme(nil, nil)
 -- edges are one fine line
 local e = T.UI.EdgeBackdrop()
 assert(e.edgeFile == T.UI.WHITE and e.edgeSize <= 1 and e.bgFile == T.UI.WHITE)
-assert(not T.UI.TabardAvailable, "the old tabard-coloured skin is gone")
+assert(T.UI.TabardAvailable, "tabard support is available to Horde")
+assert(T.Skins.Current().id=="blacktide")
+T.db.skin="horde"
+assert(T.Skins.Current().id=="blacktide","settings do not change a live window before reload")
+T.Skins.Activate(T.db); T.UI.InitSkin()
+assert(T.Skins.Current().id=="horde" and T.Skins.FontPack()=="game")
+assert(T.UI.EdgeBackdrop().edgeFile:match("UI%-Tooltip%-Border$"))
+chosen="48c7ad"; T.UI.RefreshTheme()
+assert(not isHex(C.bg,"0b0a0e") and C.border[2]>C.border[1])
+assert(isHex({T.UI.ArtAccent()},"48c7ad"))
+T.db.skin="invalid"; T.Skins.Activate(T.db); T.UI.InitSkin()
+assert(T.db.skin=="blacktide" and T.Skins.Current().id=="blacktide")
+T.db.skin="horde"; T.db.fonts="blacktide"; T.Skins.Activate(T.db)
+assert(T.Skins.FontPack()=="blacktide")
+T.db.skin="blacktide"; T.db.fonts="game"; T.Skins.Activate(T.db); T.UI.InitSkin()
+assert(T.Skins.FontPack()=="game")
+T.db.fonts="auto"; T.Skins.Activate(T.db); T.UI.InitSkin()
+assert(T.Skins.FontPack()=="blacktide")
+neutrals()
 CreateFrame, UIParent = oldFrame, oldParent
 
 -- ---------------------------------------------------------------- chat colours
@@ -138,6 +160,6 @@ for _, key in ipairs({ "opt_fonts", "fonts_blacktide", "fonts_game", "fonts_relo
   assert(lang["Locale_frCA.lua"]:find("\n%s*" .. key .. " = "), key .. " in French")
   assert(lang["Locale_ptBR.lua"]:find("\n%s*" .. key .. " = "), key .. " in Portuguese")
 end
-assert(not lang["Locale.lua"]:find("Green to gold", 1, true), "the heatmap legend names the new colours")
+assert(lang["Locale.lua"]:find("Grey to bone",1,true) and lang["Locale.lua"]:find("Green to gold",1,true), "each skin has the matching heatmap legend")
 
 print("Website skin: fixed neutrals, one accent, fonts and fallbacks, chat palette and words OK")

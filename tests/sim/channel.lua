@@ -142,6 +142,22 @@ check(gp("Tess", false, "x", "Tmem", true) == nil, "fleet chat: an unverified se
 roster = nil
 s = gp("Tess", true, "x", "Tmem", true)
 check(s and s.unverified == true, "fleet chat: relayed while the roster is unknown: marked unverified")
+-- A link can cross a transport fragment. Sanitize only after assembly.
+local previousClean = BT.Security.CleanChat
+local fragmented = "|cnIQ1:|Hitem:15846:::::::47:1485:::::::Player-7057-00AA9014:|h[Salt Shaker]|h|r"
+local sanitizerCalls = 0
+BT.Security.CleanChat = function(t)
+  sanitizerCalls = sanitizerCalls + 1
+  if t == fragmented then return "[Salt Shaker]" end
+  return "bad fragment"
+end
+BT.Comms.fromChannel, BT.Comms.fromGuild, BT.Comms.fromOwn, BT.Comms.fromVerified = "fleet", "The Tide Rises", false, true
+shown=nil
+handlers.GP("Tess", "CHANNEL", "x", 1, 2, "MAGE", "", fragmented:sub(1,42), "", "")
+check(not shown and sanitizerCalls==0, "legacy GP waits for complete message before cleaning")
+handlers.GP("Tess", "CHANNEL", "x", 2, 2, "MAGE", "", fragmented:sub(43), "", "")
+check(shown and shown.text=="[Salt Shaker]" and sanitizerCalls==1, "legacy GP reassembles an item link before cleaning")
+BT.Security.CleanChat = previousClean
 -- BST chat uses separate message IDs and preserves relay attribution.
 BT.Trust={Enabled=function() return true end}
 BT.Officers={Full=function(n) return n end}

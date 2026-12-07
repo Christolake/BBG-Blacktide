@@ -30,7 +30,7 @@ Copy the `Blacktide` folder into `World of Warcraft/_classic_beta_/Interface/Add
 D-pad: move · A: accept · B: back · X / Y: extra actions (Y = filters) · LB / RB: switch tab · right stick: page up / down.
 
 ## Release
-Change `## Version` in `Blacktide.toc` (the only place the version is written) and push to `main`: GitHub Actions creates the tag `vX.Y.Z` and the release with the zip. You can also push the tag yourself (`git tag v1.2.0 && git push --tags`) or run Actions > Release > Run workflow.
+Change `## Version` in `Blacktide.toc` and merge the reviewed pull request into `main`. The repository owner creates the matching tag at the reviewed main commit (for example, `git tag v1.2.3 <reviewed-main-commit>` and `git push origin refs/tags/v1.2.3`). A tag push triggers validation and tests; the Release workflow then waits for owner approval in the protected `release` environment before packaging and publishing to GitHub and CurseForge. To retry, run Actions > Release > Run workflow using the existing official tag, not a branch. Never move or reuse an official tag.
 
 ---
 

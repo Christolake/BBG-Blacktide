@@ -20,6 +20,10 @@ BT = setmetatable({
   Short = function(n) return (tostring(n):gsub("%-[^%-]*$", "")) end,
   Clip = function(s, n) s = tostring(s or ""); return s:sub(1, n) end,
   InGuild = function() return true end,
+  GuildName = function() return "Blacktide" end,
+  RealOfficerSelf = function() return true end,
+  SameGuild = function(a,b) return a~=nil and a==b end,
+  Officers = { Full = function(n) return n end, CompanyOfficerGuild = function() return "Blacktide" end },
   On = function(ev, fn) events[ev] = fn end,
   Err = function(w, e) print("ERR", w, e) end,
 }, { __index = function() return noop end })

@@ -2588,8 +2588,8 @@ end
 local bindingNames = {
   en = { "Toggle Blacktide",         "Blacktide: Players",    "Blacktide: Professions", "Blacktide: Apply the next rank change" },
   es = { "Abrir / cerrar Blacktide", "Blacktide: Lista",  "Blacktide: Profesiones", "Blacktide: Aplicar el próximo cambio de rango" },
-  fr = { "Ouvrir / fermer Blacktide", "Blacktide : Joueurs",  "Blacktide : Métiers" },
-  pt = { "Abrir / fechar Blacktide", "Blacktide: Jogadores",  "Blacktide: Profissões" },
+  fr = { "Ouvrir / fermer Blacktide", "Blacktide : Joueurs",  "Blacktide : Métiers", "Blacktide : Appliquer le prochain changement de grade" },
+  pt = { "Abrir / fechar Blacktide", "Blacktide: Jogadores",  "Blacktide: Profissões", "Blacktide: Aplicar a próxima mudança de patente" },
 }
 local bn = bindingNames[BT.ResolveLang("auto")] or bindingNames.en
 _G.BINDING_HEADER_BLACKTIDE = "Blacktide"

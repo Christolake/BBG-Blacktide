@@ -2,12 +2,15 @@
 local ticks,sent={},{}
 local stamp,policy,officer,peer="generation-1",1,true,true
 local domain="US:RPPVP:Horde:blacktide"
+local peerGuild="The Tide Rises"
 local BT={db={},Config={addonPrefix="BLKT",community={lobby="BBGLobby"}},roster={},
   Trust={Enabled=function() return true end,Domain=function() return domain end,
     Status=function() return {active=true,version=policy} end},
   Fleet={Id=function() return 7 end,TrustStamp=function() return stamp end},
-  Officers={CompanyOfficerGuild=function() return peer and "The Tide Rises" or nil end,Full=function(n) return n end},
+  Officers={CompanyOfficerGuild=function() return peer and peerGuild or nil end,Full=function(n) return n end},
   GuildName=function() return "Blacktide" end,MyGuildCfg=function() return {key="blacktide"} end,
+  SameGuild=function(a,b) return a~=nil and b~=nil and a==b end,
+  IsSisterGuild=function(g) return g=="The Tide Rises" end,
   InGuild=function() return true end,HasSisterGuild=function() return true end,
   RealOfficerSelf=function() return officer end,SafeName=function(s) return s end,Err=function() end,
   On=function() end,After=function() end,Clip=function(s,n) return s:sub(1,n) end}
@@ -62,4 +65,46 @@ C.Broadcast("FK",1,"BBGFtest","password")
 C.Broadcast("CK",1,"BBGtest","password")
 drain()
 check(#sent==5,"current guild credentials from current officer sent normally")
+-- Legacy private messages must survive neither demotion nor revocation.
+guild="Blacktide"
+for _,kind in ipairs({"FK","LS","LD","LS2","LD2","LKR","XR","XM"}) do
+  local before=#sent
+  C.Paced("Dora",1,kind,"valid");peer=false;drain()
+  check(#sent==before,"legacy "..kind.." discarded after peer revocation")
+  peer=true
+  C.Whisper("Dora",kind,"valid");officer=false;drain()
+  check(#sent==before,"legacy "..kind.." discarded after local demotion")
+  officer=true
+  C.Paced("Dora",1,kind,"valid");drain()
+  check(#sent==before+1,"legacy "..kind.." delivered to authorized officer")
+end
+local before=#sent
+C.Paced("Dora",1,"LD2","valid");guild="The Tide Rises";drain()
+check(#sent==before,"legacy private sync discarded after guild change")
+guild="Blacktide"
+C.Paced("Dora",1,"LD2","valid");peerGuild="Blacktide";drain()
+check(#sent==before,"legacy private sync discarded after peer guild change")
+peerGuild="The Tide Rises"
+C.Paced("Dora",1,"LD2","valid")
+for _,t in ipairs(ticks) do if not t.dead then t.fn();break end end
+peer=false;drain()
+check(#sent==before,"legacy private sync rechecked immediately before transmission")
+C.Paced("Dora",1,"LD2","valid");peer=true;drain()
+check(#sent==before,"legacy private sync requires authorization at enqueue")
+C.Whisper("Dora","FIA","aggregate");officer=false;drain()
+check(#sent==before+1,"legacy member intelligence reply remains allowed")
+officer=true
+before=#sent
+C.Paced("Dora",1,"LD2","valid");BT.Trust.Enabled=function() return true end;drain()
+check(#sent==before,"legacy private sync discarded when BST mode changes")
+BT.Trust.Enabled=function() return false end
+peerGuild="Blacktide"
+C.Whisper("Dora","FK","credential");drain()
+check(#sent==before,"legacy Fleet credential whisper requires sister officer")
+BT.rosterFull={["dora-connected"]="Dora"}
+BT.Officers.CompanyOfficerGuild=function(n) return n=="Dora" and "Blacktide" or nil end
+C.Whisper("Dora-Connected","LS2","valid");drain()
+check(#sent==before+1,"connected realm officer matched by exact roster target")
+C.Whisper("Dora-Unrelated","LS2","valid");drain()
+check(#sent==before+1,"unrelated realm namesake never authorized")
 C_Timer,SendAddonMessage,C_ChatInfo,GetTime=oldTimer,oldSend,oldChat,oldTime

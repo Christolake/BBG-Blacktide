@@ -62,3 +62,22 @@ for lang, labels in pairs(expected) do
   check(#bad==0, lang.." retired command in "..table.concat(bad,", "))
 end
 _G.Blacktide, CreateFrame, SlashCmdList, DEFAULT_CHAT_FRAME = saved.Blacktide, saved.CreateFrame, saved.SlashCmdList, saved.DEFAULT_CHAT_FRAME
+
+-- Binding names are loaded once from the client locale, not the addon setting.
+local oldLocale=GetLocale
+local binding="BINDING_NAME_CLICK BlacktideRankApplyKey:LeftButton"
+local oldBinding=_G[binding]
+local oldHeader,oldToggle,oldPlayers,oldProfessions=BINDING_HEADER_BLACKTIDE,BINDING_NAME_BLACKTIDE_TOGGLE,BINDING_NAME_BLACKTIDE_PLAYERS,BINDING_NAME_BLACKTIDE_PROFESSIONS
+for locale,label in pairs({
+  enUS="Blacktide: Apply the next rank change",
+  esMX="Blacktide: Aplicar el próximo cambio de rango",
+  frFR="Blacktide : Appliquer le prochain changement de grade",
+  ptBR="Blacktide: Aplicar a próxima mudança de patente",
+}) do
+  GetLocale=function() return locale end
+  assert(loadfile("Locale.lua"))("Blacktide",{})
+  check(_G[binding]==label,locale.." localized rank-change binding")
+end
+GetLocale=oldLocale
+_G[binding]=oldBinding
+BINDING_HEADER_BLACKTIDE,BINDING_NAME_BLACKTIDE_TOGGLE,BINDING_NAME_BLACKTIDE_PLAYERS,BINDING_NAME_BLACKTIDE_PROFESSIONS=oldHeader,oldToggle,oldPlayers,oldProfessions

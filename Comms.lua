@@ -56,6 +56,12 @@ Comms.IsGone = isGone
 local officerWire={FC2=true,FH2=true,LS=true,LD=true,LS2=true,LD2=true,LKR=true,XR=true,XM=true,FIA=true,AP=true,XB=true,LH=true}
 local function bstEnabled() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
 local legacyRecovery={CK=true,KQ=true,CQ=true,FK=true,FKQ=true,FKS=true}
+local legacyOfficerWhisper={FK=true,LS=true,LD=true,LS2=true,LD2=true,LKR=true,XR=true,XM=true}
+local function officerPeer(target)
+  if type(target)~="string" or type(BT.Officers)~="table" then return nil end
+  local who=(type(BT.rosterFull)=="table" and BT.rosterFull[target:lower()]) or BT.Officers.Full(target)
+  return who and BT.Officers.CompanyOfficerGuild(who)
+end
 local function guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
   -- GUILD delivery goes to the guild at send time, not enqueue time. Never
@@ -70,7 +76,21 @@ local function guardFor(dist,target,msg)
         and (not officer or BT.RealOfficerSelf())
     end
   end
-  if not bstEnabled() then return nil end
+  if not bstEnabled() then
+    -- The legacy Company also has private officer exchanges. Revalidate both
+    -- ends at each queue stage; a long sync must not outlive authorization.
+    if dist=="WHISPER" and legacyOfficerWhisper[kind] then
+      local guild,peerGuild=BT.GuildName(),officerPeer(target)
+      local authorized=BT.RealOfficerSelf()
+      return function()
+        return authorized and not bstEnabled() and guild~=nil and BT.GuildName()==guild
+          and BT.InGuild() and BT.RealOfficerSelf() and peerGuild~=nil
+          and BT.SameGuild(officerPeer(target),peerGuild)
+          and (kind~="FK" or BT.IsSisterGuild(peerGuild))
+      end
+    end
+    return nil
+  end
   local domain=BT.Trust.Domain()
   if not domain then return nil end
   local guild=BT.GuildName()

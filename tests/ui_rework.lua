@@ -194,7 +194,25 @@ campfire.cards[1]:Click();assert(not board.canBack())
 BT.db.voyagesOn=nil;bountyOn=true;BT.Network=nil
 BT.Roleplay.RefreshHub()
 print("Campfire: eight registered asset pairs, three active cards, live tint, gamepad and disabled actions OK")
+-- Rolled-scroll fields are live data and the portrait is below the painted aperture.
+bounties[1].full="Enemy of the Tide"
+bounties[1].guild="Stormguard"
+bounties[1].level=60
+bounties[1].seen="Hillsbrad Foothills"
+bounties[1].seenAt=1
+GetQuestDifficultyColor=function(level) assert(level==60); return {r=1,g=0.5,b=0} end
 BT.Roleplay.OpenBoard()
+local rolled
+for _,f in ipairs(frames) do
+  if type(rawget(f,"paper"))=="table" and f.paper.texture=="Interface\\AddOns\\Blacktide\\Media\\bountyRolledScroll" and rawget(f,"item")==bounties[1] then rolled=f;break end
+end
+assert(rolled,"rolled scroll list item exists")
+assert(rolled.target:GetText():find("Enemy",1,true))
+assert(rolled.guild:GetText()=="<Stormguard>")
+assert(rolled.seen:GetText()=="Hillsbrad Foothills" and rolled.ago:GetText()=="ago")
+assert(rolled.level:GetText()=="60" and rolled.poster:GetText()=="Member • Blacktide")
+assert(rolled.reward:GetText()=="50000")
+assert(rolled.paper:GetWidth()==328 and rolled.icon:GetWidth()==46)
 assert(hasText("Enemy"),"list target displayed")
 assert(hasText("50000"),"list reward displayed")
 board.onAction("DOWN")

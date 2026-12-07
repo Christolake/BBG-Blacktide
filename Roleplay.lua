@@ -585,42 +585,87 @@ local function buildBoard()
   huntersText:SetWordWrap(false)
   huntersText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 
+  -- The rolled scroll is an opaque painted frame with a transparent portrait
+  -- aperture. Its level medallion sits ABOVE the dynamic portrait, so no
+  -- rectangular race icon can cover the parchment, wrap or medallion.
   boardList = UI.VList(board, {
-    rows = 7, rowH = 53, width = 292,
-    cols = { { x = 51, w = 137 }, { x = 190, w = 72, justify = "RIGHT" } },
+    rows = 5, rowH = 83, width = 340,
+    cols = {},
     buildRow = function(r)
-      local paper = r:CreateTexture(nil, "BACKGROUND", nil, 2)
-      paper:SetPoint("TOPLEFT", 5, -4)
-      paper:SetPoint("BOTTOMRIGHT", -4, 4)
-      paper:SetTexture(PAPER)
-      for _, side in ipairs({ "LEFT", "RIGHT" }) do
-        local roll = r:CreateTexture(nil, "ARTWORK", nil, 1)
-        roll:SetSize(9, 45)
-        roll:SetPoint(side, side == "LEFT" and 3 or -3, 0)
-        gradient(roll, "HORIZONTAL", {0.33,0.19,0.08,1}, {0.91,0.74,0.43,1})
-      end
-      r.icon:SetSize(36, 36)
+      local paper = r:CreateTexture(nil, "ARTWORK", nil, 1)
+      paper:SetPoint("TOPLEFT", 0, -2)
+      paper:SetSize(328, 79)
+      paper:SetTexture("Interface\\AddOns\\Blacktide\\Media\\bountyRolledScroll")
+      r.paper = paper
+      r.icon:SetSize(46, 46)
       r.icon:ClearAllPoints()
-      r.icon:SetPoint("LEFT", 12, 0)
-      for _, fs in ipairs(r.cols) do
-        font(fs, STANDARD_TEXT_FONT, 12, "OUTLINE")
-        fs:SetShadowColor(0, 0, 0, 1)
-        fs:SetShadowOffset(1, -1)
+      r.icon:SetPoint("TOPLEFT", 28, -11)
+      local function field(x, y, w, size, align, path, outline)
+        local fs = r:CreateFontString(nil, "OVERLAY")
+        fs:SetPoint("TOPLEFT", x, -y)
+        fs:SetWidth(w)
+        fs:SetJustifyH(align or "LEFT")
+        fs:SetWordWrap(false)
+        font(fs, path or STANDARD_TEXT_FONT, size, outline and "OUTLINE" or "")
+        if outline then fs:SetShadowColor(0, 0, 0, 1); fs:SetShadowOffset(1, -1)
+        else ink(fs, false) end
+        return fs
       end
+      r.target = field(103, 11, 147, 13, "LEFT", nil, true)
+      r.guild = field(103, 26, 147, 11)
+      r.seen = field(103, 41, 150, 10)
+      r.ago = field(254, 41, 66, 10, "RIGHT")
+      r.reward = field(251, 13, 69, 12, "RIGHT", nil, true)
+      r.level = field(61, 44, 17, 10, "CENTER", nil, true)
+      r.poster = field(123, 65, 195, 11, "RIGHT", nil, true)
+      r.poster:SetTextColor(1, 0.91, 0.78)
+      r.reward:SetTextColor(1, 0.82, 0.24)
       r.selTex:SetDrawLayer("OVERLAY", 2)
-      r.selTex:SetColorTexture(1, 0.73, 0.14, 0.18)
-      UI.AddFocus(r, 1)
+      r.selTex:SetColorTexture(1, 0.73, 0.14, 0.09)
+      UI.AddFocus(r, 0)
     end,
   })
   boardList.frame:SetPoint("TOPLEFT", 0, -36)
+  local function fits(fs, value, width)
+    fs:SetText(value)
+    local measured = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()
+    if type(measured) ~= "number" and fs.GetStringWidth then measured = fs:GetStringWidth() end
+    return type(measured) ~= "number" or measured <= width
+  end
   boardList.render = function(row, b)
     setPortrait(row.icon, b)
     row.icon:SetDesaturated(not BT.Bounty.IsActive(b))
     row.icon:Show()
-    row.cols[1]:SetText(BT.ClassHex(b.class) .. BT.Bounty.Display(b) .. "|r")
+    local display = BT.Bounty.Display(b)
+    local class = BT.ClassHex(b.class)
+    if not fits(row.target, class .. display .. "|r", 147) then
+      row.target:SetText(class .. (b.target or display) .. "|r")
+    end
+    row.guild:SetText(b.guild and b.guild ~= "" and ("<" .. b.guild .. ">") or L.bounty_no_guild)
+    local st = stampText(b)
+    local seen = b.seen and b.seen ~= "" and b.seen or L.detail_seen_never
+    local ago = b.seen and b.seen ~= "" and BT.Bounty.Ago(b.seenAt) or nil
+    row.seen:SetText(st or (b.gk and L.gk_card) or seen)
+    row.ago:SetText(not st and not b.gk and ago or "")
     local total = BT.BountyPay and not b.gk and BT.BountyPay.Total(b) or (b.reward or 0)
-    row.cols[2]:SetText(b.payer == BT.Bounty.DECIDE and total == 0 and L.reward_tbd or BT.Bounty.Money(total))
-    row.cols[2]:SetTextColor(1, 0.86, 0.50)
+    local reward = b.payer == BT.Bounty.DECIDE and total == 0 and L.reward_tbd or BT.Bounty.Money(total)
+    font(row.reward, STANDARD_TEXT_FONT, 12, "OUTLINE")
+    if not fits(row.reward, reward, 69) then font(row.reward, STANDARD_TEXT_FONT, 9, "OUTLINE") end
+    local level = tonumber(b.level) or 0
+    row.level:SetText(level > 0 and tostring(level) or "?")
+    local difficulty = GetQuestDifficultyColor or GetCreatureDifficultyColor
+    local col
+    if level > 0 and difficulty then
+      local ok, result = pcall(difficulty, level)
+      if ok and type(result) == "table" then col = result end
+    end
+    row.level:SetTextColor(col and col.r or 0.9, col and col.g or 0.9, col and col.b or 0.9)
+    local poster = BT.FullName(b.by) or "?"
+    -- Only show an origin we actually know; do not infer a guild from a
+    -- character's name or the target's guild.
+    local guild = b.from or (b.by and BT.roster and BT.roster[b.by] and BT.GuildName())
+    if not guild and b.by and BT.Network and BT.Network.SeenGuildOf then guild = BT.Network.SeenGuildOf(b.by) end
+    if not guild or not fits(row.poster, poster .. " • " .. guild, 195) then row.poster:SetText(poster) end
     row:SetFocused(boardZone == "cards" and row.dataIndex == boardSel)
   end
   local function selectBounty(b, i)
@@ -639,7 +684,7 @@ local function buildBoard()
   boardList.onActivate = function() openSelected() end
 
   local preview = makeScroll(board, 16)
-  preview:SetPoint("TOPLEFT", 310, -40)
+  preview:SetPoint("TOPLEFT", 358, -40)
   preview:SetPoint("BOTTOMRIGHT", -6, 63)
   listPreview = { frame = preview }
   local title = text(preview, 26, MORPHEUS, true)
@@ -660,11 +705,11 @@ local function buildBoard()
   sc:SetPoint("TOPLEFT", 12, -132)
   sc:SetPoint("BOTTOMRIGHT", -12, 38)
   local body = CreateFrame("Frame", nil, sc)
-  body:SetSize(392, 1)
+  body:SetSize(340, 1)
   sc:SetScrollChild(body)
   local desc = text(body, 12, nil, false, "LEFT")
   desc:SetPoint("TOPLEFT")
-  desc:SetWidth(386)
+  desc:SetWidth(334)
   desc:SetJustifyV("TOP")
   local function scroll(delta)
     sc:SetVerticalScroll(math.max(0, math.min(sc:GetVerticalScrollRange(), sc:GetVerticalScroll() + delta * 24)))

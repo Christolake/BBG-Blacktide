@@ -140,8 +140,8 @@ tests; this mode tests signed documents, not the exact release onboarding UI.
 
 ## Warcrest Forge (local cosmetic preview)
 
-Open `/btdev heraldry` (alias `/btdev warcrest`) in a generated development
-build. Authentication is not needed; this tool never sends guild messages,
+Open `/btdev forge` (aliases `/btdev heraldry`, `/btdev heraldryforge`,
+`/btdev warcrest`) in a generated development build. Authentication is not needed; this tool never sends guild messages,
 changes permissions or replaces the existing official crests. It reads the
 current character's tabard when available, or clearly labels a fictional
 Kraken/Sun sample when not. Shapes, materials, automatic or custom hex colors,

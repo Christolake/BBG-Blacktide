@@ -31,13 +31,12 @@ local ITEMS = {
       for _, m in pairs(BT.roster) do if m.online then online = online + 1 end end
       return BT.Lf("qd_stats_sub", total, online, users)
     end },
-  { key = "guild",    icon = ICON .. "warchiefsTent", heraldry = "warchiefsTent", title = "qd_guild",    sub = function() return BT.Lf("qd_guild_sub", BT.Recruit.Count()) end,
+  { key = "guild",    icon = ICON .. "warchiefsTent", heraldry = "warchiefsTent", title = "qd_guild",    sub = function(n) return BT.Lf("qd_guild_sub", n) end,
     alert = function() return BT.Recruit.Count() end },              -- join requests waiting: the card badge
   { key = "bank",     icon = ICON .. "coffers", title = "qd_bank",     sub = function() return BT.Bank.Summary() end },
   { key = "intel", icon = ICON .. "companyIntelligence", title = "qd_intel", sub = function() return L.fi_hub end },
   -- the Officer's Handbook: how to do things, and what needs doing now (badge)
-  { key = "handbook", icon = ICON .. "officersHandbook", heraldry = "officersHandbook", title = "qd_handbook", sub = function()
-      local n = BT.Handbook.PendingCount()
+  { key = "handbook", icon = ICON .. "officersHandbook", heraldry = "officersHandbook", title = "qd_handbook", sub = function(n)
       return n > 0 and BT.Lf("qd_handbook_sub", n) or L.hb_all_good
     end, alert = function() return BT.Handbook.PendingCount() end },
 }
@@ -52,9 +51,10 @@ local split, contentFocus = false, false
 local function hubData()
   local out = {}
   for _, it in ipairs(ITEMS) do
-    local ok, s = pcall(it.sub)
+    local count=it.alert and it.alert() or 0
+    local ok, s = pcall(it.sub,count)
     out[#out + 1] = { key = it.key, icon = it.icon, iconFill = it.icon .. "Fill", heraldry = it.heraldry, title = L[it.title], desc = L[it.title .. "_desc"], sub = ok and s or "",
-                      alert = it.alert and it.alert() or 0 }
+                      alert = count }
   end
   return out
 end
@@ -71,12 +71,33 @@ local function refreshHub()
   end
 end
 
--- join requests waiting: the Quarterdeck's tab glows (officers)
+-- Both join requests and Handbook tasks remain pending until resolved.
+-- Do not require the council window to have been built or opened.
+local lastJoin,lastBook
 function Q.UpdateAlert()
-  if BT.Main and BT.Main.SetTabAlert then
-    BT.Main.SetTabAlert("announce", BT.IsOfficerSelf() and BT.Recruit.Count() or 0)
+  local joins,book=0,0
+  if BT.db and BT.IsOfficerSelf() then
+    joins=BT.Recruit.Count()
+    book=BT.Handbook.PendingCount()
   end
+  if BT.Main and BT.Main.SetCouncilAlerts then
+    BT.Main.SetCouncilAlerts(joins,book)
+  end
+  local changed=joins~=lastJoin or book~=lastBook
+  lastJoin,lastBook=joins,book
   refreshHub()
+  if changed and BT.Handbook.Refresh then BT.Handbook.Refresh() end
+end
+
+local queued=false
+local function queueAlert()
+  if queued then return end
+  queued=true
+  BT.After(1,function() queued=false; Q.UpdateAlert() end)
+end
+local function pollAlert()
+  BT.After(30,pollAlert) -- time-based expiry and changes with no dedicated event
+  Q.UpdateAlert()
 end
 
 -- X on the controller is the secure "Apply next" button while the crew is shown
@@ -133,8 +154,12 @@ end
 function Q.Open(v) BT.Ranks.OpenView(v or "hub") end
 
 -- (from the start, window open or not: the minimap button glows too)
-BT.Recruit.OnChange(function() Q.UpdateAlert() end)
-BT.On("GUILD_ROSTER_UPDATE", function() Q.UpdateAlert() end)   -- (officer or not: rank changes)
+BT.Recruit.OnChange(queueAlert)
+BT.On("GUILD_ROSTER_UPDATE",queueAlert)
+BT.On("PLAYER_GUILD_UPDATE",queueAlert)
+BT.On("PLAYER_LOGIN",function() BT.After(3,pollAlert) end)
+if BT.Links and BT.Links.OnChange then BT.Links.OnChange(queueAlert) end
+if BT.Voyages and BT.Voyages.OnChange then BT.Voyages.OnChange(queueAlert) end
 
 function Q.Build()
   panel = CreateFrame("Frame")
@@ -168,11 +193,12 @@ function Q.Build()
     hubList.frame:SetPoint("TOPLEFT",0,0)
     hubList.render=function(row,it)
       local active=it.key==view
+      local marked=active or it.alert>0
       row.icon:SetTexture(ICON .. "minimal\\" .. it.key)
-      row.icon:SetVertexColor(unpack(active and C.bloodText or C.dim))
+      row.icon:SetVertexColor(unpack(marked and C.bloodText or C.dim))
       row.icon:Show()
       row.cols[1]:SetText(it.title .. (it.alert>0 and (" |cffd8423f"..it.alert.."|r") or ""))
-      row.cols[1]:SetTextColor(unpack(active and C.bloodText or C.dim))
+      row.cols[1]:SetTextColor(unpack(marked and C.bloodText or C.dim))
       row.cols[2]:SetText(it.desc or "")
       row.cols[2]:SetTextColor(unpack(C.dim))
     end
@@ -238,6 +264,7 @@ function Q.Build()
     return false
   end
   panel.OnShowTab = function()
+    Q.UpdateAlert()
     BT.RequestRoster()
     if ann.OnShowTab and ann:IsShown() then ann.OnShowTab() end
     setView(view)

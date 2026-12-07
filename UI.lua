@@ -1628,7 +1628,7 @@ function UI.AddAlert(f, around, pad, badgeOnly)
     border2:SetVertexColor(c[1] * 0.8, c[2] * 0.8, c[3] * 0.8)
     rim:SetVertexColor(red and C.blood[1] or c[1], red and C.blood[2] or c[2], red and C.blood[3] or c[3])
     if count > 0 or red then
-      if not badgeOnly then gf:Show(); ag:Play() end
+      if not badgeOnly and not gf:IsShown() then gf:Show(); ag:Play() end
       n:SetText(count > 9 and "9+" or (count > 0 and tostring(count) or "!"))
       bf:Show()
     else
@@ -1716,10 +1716,20 @@ function UI.TopTab(bar, x, width, titleKey, tipTextKey, officer, onClick)
     b.officerLabel:SetWidth(width - 28)
     b.officerLabel:SetWordWrap(false)
   end
+  -- Blood-red notification marker, isolated from the animated tab underline.
+  b.alertBg = b:CreateTexture(nil,"ARTWORK")
+  b.alertBg:SetSize(23,19)
+  b.alertBg:SetPoint("RIGHT",-4,0)
+  b.alertBg:SetColorTexture(unpack(C.tabOnBorder))
+  b.alertBg:Hide()
+  local pulse=b.alertBg:CreateAnimationGroup()
+  pulse:SetLooping("BOUNCE")
+  local fade=pulse:CreateAnimation("Alpha")
+  fade:SetFromAlpha(1); fade:SetToAlpha(.4); fade:SetDuration(.85)
   b.badge = UI.Text(b, BT.Font("GameFontHighlightSmall"))
-  b.badge:SetPoint("RIGHT", -4, 0)
+  b.badge:SetPoint("CENTER", b.alertBg, "CENTER")
   b.badge:SetWidth(23)
-  b.badge:SetJustifyH("RIGHT")
+  b.badge:SetJustifyH("CENTER")
   b.badge:Hide()
   function b:Paint()
     local color = self.active and C.accent or C.dim
@@ -1729,9 +1739,11 @@ function UI.TopTab(bar, x, width, titleKey, tipTextKey, officer, onClick)
     end
     self.hover:SetColorTexture(unpack(C.hover))
     self.hover:SetShown(not not self.hovered and not self.locked)
-    local alertColor=self.alertRed and C.bloodText or C.accent
-    self.badge:SetTextColor(unpack(alertColor))
-    self.badge:SetShown(not self.locked and ((self.alertCount or 0)>0 or self.alertRed) and true or false)
+    local flagged=not self.locked and ((self.alertCount or 0)>0 or self.alertRed)
+    self.badge:SetTextColor(unpack(C.accent))
+    self.badge:SetShown(not not flagged)
+    if flagged and not self.alertBg:IsShown() then self.alertBg:Show(); pulse:Play()
+    elseif not flagged and self.alertBg:IsShown() then pulse:Stop(); self.alertBg:Hide() end
   end
   function b:SetActive(on) self.active=not not on; self:Paint(); if self.active and not self.locked then bar:SelectTab(self) end end
   function b:SetLocked(on) self.locked=not not on; self:Paint() end

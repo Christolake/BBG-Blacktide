@@ -253,6 +253,15 @@ function M.SetTabAlert(key, n)
   end
 end
 
+-- Keep categories separate for the tooltip, combine them for the badge.
+function M.SetCouncilAlerts(joins,book)
+  joins,book=tonumber(joins) or 0,tonumber(book) or 0
+  if not BT.IsOfficerSelf() then joins,book=0,0 end
+  if M.councilJoins==joins and M.councilBook==book then return end
+  M.councilJoins,M.councilBook=joins,book
+  M.SetTabAlert("announce",joins+book)
+end
+
 function M.IsTabShown(key)
   if not win or not win:IsShown() then return false end
   local d = TAB_DEFS[current]
@@ -440,7 +449,7 @@ local function buildMinimap()
   local icon = btn:CreateTexture(nil, "ARTWORK")
   icon:SetTexture(BT.Config.icon)
   icon:SetAllPoints()
-  -- join requests waiting (officers): the minimap button glows too
+  -- Pending council tasks / join requests and unread bounties.
   UI.AddAlert(btn, icon, 10)
   btn:SetAlert(M.minimapAlert or 0)
   M.minimapBtn = btn
@@ -462,12 +471,21 @@ local function buildMinimap()
       BT.Bounty.MarkRead(unread[1].b.id)
       return
     end
+    if (M.qdAlert or 0)>0 and BT.IsOfficerSelf() and not M.IsTabShown("announce") then
+      M.OpenTab("announce")
+      return
+    end
     M.Toggle()
   end)
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("Blacktide", 0.98, 0.86, 0.6)
     GameTooltip:AddLine("/bt", 1, 1, 1)
+    if BT.IsOfficerSelf() and (M.qdAlert or 0)>0 then
+      GameTooltip:AddLine(L.tab_announce, 1, 0.82, 0)
+      if (M.councilJoins or 0)>0 then GameTooltip:AddLine(BT.Lf("qd_guild_sub",M.councilJoins),1,1,1) end
+      if (M.councilBook or 0)>0 then GameTooltip:AddLine(BT.Lf("qd_handbook_sub",M.councilBook),1,1,1) end
+    end
     local unread = (M.bountyAlert or 0) > 0 and BT.Bounty.Unread() or {}
     if #unread > 0 then
       GameTooltip:AddLine(" ")
@@ -506,6 +524,7 @@ BT.On("PLAYER_LOGIN", function()
       BT.Bounty.OnNear = function() M.BountyNear() end
     end
     M.UpdateBountyAlert()
+    if BT.Quarterdeck and BT.Quarterdeck.UpdateAlert then BT.Quarterdeck.UpdateAlert() end
   end)
 end)
 

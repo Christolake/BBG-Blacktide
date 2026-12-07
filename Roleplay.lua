@@ -37,20 +37,35 @@ local view = "hub"
 --  Drawing helpers
 -- ---------------------------------------------------------------------------
 -- The guild website's wooden board is bundled locally (no runtime download).
--- Center-crop the square source so the plank proportions never stretch.
+-- Repeat square tiles at a constant size; crop only the partial edge tiles.
+-- Explicit tiles work on clients without texture-wrap APIs.
 local function makeWood(parent, top)
   local wood = UI.Box(parent, WOOD, { 0.35, 0.20, 0.10, 1 })
   wood:SetPoint("TOPLEFT", 0, top)
   wood:SetPoint("BOTTOMRIGHT", 0, 28)
-  local grain = wood:CreateTexture(nil, "BACKGROUND", nil, 1)
-  grain:SetPoint("TOPLEFT", 1, -1)
-  grain:SetPoint("BOTTOMRIGHT", -1, 1)
-  grain:SetTexture("Interface\\AddOns\\Blacktide\\Media\\bountyBoardWood")
+  local tileSize, tiles = 320, {}
   local function size(_, w, h)
     w, h = w - 2, h - 2
     if w <= 0 or h <= 0 then return end
-    local u, v = math.min(1,w/h), math.min(1,h/w)
-    grain:SetTexCoord((1-u)/2, (1+u)/2, (1-v)/2, (1+v)/2)
+    local n = 0
+    for y=0, math.ceil(h/tileSize)-1 do
+      for x=0, math.ceil(w/tileSize)-1 do
+        n=n+1
+        local t=tiles[n]
+        if not t then
+          t=wood:CreateTexture(nil,"BACKGROUND",nil,1)
+          t:SetTexture("Interface\\AddOns\\Blacktide\\Media\\bountyBoardWood")
+          tiles[n]=t
+        end
+        local tw,th=math.min(tileSize,w-x*tileSize),math.min(tileSize,h-y*tileSize)
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT",1+x*tileSize,-1-y*tileSize)
+        t:SetSize(tw,th)
+        t:SetTexCoord(0,tw/tileSize,0,th/tileSize)
+        t:Show()
+      end
+    end
+    for i=n+1,#tiles do tiles[i]:Hide() end
   end
   wood:SetScript("OnSizeChanged", size)
   size(wood, wood:GetWidth(), wood:GetHeight())

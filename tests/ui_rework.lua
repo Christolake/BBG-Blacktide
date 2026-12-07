@@ -303,21 +303,30 @@ end
 assert(rolled,"rolled scroll list item exists")
 assert(not rolled.selMark and not rolled.selParts, "ordinary bounty rows have no sidebar accent")
 local function visibleWood()
-  local visible,count
-  count=0
+  local visible={}
+  local parent
   for _,f in ipairs(frames) do
     if f.texture=="Interface\\AddOns\\Blacktide\\Media\\bountyBoardWood" and f:IsVisible() then
-      count=count+1; visible=f
+      parent=parent or f:GetParent()
+      assert(f:GetParent()==parent,"only one board background visible")
+      visible[#visible+1]=f
     end
   end
-  assert(count==1,"one wood background visible in each board mode")
-  return visible
+  assert(#visible>0,"wood background visible")
+  return visible[1],visible
 end
 local listGrain=visibleWood()
 local woodFrame=listGrain:GetParent()
 woodFrame:GetScript("OnSizeChanged")(woodFrame,800,400)
-assert(listGrain.texCoord[1]==0 and listGrain.texCoord[2]==1)
-assert(math.abs(listGrain.texCoord[4]-listGrain.texCoord[3]-(398/798))<0.0001)
+local _,tiles=visibleWood()
+assert(#tiles==6,"three columns by two rows")
+assert(tiles[1]:GetWidth()==320 and tiles[1]:GetHeight()==320)
+assert(tiles[1].texCoord[2]==1 and tiles[1].texCoord[4]==1)
+assert(tiles[6]:GetWidth()==158 and tiles[6]:GetHeight()==78)
+assert(tiles[6].texCoord[2]==158/320 and tiles[6].texCoord[4]==78/320)
+woodFrame:GetScript("OnSizeChanged")(woodFrame,200,200)
+local _,smaller=visibleWood()
+assert(#smaller==1 and smaller[1]==listGrain,"resize reuses tiles and hides excess")
 local woodFile=assert(io.open("Media/bountyBoardWood.tga","rb"))
 local woodHeader=woodFile:read(18);woodFile:close()
 assert(woodHeader:byte(3)==2 and woodHeader:byte(13)==0 and woodHeader:byte(14)==4 and woodHeader:byte(15)==0 and woodHeader:byte(16)==4 and woodHeader:byte(17)==32)
@@ -522,6 +531,23 @@ local selectedColor="a65c4e"
 BT.Network={OwnColor=function() return selectedColor end,OwnColorChoice=function() return selectedColor end}
 local council=BT.Quarterdeck.Build()
 council.OnShowTab()
+local savedMain=BT.Main
+local joins,bookCount
+BT.Main={SetCouncilAlerts=function(j,b) joins,bookCount=j,b end}
+BT.Quarterdeck.UpdateAlert()
+assert(joins==2 and bookCount==1)
+local oldRecruit,oldPending=BT.Recruit.Count,BT.Handbook.PendingCount
+BT.Recruit.Count=function() return 0 end
+BT.Handbook.PendingCount=function() return 2 end
+BT.Quarterdeck.UpdateAlert()
+assert(joins==0 and bookCount==2,"Handbook alone alerts")
+BT.IsOfficerSelf=function() return false end
+BT.Quarterdeck.UpdateAlert()
+assert(joins==0 and bookCount==0,"no officer alerts for members")
+BT.IsOfficerSelf=function() return true end
+BT.Recruit.Count,BT.Handbook.PendingCount=oldRecruit,oldPending
+BT.Quarterdeck.UpdateAlert()
+BT.Main=savedMain
 if useHorde then
 assert(#grid.data==8 and grid.cols==4 and grid.frame:GetWidth()==732 and grid.frame:GetHeight()==440)
 assert(grid.gapY>=grid.artOverhang and grid.frame.point[3]==-40 and 40+grid.frame:GetHeight()<=482)
@@ -986,7 +1012,22 @@ do
     assert(main.crest:GetWidth()==118 and not main.sectionTitle)
     assert(buttons[1].icon and buttons[1].active)
   end
+  local miniCount
+  BT.Main.minimapBtn={SetAlert=function(_,n) miniCount=n end}
+  BT.Main.bountyAlert=1
+  BT.Main.SetCouncilAlerts(0,2)
+  assert(BT.Main.qdAlert==2 and miniCount==3)
+  if not useHorde then
+    assert(buttons[1].badge:GetText()=="2" and buttons[1].alertBg:IsShown())
+  end
+  BT.Main.SetCouncilAlerts(1,2)
+  assert(BT.Main.qdAlert==3 and miniCount==4)
+  BT.Main.SetCouncilAlerts(0,0)
+  assert(BT.Main.qdAlert==0 and miniCount==1)
+  if not useHorde then assert(not buttons[1].alertBg:IsShown() and not buttons[1].badge:IsShown()) end
   officer=false
+  BT.Main.SetCouncilAlerts(3,2)
+  assert(BT.Main.qdAlert==0 and miniCount==1)
   BT.Main.RefreshLocks()
   assert(BT.Main.IsTabShown("players"),"demoted officer no longer sees War Council")
   BT.UI.Window=origWindow

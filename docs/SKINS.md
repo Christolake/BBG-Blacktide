@@ -3,7 +3,10 @@
 ## Player settings
 
 **Settings → Skin** selects Blacktide (default, based on the guild website) or Horde
-(the original immersive interface), independently of guild membership. **Fonts**
+(the original immersive interface), independently of guild membership. Blacktide
+uses a small guild-crest header with horizontal text tabs and a colored active
+underline; Horde keeps the external illustrated icon tabs. Both expose all five
+sections, notification counts, officer locks and LB/RB navigation. **Fonts**
 can follow the selected skin, use the website fonts, or use the game fonts.
 Run `/reload` after either selection. This avoids rebuilding secure controls during
 combat; there is no automatic reload. SavedVariables store only the local choice,
@@ -30,7 +33,7 @@ BT.Skins.Register("forsaken", {
 ```
 
 A profile inherits its base (Blacktide if unspecified). It can define palette
-roles; flat/classic chrome; classic window, border, header and widget texture
+roles; flat/classic chrome; horizontal/vertical navigation; classic window, border, header and widget texture
 paths; accent-only/full-tabard color policy; default font pack; raw art fallback;
 guild-banner title style; heatmap colors and localized legend; and safe card
 motion parameters. The shared UI consumes those values and preserves shared

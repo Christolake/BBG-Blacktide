@@ -65,6 +65,8 @@ local T = { db = {}, L = {}, On = noop, After = noop, Font = function(n) return 
 assert(loadfile("Skins.lua"))("Blacktide", T)
 T.Skins.Register("forsaken_test", {base="horde",name="Forsaken test",palette={accent={.7,.9,.5}},cardLift=3})
 assert(#T.Skins.Ids()==3 and T.Skins.Resolve("forsaken_test").chrome=="classic")
+assert(T.Skins.Resolve("blacktide").navigation=="horizontal" and T.Skins.Resolve("horde").navigation=="vertical")
+assert(T.Skins.Resolve("forsaken_test").navigation=="vertical", "new skins inherit navigation")
 assert(T.Skins.Resolve("forsaken_test").palette.accent[2]==.9 and T.Skins.Resolve("horde").palette.accent[2]~=.9)
 assert(loadfile("UI.lua"))("Blacktide", T)
 local C = T.UI.colors

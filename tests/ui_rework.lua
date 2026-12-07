@@ -5,7 +5,7 @@ local frames={}
 local methods={}
 local vertexAvailable=true
 local function make(kind,parent)
-  local f=setmetatable({kind=kind,parent=parent,visible=true,w=100,h=16,value="",scripts={}}, {__index=function(t,k) if k=="glowNative" then return rawget(t,k) end; return methods[k] or noop end})
+  local f=setmetatable({kind=kind,parent=parent,visible=true,w=100,h=16,value="",scripts={}}, {__index=function(t,k) if k=="glowNative" or k=="padIcons" or k=="padTokens" or k=="btOwnerTab" then return rawget(t,k) end; return methods[k] or noop end})
   frames[#frames+1]=f
   return f
 end
@@ -677,3 +677,90 @@ for _,name in ipairs({"VerifiedSeal","VerifiedSealFill"}) do
   file:close()
 end
 print("War Council verified-officer seal: local / sender guild tint, gold detail, visibility and texture validation OK")
+
+-- Main navigation: run the real dispatcher and tab widgets against the same
+-- frame stand-ins. No actual guild or account data is accessed.
+do
+  local savedSlash, savedToggle, savedOpen = SlashCmdList, _G.BlacktideToggle, _G.BlacktideOpenTab
+  SlashCmdList={}
+  local officer=false
+  BT.IsOfficerSelf=function() return officer end
+  BT.InGuild=function() return true end
+  BT.GamePad.HasFocus=function() return false end
+  local panels={}
+  local function stub(key)
+    return function()
+      local p=make("Frame")
+      p.titleKey="tab_"..key
+      p.onAction=function(a) p.lastAction=a end
+      panels[key]=p
+      return p
+    end
+  end
+  BT.Quarterdeck={Build=stub("announce")}
+  BT.Players.Build=stub("players")
+  BT.Roleplay.Build=stub("roleplay")
+  BT.Professions.Build=stub("professions")
+  BT.Settings={BuildSettings=stub("settings")}
+  local origWindow=BT.UI.Window
+  local main
+  BT.UI.Window=function(...)
+    local w=origWindow(...)
+    if (...)=="BlacktideMainFrame" then main=w end
+    return w
+  end
+  assert(loadfile("Main.lua"))("Blacktide",BT)
+  BT.Main.SetTabAlert("announce",3)
+  BT.Main.OpenTab("announce")
+  assert(main)
+  main.OnWindowShow()
+  assert(BT.Main.IsTabShown("players"),"member skips War Council")
+  local buttons={}
+  for _,f in ipairs(frames) do
+    if f.kind=="Button" and ((not useHorde and type(rawget(f,"underline"))=="table") or
+      (useHorde and rawget(f,"baseY")~=nil and f.parent==main)) then buttons[#buttons+1]=f end
+  end
+  assert(#buttons==5,"all five destinations remain available")
+  assert(buttons[1].locked)
+  buttons[1]:Click()
+  assert(BT.Main.IsTabShown("players"),"mouse cannot select locked tab")
+  main.ctx.onAction("NEXT")
+  assert(BT.Main.IsTabShown("roleplay") and panels.roleplay:IsShown())
+  main.ctx.onAction("NEXT")
+  assert(BT.Main.IsTabShown("professions"))
+  main.ctx.onAction("NEXT")
+  assert(BT.Main.IsTabShown("settings"))
+  main.ctx.onAction("NEXT")
+  assert(BT.Main.IsTabShown("players"),"LB/RB wrap over locked tab")
+  officer=true
+  BT.Main.RefreshLocks()
+  buttons[1]:Click()
+  assert(BT.Main.IsTabShown("announce"))
+  if not useHorde then
+    assert(main.crest:GetWidth()==26 and main.title:GetText()=="Blacktide")
+    assert(main.plaque:GetHeight()==36 and main.content.point[3]==34)
+    assert(buttons[1].underline:IsShown() and not buttons[2].underline:IsShown())
+    assert(buttons[1].badge:IsShown() and buttons[1].badge:GetText()=="3")
+    BT.Main.SetTabAlert("announce",0)
+    assert(not buttons[1].badge:IsShown())
+    panels.announce.titleKey="qd_intel"
+    BT.Main.UpdateTitle()
+    assert(main.sectionTitle:GetText()=="qd_intel")
+    assert(main.title:GetText()=="Blacktide")
+    local right=0
+    for _,b in ipairs(buttons) do
+      assert(b.point[2]>=right)
+      right=b.point[2]+b:GetWidth()
+    end
+    assert(right<=754,"tabs remain inside the bar with LB/RB space")
+  else
+    assert(main.crest:GetWidth()==118 and not main.sectionTitle)
+    assert(buttons[1].icon and buttons[1].active)
+  end
+  officer=false
+  BT.Main.RefreshLocks()
+  assert(BT.Main.IsTabShown("players"),"demoted officer no longer sees War Council")
+  BT.UI.Window=origWindow
+  SlashCmdList,_G.BlacktideToggle,_G.BlacktideOpenTab=savedSlash,savedToggle,savedOpen
+end
+print("Main tabs: layout, five destinations, alerts, officer locks, mouse, LB/RB and nested title OK")

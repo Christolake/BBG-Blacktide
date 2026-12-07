@@ -35,4 +35,7 @@ for p in loaded | {"Bindings.xml"}:
     # common serialized private-key formats do not belong in the package.
     assert not re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|__LOCAL_TOKEN_HASH__|BlacktideDevDB|BTDEVQA1|BTDEVPILOT1|DevTestFactories|DevPilot|DebugViewer", data), "Unexpected development or key artifact"
     assert not re.search(r'\bd\s*=\s*["\'][0-9a-fA-F]{256,}["\']', data), "Unexpected embedded key material"
+assert not any("Heraldry" in p and (p.startswith("Media/Heraldry/") or p.endswith(".lua")) for p in packaged), "Forge is development-only"
+main = (root / "Main.lua").read_text(encoding="utf-8")
+assert "DevHeraldry.Open" not in main and "HeraldryPreview.Open" not in main
 print(f"Production manifest validated: {len(loaded)} loaded files, {len(packaged)} packaged files")

@@ -1,7 +1,7 @@
 local ADDON, BT = ...
 
 -- ============================================================================
---  Main window (red frame, big crest, block tabs on the RIGHT side),
+--  Main window (skin-specific navigation and header),
 --  minimap button, slash commands and key binding entry points
 -- ============================================================================
 local UI = BT.UI
@@ -11,6 +11,7 @@ BT.Main = M
 
 local win
 local tabs = {}
+local tabAlerts = {}
 local current = 1
 
 -- Quarterdeck (officers) is first: locked and greyed for everyone else, who
@@ -108,7 +109,13 @@ function M.UpdateTitle()
   local t = tabs[current]
   local d = TAB_DEFS[current]
   local key = (t and t.panel.titleKey) or (d and d.key ~= "players" and ("tab_" .. d.key)) or nil
-  if key then
+  if win.sectionTitle then
+    win.title.labelKey = nil
+    win.title:SetText(BT.GuildName() or L.title)
+    if win.crest then win.crest:SetTexture(BT.GuildEmblem(BT.GuildName())) end
+    local nested = t and t.panel.titleKey
+    win.sectionTitle:SetText(nested and nested ~= ("tab_" .. d.key) and L[nested] or "")
+  elseif key then
     win.title.labelKey = key
     win.title:SetText(L[key])
   else
@@ -227,6 +234,7 @@ function M.BountyNear()
 end
 
 function M.SetTabAlert(key, n)
+  tabAlerts[key] = n or 0
   if key == "announce" then
     M.qdAlert = n or 0
     paintMinimap()
@@ -260,29 +268,50 @@ function M.UpdateHint()
   end
   win:UpdateHint()
 end
-UI.OnRefresh(function() M.UpdateHint() end)
+UI.OnRefresh(function() M.UpdateTitle(); M.UpdateHint() end)
 
 local function build()
   -- contentTop 84: room under the big crest (the top rows no longer touch it)
-  win = UI.Window("BlacktideMainFrame", 780, 600, "title", { crest = true, contentTop = 84, plaqueW = 300, main = true })
+  local horizontal = BT.Skins.Current().navigation == "horizontal"
+  win = UI.Window("BlacktideMainFrame", 780, 600, "title",
+    { crest = not horizontal, topTabs = horizontal, contentTop = 84, plaqueW = 300, main = true })
+  local tabBar = horizontal and UI.TopTabBar(win)
+  local x = 26 -- reserve the ends of the row for the controller shoulder hints
+  local available = 780 - 2 - 52
+  local regularWidth = math.floor((available - 186) / (#TAB_DEFS - 1))
 
   for i, d in ipairs(TAB_DEFS) do
     local panel = d.build()
     panel:SetParent(win.content)
     panel:SetAllPoints(win.content)
     panel:Hide()
-    local b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, function()
-      if isLocked(i) then return end                 -- (greyed: officers only)
+    local function click()
+      if isLocked(i) then return end
       selectTab(i)
-    end)
+    end
+    local b
+    if horizontal then
+      local width = i == 1 and 186 or regularWidth
+      b = UI.TopTab(tabBar, x, width, "tab_" .. d.key, "tab_tip_" .. d.key, d.locked ~= nil, click)
+      x = x + width
+    else
+      b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, click)
+    end
     tabs[i] = { button = b, panel = panel }
+    b:SetAlert(tabAlerts[d.key] or 0)
   end
 
-  -- controller: LB above the tabs, RB below them (like the game's windows)
+  -- controller: LB/RB flank the horizontal row or the original side tabs
   local function padTabIcon(token, y)
-    local t = win:CreateTexture(nil, "OVERLAY")
-    t:SetSize(30, 30)
-    t:SetPoint("CENTER", win, "TOPRIGHT", 21, y)
+    local t = (tabBar or win):CreateTexture(nil, "OVERLAY")
+    if horizontal then
+      t:SetSize(22, 22)
+      t:SetPoint(token=="PADLSHOULDER" and "LEFT" or "RIGHT", tabBar,
+        token=="PADLSHOULDER" and "LEFT" or "RIGHT", token=="PADLSHOULDER" and 2 or -2, 0)
+    else
+      t:SetSize(30, 30)
+      t:SetPoint("CENTER", win, "TOPRIGHT", 21, y)
+    end
     t:Hide()
     return t
   end

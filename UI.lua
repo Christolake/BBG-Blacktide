@@ -1265,6 +1265,7 @@ function UI.Window(name, w, h, titleKey, opts)
   f:EnableMouse(true)
   f:SetClampedToScreen(true)
   local skin=BT.Skins.Current()
+  f.sectionTitle = false
   if skin.chrome=="classic" then
     -- the game's classic dialog frame (thick carved border), tinted with the
     -- guild colors: border = tabard border color, background = tabard color
@@ -1317,7 +1318,7 @@ function UI.Window(name, w, h, titleKey, opts)
     local plaque = CreateFrame("Frame", nil, f)
     plaque:SetPoint("TOPLEFT", 1, -1)
     plaque:SetPoint("TOPRIGHT", -1, -1)
-    plaque:SetHeight(28)
+    plaque:SetHeight(opts.topTabs and 36 or 28)
     plaque:SetFrameLevel(f:GetFrameLevel() + 1)
     plaque.tex = plaque:CreateTexture(nil, "BACKGROUND")
     plaque.tex:SetAllPoints()
@@ -1329,7 +1330,24 @@ function UI.Window(name, w, h, titleKey, opts)
     plaque.rule:SetColorTexture(unpack(C.border))
     f.plaque = plaque
     f.title = UI.Text(plaque, BT.Font("GameFontNormalLarge"), titleKey)
-    f.title:SetPoint("CENTER", plaque, "CENTER", 0, 0)
+    if opts.topTabs then
+      f.crest = plaque:CreateTexture(nil, "ARTWORK")
+      f.crest:SetSize(26, 26)
+      f.crest:SetPoint("LEFT", 12, 0)
+      f.crest:SetTexture(BT.GuildEmblem(BT.GuildName()))
+      f.title:SetPoint("LEFT", f.crest, "RIGHT", 10, 0)
+      f.title:SetWidth(300)
+      f.title:SetJustifyH("LEFT")
+      f.title:SetWordWrap(false)
+      f.sectionTitle = UI.Text(plaque, BT.Font("GameFontNormal"))
+      f.sectionTitle:SetPoint("RIGHT", -42, 0)
+      f.sectionTitle:SetWidth(365)
+      f.sectionTitle:SetJustifyH("RIGHT")
+      f.sectionTitle:SetWordWrap(false)
+      f.sectionTitle:SetTextColor(unpack(C.dim))
+    else
+      f.title:SetPoint("CENTER", plaque, "CENTER", 0, 0)
+    end
     f.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 
   end
@@ -1345,8 +1363,14 @@ function UI.Window(name, w, h, titleKey, opts)
   end
 
   -- the game's own red close button
-  f.closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-  f.closeBtn:SetPoint("TOPRIGHT", -5, -5)
+  if opts.topTabs and skin.chrome=="flat" then
+    f.closeBtn = UI.Button(f, 23, 23, nil, function() f:Hide() end)
+    f.closeBtn:SetLabel("×")
+    f.closeBtn:SetPoint("TOPRIGHT", -8, -7)
+  else
+    f.closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    f.closeBtn:SetPoint("TOPRIGHT", -5, -5)
+  end
   f.closeBtn:SetFrameLevel(f:GetFrameLevel() + 8)
   f.closeBtn:SetScript("OnClick", function() f:Hide() end)
 
@@ -1531,6 +1555,90 @@ function UI.AddAlert(f, around, pad, badgeOnly)
       ag:Stop(); gf:Hide(); bf:Hide()
     end
   end
+end
+
+-- Website-style horizontal text navigation. One row, no icon boxes.
+-- Keep the same activation/lock/alert interface as SideTab.
+function UI.TopTabBar(win)
+  local bar = CreateFrame("Frame", nil, win)
+  bar:SetPoint("TOPLEFT", 1, -37)
+  bar:SetPoint("TOPRIGHT", -1, -37)
+  bar:SetHeight(37)
+  bar:SetFrameLevel(win:GetFrameLevel() + 2)
+  local bg = bar:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(unpack(C.bg))
+  local rule=bar:CreateTexture(nil,"BORDER")
+  rule:SetPoint("BOTTOMLEFT")
+  rule:SetPoint("BOTTOMRIGHT")
+  rule:SetHeight(px())
+  rule:SetColorTexture(unpack(C.border))
+  return bar
+end
+
+function UI.TopTab(bar, x, width, titleKey, tipTextKey, officer, onClick)
+  local b = CreateFrame("Button", nil, bar)
+  b:SetSize(width, 37)
+  b.active, b.locked, b.hovered, b.officerLabel, b.alertCount, b.alertRed = false, false, false, false, 0, false
+  b:SetPoint("TOPLEFT", x, 0)
+  b:SetFrameLevel(bar:GetFrameLevel() + 1)
+  b.hover = b:CreateTexture(nil, "BACKGROUND")
+  b.hover:SetAllPoints()
+  b.hover:Hide()
+  b.underline = b:CreateTexture(nil, "ARTWORK")
+  b.underline:SetPoint("BOTTOMLEFT", 3, 0)
+  b.underline:SetPoint("BOTTOMRIGHT", -3, 0)
+  b.underline:SetHeight(2)
+  b.label = UI.Text(b, BT.Font("GameFontNormal"), titleKey)
+  b.label:SetPoint("CENTER", -5, officer and 6 or 0)
+  b.label:SetWidth(width - 28)
+  b.label:SetWordWrap(false)
+  if officer then
+    b.officerLabel = UI.Text(b, BT.Font("GameFontNormalSmall"), "tab_officer_badge")
+    b.officerLabel:SetPoint("TOP", b.label, "BOTTOM", 0, -1)
+    b.officerLabel:SetWidth(width - 28)
+    b.officerLabel:SetWordWrap(false)
+  end
+  b.badge = UI.Text(b, BT.Font("GameFontHighlightSmall"))
+  b.badge:SetPoint("RIGHT", -4, 0)
+  b.badge:SetWidth(23)
+  b.badge:SetJustifyH("RIGHT")
+  b.badge:Hide()
+  function b:Paint()
+    local color = self.active and C.accent or C.dim
+    self.label:SetTextColor(color[1],color[2],color[3],self.locked and .6 or 1)
+    if self.officerLabel then
+      self.officerLabel:SetTextColor(C.bloodText[1],C.bloodText[2],C.bloodText[3],self.locked and .6 or 1)
+    end
+    self.underline:SetColorTexture(unpack(C.tabOnBorder))
+    self.underline:SetShown(self.active and not self.locked)
+    self.hover:SetColorTexture(unpack(C.hover))
+    self.hover:SetShown(not not self.hovered and not self.locked)
+    local alertColor=self.alertRed and C.bloodText or C.accent
+    self.badge:SetTextColor(unpack(alertColor))
+    self.badge:SetShown(not self.locked and ((self.alertCount or 0)>0 or self.alertRed) and true or false)
+  end
+  function b:SetActive(on) self.active=not not on; self:Paint() end
+  function b:SetLocked(on) self.locked=not not on; self:Paint() end
+  function b:SetAlert(n, red)
+    self.alertCount=tonumber(n) or 0
+    self.alertRed=not not red
+    self.badge:SetText(self.alertCount>9 and "9+" or (self.alertCount>0 and tostring(self.alertCount) or "!"))
+    self:Paint()
+  end
+  b:SetScript("OnClick", function(self) if not self.locked and onClick then onClick() end end)
+  b:SetScript("OnEnter", function(self)
+    self.hovered=true; self:Paint()
+    GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
+    GameTooltip:SetText(BT.L[titleKey],unpack(C.accent))
+    if tipTextKey then GameTooltip:AddLine(BT.L[tipTextKey],C.text[1],C.text[2],C.text[3],true) end
+    if self.locked then GameTooltip:AddLine(BT.L.tab_locked_officers,C.bloodText[1],C.bloodText[2],C.bloodText[3],true) end
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function(self) self.hovered=false; self:Paint(); GameTooltip:Hide() end)
+  UI.OnRefresh(function() b:Paint() end)
+  b:SetActive(false)
+  return b
 end
 
 function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)

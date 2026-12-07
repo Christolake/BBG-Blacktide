@@ -11,6 +11,7 @@ BT.strings.pt = {
   tab_professions = "Oficina",
   tab_announce = "Conselho de Guerra",
   tab_locked_officers = "Bloqueado: apenas oficiais e o Mestre da Guilda",
+  tab_officer_badge = "Oficiais",
   tab_settings = "Configurações",
   tab_network = "rede anterior",
   tab_roleplay = "A Fogueira",

@@ -80,6 +80,7 @@ function S.Register(id, profile)
   p.id=id
   p.base=nil
   assert(p.chrome=="flat" or p.chrome=="classic", "unknown window chrome")
+  assert(p.navigation=="horizontal" or p.navigation=="vertical", "unknown tab navigation")
   assert(p.colorMode=="accent" or p.colorMode=="tabard", "unknown color mode")
   assert(p.fontPack=="game" or p.fontPack=="blacktide", "unknown font pack")
   assert(type(p.palette)=="table", "missing palette")
@@ -102,12 +103,12 @@ function S.Register(id, profile)
   S.order[#S.order+1]=id
 end
 S.Register("blacktide", {
-  name="Blacktide", chrome="flat", colorMode="accent", fontPack="blacktide",
+  name="Blacktide", chrome="flat", navigation="horizontal", colorMode="accent", fontPack="blacktide",
   palette=blacktide, artFallback="b3141a", boneBanner=true, heatmapLegend="fi_scale", cardScale=.03, cardLift=4, cardSeconds=.15,
   heatmap={{.055,.047,.075},{.165,.145,.200},{.227,.204,.267},{.424,.384,.361},{.659,.612,.533},{.890,.847,.769}},
 })
 S.Register("horde", {
-  name="Horde", chrome="classic", colorMode="tabard", fontPack="game",
+  name="Horde", chrome="classic", navigation="vertical", colorMode="tabard", fontPack="game",
   palette=horde, artFallback="a65c4e", boneBanner=false, heatmapLegend="fi_scale_horde",
   windowBackground="Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
   windowBorder="Interface\\DialogFrame\\UI-DialogBox-Border",

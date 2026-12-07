@@ -27,6 +27,8 @@ jobs:
           done
       - name: Tests
         run: lua5.1 tests/run.lua
+      - name: Horde UI smoke
+        run: lua5.1 tests/ui_rework.lua horde
       - name: Local-only Security Test Center
         run: |
           tmp=$(mktemp -d)

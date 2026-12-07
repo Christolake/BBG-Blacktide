@@ -62,6 +62,12 @@ local function cfgData()
     end
     BT.db.communityByGuild[g] = d
   end
+  -- A poisoned pre-1.2.3 revision must not keep a hostile channel installed.
+  local now = BT.Now()
+  if d.chan then
+    local rev = tonumber(d.chan.rev)
+    if not rev or rev < 0 or rev ~= math.floor(rev) or rev > now + 300 then d.chan = nil else d.chan.rev = rev end
+  end
   -- a guild never lists itself (old shared lists could contain it)
   for i = #d.allies, 1, -1 do
     if g ~= "-" and type(d.allies[i].name) == "string" and d.allies[i].name:lower() == g:lower() then table.remove(d.allies, i) end
@@ -511,14 +517,12 @@ function N.ChannelName()
   return c and c.name or nil
 end
 
-local function sendChannel(target)
+local ckSentAt = -1000
+local function sendChannel()
   local c = cfgData().chan
   if not c then return end
-  if target then
-    BT.Comms.Whisper(target, "CK", c.rev or 0, c.name or "", c.pw or "")
-  else
-    BT.Comms.Broadcast("CK", c.rev or 0, c.name or "", c.pw or "")
-  end
+  ckSentAt = GetTime()
+  BT.Comms.Broadcast("CK", c.rev or 0, c.name or "", c.pw or "")
 end
 
 local function storeChannel(name, pw, rev, by)
@@ -563,24 +567,34 @@ end
 
 BT.Comms.On("CK", function(sender, dist, gk, rev, name, pw)
   -- only a real officer of my guild (server roster), never a claimed name
-  if (dist ~= "GUILD" and dist ~= "WHISPER") or not BT.IsOfficerName(sender) then return end
-  rev = tonumber(rev) or 0
+  if dist ~= "GUILD" or not BT.IsOfficerName(sender) then return end
+  rev = tonumber(rev)
+  if not rev or rev < 0 or rev ~= math.floor(rev) or rev > BT.Now() + 300 then return end
   local old = cfgData().chan
   if rev <= ((old and old.rev) or 0) then return end
   if name == nil or name == "" then
+    ckSentAt = GetTime()
     storeChannel(nil, nil, rev, sender)
   elseif validChannel(name) and validPassword(pw) then
+    ckSentAt = GetTime()
     storeChannel(name, pw, rev, sender)
   end
 end)
 
--- login: "send me the channel"; officers answer the asker only
+-- Login: officers answer on the guild channel, coalescing duplicate requests.
 BT.Comms.On("KQ", function(sender, dist, gk, rev)
   if dist ~= "GUILD" or not BT.IsOfficerSelf() or not BT.roster[sender] then return end
   local c = cfgData().chan
   if not c or (c.rev or 0) <= (tonumber(rev) or 0) then return end
   if not BT.Security.Allow("KQ", sender, 60) then return end
-  BT.After(1 + math.random() * 4, function() sendChannel(BT.WhisperTarget(sender)) end)
+  local asked = GetTime()
+  -- If the previous broadcast occurred before this player logged in, it
+  -- cannot satisfy their request. Wait out the cooldown rather than dropping it.
+  local wait = math.max(1 + math.random() * 4, 30 - (asked - ckSentAt))
+  BT.After(wait, function()
+    if not BT.IsOfficerSelf() or not BT.roster[sender] or ckSentAt >= asked then return end
+    sendChannel()
+  end)
 end)
 
 -- ---------------------------------------------------------------------------

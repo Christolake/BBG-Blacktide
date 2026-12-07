@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.3
+- Security: accept community channel changes only from roster-confirmed officers on the guild channel; reject impossible revisions and discard poisoned stored revisions.
+
 ## 1.2.2
 - Officer's Muster: **the queue** in its own window (R3 menu > "See the queue", or click the "Next:" line): who is waiting, their rank now and the new one, why. Remove one (A), clear them all (Y), or apply the next from there (X).
 - Fixed: with the game's focus glow on (`/bt gamepad glow`), menus were covered by a light wash of the focus color: that glow belongs behind the menu.

@@ -146,7 +146,7 @@ local WHISPER_KINDS = {
   P = true, N = true,          -- professions / note sent to whoever asked (PS)
   X = true, Y = true,          -- recipe materials request / answer
   JA = true,                   -- "your join request was received"
-  CK = true,                   -- community channel name + password (from an officer)
+  -- CK is guild-only: whisper senders are not guild authenticated.
 }
 -- per sender, per minute (received)
 local LIMITS = { lobby = 10, community = 300, WHISPER = 200, GUILD = 600 }
@@ -256,7 +256,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   -- A player from ANOTHER realm keeps the realm in the name, so "Bob-Other"
   -- never passes as guildmate / officer "Bob" (credit: CyberM00). Guildmates
   -- on a connected realm are recognised through the roster.
-  if dist ~= "GUILD" and foreignRealm(sender) then
+  if foreignRealm(sender) then
     who = (BT.rosterFull and BT.rosterFull[sender:lower()]) or BT.SenderKey(sender)
   end
   local kind, gk, rest = text:match("^([^%^]*)%^([^%^]*)%^?(.*)$")

@@ -657,7 +657,7 @@ end
 -- so it cannot be faked through addon messages.
 function BT.IsOfficerName(name)
   if not BT.GuildName() then return false end
-  local r = BT.roster[BT.Short(name)]
+  local r = BT.roster[name]
   return r ~= nil and r.rankIndex ~= nil and r.rankIndex <= maxRank()
 end
 

@@ -4,7 +4,7 @@ name: Release
 # inside, ready to drop in Interface/AddOns) and attaches it to a GitHub Release.
 #
 # Optional CurseForge upload: add `## X-Curse-Project-ID: <id>` to Blacktide.toc and a
-# repository secret CF_API_KEY. Without them the packager just builds the zip.
+# release environment secret CF_API_KEY. Without them the packager just builds the zip.
 #
 # Also automatic: a push to main that touches Blacktide.toc or this file creates the tag
 # v<## Version> from the .toc if it does not exist yet, then packages. (No tag, no release.)
@@ -26,11 +26,15 @@ on:
         type: string
 
 permissions:
-  contents: write
-  actions: write     # to start the tag run below
+  contents: read
 
 jobs:
-  package:
+  # 1) a push to main or a manual run: make the tag (no approval needed)
+  tag:
+    permissions:
+      contents: write
+      actions: write
+    if: github.ref_type != 'tag' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (pinned: credit CyberM00)
@@ -38,7 +42,6 @@ jobs:
           fetch-depth: 0
       - name: Create tag from Blacktide.toc (branch push or manual run)
         id: tag
-        if: github.ref_type != 'tag'
         env:
           INPUT_VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
@@ -61,8 +64,31 @@ jobs:
           # The packager only publishes a release when it runs ON the tag, so start
           # this same workflow on the new tag (a run on a branch only builds).
           gh workflow run release.yml --ref "$VERSION"
-      - if: github.ref_type == 'tag'
-        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0 (pinned)
+
+  # 2) on the tag: package and PUBLISH (CurseForge, GitHub). Waits for the
+  #    owner's approval: the "release" environment (Settings > Environments)
+  #    requires a reviewer, so nothing goes out by accident.
+  publish:
+    permissions:
+      contents: write
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (pinned: credit CyberM00)
+        with:
+          fetch-depth: 0
+      - name: Verify tag provenance
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || { echo "Release tag is not on main"; exit 1; }
+      - name: Install Lua
+        run: sudo apt-get update && sudo apt-get install -y lua5.1 lua-bitop
+      - name: Verify release readiness
+        run: |
+          for f in *.lua; do luac5.1 -p "$f" || exit 1; done
+          lua5.1 tests/run.lua
+      - uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0 (pinned)
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}

@@ -74,15 +74,20 @@ B.ZoneText = zoneText
 --  Display helpers (shared with the UI)
 -- ---------------------------------------------------------------------------
 function B.Money(copper)
-  copper = tonumber(copper) or 0
+  copper = math.floor(tonumber(copper) or 0)
   if copper <= 0 then return L.bounty_no_reward end
-  if GetCoinTextureString then
-    local ok, s = pcall(GetCoinTextureString, copper)
-    if ok and s then return s end
+  -- Use the game's actual coin icons even on clients without GetCoinTextureString.
+  -- Height 0 follows the containing font size (cards, pergaments, chat, tooltips).
+  local parts = {}
+  local function coin(amount, kind)
+    if amount > 0 then
+      parts[#parts + 1] = amount .. "|TInterface\\MoneyFrame\\UI-" .. kind .. "Icon:0|t"
+    end
   end
-  local g, s = math.floor(copper / 10000), math.floor(copper / 100) % 100
-  if s > 0 then return g .. "g " .. s .. "s" end
-  return g .. "g"
+  coin(math.floor(copper / 10000), "Gold")
+  coin(math.floor(copper / 100) % 100, "Silver")
+  coin(copper % 100, "Copper")
+  return table.concat(parts, " ")
 end
 
 -- "Let an officer decide": posted without an amount; an officer sets who pays
@@ -1154,7 +1159,7 @@ local function onCombatLog()
     return
   end
   if sub == "PARTY_KILL" then
-    if (sGUID == myGUID or (sGUID and sGUID == UnitGUID("pet"))) and type(dName) == "string" and isPlayer(dFlags) then
+    if ((type(BT.Rivals) == "table" and BT.Rivals.IsOwnKiller and BT.Rivals.IsOwnKiller(sGUID)) or (sGUID and (sGUID == myGUID or sGUID == UnitGUID("pet")))) and type(dName) == "string" and isPlayer(dFlags) then
       onMyKill(BT.Short(dName), dGUID)
     end
     return

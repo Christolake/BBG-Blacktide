@@ -26,8 +26,9 @@ local inInstance = false
 IsInInstance = function() return inInstance end
 local GUIDS = { ["Player-1-AAA"] = "Grimgor", ["Player-1-BBB"] = "Snik Toby", ["Player-1-OWN"] = "Mem" }
 GetPlayerInfoByGUID = function(g) local n = GUIDS[g]; if n then return "Orc", "ROGUE", "Orc", "Orc", 2, n, "" end end
+local ownPet = "Pet-1-WOLF"
 UnitGUID = function(u)
-  if u == "player" then return "Player-1-ME" elseif u == "pet" then return "Pet-1-WOLF"
+  if u == "player" then return "Player-1-ME" elseif u == "pet" then return ownPet
   elseif u == "party1" then return "Player-1-OWN" elseif u == "partypet1" then return "Pet-1-MEMCAT" end
 end
 UnitExists = function(u) return u == "pet" or u == "party1" or u == "partypet1" end
@@ -292,4 +293,31 @@ local mem
 for _, r in ipairs(lb) do if r.name == "Mem" then mem = r end end
 check(mem and mem.bounties == 1 and mem.points == mem.killsV * R.POINTS.kill + R.POINTS.bounty and mem.kills >= mem.killsV, "leaderboard: points = witnessed kills and verified bounties only")
 check(lb[1].points >= lb[#lb].points and lb[1].rank == 1, "leaderboard: sorted by points")
+-- 13. Hunter / warlock pet kills survive a delayed final blow, but only
+-- for a GUID we actually observed as our own pet, and only briefly.
+BT.db.rivals.ev = {}
+events.PLAYER_ENTERING_WORLD()
+local before = count("K")
+ownPet = nil
+events.UNIT_PET(nil, "player")
+clock = clock + 1
+events.PARTY_KILL(nil, "Pet-1-WOLF", "Player-1-AAA")
+check(count("K") == before + 1 and killed[#killed] == "Grimgor", "rivals: recently despawned own pet receives full kill credit and claims bounty")
+events.PARTY_KILL(nil, "Pet-1-WOLF", "Player-1-AAA")
+check(count("K") == before + 1, "rivals: duplicate party kill in same second counts once")
+clock = clock + 6
+events.PARTY_KILL(nil, "Pet-1-WOLF", "Player-1-BBB")
+check(count("K") == before + 1, "rivals: expired pet GUID does not grant kill credit")
+ownPet = "Pet-1-NEW"
+events.UNIT_PET(nil, "player")
+events.PARTY_KILL(nil, "Pet-1-NEW", "Player-1-BBB")
+check(count("K") == before + 2, "rivals: swapped-in own pet gets full kill credit")
+events.PARTY_KILL(nil, "Pet-1-OTHER", "Player-1-AAA")
+check(count("K") == before + 2, "rivals: unknown or other player's pet is not my kill")
+ownPet = nil
+events.UNIT_PET(nil, "player")
+events.PLAYER_ENTERING_WORLD()
+clock = clock + 1
+events.PARTY_KILL(nil, "Pet-1-NEW", "Player-1-AAA")
+check(count("K") == before + 2, "rivals: pet ownership cache never crosses world entry")
 BT = nil

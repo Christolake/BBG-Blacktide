@@ -322,11 +322,34 @@ local function playerName(guid)
   return BT.Short(name)
 end
 
-local function isMine(guid)
-  if type(guid) ~= "string" then return false end
-  if guid == UnitGUID("player") then return true end
-  return BT.U(UnitExists, "pet") and guid == BT.U(UnitGUID, "pet") or false
+-- A pet may die, despawn or be swapped just before PARTY_KILL arrives.
+-- Keep only the previous GUID from the local player's actual pet unit for five
+-- seconds after it disappears. No inference from damage, honor or other pets.
+local activePet, previousPet, previousPetUntil
+local function observePet()
+  local guid = BT.U(UnitGUID, "pet")
+  if type(guid) ~= "string" or secret(guid) or guid == "" then guid = nil end
+  if guid ~= activePet then
+    if activePet then previousPet, previousPetUntil = activePet, GetTime() + 5 end
+    activePet = guid
+  end
+  if previousPetUntil and GetTime() > previousPetUntil then previousPet, previousPetUntil = nil, nil end
 end
+BT.On("UNIT_PET", function(_, unit)
+  if unit == "player" then observePet() end
+end)
+BT.On("PLAYER_ENTERING_WORLD", function()
+  activePet, previousPet, previousPetUntil = nil, nil, nil
+  observePet()
+end)
+local function isMine(guid)
+  if type(guid) ~= "string" or secret(guid) then return false end
+  if guid == BT.U(UnitGUID, "player") then return true end
+  observePet()
+  return guid == activePet or (previousPetUntil ~= nil and guid == previousPet)
+end
+R.IsOwnKiller = isMine
+
 
 -- PARTY_KILL: mine (or my pet's) - a kill, and a bounty claimed; a groupmate's - I witness it
 function R.OnPartyKill(attacker, victim)

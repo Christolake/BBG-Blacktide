@@ -370,6 +370,7 @@ local function checkWarrant(f)
 end
 local previewWarrant=visibleWarrant()
 local previewScroller=checkWarrant(previewWarrant)
+assert(hasText("wanted"),"list parchment uses wanted heading")
 
 board.onAction("DOWN")
 assert(hasText("Second reason"),"list focus selects the second preview")
@@ -386,6 +387,7 @@ assert(board.canBack(),"detail open")
 local detailWarrant=visibleWarrant()
 assert(detailWarrant~=previewWarrant)
 local detailScroller=checkWarrant(detailWarrant)
+assert(hasText("wanted"),"full parchment uses wanted heading")
 assert(hasText("test"),"full detail retains bounty reason")
 local money
 for _,f in ipairs(frames) do

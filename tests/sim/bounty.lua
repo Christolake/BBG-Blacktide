@@ -30,6 +30,12 @@ BT.Comms = { On = function(k, fn) handlers[k] = fn end, Community = noop, Broadc
 assert(loadfile("Security.lua"))("Blacktide", BT)
 assert(loadfile("Bounty.lua"))("Blacktide", BT)
 
+-- Formatting is exact, including copper-only bounties, with or without the game's helper.
+local coins = BT.Bounty.Money(12345)
+check(coins:find("1|TInterface\\MoneyFrame\\UI-GoldIcon:0|t",1,true) and coins:find("23|TInterface\\MoneyFrame\\UI-SilverIcon:0|t",1,true) and coins:find("45|TInterface\\MoneyFrame\\UI-CopperIcon:0|t",1,true), "bounty: gold, silver and copper rendered as coin icons")
+check(BT.Bounty.Money(3):find("3|TInterface\\MoneyFrame\\UI-CopperIcon:0|t",1,true) and not BT.Bounty.Money(3):find("GoldIcon",1,true), "bounty: copper-only amount is not rounded to zero gold")
+check(BT.Bounty.Money(0) == BT.L.bounty_no_reward, "bounty: zero gold retains no-reward label")
+
 -- B1: sender, dist, gk, id, rev, target, race, class, level, sex, guild, rank, by, posted, expires, reward, payer
 local function b1(sender, dist, own, fromGuild, rev, reward)
   BT.Comms.fromOwn, BT.Comms.fromGuild = own, fromGuild

@@ -1083,7 +1083,6 @@ BT.strings.pt = {
   hint_board_bar = "[Left/Right] Botão   [A] Apertar   [Down] Recompensas   [B] Voltar",
   hint_bounty_form = "[Up/Down] Campo   [Left/Right] Mudar   [A] Editar   [Y] Usar alvo   [X] Publicar   [B] Fechar",
   wanted = "PROCURADO",
-  kill_order_title = "ORDEM DE EXECUÇÃO",
   dead_or_alive = "Morto, por qualquer lâmina da Blacktide",
   wanted_for = "Procurado por:",
   live = "VISTO AGORA",

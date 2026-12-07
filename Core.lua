@@ -642,7 +642,7 @@ end
 function BT.RealOfficerSelf()
   if not BT.GuildName() then return false end
   local _, _, rankIndex = GetGuildInfo("player")
-  return rankIndex ~= nil and rankIndex <= maxRank()
+  return rankIndex ~= nil and rankIndex >= 0 and rankIndex <= maxRank()
 end
 
 -- Officers: the real guild rank (or my own test mode, see above).
@@ -658,7 +658,7 @@ end
 function BT.IsOfficerName(name)
   if not BT.GuildName() then return false end
   local r = BT.roster[name]
-  return r ~= nil and r.rankIndex ~= nil and r.rankIndex <= maxRank()
+  return r ~= nil and r.rankIndex ~= nil and r.rankIndex >= 0 and r.rankIndex <= maxRank()
 end
 
 -- ---------------------------------------------------------------------------

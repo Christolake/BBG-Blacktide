@@ -1,7 +1,7 @@
 # Changelog
 
 ## 1.2.3
-- Security: accept community channel changes only from roster-confirmed officers on the guild channel; reject impossible revisions and discard poisoned stored revisions.
+- Security: accept community channel changes only from roster-confirmed officers on the guild channel; reject impossible revisions and discard poisoned stored revisions; scope delayed replies and queued credentials to the originating guild and current officer authority.
 
 ## 1.2.2
 - Officer's Muster: **the queue** in its own window (R3 menu > "See the queue", or click the "Next:" line): who is waiting, their rank now and the new one, why. Remove one (A), clear them all (Y), or apply the next from there (X).

@@ -54,7 +54,7 @@ check(chan().name == "BBGnew" and chan().rev == NOW + 10, "channel: our officer'
 
 
 -- A new login just after a previous CK must get a fresh guild broadcast.
-BT.IsOfficerSelf = function() return true end
+BT.RealOfficerSelf = function() return true end
 local sent, delay, callback
 BT.Comms.Broadcast=function(kind,rev,name,pw) sent={kind,rev,name,pw} end
 BT.After=function(d,fn) delay,callback=d,fn end
@@ -64,4 +64,55 @@ check(type(callback)=="function" and delay>=29,"request waits out prior broadcas
 clock=clock+delay
 callback()
 check(sent and sent[1]=="CK" and sent[3]=="BBGnew","late login receives guild-only CK")
+-- Invalid saved records must not crash configuration access.
+BT.db.communityByGuild.Blacktide.chan = true
+check(chan()==nil,"non-table saved credential discarded")
+BT.db.communityByGuild.Blacktide.chan = {name="BBGnew",pw="Passw0rd22",rev=NOW+10}
+handlers.CK(officer,"GUILD","x",NOW+11,"","unexpected")
+check(chan().name=="BBGnew","malformed clear rejected")
+clock=clock+100;callback=nil
+handlers.KQ("Mem","GUILD","x","malformed")
+check(callback==nil,"invalid request revision refused")
+handlers.KQ("Mem","GUILD","x",0)
+check(type(callback)=="function","valid request queued")
+BT.RealOfficerSelf=function() return false end
+sent=nil;callback()
+check(sent==nil,"demoted officer cannot send delayed credentials")
+BT.RealOfficerSelf=function() return true end
+clock=clock+100;callback=nil
+handlers.KQ("Mem","GUILD","x",0)
+BT.GuildName=function() return "Other Guild" end
+callback()
+check(sent==nil,"delayed credentials cannot cross guild boundary")
+BT.GuildName=function() return "Blacktide" end
+clock=clock+100;callback=nil
+handlers.KQ("Mem","GUILD","x",0)
+BT.roster.Mem=nil;callback()
+check(sent==nil,"departed requester cannot receive delayed credentials")
+
+-- Real transport queue: check again at delivery, not only when enqueued.
+local guild, officerRank, wire, pumps = "Blacktide", true, {}, {}
+BT.GuildName=function() return guild end
+BT.RealOfficerSelf=function() return officerRank end
+BT.MyGuildCfg=function() return {key="blacktide"} end
+BT.Config.addonPrefix="BLKT"
+C_ChatInfo=nil
+SendAddonMessage=function(_,msg) wire[#wire+1]=msg end
+C_Timer.NewTicker=function(_,fn)
+  local t={fn=fn};t.Cancel=function() t.dead=true end;pumps[#pumps+1]=t;return t
+end
+assert(loadfile("Comms.lua"))("Blacktide",BT)
+local function drain()
+  for _=1,3 do for _,t in ipairs(pumps) do if not t.dead then t.fn() end end end
+end
+BT.Comms.Broadcast("CK",NOW+10,"BBGnew","Passw0rd22")
+BT.Comms.Broadcast("KQ",0)
+guild="Other Guild";drain()
+check(#wire==0,"queued recovery is not sent to a different guild")
+BT.Comms.Broadcast("CK",NOW+10,"BBGnew","Passw0rd22")
+officerRank=false;drain()
+check(#wire==0,"queued credentials discarded after demotion")
+officerRank=true
+BT.Comms.Broadcast("CK",NOW+10,"BBGnew","Passw0rd22");drain()
+check(#wire==1,"valid authorized transmission still works")
 print("1.2.3 channel hotfix: "..passed.." checks passed")

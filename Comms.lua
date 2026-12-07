@@ -42,7 +42,7 @@ local function pump()
   local n = 0
   while #queue > 0 and n < 2 do
     local item = table.remove(queue, 1)
-    rawSend(item.dist, item.target, item.msg)
+    if not item.guard or item.guard() then rawSend(item.dist, item.target, item.msg) end
     n = n + 1
   end
   if #queue == 0 and ticker then
@@ -87,8 +87,16 @@ local function fit(msg, protected)
 end
 
 local function enqueue(dist, target, msg, protected)
+  local kind, guard = msg:match("^([^%^]+)"), nil
+  if dist == "GUILD" and (kind == "CK" or kind == "KQ" or kind == "CQ") then
+    local guild = BT.GuildName()
+    guard = function()
+      return guild ~= nil and BT.GuildName() == guild and BT.InGuild()
+        and (kind ~= "CK" or BT.RealOfficerSelf())
+    end
+  end
   msg = fit(msg, protected or 2)
-  queue[#queue + 1] = { dist = dist, target = target, msg = msg }
+  queue[#queue + 1] = { dist = dist, target = target, msg = msg, guard = guard }
   if not ticker then
     ticker = C_Timer.NewTicker(0.25, pump)
   end

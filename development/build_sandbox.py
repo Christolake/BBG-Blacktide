@@ -47,6 +47,13 @@ for line in toc.splitlines():
             needle='BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChannelID, localID, chName)\n'
             if needle not in text: raise RuntimeError("Comms receive changed; sandbox build stopped")
             text=patch(text, needle,needle+'  if true then return end -- sandbox cannot receive\n')
+        if line=="GrudgeLink.lua":
+            # The bridge has its own transport, outside Comms.lua. Disable it in
+            # the normal sandbox; the separate QA harness captures only in memory.
+            text=patch(text, "function G.OnMessage(text, dist, sender)\n", "function G.OnMessage(text, dist, sender)\n  if true then return end -- sandbox never consumes live orders\n")
+            text=patch(text, "function G.OnMyKill(target, guid)\n", "function G.OnMyKill(target, guid)\n  if true then return end -- sandbox cannot send Grudgekeeper traffic\n")
+            text=patch(text, 'if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)', 'if false then -- sandbox registers only through the explicit QA listener')
+            text=patch(text, 'elseif RegisterAddonMessagePrefix then pcall(RegisterAddonMessagePrefix, PREFIX) end', 'end')
         if line=="Network.lua":
             needle="function N.Join()\n"
             if needle not in text: raise RuntimeError("Network join changed; sandbox build stopped")
@@ -88,7 +95,7 @@ for line in toc.splitlines():
             text=patch(text, '  elseif cmd == "bst" then','  elseif cmd == "bst" and rest:lower():match("^%s*preview") then\n    BT.TrustSetup.Preview(rest:lower():match("preview%s+(%w+)"))\n  elseif cmd == "bst" and rest:lower():match("^%s*renewpreview") then\n    BT.TrustRenewal.Preview(rest:lower():match("renewpreview%s+(%w+)"))\n  elseif cmd == "bst" then')
             needle='  elseif cmd=="dev" and BT.ToggleDevOfficer() then'
             if needle not in text: raise RuntimeError("Local command hook changed")
-            text=patch(text, needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="heraldry" or cmd=="warcrest" or cmd=="forge" or cmd=="heraldryforge" then\n    BT.DevHeraldry.Open()\n  elseif cmd=="practice" then\n    if BT.DevPractice then BT.DevPractice.Command(rest) else BT.Print("Build with --practice first.") end\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
+            text=patch(text, needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="heraldry" or cmd=="warcrest" or cmd=="forge" or cmd=="heraldryforge" then\n    BT.DevHeraldry.Open()\n  elseif cmd=="practice" then\n    if BT.DevPractice then BT.DevPractice.Command(rest) else BT.Print("Build with --practice first.") end\n  elseif cmd=="grudgeqa" then\n    BT.DevGrudgeQA.Command(rest)\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
         (out/line).write_text(text,encoding="utf-8")
 shutil.copytree(root/"Media",out/"Media")
 generate_heraldry(out/"Media"/"Heraldry")
@@ -99,9 +106,9 @@ sandbox=patch((root/"development/Sandbox.lua").read_text(encoding="utf-8"),"__LO
 toc=patch(patch(toc,"BlacktideDB","BlacktideDevDB"),"Security.lua\n","Security.lua\nSandbox.lua\n")
 (out/"TestFactories.lua").write_text(factories(root),encoding="utf-8")
 (out/"TestFixtures.lua").write_text(fixtures(root),encoding="utf-8")
-for name in ("TestEngine.lua","TestCenter.lua","TestNetwork.lua","TestSimulation.lua","TestMVP.lua","TestPilot.lua","Heraldry.lua","HeraldryUI.lua"):
+for name in ("TestEngine.lua","TestCenter.lua","TestNetwork.lua","TestSimulation.lua","TestMVP.lua","TestPilot.lua","TestGrudge.lua","Heraldry.lua","HeraldryUI.lua"):
     shutil.copy2(root/"development"/name,out/name)
-toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\nTestNetwork.lua\nTestSimulation.lua\nTestMVP.lua\nTestPilot.lua\nHeraldry.lua\nHeraldryUI.lua\n"
+toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\nTestNetwork.lua\nTestSimulation.lua\nTestMVP.lua\nTestPilot.lua\nTestGrudge.lua\nHeraldry.lua\nHeraldryUI.lua\n"
 if a.practice:
     for name in ("PracticeContext.lua","PracticeUI.lua"):
         shutil.copy2(root/"development"/name,out/name)
@@ -119,3 +126,5 @@ print("Open /btdev security after authenticating locally.")
 print("For two-client tests copy this SAME generated build to both clients; use /btdev net, then /btdev sim or /btdev mvp. For the native pilot use /btdev pilot status.")
 
 print("Open /btdev forge for the local Warcrest Forge preview (aliases: heraldry, warcrest, heraldryforge; no authentication needed).")
+
+print("Open /btdev grudgeqa after authenticating for Grudgekeeper compatibility tests.")

@@ -1,7 +1,7 @@
 """Embed only public test fixtures and isolated module factories in BlacktideDev."""
 from pathlib import Path
 
-MODULES = ("Config", "Skins", "Security", "Trust", "Officers", "TrustSync", "Network", "Alerts", "Bank", "Ledger", "Crew", "Links", "Voyages", "Professions")
+MODULES = ("Config", "Skins", "Security", "Trust", "Officers", "TrustSync", "Network", "Alerts", "Bank", "Ledger", "Crew", "Links", "Voyages", "Professions", "Bounty", "GrudgeLink")
 FIXTURES = ("bst_governance_fixture", "bst_roster_fixture")
 
 
@@ -32,6 +32,11 @@ def factories(root: Path) -> str:
                "local GetCurrentKeyBoardFocus, CreateColor, MAX_GUILDBANK_TABS, STANDARD_TEXT_FONT = nil,nil,nil,nil",
                "local C_Calendar, CalendarFrame, C_TradeSkillUI, C_Spell, Enum, UnitGUID, C_DateAndTime, GetGameTime, GetServerTime = nil,nil,nil,nil,nil,nil,nil,nil,nil",
                "local time = env.Time or function() return 1800000000 end"] if name in ("Network","Alerts","Bank","Ledger","Crew","Links","Voyages","Professions") else []),
+            *([ "local C_ChatInfo = {RegisterAddonMessagePrefix=function() end, SendAddonMessage=env.SendAddonMessage}",
+                "local SendAddonMessage, RegisterAddonMessagePrefix = nil, nil",
+                "local C_AddOns = {IsAddOnLoaded=env.IsGrudgeLoaded}",
+                "local IsAddOnLoaded, issecretvalue = nil, nil" ] if name == "GrudgeLink" else []),
+            *([ "local CombatLogGetCurrentEventInfo, issecretvalue = nil, nil" ] if name == "Bounty" else []),
             body,
         ]
         if name == "Config":

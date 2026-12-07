@@ -36,6 +36,7 @@ local function logout()
   if BT.DevPilot then BT.DevPilot.Stop() end
   if BT.DevPractice then BT.DevPractice.Stop() end
   if BT.DevTestCenter then BT.DevTestCenter.Close() end
+  if BT.DevGrudgeQA then BT.DevGrudgeQA.Stop() end
 end
 -- Use an addon-owned dialog, not Blizzard's StaticPopup manager or its
 -- gamepad focus stack. The text field is deliberately not auto-focused.

@@ -4,7 +4,7 @@ name: Check
 # the signed community list) on each push / pull request. Any failure fails the check.
 on:
   push:
-    branches: [main, feature/company-security, "release/**"]
+    branches: [main, feature/company-security, "release/**", "dev/**"]
   pull_request:
 
 permissions:
@@ -35,6 +35,7 @@ jobs:
           python3 development/test_assets.py "$tmp"
           for f in development/*.lua "$tmp"/*.lua; do luac5.1 -p "$f" || exit 1; done
           lua5.1 tests/dev_test_center.lua "$tmp"
+          lua5.1 tests/dev_grudge.lua "$tmp"
           lua5.1 tests/heraldry.lua
           python3 development/build_sandbox.py "$tmp" --quiet
           for f in "$tmp"/BlacktideDev/*.lua; do luac5.1 -p "$f" || exit 1; done

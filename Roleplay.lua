@@ -217,6 +217,8 @@ end
 
 local function levelColor(level)
   if not level then return 0.9, 0.9, 0.9 end
+  local own = BT.U and UnitLevel and BT.U(UnitLevel, "player")
+  if type(own) == "number" and level == own then return 1, 1, 1 end
   local difficulty = GetQuestDifficultyColor or GetCreatureDifficultyColor
   if difficulty then
     local ok, c = pcall(difficulty, level)
@@ -224,7 +226,6 @@ local function levelColor(level)
       return c.r, c.g, c.b
     end
   end
-  local own = BT.U and UnitLevel and BT.U(UnitLevel, "player")
   if type(own) == "number" and own > 0 then
     if level >= own + 5 then return 1, 0.12, 0.12 end
     if level >= own + 3 then return 1, 0.5, 0.25 end
@@ -1170,6 +1171,7 @@ local function liveRefresh()
   if view == "detail" then R.RefreshDetail() elseif view == "board" then R.RefreshBoard() end
 end
 BT.On("PLAYER_TARGET_CHANGED", function() if panel and panel:IsVisible() then liveRefresh() end end)
+BT.On("PLAYER_LEVEL_UP", function() if panel and panel:IsVisible() then liveRefresh() end end)
 BT.On("NAME_PLATE_UNIT_ADDED", function() if panel and panel:IsVisible() and view ~= "hub" then liveRefresh() end end)
 
 -- ============================================================================

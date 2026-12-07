@@ -294,6 +294,10 @@ bounties[1].guild="Stormguard"
 bounties[1].level=60
 bounties[1].seen="Hillsbrad Foothills"
 bounties[1].seenAt=1
+local savedUnitLevel,savedU=UnitLevel,BT.U
+local ownLevel=55
+UnitLevel=function(unit) assert(unit=="player"); return ownLevel end
+BT.U=function(fn,...) return fn(...) end
 GetQuestDifficultyColor=function(level) assert(level==60); return {r=1,g=0.1,b=0.1} end
 BT.Bounty.DisplayLevel=function(b) return b.target=="Enemy" and 60 or nil end
 bounties[1].level=-1
@@ -337,6 +341,12 @@ assert(rolled.guild:GetText()=="<Stormguard>")
 assert(rolled.seen:GetText()=="Hillsbrad Foothills" and rolled.ago:GetText()=="ago")
 assert(rolled.level:GetText()=="60" and rolled.poster:GetText()=="Member • Blacktide")
 assert(rolled.level.textColor[1]==1 and rolled.level.textColor[2]==0.1,"numeric skull level uses difficulty color")
+local function whiteLevel(fs)
+  return fs.textColor and fs.textColor[1]==1 and fs.textColor[2]==1 and fs.textColor[3]==1
+end
+ownLevel=60
+BT.Roleplay.RefreshBoard()
+assert(whiteLevel(rolled.level),"same-level target is white even if the difficulty API says red")
 assert(rolled.focusFrame.borderColor[4]==0 and rolled.selTex.colorTexture[4]==0,"rolled scroll has no yellow focus rectangle")
 assert(rolled.reward:GetText()=="50000")
 assert(rolled.paper:GetWidth()==328 and rolled.icon:GetWidth()==46)
@@ -374,6 +384,12 @@ local function checkWarrant(f)
 end
 local previewWarrant=visibleWarrant()
 local previewScroller=checkWarrant(previewWarrant)
+local function whiteHeader(warrant)
+  for _,fs in ipairs(frames) do
+    if fs.kind=="FontString" and fs.parent==warrant and fs:GetText()=="60" then return whiteLevel(fs) end
+  end
+end
+assert(whiteHeader(previewWarrant),"same-level target is white in the list preview")
 assert(hasText("wanted"),"list parchment uses wanted heading")
 
 board.onAction("DOWN")
@@ -382,6 +398,7 @@ assert(previewScroller:GetVerticalScroll()==0,"selection resets reading position
 board.onAction("UP")
 button("bounty_view_grid"):Click()
 assert(BT.db.bountyBoardView=="grid" and hasText("Enemy"),"grid displayed")
+assert(hasText("|cfffffffflevel_n|r"),"same-level target is white in the grid")
 assert(visibleWood()~=listGrain)
 button("bounty_view_list"):Click()
 assert(BT.db.bountyBoardView=="list" and hasText("Enemy"),"list restored")
@@ -391,6 +408,7 @@ assert(board.canBack(),"detail open")
 local detailWarrant=visibleWarrant()
 assert(detailWarrant~=previewWarrant)
 local detailScroller=checkWarrant(detailWarrant)
+assert(whiteHeader(detailWarrant),"same-level target is white in the full warrant")
 assert(hasText("wanted"),"full parchment uses wanted heading")
 assert(hasText("test"),"full detail retains bounty reason")
 local money
@@ -403,6 +421,7 @@ assert(detailScroller:GetVerticalScroll()==24,"refresh preserves reading positio
 local asset=assert(io.open("Media/bountyOpenScroll.tga","rb"))
 local header=asset:read(18);asset:close()
 assert(header:byte(3)==2 and header:byte(13)==0 and header:byte(14)==2 and header:byte(15)==0 and header:byte(16)==2 and header:byte(17)==32)
+UnitLevel,BT.U=savedUnitLevel,savedU
 print("Bounty warrants: both open views, nine slices, fixed palette, scroll wheel, selection reset and asset validation OK")
 board.onBack()
 assert(hasText("Enemy"),"back to list")

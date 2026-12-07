@@ -12,7 +12,7 @@ local A = {}
 BT.Alerts = A
 
 local POS = { { "TOP", 0, -120 }, { "CENTER", 0, 180 }, { "BOTTOM", 0, 240 } }
-local GOLD_NAME = "|cffffb21a"         -- highlighted player name
+local GOLD_NAME = "|cffb89a62"         -- highlighted player name
 local W, H = 780, 150                  -- banner size (height grows with the text)
 local curW = W                         -- current width (Rigging: banner width / height, A.ApplySize)
 local RAYS = "Interface\\Cooldown\\star4"
@@ -22,7 +22,8 @@ local queue, current, f = {}, nil, nil
 
 -- ---------------------------------------------------------------------------
 --  Themes: color, sparks, size and sounds of every kind of alert.
---  GUILD uses the guild theme color (tabard), so the guild's own banners
+--  GUILD uses the windows' accent (blood red, or the colour the officers
+--  chose), with a bone title as on the website, so the guild's own banners
 --  (welcome, officer announcements) always match the guild.
 --  Sounds: a list; the first one the game agrees to play is used.
 -- ---------------------------------------------------------------------------
@@ -31,7 +32,7 @@ local function snd(name, fallback)
 end
 
 local THEMES = {
-  GUILD      = { color = nil,                  sparks = 10 },
+  GUILD      = { color = nil,                  sparks = 10, bone = true },
   LEVEL      = { color = { 1.00, 0.82, 0.20 }, sparks = 12 },
   MAX        = { color = { 1.00, 0.62, 0.10 }, sparks = 22, big = true },
   EPIC       = { color = { 0.78, 0.38, 1.00 }, sparks = 16 },
@@ -204,7 +205,7 @@ local function build()
   tf:SetFrameLevel(f:GetFrameLevel() + 4)
   f.textFrame = tf
   f.title = tf:CreateFontString(nil, "OVERLAY")
-  setFont(f.title, "Fonts\\MORPHEUS.TTF", 32, "OUTLINE")
+  setFont(f.title, BT.FontFile("title", "Fonts\\MORPHEUS.TTF"), BT.GameFonts() and 32 or 30, "OUTLINE")
   f.title:SetPoint("TOP", tf, "TOP", 0, -20)
   f.title:SetWidth(W - 170)
   f.title:SetJustifyH("CENTER")
@@ -220,12 +221,12 @@ local function build()
   f.divR:SetPoint("TOPLEFT", f.title, "BOTTOM", 0, -6)
   f.divR:SetWidth(220)
   f.text = tf:CreateFontString(nil, "OVERLAY")
-  setFont(f.text, STANDARD_TEXT_FONT, 15, "")
+  setFont(f.text, BT.FontFile("medium", STANDARD_TEXT_FONT), BT.GameFonts() and 15 or 18, "")
   f.text:SetPoint("TOP", f.title, "BOTTOM", 0, -14)
   f.text:SetWidth(W - 190)
   f.text:SetJustifyH("CENTER")
   f.text:SetJustifyV("TOP")
-  f.text:SetTextColor(0.96, 0.93, 0.86)
+  f.text:SetTextColor(unpack(BT.UI.colors.text))
   f.text:SetShadowColor(0, 0, 0, 1)
   f.text:SetShadowOffset(1, -1)
 
@@ -275,8 +276,14 @@ local function applyTheme(theme)
   f.rays:SetVertexColor(r, g, b)
   f.rays2:SetVertexColor(r, g, b)
   f.ring:SetVertexColor(r, g, b)
-  -- title: the theme color, lifted towards white so it always reads
-  f.title:SetTextColor(r + (1 - r) * 0.45, g + (1 - g) * 0.45, b + (1 - b) * 0.45)
+  -- title: bone for the guild's own banners (as on the website); otherwise
+  -- the theme color, lifted towards white so it always reads
+  if theme.bone then
+    local c = BT.UI.colors.accent
+    f.title:SetTextColor(c[1], c[2], c[3])
+  else
+    f.title:SetTextColor(r + (1 - r) * 0.45, g + (1 - g) * 0.45, b + (1 - b) * 0.45)
+  end
   for i, e in ipairs(f.embers) do
     e.tex:SetVertexColor(r, g, b)
     e.tex:SetAlpha(0)
@@ -445,6 +452,8 @@ end
 function A.GuildColor(gname)
   if not gname then return nil end
   local N = BT.Network
+  -- my own guild with no colour chosen: nil, so the banner takes the accent
+  if gname == BT.GuildName() and not (N and N.OwnColorChoice and N.OwnColorChoice()) then return nil end
   local h = N and N.GuildColorOf and N.GuildColorOf(gname)
   if not h and gname ~= BT.GuildName() then
     local t = BT.db.guildTabards and BT.db.guildTabards[gname]
@@ -502,7 +511,7 @@ end
 
 -- chat echo, like Por la Ñ: small crest + colored title + text (no [Blacktide] prefix)
 local function chatEcho(a)
-  local line = "|T" .. (a.icon or BT.BannerIcon()) .. ":18|t |cffe8c477" .. (a.title or "") .. "|r " .. (a.chat or a.text or "")
+  local line = "|T" .. (a.icon or BT.BannerIcon()) .. ":18|t |cffe3d8c4" .. (a.title or "") .. "|r " .. (a.chat or a.text or "")
   if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(line) end
 end
 
@@ -1085,8 +1094,8 @@ local function otherGuildAnnouncement(sender, text, companyOnly)
   A.Push({
     title = verified and BT.Lf("alert_t_company_officer", from) or BT.L.alert_t_allied,
     verified = verified,                     -- the War Council seal (signed officer list)
-    text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(from) .. " |cffbbbbbb(" .. sender .. ")|r"
-      .. (verified and "" or ("\n|cff999999" .. BT.L.alert_unverified .. "|r")),
+    text = text .. "\n|cffddd6cc- " .. BT.Network.ColoredGuild(from) .. " |cffddd6cc(" .. sender .. ")|r"
+      .. (verified and "" or ("\n|cff978f9a" .. BT.L.alert_unverified .. "|r")),
     chat = BT.Network.ColoredGuild(from) .. " " .. sender .. ": " .. text,
     sound = "officer",
     icon = BT.GuildEmblem(from),             -- that guild's emblem (Blacktide emblem if none)
@@ -1443,14 +1452,13 @@ function buildEdit()
   local e = CreateFrame("Frame", "BlacktideBannerEdit", UIParent, "BackdropTemplate")
   e:SetSize(300, 104)
   e:SetFrameStrata("DIALOG")
-  e:SetBackdrop({ bgFile = UI.WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 12,
-                  insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-  e:SetBackdropColor(0.04, 0.03, 0.02, 0.95)
-  e:SetBackdropBorderColor(0.62, 0.56, 0.44, 1)
+  e:SetBackdrop(UI.EdgeBackdrop())
+  e:SetBackdropColor(unpack(UI.colors.panel))
+  e:SetBackdropBorderColor(unpack(UI.colors.border))
   local function row(y, key, min, max)
-    local label = e:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local label = e:CreateFontString(nil, "OVERLAY", BT.Font("GameFontNormalSmall"))
     label:SetPoint("TOPLEFT", 12, y)
-    local value = e:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local value = e:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
     value:SetPoint("TOPRIGHT", -12, y)
     local s = UI.Slider(e, 276, min, max, 5, function(v)
       BT.db[key] = v

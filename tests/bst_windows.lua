@@ -56,6 +56,7 @@ local b={DevAuthenticated=function()return true end,UI=UI,db={},me="Example Offi
 GetGuildInfo=function()return "Blacktide","Officer",1 end
 InCombatLockdown=function()return false end
 local base=arg and arg[1] and arg[1].."/" or ""
+assert(loadfile(base.."Fonts.lua"))("Blacktide",b)
 assert(loadfile(base.."TrustSetup.lua"))("Blacktide",b)
 assert(loadfile(base.."TrustRenewal.lua"))("Blacktide",b)
 local function find(kind,text)

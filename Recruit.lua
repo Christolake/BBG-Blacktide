@@ -265,13 +265,13 @@ local waitToken = 0
 function R.Send()
   local guild = selectedGuild()
   if not guild then return end
-  if sameGuild(guild, BT.GuildName()) then ask.status:SetText("|cffff6655" .. L.join_already .. "|r") return end
-  if GetTime() - lastSent < 60 then ask.status:SetText("|cffff6655" .. L.join_wait .. "|r") return end
+  if sameGuild(guild, BT.GuildName()) then ask.status:SetText("|cffd8423f" .. L.join_already .. "|r") return end
+  if GetTime() - lastSent < 60 then ask.status:SetText("|cffd8423f" .. L.join_wait .. "|r") return end
   local _, class = UnitClass("player")
   local _, race = UnitRace("player")
   if not BT.Comms.CommunityAny("JR", guild, class or "", UnitLevel("player") or 0, race or "", clean(ask.msg:GetText(), 120)) then
     BT.Network.Join()
-    ask.status:SetText("|cffff6655" .. L.join_connecting .. "|r")
+    ask.status:SetText("|cffd8423f" .. L.join_connecting .. "|r")
     return
   end
   lastSent = GetTime()
@@ -280,7 +280,7 @@ function R.Send()
   waitToken = waitToken + 1
   local token = waitToken
   BT.After(15, function()
-    if token == waitToken and ask:IsShown() then ask.status:SetText("|cffffaa33" .. BT.Lf("join_no_answer", guild) .. "|r") end
+    if token == waitToken and ask:IsShown() then ask.status:SetText("|cffb89a62" .. BT.Lf("join_no_answer", guild) .. "|r") end
   end)
 end
 
@@ -291,7 +291,7 @@ BT.Comms.On("JA", function(sender, dist, gk, guild)
   guild = clean(guild, 40)
   local text = BT.Lf("join_received", guild, sender)
   BT.Print(text)
-  if ask and ask:IsShown() then ask.status:SetText("|cff66dd66" .. text .. "|r") end
+  if ask and ask:IsShown() then ask.status:SetText("|cff6fae8f" .. text .. "|r") end
 end)
 
 local function buildAsk()
@@ -308,7 +308,7 @@ local function buildAsk()
     r.sel:SetAllPoints()
     r.sel:SetColorTexture(unpack(C.sel))
     if labelKey then
-      local lb = UI.Text(r, "GameFontNormal", labelKey)
+      local lb = UI.Text(r, BT.Font("GameFontNormal"), labelKey)
       lb:SetPoint("LEFT", 6, 0)
       lb:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
     end
@@ -351,7 +351,7 @@ local function buildAsk()
   r3.right = function() r3.btnIdx = math.min(#r3.buttons, r3.btnIdx + 1); updateAsk() end
   r3.activate = function() r3.buttons[r3.btnIdx]:Click() end
 
-  ask.status = UI.Text(c, "GameFontHighlightSmall")
+  ask.status = UI.Text(c, BT.Font("GameFontHighlightSmall"))
   ask.status:SetPoint("TOPLEFT", 2, -108)
   ask.status:SetWidth(336)
   ask.status:SetJustifyH("LEFT")
@@ -432,7 +432,7 @@ local function buildRequests()
   local c = rw.content
   local heads = { { "col_player", 8 }, { "col_who", 220 }, { "col_when", 380 }, { "col_via", 470 } }
   for _, h in ipairs(heads) do
-    local fs = UI.Text(c, "GameFontNormalSmall", h[1])
+    local fs = UI.Text(c, BT.Font("GameFontNormalSmall"), h[1])
     fs:SetPoint("TOPLEFT", h[2], 0)
     fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   end
@@ -440,7 +440,7 @@ local function buildRequests()
     rows = 8, rowH = 34, width = 620,
     cols = { { x = 8, w = 205 }, { x = 220, w = 155 }, { x = 380, w = 85 }, { x = 470, w = 140 } },
     buildRow = function(r)
-      r.msg = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      r.msg = r:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
       r.msg:SetPoint("BOTTOMLEFT", 8, 2)
       r.msg:SetWidth(590)
       r.msg:SetJustifyH("LEFT")
@@ -462,7 +462,7 @@ local function buildRequests()
     row.cols[2]:SetText(table.concat(who, " "))
     row.cols[3]:SetText(BT.Bounty.Ago(r.t))
     if r.invited then
-      row.cols[4]:SetText("|cff66dd66" .. BT.Lf("join_invited_ago", BT.Bounty.Ago(r.invited)) .. "|r")
+      row.cols[4]:SetText("|cff6fae8f" .. BT.Lf("join_invited_ago", BT.Bounty.Ago(r.invited)) .. "|r")
     else
       row.cols[4]:SetText(r.via and r.via ~= "" and BT.Lf("join_via", r.via) or "")
     end
@@ -487,7 +487,7 @@ local function buildRequests()
     if action == "BACK" then rw:Hide() return end
     rwList:HandleAction(action)
   end
-  rw.empty = UI.Text(c, "GameFontHighlight", "join_none")
+  rw.empty = UI.Text(c, BT.Font("GameFontHighlight"), "join_none")
   rw.empty:SetPoint("TOP", 0, -60)
   rw.empty:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
@@ -573,7 +573,7 @@ local function buildRequests()
   nxt:SetPoint("LEFT", inv, "RIGHT", 8, 0)
   rw.inviteBtn, rw.nextBtn = inv, nxt
   rw.bar = { inv, nxt }
-  local note = UI.Text(c, "GameFontHighlightSmall", "join_invite_note2")
+  local note = UI.Text(c, BT.Font("GameFontHighlightSmall"), "join_invite_note2")
   note:SetPoint("BOTTOMLEFT", 0, 2)
   note:SetWidth(620)
   note:SetJustifyH("LEFT")

@@ -293,7 +293,7 @@ local function buildHub()
   crest:SetTexture(BT.GuildEmblem(BT.GuildName()))
   crest:SetAlpha(0.35)
 
-  local blurb = UI.Text(hub, "GameFontHighlight", "roleplay_blurb")
+  local blurb = UI.Text(hub, BT.Font("GameFontHighlight"), "roleplay_blurb")
   blurb:SetPoint("TOP", crest, "BOTTOM", 0, -6)
   blurb:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
@@ -348,7 +348,7 @@ local function renderCard(card, b)
   else
     card.stamp:Hide()
     card.portrait:SetDesaturated(false)
-    card.sub:SetText((b.gk and ("|cffcc9966" .. L.gk_card .. "|r  ") or "") .. ((b.expires or 0) > 0 and BT.Lf("until_date", BT.Bounty.Date(b.expires)) or L.until_slain))
+    card.sub:SetText((b.gk and ("|cffb89a62" .. L.gk_card .. "|r  ") or "") .. ((b.expires or 0) > 0 and BT.Lf("until_date", BT.Bounty.Date(b.expires)) or L.until_slain))
   end
 end
 
@@ -555,7 +555,7 @@ local function buildBoard()
   -- (Back: the window's own button, bottom right)
   filterBtn = UI.Button(board, 130, 24, nil, cycleFilter)
   filterBtn:SetPoint("TOPLEFT", 0, 0)
-  countText = UI.Text(board, "GameFontHighlightSmall")
+  countText = UI.Text(board, BT.Font("GameFontHighlightSmall"))
   countText:SetPoint("LEFT", filterBtn, "RIGHT", 6, 0)
   countText:SetWidth(110)
   countText:SetJustifyH("LEFT")
@@ -575,7 +575,7 @@ local function buildBoard()
   unpaid:SetPoint("LEFT", slayers, "RIGHT", 6, 0)
   barBtns = { filterBtn, listModeBtn, gridModeBtn, post, rivals, slayers, unpaid }
   for _, b in ipairs(barBtns) do UI.AddFocus(b, 2) end
-  pageText = UI.Text(board, "GameFontHighlightSmall")
+  pageText = UI.Text(board, BT.Font("GameFontHighlightSmall"))
   pageText:SetPoint("RIGHT", post, "LEFT", -10, 0)
   pageText:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
@@ -585,7 +585,7 @@ local function buildBoard()
   info:SetPoint("TOPLEFT", 0, -30)
   info:SetPoint("TOPRIGHT", 0, -30)
   info:SetHeight(78)
-  local infoText = UI.Text(info, "GameFontHighlightSmall", "bounty_how")
+  local infoText = UI.Text(info, BT.Font("GameFontHighlightSmall"), "bounty_how")
   infoText:SetPoint("TOPLEFT", 10, -6)
   infoText:SetPoint("BOTTOMRIGHT", -10, 6)
   infoText:SetJustifyH("LEFT")
@@ -606,11 +606,11 @@ local function buildBoard()
 
   for i = 1, PER_PAGE do cards[i] = buildCard(wood, i) end
 
-  board.empty = UI.Text(wood, "GameFontNormalLarge", "bounty_empty")
+  board.empty = UI.Text(wood, BT.Font("GameFontNormalLarge"), "bounty_empty")
   board.empty:SetPoint("CENTER")
   board.empty:SetTextColor(PARCH[1], PARCH[2], PARCH[3])
 
-  huntersText = UI.Text(board, "GameFontHighlightSmall")
+  huntersText = UI.Text(board, BT.Font("GameFontHighlightSmall"))
   huntersText:SetPoint("BOTTOMLEFT", 0, 29)
   huntersText:SetPoint("RIGHT", board, "RIGHT", -110, 0)          -- (room for Back)
   huntersText:SetJustifyH("LEFT")
@@ -844,7 +844,7 @@ function R.RefreshDetail()
   if Pay and not b.gk then
     local pot, n = Pay.Pot(b)
     if pot > 0 then
-      D.reward:SetText(D.reward:GetText() .. "  |cffffd100" .. BT.Lf("pot_line", BT.Bounty.Money(pot), n, BT.Bounty.Money(Pay.Total(b))) .. "|r")
+      D.reward:SetText(D.reward:GetText() .. "  |cffe3d8c4" .. BT.Lf("pot_line", BT.Bounty.Money(pot), n, BT.Bounty.Money(Pay.Total(b))) .. "|r")
     end
   end
   D.posted:SetText(BT.Lf("detail_posted", BT.FullName(b.by), BT.Bounty.Date(b.posted)) .. (b.from and (" - " .. BT.Network.ColoredGuild(b.from)) or ""))
@@ -1061,7 +1061,7 @@ local function buildDetail()
   D.edit:SetPoint("BOTTOMLEFT", 0, 6)
   D.remove = UI.Button(detail, 90, 26, "bounty_remove", removeCurrent)
   D.remove:SetPoint("LEFT", D.edit, "RIGHT", 8, 0)
-  D.slainLbl = UI.Text(detail, "GameFontNormal", "slain_by_lbl")
+  D.slainLbl = UI.Text(detail, BT.Font("GameFontNormal"), "slain_by_lbl")
   D.slainLbl:SetPoint("LEFT", D.remove, "RIGHT", 14, 0)
   D.slainBox = UI.EditBox(detail, 140, 26)
   D.slainBox:SetPoint("LEFT", D.slainLbl, "RIGHT", 6, 0)
@@ -1386,7 +1386,7 @@ local function lookupTyped()
   local name = BT.Trim(form.name:GetText())
   if name == "" then return end
   if fillFrom(BT.Bounty.Lookup(name), false) then
-    form.msg:SetText("|cff66dd66" .. L.form_filled .. "|r")
+    form.msg:SetText("|cff6fae8f" .. L.form_filled .. "|r")
   else
     form.msg:SetText(L.form_unknown_player)
   end
@@ -1394,13 +1394,13 @@ end
 
 local function useTarget()
   if not BT.U(UnitExists, "target") or not BT.U(UnitIsPlayer, "target") or BT.U(UnitIsUnit, "target", "player") then
-    form.msg:SetText("|cffff6655" .. L.form_no_target .. "|r")
+    form.msg:SetText("|cffd8423f" .. L.form_no_target .. "|r")
     return
   end
   local name = BT.UnitFullName("target")
   form.name:SetText(name)
   fillFrom(BT.Bounty.Lookup(name), true)
-  form.msg:SetText("|cff66dd66" .. L.form_filled .. "|r")
+  form.msg:SetText("|cff6fae8f" .. L.form_filled .. "|r")
 end
 
 local function submit()
@@ -1418,7 +1418,7 @@ local function submit()
     payer = payer, seen = f.seen:GetText(), full = f.full:GetText(), share = false,
   }, fState.editId)
   if not b then
-    f.msg:SetText("|cffff6655" .. L[err or "bounty_err_name"] .. "|r")
+    f.msg:SetText("|cffd8423f" .. L[err or "bounty_err_name"] .. "|r")
     return
   end
   form:Hide()
@@ -1435,7 +1435,7 @@ local function buildForm()
   sheet:SetPoint("TOPLEFT", 0, 0)
   sheet:SetPoint("BOTTOMRIGHT", 0, 55)
   form.sheet = sheet
-  local heading = UI.Text(sheet, "GameFontNormal", "wanted")
+  local heading = UI.Text(sheet, BT.Font("GameFontNormal"), "wanted")
   font(heading, MORPHEUS, 25)
   ink(heading, true)
   heading:SetPoint("TOP", 0, -5)
@@ -1444,7 +1444,7 @@ local function buildForm()
   local y = 41
 
   local function section(key)
-    local label = UI.Text(sheet, "GameFontNormal", key)
+    local label = UI.Text(sheet, BT.Font("GameFontNormal"), key)
     font(label, MORPHEUS, 17)
     ink(label, true)
     label:SetPoint("TOPLEFT", 26, -y)
@@ -1467,7 +1467,7 @@ local function buildForm()
     else r.sel:SetColorTexture(.42, .08, .04, .19) end
     r.sel:Hide()
     if labelKey then
-      local lb = UI.Text(r, "GameFontNormal", labelKey)
+      local lb = UI.Text(r, BT.Font("GameFontNormal"), labelKey)
       font(lb, STANDARD_TEXT_FONT, 12)
       ink(lb, false)
       lb:SetPoint("TOPLEFT", 6, -3)
@@ -1571,17 +1571,17 @@ local function buildForm()
     form.gold:SetNumeric(true)
     form.gold:SetMaxLetters(5)
     form.gold:SetJustifyH("RIGHT")
-    local g = UI.Text(r, "GameFontHighlight")
+    local g = UI.Text(r, BT.Font("GameFontHighlight"))
     g:SetPoint("LEFT", form.gold, "RIGHT", 4, 0)
-    g:SetText("|cffffd100" .. L.gold_s .. "|r")
+    g:SetText("|cffe3d8c4" .. L.gold_s .. "|r")
     form.silver = UI.EditBox(r, 40, 24)
     form.silver:SetPoint("LEFT", g, "RIGHT", 10, 0)
     form.silver:SetNumeric(true)
     form.silver:SetMaxLetters(2)
     form.silver:SetJustifyH("RIGHT")
-    local s = UI.Text(r, "GameFontHighlight")
+    local s = UI.Text(r, BT.Font("GameFontHighlight"))
     s:SetPoint("LEFT", form.silver, "RIGHT", 4, 0)
-    s:SetText("|cffc7c7cf" .. L.silver_s .. "|r")
+    s:SetText("|cffddd6cc" .. L.silver_s .. "|r")
   end, { activate = function() form.gold:SetFocus() end, left = function() addGold(-1) end, right = function() addGold(1) end,
          up10 = function() addGold(10) end })
 
@@ -1610,7 +1610,7 @@ local function buildForm()
     cancel:SetPoint("LEFT", form.submit, "RIGHT", 8, 0)
   end, { activate = submit }, true)
 
-  form.msg = UI.Text(c, "GameFontHighlight")
+  form.msg = UI.Text(c, BT.Font("GameFontHighlight"))
   form.msg:SetPoint("BOTTOMLEFT", 12, 7)
   form.msg:SetSize(414, 36)
   form.msg:SetJustifyH("LEFT")
@@ -1640,14 +1640,14 @@ local function buildForm()
   form.draftWho = text(sheet, 11)
   form.draftWho:SetPoint("TOP", form.draftName, "BOTTOM", 0, -2)
   form.draftWho:SetSize(186, 48)
-  local rewardLabel = UI.Text(sheet, "GameFontNormal", "form_reward")
+  local rewardLabel = UI.Text(sheet, BT.Font("GameFontNormal"), "form_reward")
   font(rewardLabel, MORPHEUS, 16)
   ink(rewardLabel, true)
   rewardLabel:SetPoint("TOP", form.draftWho, "BOTTOM", 0, -5)
   form.draftReward = text(sheet, 18, nil, true)
   form.draftReward:SetPoint("TOP", rewardLabel, "BOTTOM", 0, -3)
   form.draftReward:SetSize(186, 28)
-  local help = UI.Text(sheet, "GameFontHighlightSmall", "form_help")
+  local help = UI.Text(sheet, BT.Font("GameFontHighlightSmall"), "form_help")
   font(help, STANDARD_TEXT_FONT, 10)
   ink(help, false)
   help:SetPoint("TOP", form.draftReward, "BOTTOM", 0, -8)
@@ -1758,7 +1758,7 @@ local function postAuto()
     seen = abInfo.seen, share = true,
   })
   if not b then
-    ab.msg:SetText("|cffff6655" .. L[err or "bounty_err_name"] .. "|r")
+    ab.msg:SetText("|cffd8423f" .. L[err or "bounty_err_name"] .. "|r")
     return
   end
   ab:Hide()
@@ -1821,7 +1821,7 @@ local function buildAuto()
   edit:SetPoint("LEFT", post, "RIGHT", 8, 0)
   local no = UI.Button(c, 90, 28, "autobounty_no", function() ab:Hide() end)
   no:SetPoint("LEFT", edit, "RIGHT", 8, 0)
-  ab.msg = UI.Text(c, "GameFontHighlightSmall")
+  ab.msg = UI.Text(c, BT.Font("GameFontHighlightSmall"))
   ab.msg:SetPoint("BOTTOM", 0, 74)
 
   -- controller: the reward row (Left / Right change it), then the buttons

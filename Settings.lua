@@ -64,7 +64,7 @@ local function slider(key, labelKey, min, max, step, default, after)
 end
 
 local function header(labelKey)
-  return { label = function() return "|cffffd100" .. L[labelKey] .. "|r" end, value = function() return "" end,
+  return { label = function() return "|cffe3d8c4" .. L[labelKey] .. "|r" end, value = function() return "" end,
            change = function() end, isHeader = true }
 end
 
@@ -147,6 +147,8 @@ local function buildOptions()
     action("opt_my_chars", function() BT.Links.OpenMine() end),
     toggle("reopenLast", "opt_reopen_last"),
     slider("bgOpacity", "opt_bg_opacity", 50, 100, 5, 90, function() UI.RefreshTheme() end),
+    cycle("fonts", "opt_fonts", { "blacktide", "game" }, function(v) return L["fonts_" .. (v or "blacktide")] end,
+      function() BT.Print(L.fonts_reload) end),
     cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
       BT.SetLanguage(BT.db.lang)
     end),
@@ -196,7 +198,7 @@ function S.BuildSettings()
     row.cols[1]:SetText(o.label())
     row.cols[2]:SetText(o.value())
     if o.isAction then row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end
-    row.cols[2]:SetTextColor(1, 0.82, 0)
+    row.cols[2]:SetTextColor(unpack(UI.colors.accent))
     row.example:SetShown(o.preview ~= nil)
     if o.slider then
       row.slider:SetMinMaxValues(o.slider.min, o.slider.max)
@@ -287,7 +289,7 @@ local function showHowTo(owner)
 end
 
 local function printHowTo()
-  BT.Print("|cffffd100" .. L.off_howto_title .. "|r")
+  BT.Print("|cffe3d8c4" .. L.off_howto_title .. "|r")
   for _, line in ipairs(L.off_howto_steps) do BT.Print(line) end
 end
 
@@ -343,19 +345,19 @@ end
 function S.BuildAnnounce()
   annPanel = CreateFrame("Frame")
 
-  annNote = UI.Text(annPanel, "GameFontNormal")
+  annNote = UI.Text(annPanel, BT.Font("GameFontNormal"))
   annNote:SetPoint("TOPLEFT", 8, -40)
   annNote:SetPoint("RIGHT", -8, 0)
   annNote:SetJustifyH("LEFT")
 
-  annTitle = UI.Text(annPanel, "GameFontNormalLarge", "off_title")
+  annTitle = UI.Text(annPanel, BT.Font("GameFontNormalLarge"), "off_title")
   annTitle:SetPoint("TOPLEFT", 8, -4)
   annTitle:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 
   -- info button: mouse over = how to link guilds; click = same in chat
   annInfo = UI.Button(annPanel, 210, 24, nil, function() printHowTo() end)
   annInfo:SetPoint("TOPRIGHT", -4, 0)
-  annInfo:SetLabel("|cffffd100(i)|r  " .. L.off_howto_button)
+  annInfo:SetLabel("|cffe3d8c4(i)|r  " .. L.off_howto_button)
   annInfo:HookScript("OnEnter", function(s) showHowTo(s) end)
   annInfo:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
@@ -373,32 +375,32 @@ function S.BuildAnnounce()
   annList.render = function(row, it)
     local t = row.cols[1]
     if it.kind == "header" then
-      t:SetText("|cffffd100" .. it.text .. "|r")
+      t:SetText("|cffe3d8c4" .. it.text .. "|r")
       return
     elseif it.kind == "requests" then
       t:SetText("   " .. BT.Lf("join_requests_item", BT.Recruit.Count()))
     elseif it.kind == "target" then
-      t:SetText("   " .. L.announce_target .. "  |cffffd100< " .. (annCommunity and L.announce_to_community or L.announce_to_guild) .. " >|r")
+      t:SetText("   " .. L.announce_target .. "  |cffe3d8c4< " .. (annCommunity and L.announce_to_community or L.announce_to_guild) .. " >|r")
     elseif it.kind == "channel" then
       local name = BT.Network.ChannelName()
-      t:SetText("   " .. L.off_chan_item .. "  " .. (name and ("|cff66ff66" .. L.off_chan_on .. "|r") or ("|cffff6666" .. L.off_chan_off .. "|r")))
+      t:SetText("   " .. L.off_chan_item .. "  " .. (name and ("|cff6fae8f" .. L.off_chan_on .. "|r") or ("|cffd8423f" .. L.off_chan_off .. "|r")))
     elseif it.kind == "bankinfo" then
-      t:SetText("   |cffbbbbbb" .. BT.Bank.Summary() .. "|r")
+      t:SetText("   |cffddd6cc" .. BT.Bank.Summary() .. "|r")
       return
     elseif it.kind == "gcolor" then
       local hex = BT.Network.OwnColor()
       local name = (BT.Network.OwnColorChoice() == "tabard") and L.off_gcolor_tabard
         or (hex and BT.Network.ColorName(hex)) or L.off_gcolor_none
-      t:SetText("   " .. L.off_gcolor .. "  |cffffd100<|r " .. (hex and ("|cff" .. hex .. name .. "|r") or name) .. " |cffffd100>|r")
+      t:SetText("   " .. L.off_gcolor .. "  |cffe3d8c4<|r " .. (hex and ("|cff" .. hex .. name .. "|r") or name) .. " |cffe3d8c4>|r")
       return
     elseif it.kind == "orank" then
       local N = BT.Network
       local max = BT.OfficerMaxRank()
       local txt = N.RankName(0) .. " - " .. N.RankName(max)
       if N.CanSetOfficerRank() then
-        t:SetText("   " .. L.off_orank .. "  |cffffd100<|r " .. txt .. " |cffffd100>|r")
+        t:SetText("   " .. L.off_orank .. "  |cffe3d8c4<|r " .. txt .. " |cffe3d8c4>|r")
       else
-        t:SetText("   " .. L.off_orank .. "  |cffbbbbbb" .. txt .. "|r")
+        t:SetText("   " .. L.off_orank .. "  |cffddd6cc" .. txt .. "|r")
       end
       return
     elseif it.kind == "preset" then

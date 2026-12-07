@@ -474,8 +474,8 @@ function Lk.Tag(name)
   local main, status = Lk.MainOf(name)
   if not main or status == "main" then return "" end
   local short = BT.Short(main)
-  if status == "note" then return " |cff999999(" .. short .. "?)|r" end
-  return " |cffbbbbbb(" .. short .. ")|r"
+  if status == "note" then return " |cff978f9a(" .. short .. "?)|r" end
+  return " |cffddd6cc(" .. short .. ")|r"
 end
 
 -- ---------------------------------------------------------------------------
@@ -778,11 +778,11 @@ function Lk.OpenMine()
     mw = UI.Window("BlacktideLinksFrame", 600, 460, "links_title", { plaqueW = 280 })
     mw.hintFn = function() return L.hint_links end
     local c = mw.content
-    mw.note = UI.Text(c, "GameFontHighlight")
+    mw.note = UI.Text(c, BT.Font("GameFontHighlight"))
     mw.note:SetPoint("TOPLEFT", 0, -2)
     mw.note:SetWidth(560)
     mw.note:SetJustifyH("LEFT")
-    local info = UI.Text(c, "GameFontHighlightSmall", "links_info")
+    local info = UI.Text(c, BT.Font("GameFontHighlightSmall"), "links_info")
     info:SetPoint("TOPLEFT", 0, -26)
     info:SetWidth(560)
     info:SetJustifyH("LEFT")
@@ -793,14 +793,14 @@ function Lk.OpenMine()
     })
     mList.frame:SetPoint("TOPLEFT", 0, -84)
     mList.render = function(row, r)
-      row.cols[1]:SetText(r.isMain and "|cffffd100*|r" or "")
-      row.cols[2]:SetText(BT.ClassHex(r.c.class) .. r.c.name .. "|r" .. (r.c.level and (" |cff999999(" .. r.c.level .. ")|r") or ""))
+      row.cols[1]:SetText(r.isMain and "|cffe3d8c4*|r" or "")
+      row.cols[2]:SetText(BT.ClassHex(r.c.class) .. r.c.name .. "|r" .. (r.c.level and (" |cff978f9a(" .. r.c.level .. ")|r") or ""))
       row.cols[3]:SetText("|cff" .. BT.Network.AllyColor(r.c.guild or "") .. (r.c.guild or "?") .. "|r")
-      local s = (r.status == "main" or r.status == "confirmed") and ("|cff66dd66" .. L.links_confirmed .. "|r")
-        or (r.status == "nomain" and ("|cffff6655" .. L.links_nomain .. "|r"))
-        or (r.status == "relog" and ("|cffffaa33" .. L.links_relog .. "|r"))
-        or (r.status == "waitother" and ("|cffbbbbbb" .. BT.Lf("links_wait_other", r.waitFor) .. "|r"))
-        or ("|cffffaa33" .. L.links_waiting .. "|r")
+      local s = (r.status == "main" or r.status == "confirmed") and ("|cff6fae8f" .. L.links_confirmed .. "|r")
+        or (r.status == "nomain" and ("|cffd8423f" .. L.links_nomain .. "|r"))
+        or (r.status == "relog" and ("|cffb89a62" .. L.links_relog .. "|r"))
+        or (r.status == "waitother" and ("|cffddd6cc" .. BT.Lf("links_wait_other", r.waitFor) .. "|r"))
+        or ("|cffb89a62" .. L.links_waiting .. "|r")
       row.cols[4]:SetText(s)
     end
     mList.onActivate = function(r) Lk.SetMain(r.c.name) end
@@ -847,7 +847,7 @@ function Lk.OpenUnlinked()
     uw = UI.Window("BlacktideUnlinkedFrame", 640, 500, "links_unlinked_title", { plaqueW = 300 })
     uw.hintFn = function() return L.hint_unlinked end
     local c = uw.content
-    uw.note = UI.Text(c, "GameFontHighlight")
+    uw.note = UI.Text(c, BT.Font("GameFontHighlight"))
     uw.note:SetPoint("TOPLEFT", 0, -2)
     uw.note:SetWidth(600)
     uw.note:SetJustifyH("LEFT")
@@ -858,10 +858,10 @@ function Lk.OpenUnlinked()
     uList.frame:SetPoint("TOPLEFT", 0, -30)
     uList.render = function(row, r)
       local m = r.m
-      row.cols[1]:SetText(BT.ClassHex(m.class) .. r.short .. "|r" .. (m.level and (" |cff999999(" .. m.level .. ")|r") or ""))
+      row.cols[1]:SetText(BT.ClassHex(m.class) .. r.short .. "|r" .. (m.level and (" |cff978f9a(" .. m.level .. ")|r") or ""))
       row.cols[2]:SetText(m.rank or "")
-      row.cols[3]:SetText(m.online and ("|cff66dd66" .. L.links_online .. "|r") or "|cff999999" .. (m.offHours and BT.Lf("links_off_days", math.floor(m.offHours / 24)) or "") .. "|r")
-      row.cols[4]:SetText(r.note and ("|cffffaa33" .. BT.Lf("links_note_says", r.note) .. "|r") or "|cffff6655" .. L.links_none .. "|r")
+      row.cols[3]:SetText(m.online and ("|cff6fae8f" .. L.links_online .. "|r") or "|cff978f9a" .. (m.offHours and BT.Lf("links_off_days", math.floor(m.offHours / 24)) or "") .. "|r")
+      row.cols[4]:SetText(r.note and ("|cffb89a62" .. BT.Lf("links_note_says", r.note) .. "|r") or "|cffd8423f" .. L.links_none .. "|r")
     end
     uList.onActivate = function(r) Lk.Remind(r.short) end
     uList.onClick = function(r, _, button) if button == "LeftButton" then Lk.Remind(r.short) end end

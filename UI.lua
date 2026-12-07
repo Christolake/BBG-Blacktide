@@ -1,7 +1,7 @@
 local ADDON, BT = ...
 
 -- ============================================================================
---  UI toolkit (red Blacktide skin)
+--  UI toolkit (the guild website's skin: bbgblacktide.com)
 --  Everything is built from plain frames (no Blizzard dropdowns or templates
 --  that gamepad users can't navigate). Lists, tabs and menus are driven by
 --  BT.GamePad through the same "actions" the mouse uses.
@@ -11,31 +11,54 @@ BT.UI = UI
 
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 -- the game's own window pieces (tinted with the guild colors)
-local DIALOG_BG = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark"
-local DIALOG_EDGE = "Interface\\DialogFrame\\UI-DialogBox-Border"
-local TIP_EDGE = "Interface\\Tooltips\\UI-Tooltip-Border"
-local HEADER = "Interface\\DialogFrame\\UI-DialogBox-Header"
 local HILITE = "Interface\\Buttons\\ButtonHilight-Square"
+-- edges are a single fine line, as on the website: one physical pixel, so
+-- they stay crisp at any UI scale
+local function px()
+  local h = GetPhysicalScreenSize and select(2, GetPhysicalScreenSize())
+  local sc = UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()
+  if not h or not sc or h <= 0 or sc <= 0 then return 1 end
+  return math.max(0.5, 768 / h / sc)
+end
+local function edge(inset)
+  local e = px()
+  local i = inset or e
+  return { bgFile = WHITE, edgeFile = WHITE, edgeSize = e, insets = { left = i, right = i, top = i, bottom = i } }
+end
+UI.EdgeBackdrop = edge
+-- The website's palette: a near-black ground, panels with a violet cast,
+-- bone for anything that matters, and blood red kept to small marks (the
+-- selected tab, the main button, a selection, a warning). The neutrals are
+-- fixed; only the accent follows the guild colour the officers chose
+-- (UI.ApplyTheme), blood red until they choose one.
+local function hex(h, a)
+  return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255, a }
+end
+UI.BLOOD = "b3141a"
 local C = {
-  bg = { 0.035, 0.02, 0.02, 0.97 },
-  panel = { 0.07, 0.035, 0.035, 0.92 },
-  border = { 0.80, 0.14, 0.14, 1 },
-  borderDim = { 0.42, 0.07, 0.07, 1 },
-  accent = { 0.98, 0.86, 0.60 },
-  text = { 0.95, 0.92, 0.86 },
-  dim = { 0.66, 0.58, 0.55 },
-  sel = { 0.75, 0.12, 0.12, 0.38 },
-  hover = { 1, 1, 1, 0.07 },
-  btn = { 0.22, 0.05, 0.05, 1 },
-  btnHover = { 0.40, 0.08, 0.08, 1 },
-  btnActive = { 0.55, 0.10, 0.10, 1 },
-  plaque = { 0.13, 0.035, 0.035, 1 },
-  tint = { 0.80, 0.60, 0.60, 0.78 }, -- multiplies the game's dark dialog background (alpha: see-through)
-  head = { 0.45, 0.06, 0.06, 0.55 },
-  thumb = { 0.85, 0.15, 0.15, 0.85 },
-  tabOn = { 0.35, 0.06, 0.06, 1 }, tabOnBorder = { 1, 0.25, 0.2, 1 },
-  tabOff = { 0.09, 0.03, 0.03, 1 }, tabOffBorder = { 0.55, 0.09, 0.09, 1 },
-  edge = { 0.85, 0.16, 0.14 },        -- banner lines / glow
+  bg = hex("0b0a0e", 0.97),          -- the ground (site --bg)
+  panel = hex("15131c", 0.95),       -- panels and cards (--panel)
+  field = hex("0e0c13", 1),          -- edit boxes, check boxes
+  border = hex("3a3444", 1),         -- edges (--rule)
+  borderDim = hex("2a2533", 1),
+  accent = hex("e3d8c4"),            -- bone: titles, headings (--gold on the site)
+  text = hex("ddd6cc"),              -- running text (--text)
+  dim = hex("978f9a"),               -- muted text (--muted)
+  sel = hex("b3141a", 0.22),         -- a selected row: the accent, faint
+  hover = { 1, 1, 1, 0.05 },
+  btn = hex("1c1925", 1),            -- buttons (--panel-2)
+  btnHover = hex("262230", 1),
+  btnActive = hex("b3141a", 1),      -- a pressed / chosen button: the accent
+  plaque = hex("1f1b28", 1),         -- the window's title strip
+  tint = hex("0b0a0e", 1),           -- the window's flat background
+  head = hex("1c1925", 0.9),         -- list headings
+  thumb = hex("6c625c", 0.9),        -- scroll thumbs
+  tabOn = hex("1c1925", 1), tabOnBorder = hex("b3141a", 1),
+  tabOff = hex("110f16", 1), tabOffBorder = hex("3a3444", 1),
+  edge = hex("b3141a"),              -- banner lines / glow: the accent
+  blood = hex("b3141a"),             -- the accent itself
+  bloodText = hex("d8423f"),         -- the accent where it is read as text
+  focus = hex("e3d8c4", 1),          -- the controller's focus outline
 }
 UI.colors = C
 UI.WHITE = WHITE
@@ -412,10 +435,10 @@ end
 UI.padWatchers[#UI.padWatchers + 1] = UI.UpdateGlows
 
 -- ---------------------------------------------------------------------------
---  Theme: every color of the skin comes from two colors (the guild tabard's
---  background = main, and its border = edge). Colors are changed in place,
---  so windows built afterwards use them. Already open windows keep the old
---  ones until /reload.
+--  Theme: the website's palette (the C table above). Only the accent
+--  changes, to the colour the officers chose for the guild; colours are
+--  changed in place, so windows built afterwards use them. Already open
+--  windows take the new edges at once and the rest as they redraw.
 -- ---------------------------------------------------------------------------
 local function set(t, r, g, b, a)
   t[1], t[2], t[3] = math.min(1, r), math.min(1, g), math.min(1, b)
@@ -438,94 +461,60 @@ local function normalize(c, minL, maxL)
   return { r, g, b }
 end
 
-function UI.ApplyTheme(main, edge)
-  if type(main) ~= "table" or type(edge) ~= "table" then return end
-  local m = normalize(main, 0.18, 0.6)
-  local e = normalize(edge, 0.35, 0.85)
-  local mr, mg, mb = m[1], m[2], m[3]
-  local er, eg, eb = e[1], e[2], e[3]
-  -- (window opacity: UI.ApplyWindowOpacity, the main window only)
-  set(C.bg, mr * 0.07 + 0.01, mg * 0.07 + 0.01, mb * 0.07 + 0.01, 0.97)
-  set(C.panel, mr * 0.14 + 0.01, mg * 0.14 + 0.01, mb * 0.14 + 0.01, 0.92)
-  set(C.border, er, eg, eb, 1)
-  set(C.borderDim, er * 0.5, eg * 0.5, eb * 0.5, 1)
-  set(C.sel, mr * 1.2, mg * 1.2, mb * 1.2, 0.38)
-  set(C.btn, mr * 0.4, mg * 0.4, mb * 0.4, 1)
-  set(C.btnHover, mr * 0.75, mg * 0.75, mb * 0.75, 1)
-  set(C.btnActive, mr, mg, mb, 1)
-  set(C.plaque, mr * 0.24, mg * 0.24, mb * 0.24, 1)
-  set(C.tint, 0.55 + mr * 0.45, 0.55 + mg * 0.45, 0.55 + mb * 0.45, 1)
-  set(C.head, mr * 0.8, mg * 0.8, mb * 0.8, 0.55)
-  set(C.thumb, er, eg, eb, 0.85)
-  set(C.tabOn, mr * 0.65, mg * 0.65, mb * 0.65, 1)
-  set(C.tabOnBorder, er * 1.15, eg * 1.15, eb * 1.15, 1)
-  set(C.tabOff, mr * 0.17, mg * 0.17, mb * 0.17, 1)
-  set(C.tabOffBorder, er * 0.65, eg * 0.65, eb * 0.65, 1)
-  set(C.edge, er, eg, eb)
+-- UI.ApplyTheme(main, edge): only `edge` counts now, as the accent (the
+-- neutrals are the website's and never change). nil = blood red.
+function UI.ApplyTheme(main, accent)
+  if type(accent) ~= "table" then accent = hex(UI.BLOOD) end
+  local a = normalize(accent, 0.12, 0.55)
+  local r, g, b = a[1], a[2], a[3]
+  set(C.blood, r, g, b)
+  set(C.edge, r, g, b)
+  set(C.sel, r, g, b, 0.22)
+  set(C.btnActive, r, g, b, 1)
+  set(C.tabOnBorder, r, g, b, 1)
+  -- as text the accent is lifted towards white, so it reads on the dark ground
+  local l = 0.3 * r + 0.59 * g + 0.11 * b
+  local k = l < 0.4 and (0.4 - l) / (1 - l) or 0
+  set(C.bloodText, r + (1 - r) * k + 0.15, g + (1 - g) * k + 0.07, b + (1 - b) * k + 0.07)
 end
 
--- Tabard colors of the player's guild, when the client can tell them.
-local function tabardColors()
-  if C_GuildInfo and C_GuildInfo.GetGuildTabardInfo then
-    local ok, t = pcall(C_GuildInfo.GetGuildTabardInfo, "player")
-    if ok and type(t) == "table" and t.backgroundColor and t.borderColor and t.backgroundColor.GetRGB then
-      return { t.backgroundColor:GetRGB() }, { t.borderColor:GetRGB() }
-    end
-  end
-  return nil
-end
-
--- The windows' colors: my guild's own color (its officers choose it in the
--- Quarterdeck; Config.lua guildColors until then). A guild with neither:
--- its tabard, else the guild default theme.
+-- The accent: the colour my officers chose for the guild (Warchief's Tent:
+-- a palette colour or the tabard's), else the website's blood red. The guild
+-- default in Config.lua no longer colours the windows.
 local function hexRGB(h)
   if type(h) ~= "string" or not h:match("^%x%x%x%x%x%x$") then return nil end
   return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255 }
 end
 
--- Art uses the raw chosen guild color, not the normalized window chrome.
--- The fallback follows the same tabard/default theme order as RefreshTheme.
+local function chosenAccent()
+  local N = BT.Network
+  if N and N.OwnColorChoice and N.OwnColorChoice() and N.OwnColor then
+    return hexRGB(N.OwnColor())
+  end
+  return nil
+end
+UI.ChosenAccent = chosenAccent
+
+-- Art uses the raw accent, not the normalized one used by the window chrome.
 function UI.ArtAccent()
-  local own = BT.Network and BT.Network.OwnColor and hexRGB(BT.Network.OwnColor())
-  if own then return unpack(own) end
-  local _, edge = tabardColors()
-  if edge then return unpack(edge) end
-  local cfg = BT.MyGuildCfg and BT.MyGuildCfg()
-  local th = (cfg and cfg.theme) or (BT.Config and BT.Config.guilds and BT.Config.guilds.blacktide and BT.Config.guilds.blacktide.theme)
-  if th and th.edge then return unpack(th.edge) end
-  return 166 / 255, 92 / 255, 78 / 255 -- Sanguine before guild data is available
+  local a = chosenAccent() or hexRGB(UI.BLOOD)
+  return a[1], a[2], a[3]
 end
 
 function UI.RefreshTheme()
   if not BT.db then return end
-  local main, edge
-  local own = BT.Network and BT.Network.OwnColor and hexRGB(BT.Network.OwnColor())
-  if own then
-    edge = own
-    main = { own[1] * 0.75, own[2] * 0.75, own[3] * 0.75 }
-  end
-  if not main then main, edge = tabardColors() end
-  if not main then
-    local cfg = BT.MyGuildCfg()
-    local th = (cfg and cfg.theme) or BT.Config.guilds.blacktide.theme
-    main, edge = th.main, th.edge
-  end
-  UI.ApplyTheme(main, edge)
-  BT.db.theme = { main = main, edge = edge }
+  local accent = chosenAccent() or hexRGB(UI.BLOOD)
+  UI.ApplyTheme(nil, accent)
+  BT.db.theme = { accent = accent }
   -- open windows follow at once (smaller widgets as they redraw)
   for _, w in ipairs(UI.windows or {}) do
     if w.SetBackdropColor and w.backdropInfo then
       UI.ApplyWindowOpacity(w)
       w:SetBackdropBorderColor(unpack(C.border))
     end
-    if w.plaque and w.plaque.tex then
-      w.plaque.tex:SetVertexColor(C.border[1] * 0.6 + 0.4, C.border[2] * 0.6 + 0.4, C.border[3] * 0.6 + 0.4)
-    end
   end
   UI.RefreshLabels()
 end
-
-UI.TabardAvailable = function() return tabardColors() ~= nil end
 
 BT.On("PLAYER_LOGIN", function() BT.After(4, UI.RefreshTheme) end)
 BT.On("PLAYER_GUILD_UPDATE", function() BT.After(1, UI.RefreshTheme) end)
@@ -536,7 +525,7 @@ BT.On("PLAYER_GUILD_UPDATE", function() BT.After(1, UI.RefreshTheme) end)
 local labels = {}
 
 function UI.Text(parent, font, key, layer)
-  local fs = parent:CreateFontString(nil, layer or "OVERLAY", font or "GameFontHighlight")
+  local fs = parent:CreateFontString(nil, layer or "OVERLAY", font or BT.Font("GameFontHighlight"))
   if key then
     fs.labelKey = key
     fs:SetText(BT.L[key])
@@ -562,11 +551,10 @@ end
 -- ---------------------------------------------------------------------------
 --  Basic widgets
 -- ---------------------------------------------------------------------------
--- Panel / "card": dark fill with the game's tooltip edge, tinted.
+-- Panel / "card": a dark panel inside one fine edge.
 function UI.Box(parent, bg, border)
   local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-  f:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 12,
-                  insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+  f:SetBackdrop(edge())
   f:SetBackdropColor(unpack(bg or C.panel))
   f:SetBackdropBorderColor(unpack(border or C.border))
   return f
@@ -576,8 +564,7 @@ end
 function UI.Button(parent, w, h, key, onClick)
   local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
   b:SetSize(w, h)
-  b:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 10,
-                  insets = { left = 2, right = 2, top = 2, bottom = 2 } })
+  b:SetBackdrop(edge())
   b.bgColor = C.btn
   b:SetBackdropColor(unpack(b.bgColor))
   b:SetBackdropBorderColor(unpack(C.border))
@@ -589,7 +576,7 @@ function UI.Button(parent, w, h, key, onClick)
     hl:SetPoint("BOTTOMRIGHT", -3, 3)
     hl:SetAlpha(0.35)
   end
-  b.label = UI.Text(b, "GameFontHighlight", key)
+  b.label = UI.Text(b, BT.Font("GameFontHighlight"), key)
   b.label:SetPoint("LEFT", 6, 0)
   b.label:SetPoint("RIGHT", -6, 0)
   b.label:SetWordWrap(false)
@@ -685,11 +672,10 @@ end
 function UI.EditBox(parent, w, h)
   local e = CreateFrame("EditBox", nil, parent, "BackdropTemplate")
   e:SetSize(w, h)
-  e:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 10,
-                  insets = { left = 2, right = 2, top = 2, bottom = 2 } })
-  e:SetBackdropColor(0.02, 0.012, 0.012, 0.9)
+  e:SetBackdrop(edge())
+  e:SetBackdropColor(unpack(C.field))
   e:SetBackdropBorderColor(unpack(C.borderDim))
-  e:SetFontObject("GameFontHighlight")
+  e:SetFontObject(BT.Font("GameFontHighlight"))
   e:SetAutoFocus(false)
   e:SetTextInsets(8, 8, 0, 0)
   e:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
@@ -727,7 +713,7 @@ end
 
 -- Placeholder text for an EditBox (disappears when there is text).
 function UI.Placeholder(edit, key)
-  local fs = UI.Text(edit, "GameFontDisableSmall", key)
+  local fs = UI.Text(edit, BT.Font("GameFontDisableSmall"), key)
   fs:SetPoint("LEFT", 6, 0)
   fs:SetPoint("RIGHT", -6, 0)
   fs:SetJustifyH("LEFT")
@@ -753,14 +739,14 @@ function UI.Placeholder(edit, key)
   return fs
 end
 
--- Gamepad focus frame: a gold outline drawn around any frame.
+-- Gamepad focus frame: a bone outline drawn around any frame.
 function UI.AddFocus(f, pad)
   pad = pad or 3
   local fr = CreateFrame("Frame", nil, f, "BackdropTemplate")
   fr:SetPoint("TOPLEFT", -pad, pad)
   fr:SetPoint("BOTTOMRIGHT", pad, -pad)
   fr:SetBackdrop({ edgeFile = WHITE, edgeSize = 2 })
-  fr:SetBackdropBorderColor(1, 0.82, 0.2, 1)
+  fr:SetBackdropBorderColor(unpack(C.focus))
   fr:SetFrameLevel(f:GetFrameLevel() + 5)
   fr:Hide()
   f.focusFrame = fr
@@ -784,7 +770,7 @@ function UI.Check(parent, labelKey, icon, onChange, width)
   b.box:SetSize(20, 20)
   b.box:SetPoint("LEFT", 0, 0)
   b.box:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-  b.box:SetBackdropColor(0.02, 0.012, 0.012, 1)
+  b.box:SetBackdropColor(unpack(C.field))
   b.box:SetBackdropBorderColor(unpack(C.border))
   b.box:EnableMouse(false)
   b.mark = b.box:CreateTexture(nil, "OVERLAY")
@@ -798,7 +784,7 @@ function UI.Check(parent, labelKey, icon, onChange, width)
     b.icon:SetPoint("LEFT", 26, 0)
     b.icon:SetTexture(icon)
   end
-  b.label = UI.Text(b, "GameFontHighlight", labelKey)
+  b.label = UI.Text(b, BT.Font("GameFontHighlight"), labelKey)
   b.label:SetPoint("LEFT", x, 0)
   b.label:SetPoint("RIGHT", 0, 0)
   b.label:SetJustifyH("LEFT")
@@ -826,7 +812,7 @@ function UI.IconToggle(parent, size, icon, onClick, tipText)
   local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
   b:SetSize(size, size)
   b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-  b:SetBackdropColor(0.02, 0.012, 0.012, 1)
+  b:SetBackdropColor(unpack(C.field))
   b.icon = b:CreateTexture(nil, "ARTWORK")
   b.icon:SetPoint("TOPLEFT", 2, -2)
   b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -900,7 +886,7 @@ function UI.VList(parent, opt)
     r.icon:Hide()
     r.cols = {}
     for c, def in ipairs(self.cols) do
-      local fs = r:CreateFontString(nil, "OVERLAY", def.font or "GameFontHighlight")
+      local fs = r:CreateFontString(nil, "OVERLAY", def.font or BT.Font("GameFontHighlight"))
       fs:SetPoint("LEFT", def.x, 0)
       fs:SetWidth(def.w)
       fs:SetJustifyH(def.justify or "LEFT")
@@ -1221,37 +1207,36 @@ function UI.Window(name, w, h, titleKey, opts)
   f:SetMovable(true)
   f:EnableMouse(true)
   f:SetClampedToScreen(true)
-  -- the game's classic dialog frame (thick carved border), tinted with the
-  -- guild colors: border = tabard border color, background = tabard color
-  f:SetBackdrop({
-    bgFile = DIALOG_BG,
-    edgeFile = DIALOG_EDGE,
-    tile = true, tileSize = 32, edgeSize = 32,
-    insets = { left = 11, right = 12, top = 12, bottom = 11 },
-  })
+  -- the website's window: a flat near-black ground inside one fine edge
+  f:SetBackdrop(edge())
   f:SetBackdropBorderColor(unpack(C.border))
-  -- a solid layer under the game's (half see-through) dialog background, so
-  -- 100 % really is opaque. Only the main window follows the opacity option;
-  -- every other window (menus, recipes, forms...) is always opaque.
+  -- a solid layer under the background, so 100 % really is opaque. Only the
+  -- main window follows the opacity option; every other window (menus,
+  -- recipes, forms...) is always opaque.
   f.isMain = opts.main and true or false
   f.solid = f:CreateTexture(nil, "BACKGROUND", nil, -8)
-  f.solid:SetPoint("TOPLEFT", 11, -12)
-  f.solid:SetPoint("BOTTOMRIGHT", -12, 11)
+  f.solid:SetPoint("TOPLEFT", 1, -1)
+  f.solid:SetPoint("BOTTOMRIGHT", -1, 1)
   UI.ApplyWindowOpacity(f)
   f:Hide()
 
-  -- title on the game's header plaque (overlaps the top edge)
+  -- the title on a quiet strip across the top, with a fine rule under it
   local plaque = CreateFrame("Frame", nil, f)
-  plaque:SetSize((opts.plaqueW or 280) + 140, 64)
-  plaque:SetPoint("TOP", 0, 12)
-  plaque:SetFrameLevel(f:GetFrameLevel() + 6)
-  plaque.tex = plaque:CreateTexture(nil, "ARTWORK")
+  plaque:SetPoint("TOPLEFT", 1, -1)
+  plaque:SetPoint("TOPRIGHT", -1, -1)
+  plaque:SetHeight(28)
+  plaque:SetFrameLevel(f:GetFrameLevel() + 1)
+  plaque.tex = plaque:CreateTexture(nil, "BACKGROUND")
   plaque.tex:SetAllPoints()
-  plaque.tex:SetTexture(HEADER)
-  plaque.tex:SetVertexColor(C.border[1] * 0.6 + 0.4, C.border[2] * 0.6 + 0.4, C.border[3] * 0.6 + 0.4)
+  plaque.tex:SetColorTexture(unpack(C.plaque))
+  plaque.rule = plaque:CreateTexture(nil, "BORDER")
+  plaque.rule:SetPoint("BOTTOMLEFT")
+  plaque.rule:SetPoint("BOTTOMRIGHT")
+  plaque.rule:SetHeight(px())
+  plaque.rule:SetColorTexture(unpack(C.border))
   f.plaque = plaque
-  f.title = UI.Text(plaque, "GameFontNormal", titleKey)
-  f.title:SetPoint("TOP", plaque, "TOP", 0, -14)
+  f.title = UI.Text(plaque, BT.Font("GameFontNormalLarge"), titleKey)
+  f.title:SetPoint("CENTER", plaque, "CENTER", 0, 0)
   f.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 
   if opts.crest then
@@ -1283,7 +1268,7 @@ function UI.Window(name, w, h, titleKey, opts)
   f.content:SetPoint("TOPLEFT", 20, -(opts.contentTop or 36))
   f.content:SetPoint("BOTTOMRIGHT", -20, 34)
 
-  f.hint = UI.Text(f, "GameFontHighlightSmall")
+  f.hint = UI.Text(f, BT.Font("GameFontHighlightSmall"))
   f.hint:SetPoint("BOTTOMLEFT", 22, 14)
   f.hint:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
@@ -1293,11 +1278,10 @@ function UI.Window(name, w, h, titleKey, opts)
   f.padBar = CreateFrame("Frame", nil, f, "BackdropTemplate")
   f.padBar:SetHeight(36)
   f.padBar:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
-  f.padBar:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 12,
-                         insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-  f.padBar:SetBackdropColor(0.03, 0.025, 0.02, 0.92)
-  f.padBar:SetBackdropBorderColor(0.55, 0.50, 0.42, 1)
-  f.padBar.text = f.padBar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  f.padBar:SetBackdrop(edge())
+  f.padBar:SetBackdropColor(unpack(C.panel))
+  f.padBar:SetBackdropBorderColor(unpack(C.border))
+  f.padBar.text = f.padBar:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlight"))
   f.padBar.text:SetPoint("LEFT", 12, 0)
   f.padBar:Hide()
 
@@ -1337,10 +1321,9 @@ function UI.Window(name, w, h, titleKey, opts)
   f.padBack:SetSize(40, 28)
   f.padBack:SetPoint("CENTER", f, "BOTTOM", 0, 4)
   f.padBack:SetFrameLevel(f:GetFrameLevel() + 12)
-  f.padBack:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 10,
-                          insets = { left = 2, right = 2, top = 2, bottom = 2 } })
-  f.padBack:SetBackdropColor(0.04, 0.035, 0.03, 0.95)
-  f.padBack:SetBackdropBorderColor(0.62, 0.56, 0.44, 1)
+  f.padBack:SetBackdrop(edge())
+  f.padBack:SetBackdropColor(unpack(C.panel))
+  f.padBack:SetBackdropBorderColor(unpack(C.border))
   f.padBack.icon = f.padBack:CreateTexture(nil, "ARTWORK")
   f.padBack.icon:SetPoint("CENTER")
   f.padBack.icon:SetSize(22, 22)
@@ -1386,17 +1369,17 @@ function UI.AddAlert(f, around, pad, badgeOnly)
   local border = gf:CreateTexture(nil, "OVERLAY")
   border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
   border:SetBlendMode("ADD")
-  border:SetVertexColor(1, 0.85, 0.3)
+  border:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
   border:SetAllPoints()
   local border2 = gf:CreateTexture(nil, "OVERLAY")          -- (twice: stronger)
   border2:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
   border2:SetBlendMode("ADD")
-  border2:SetVertexColor(1, 0.6, 0.1)
+  border2:SetVertexColor(C.accent[1] * 0.8, C.accent[2] * 0.8, C.accent[3] * 0.8)
   border2:SetAllPoints()
   local shine = gf:CreateTexture(nil, "OVERLAY")
   shine:SetTexture("Interface\\Buttons\\CheckButtonHilight")
   shine:SetBlendMode("ADD")
-  shine:SetVertexColor(1, 0.85, 0.4)
+  shine:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
   shine:SetPoint("TOPLEFT", around, "TOPLEFT", -2, 2)
   shine:SetPoint("BOTTOMRIGHT", around, "BOTTOMRIGHT", 2, -2)
   gf:Hide()
@@ -1421,7 +1404,7 @@ function UI.AddAlert(f, around, pad, badgeOnly)
   local rim = bf:CreateTexture(nil, "ARTWORK", nil, 1)
   rim:SetTexture(DISC)
   rim:SetAllPoints()
-  rim:SetVertexColor(0.95, 0.75, 0.25)
+  rim:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
   local disc = bf:CreateTexture(nil, "ARTWORK", nil, 2)
   disc:SetTexture(DISC)
   disc:SetPoint("TOPLEFT", 2, -2)
@@ -1433,16 +1416,18 @@ function UI.AddAlert(f, around, pad, badgeOnly)
   gloss:SetPoint("BOTTOMRIGHT", -4, 10)
   gloss:SetVertexColor(1, 1, 1, 0.12)
   local n = bf:CreateFontString(nil, "OVERLAY")
-  n:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+  n:SetFont(BT.FontFile("heading", STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"), 12, "OUTLINE")
   n:SetPoint("CENTER", 0, 0)
   n:SetTextColor(1, 1, 1)
   bf:Hide()
   -- red: a warning (a wanted player near) - the glow and the rim go red, "!" when no count
   function f:SetAlert(count, red)
     count = tonumber(count) or 0
-    border:SetVertexColor(red and 1 or 1, red and 0.2 or 0.85, red and 0.15 or 0.3)
-    border2:SetVertexColor(red and 1 or 1, red and 0.1 or 0.6, red and 0.05 or 0.1)
-    rim:SetVertexColor(red and 1 or 0.95, red and 0.25 or 0.75, red and 0.2 or 0.25)
+    -- bone for news, the accent for a warning
+    local c = red and C.bloodText or C.accent
+    border:SetVertexColor(c[1], c[2], c[3])
+    border2:SetVertexColor(c[1] * 0.8, c[2] * 0.8, c[3] * 0.8)
+    rim:SetVertexColor(red and C.blood[1] or c[1], red and C.blood[2] or c[2], red and C.blood[3] or c[3])
     if count > 0 or red then
       if not badgeOnly then gf:Show(); ag:Play() end
       n:SetText(count > 9 and "9+" or (count > 0 and tostring(count) or "!"))
@@ -1459,15 +1444,14 @@ function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
   b.baseY = -54 - (index - 1) * 52
   b:SetPoint("TOPLEFT", win, "TOPRIGHT", -3, b.baseY)
   b:SetFrameLevel(win:GetFrameLevel() + 2)
-  b:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 14,
-                  insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+  b:SetBackdrop(edge())
   b.icon = b:CreateTexture(nil, "ARTWORK")
   b.icon:SetPoint("TOPLEFT", 6, -6)
   b.icon:SetPoint("BOTTOMRIGHT", -6, 6)
   b.icon:SetTexture(icon)
   b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)       -- crop the icon's own frame
   b:SetHighlightTexture(HILITE, "ADD")
-  -- the active tab: the game's gold inner glow (as the character window's tabs)
+  -- the active tab: a faint bone inner glow, edged in the accent
   b.glow = b:CreateTexture(nil, "OVERLAY")
   b.glow:SetTexture("Interface\\Buttons\\CheckButtonHilight")
   b.glow:SetBlendMode("ADD")
@@ -1484,10 +1468,10 @@ function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
     self:ClearAllPoints()
     if self.active then
       self:SetBackdropColor(unpack(C.tabOn))
-      self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+      self:SetBackdropBorderColor(unpack(C.tabOnBorder))
       self.icon:SetAlpha(1)
-      self.glow:SetVertexColor(1, 0.85, 0.35)
-      self.glow:SetAlpha(0.9)
+      self.glow:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
+      self.glow:SetAlpha(0.35)
       self.glow:Show()
       self:SetPoint("TOPLEFT", win, "TOPRIGHT", -4, self.baseY)
     else
@@ -1520,8 +1504,7 @@ local menu
 
 local function buildMenu()
   menu = CreateFrame("Frame", "BlacktideMenu", UIParent, "BackdropTemplate")
-  menu:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 16,
-                     insets = { left = 4, right = 4, top = 4, bottom = 4 } })
+  menu:SetBackdrop(edge())
   menu:SetBackdropColor(unpack(C.bg))
   menu:SetBackdropBorderColor(unpack(C.border))
   menu:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -1531,7 +1514,7 @@ local function buildMenu()
   menu:EnableMouse(true)
   menu:Hide()
 
-  menu.title = UI.Text(menu, "GameFontNormal")
+  menu.title = UI.Text(menu, BT.Font("GameFontNormal"))
   menu.title:SetPoint("TOPLEFT", 14, -12)
   menu.title:SetWidth(menu:GetWidth() - 28)
   menu.title:SetJustifyH("LEFT")
@@ -1556,7 +1539,7 @@ local function buildMenu()
   menu.list.onActivate = choose
   menu.list.onClick = function(item) choose(item) end
 
-  menu.hint = UI.Text(menu, "GameFontHighlightSmall")
+  menu.hint = UI.Text(menu, BT.Font("GameFontHighlightSmall"))
   menu.hint:SetPoint("BOTTOMLEFT", 14, 8)
   menu.hint:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
@@ -1731,8 +1714,7 @@ function UI.Grid(parent, opt)
     c:SetSize(self.cardW, self.cardH)
     local col, row = (i - 1) % self.cols, math.floor((i - 1) / self.cols)
     c:SetPoint("TOPLEFT", col * (self.cardW + self.gap), -row * (self.cardH + self.gapY))
-    c:SetBackdrop({ bgFile = WHITE, edgeFile = TIP_EDGE, tile = true, tileSize = 16, edgeSize = 12,
-                    insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    c:SetBackdrop(edge())
     -- Illustrated hubs opt into floating, unframed art. Other grids retain
     -- the compact default layout and existing button/action semantics.
     local art = self.artOverhang
@@ -1746,15 +1728,15 @@ function UI.Grid(parent, opt)
       c.iconFill:SetAllPoints(c.icon)
       c.iconFill:Hide()
     end
-    c.title = c:CreateFontString(nil, "OVERLAY", art and "GameFontNormal" or "GameFontNormalLarge")
+    c.title = c:CreateFontString(nil, "OVERLAY", art and BT.Font("GameFontNormal") or BT.Font("GameFontNormalLarge"))
     c.title:SetPoint("TOP", c.icon, "BOTTOM", 0, art and -4 or -8)
     c.title:SetWidth(self.cardW - 16)
     c.title:SetWordWrap(art ~= nil)
-    c.desc = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    c.desc = c:CreateFontString(nil, "OVERLAY", BT.Font("GameFontNormalSmall"))
     c.desc:SetPoint("TOP", c.title, "BOTTOM", 0, -2)
     c.desc:SetWidth(self.cardW - 16)
     c.desc:SetWordWrap(art ~= nil)
-    c.sub = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    c.sub = c:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
     c.sub:SetPoint("TOP", c.desc, "BOTTOM", 0, art and -4 or -6)
     c.sub:SetWidth(self.cardW - 20)
     c.sub:SetJustifyV("TOP")
@@ -1842,7 +1824,7 @@ function Grid:Refresh()
       local tc = it.dim and C.dim or C.accent
       c.title:SetTextColor(tc[1], tc[2], tc[3])
       c.desc:SetText(it.desc or "")
-      c.desc:SetTextColor(0.85, 0.78, 0.62)
+      c.desc:SetTextColor(C.text[1], C.text[2], C.text[3])
       c.sub:SetText(it.sub or "")
       c.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
       c:SetAlert(it.alert)

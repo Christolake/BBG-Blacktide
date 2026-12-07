@@ -147,10 +147,10 @@ local function build()
   local UI=BT.UI
   win=UI.Window("BlacktideTrustRenewal",650,468,nil,{crest=true,plaqueW=350,contentTop=90})
   local c=win.content
-  body=UI.Text(c,"GameFontHighlight");body:SetPoint("TOPLEFT",10,0);body:SetWidth(590);body:SetJustifyH("LEFT")
+  body=UI.Text(c,BT.Font("GameFontHighlight"));body:SetPoint("TOPLEFT",10,0);body:SetWidth(590);body:SetJustifyH("LEFT")
   field=UI.EditBox(c,590,30);field:SetPoint("BOTTOMLEFT",10,70);field:SetMaxLetters(1024);field:SetPassword(true)
   field:SetScript("OnEnterPressed",function() sign() end)
-  status=UI.Text(c,"GameFontHighlightSmall");status:SetPoint("BOTTOMLEFT",10,42);status:SetWidth(590);status:SetJustifyH("LEFT")
+  status=UI.Text(c,BT.Font("GameFontHighlightSmall"));status:SetPoint("BOTTOMLEFT",10,42);status:SetWidth(590);status:SetJustifyH("LEFT")
   action=UI.Button(c,250,30,nil,sign);action:SetPoint("BOTTOMLEFT",10,0);action:SetPadKey("PAD1")
   refresh=UI.Button(c,140,30,nil,refreshStatus);refresh:SetPoint("LEFT",action,"RIGHT",10,0);refresh:SetPadKey("PAD3")
   close=UI.Button(c,115,30,nil,function() win:Hide() end);close:SetPoint("BOTTOMRIGHT",-10,0);close:SetPadKey("PAD2")

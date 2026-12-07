@@ -103,6 +103,7 @@ local function hasText(needle)
   for _, f in ipairs(frames) do if f.kind=="FontString" and f:IsVisible() and tostring(f:GetText()):find(needle,1,true) then return true end end
   return false
 end
+assert(loadfile("Fonts.lua"))("Blacktide",BT)
 assert(loadfile("UI.lua"))("Blacktide",BT)
 -- #25: independent protected click target, no combat-time changes to
 -- its parent/anchors, and a normal window remains movable/closable.
@@ -208,7 +209,11 @@ end
 local board=BT.Roleplay.Build()
 BT.UI.Grid=originalGrid
 local campColor="a65c4e"
-BT.Network={OwnColor=function() return campColor end}
+-- no colour chosen by the officers: the art takes the website's blood red
+BT.Network={OwnColor=function() return campColor end,OwnColorChoice=function() return nil end}
+do local r,g,b=BT.UI.ArtAccent(); assert(math.abs(r-0xb3/255)<.0001 and math.abs(g-0x14/255)<.0001 and math.abs(b-0x1a/255)<.0001,"art falls back to blood red") end
+-- a colour the officers chose: the art follows it
+BT.Network.OwnColorChoice=function() return campColor end
 local mustersOn, bountyOn, donorsOpens, mustersOpens=true,true,0,0
 BT.Voyages.On=function() return mustersOn end
 BT.Voyages.UpcomingCount=function() return 2 end
@@ -473,7 +478,7 @@ BT.Bank.Summary=function() return "Bank" end
 BT.IsOfficerSelf=function()return true end
 assert(loadfile("Quarterdeck.lua"))("Blacktide",BT)
 local selectedColor="a65c4e"
-BT.Network={OwnColor=function() return selectedColor end}
+BT.Network={OwnColor=function() return selectedColor end,OwnColorChoice=function() return selectedColor end}
 local council=BT.Quarterdeck.Build()
 council.OnShowTab()
 assert(#grid.data==8 and grid.cols==4 and grid.frame:GetWidth()==732 and grid.frame:GetHeight()==436)
@@ -516,7 +521,7 @@ for _, card in ipairs(grid.cards) do
 end
 selectedColor="invalid"
 BT.UI.RefreshLabels()
-assert(math.abs(grid.cards[1].iconFill.vertexColor[1]-166/255)<0.0001)
+assert(math.abs(grid.cards[1].iconFill.vertexColor[1]-0xb3/255)<0.0001,"an unreadable colour falls back to blood red")
 -- The live pilot uses only the player's own tabard. No data = clean art,
 -- and no emblem from another guild. Valid atlas style/color = registered
 -- book quad plus three shared-boundary cloth strips with subpixel contours.
@@ -599,6 +604,7 @@ BT.Network={OwnColor=function() return "a65c4e" end,
   GuildColorOf=function() return "a65c4e" end}
 GetTime=function() return 1 end
 assert(loadfile("Alerts.lua"))("Blacktide",BT)
+function methods:SetTextColor(...) self.textColor={...} end
 local A=BT.Alerts
 A.Push({title="Officer",text="Local announcement",sound="officer",verified=true})
 local banner
@@ -609,6 +615,13 @@ assert(banner and banner.seal:IsShown() and banner.seal:GetWidth()==84)
 local seal=banner.seal
 assert(seal.tex.texture:match("VerifiedSeal$") and seal.fill.texture:match("VerifiedSealFill$"))
 assert(seal.fill.allPoints==seal.tex and not rawget(seal.tex,"vertexColor"))
+-- no colour chosen by the officers: the seal takes the accent, blood red
+assert(math.abs(seal.fill.vertexColor[1]-0xb3/255)<.0001 and math.abs(seal.fill.vertexColor[2]-0x14/255)<.0001)
+assert(math.abs(banner.title.textColor[1]-0xe3/255)<.0001,"the guild's own banner has a bone title")
+A.OnUpdate(banner,9)
+-- a colour the officers chose: the seal follows it
+BT.Network.OwnColorChoice=function() return "a65c4e" end
+A.Push({title="Officer",text="Second local announcement",sound="officer",verified=true})
 assert(math.abs(seal.fill.vertexColor[1]-166/255)<.0001 and math.abs(seal.fill.vertexColor[2]-92/255)<.0001)
 A.OnUpdate(banner,9)
 A.Push({title="Sister officer",text="Remote announcement",sound="officer",verified=true,color={72/255,199/255,173/255}})

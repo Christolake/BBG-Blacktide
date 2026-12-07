@@ -3,6 +3,7 @@
 *.blp binary
 *.ogg binary
 *.mp3 binary
+*.ttf binary
 *.png binary
 *.lua text eol=lf
 *.toc text eol=lf

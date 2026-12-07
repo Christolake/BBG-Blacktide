@@ -26,8 +26,8 @@ function BT.Err(where, err)
     while #BT.db.errorLog > 15 do table.remove(BT.db.errorLog, 1) end
   end
   if DEFAULT_CHAT_FRAME then
-    DEFAULT_CHAT_FRAME:AddMessage("|cffff5555Blacktide error (" .. tostring(where) .. "):|r " .. tostring(err) ..
-      "  |cffbbbbbb(/bt bug)|r")
+    DEFAULT_CHAT_FRAME:AddMessage("|cffd8423fBlacktide error (" .. tostring(where) .. "):|r " .. tostring(err) ..
+      "  |cffddd6cc(/bt bug)|r")
   end
 end
 
@@ -115,8 +115,8 @@ BT.defaults = {
   guildTabards = {},         -- guild -> tabard (emblem + colors) shared on the channel
   senderGuild = {},          -- community sender -> guild (seen in game, or first claim)
   plateTags = true,          -- guild tag + emblem on friendly nameplates
-  themeMode = "tabard",      -- "tabard" (guild tabard colors) or "guild" (guild default)
-  theme = nil,               -- last colors used, applied at load
+  theme = nil,               -- last accent used ({ accent = {r,g,b} }), applied at load
+  fonts = "blacktide",       -- "blacktide" (the website's Cinzel / EB Garamond) or "game"
 }
 
 local function merge(dst, src)
@@ -145,7 +145,10 @@ BT.On("ADDON_LOADED", function(_, name)
     BT.db.opacity90 = true
   end
   BT.MigrateNames()
-  if BT.UI and BT.UI.ApplyTheme and BT.db.theme then BT.UI.ApplyTheme(BT.db.theme.main, BT.db.theme.edge) end
+  -- the accent last used (older saves kept tabard colours: those give way to
+  -- blood red until the theme is worked out again after login)
+  if BT.UI and BT.UI.ApplyTheme then BT.UI.ApplyTheme(nil, BT.db.theme and BT.db.theme.accent) end
+  BT.db.themeMode = nil
   BT.SetLanguage(BT.db.lang)
   BT.Comms.Init()
 end)
@@ -155,7 +158,7 @@ end)
 -- ============================================================================
 function BT.Print(msg)
   if DEFAULT_CHAT_FRAME then
-    DEFAULT_CHAT_FRAME:AddMessage("|T" .. BT.Config.logo .. ":16|t |cffe8c477[Blacktide]|r " .. tostring(msg))
+    DEFAULT_CHAT_FRAME:AddMessage("|T" .. BT.Config.logo .. ":16|t |cffe3d8c4[Blacktide]|r " .. tostring(msg))
   end
 end
 
@@ -395,7 +398,7 @@ function BT.PlayerTag(name, info)
   local class = info.class or (r and r.class)
   local level = tonumber(info.level or (r and r.level))
   local known = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-  local s = (known and BT.ClassHex(class) or "|cffffb21a") .. (info.display or BT.FullName(name)) .. "|r"
+  local s = (known and BT.ClassHex(class) or "|cffb89a62") .. (info.display or BT.FullName(name)) .. "|r"
   if not info.noLevel and level and level > 0 then s = s .. " (" .. level .. ")" end
   return s
 end

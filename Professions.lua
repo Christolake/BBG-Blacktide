@@ -476,7 +476,7 @@ local function buildDetail()
   detail.icon = detail.content:CreateTexture(nil, "ARTWORK")
   detail.icon:SetSize(30, 30)
   detail.icon:SetPoint("TOPLEFT", 0, 0)
-  detail.name = UI.Text(detail.content, "GameFontNormalLarge")
+  detail.name = UI.Text(detail.content, BT.Font("GameFontNormalLarge"))
   detail.name:SetPoint("LEFT", detail.icon, "RIGHT", 8, 0)
   detail.name:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 
@@ -496,7 +496,7 @@ local function buildDetail()
     elseif e.kind == "head" then
       row.cols[1]:SetPoint("LEFT", 6, 0)
       row.cols[1]:SetText(e.text)
-      row.cols[1]:SetTextColor(1, 0.82, 0)
+      row.cols[1]:SetTextColor(unpack(UI.colors.accent))
     elseif e.kind == "note" then
       row.cols[1]:SetPoint("LEFT", 32, 0)
       row.cols[1]:SetWidth(400)
@@ -605,7 +605,7 @@ local function buildRecipesWindow()
   })
   rwList.frame:SetPoint("TOPLEFT", 0, -34)
   rwList.render = function(row, e)
-    local star = BT.db.favorites[e.rid] and "|cffffd100* |r" or ""
+    local star = BT.db.favorites[e.rid] and "|cffe3d8c4* |r" or ""
     row.cols[1]:SetText(star .. e.name)
     local ic = recipeIcon(e.rid)
     if ic then
@@ -660,7 +660,7 @@ function P.Build()
   local titleMid, titleRight, profile, profileNote
   local artisanBtn, recipesBtn
   local function header(x, key)
-    local fs = UI.Text(panel, "GameFontNormalSmall", key)
+    local fs = UI.Text(panel, BT.Font("GameFontNormalSmall"), key)
     fs:SetPoint("TOPLEFT", x, -70)
     fs:SetTextColor(unpack(C.accent))
     return fs
@@ -706,7 +706,7 @@ function P.Build()
     view.search = (s:GetText() or ""):lower()
     P.Refresh()
   end)
-  countText = UI.Text(panel, "GameFontHighlightSmall")
+  countText = UI.Text(panel, BT.Font("GameFontHighlightSmall"))
   countText:SetPoint("TOPRIGHT", 0, -42)
   bars = { artisanBtn, recipesBtn, refresh, favBtn, search }
   for _, b in ipairs(bars) do UI.AddFocus(b, 2) end
@@ -722,7 +722,7 @@ function P.Build()
   end
   local leftPane, midPane, rightPane = pane(0, 170), pane(174, 236), pane(414, 326)
   professions = UI.VList(leftPane, { rows = 10, rowH = 32, width = 168,
-    cols = {{x=35,w=119,font="GameFontHighlightSmall"}} })
+    cols = {{x=35,w=119,font=BT.Font("GameFontHighlightSmall")}} })
   professions.frame:SetPoint("TOPLEFT", 1, -1)
   professions.render = function(row, e)
     row.icon:SetTexture(PROF_ICON[e.pid] or DEFAULT_PROF_ICON)
@@ -737,15 +737,15 @@ function P.Build()
     row.skillBg = row:CreateTexture(nil,"ARTWORK",nil,1)
     row.skillBg:SetPoint("TOPLEFT",row.cols[2],"TOPLEFT",-1,2)
     row.skillBg:SetPoint("BOTTOMRIGHT",row.cols[2],"BOTTOMRIGHT",1,-2)
-    row.skillBg:SetColorTexture(0.04,0.03,0.02,0.9)
+    row.skillBg:SetColorTexture(unpack(UI.colors.field))
     row.skillFill = row:CreateTexture(nil,"ARTWORK",nil,2)
     row.skillFill:SetPoint("TOPLEFT",row.skillBg,"TOPLEFT",1,-1)
     row.skillFill:SetPoint("BOTTOMLEFT",row.skillBg,"BOTTOMLEFT",1,1)
     row.skillFill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
-    row.skillFill:SetVertexColor(0.86,0.66,0.12,1)
+    row.skillFill:SetVertexColor(0.54,0.50,0.44,1)   -- muted bone (the website's --gold-dim)
   end
   middle = UI.VList(midPane, { rows = 10, rowH = 32, width = 234,
-    cols = {{x=32,w=138,font="GameFontHighlightSmall"},{x=171,w=47,justify="CENTER",font="GameFontHighlightSmall"}}, buildRow=buildCraftRow })
+    cols = {{x=32,w=138,font=BT.Font("GameFontHighlightSmall")},{x=171,w=47,justify="CENTER",font=BT.Font("GameFontHighlightSmall")}}, buildRow=buildCraftRow })
   middle.frame:SetPoint("TOPLEFT", 1, -1)
   local function crafterText(row, e)
     local m = BT.roster[e.who]
@@ -759,29 +759,29 @@ function P.Build()
     row.skillBg:Show(); row.skillFill:Show()
     local max = e.d.max or 0
     row.skillFill:SetWidth(math.max(1,(row.cols[2]:GetWidth()-2)*(max>0 and math.min(1,(e.d.rank or 0)/max) or 0)))
-    row.cols[1]:SetText((BT.db.favoriteCrafters[e.who] and "|cffffd100*|r " or "") .. BT.ClassHex(m and m.class) .. BT.FullName(e.who) .. "|r")
+    row.cols[1]:SetText((BT.db.favoriteCrafters[e.who] and "|cffe3d8c4*|r " or "") .. BT.ClassHex(m and m.class) .. BT.FullName(e.who) .. "|r")
     row.cols[2]:SetText(tostring(e.d.rank or 0))
   end
   local function recipeText(row, e)
     row.online:Hide(); row.skillBg:Hide(); row.skillFill:Hide()
     local ic = recipeIcon(e.rid)
     if ic then row.icon:SetTexCoord(0,1,0,1); row.icon:SetTexture(ic); row.icon:Show() end
-    row.cols[1]:SetText((BT.db.favorites[e.rid] and "|cffffd100*|r " or "") .. e.name)
+    row.cols[1]:SetText((BT.db.favorites[e.rid] and "|cffe3d8c4*|r " or "") .. e.name)
     if row.cols[2] then row.cols[2]:SetText(tostring(#e.crafters)) end
   end
   middle.render = function(row, e) if mode == "artisans" then crafterText(row, e) else recipeText(row, e) end end
 
-  profile = UI.Text(rightPane, "GameFontNormal")
+  profile = UI.Text(rightPane, BT.Font("GameFontNormal"))
   profile:SetPoint("TOPLEFT", 8, -8)
   profile:SetPoint("RIGHT", -8, 0)
   profile:SetJustifyH("LEFT")
-  profileNote = UI.Text(rightPane, "GameFontHighlightSmall")
+  profileNote = UI.Text(rightPane, BT.Font("GameFontHighlightSmall"))
   profileNote:SetPoint("TOPLEFT", 8, -31)
   profileNote:SetPoint("RIGHT", -8, 0)
   profileNote:SetJustifyH("LEFT")
   profileNote:SetWordWrap(false)
   right = UI.VList(rightPane, { rows = 10, rowH = 26, width = 324,
-    cols = {{x=28,w=235,font="GameFontHighlightSmall"},{x=266,w=41,justify="CENTER",font="GameFontHighlightSmall"}}, buildRow=buildCraftRow })
+    cols = {{x=28,w=235,font=BT.Font("GameFontHighlightSmall")},{x=266,w=41,justify="CENTER",font=BT.Font("GameFontHighlightSmall")}}, buildRow=buildCraftRow })
   right.frame:SetPoint("TOPLEFT", 1, -60)
   right.render = function(row, e)
     if mode == "artisans" then recipeText(row, e) else crafterText(row, e) end
@@ -909,9 +909,9 @@ function P.Build()
     setZone(zone)
   end
 
-  local noteLbl = UI.Text(panel, "GameFontNormal", "my_note")
+  local noteLbl = UI.Text(panel, BT.Font("GameFontNormal"), "my_note")
   noteLbl:SetPoint("BOTTOMLEFT",0,50)
-  local noteHelp = UI.Text(panel,"GameFontHighlightSmall","my_note_help")
+  local noteHelp = UI.Text(panel,BT.Font("GameFontHighlightSmall"),"my_note_help")
   noteHelp:SetPoint("LEFT",noteLbl,"RIGHT",8,0)
   noteBox = UI.EditBox(panel, 740, 26)
   noteBox:SetPoint("BOTTOMLEFT",0,20)
@@ -922,7 +922,7 @@ function P.Build()
     BT.Comms.Broadcast("N",BT.db.notes[BT.me])
     P.Refresh()
   end)
-  local help = UI.Text(panel,"GameFontHighlightSmall","workshop_help")
+  local help = UI.Text(panel,BT.Font("GameFontHighlightSmall"),"workshop_help")
   help:SetPoint("BOTTOMLEFT",0,1)
   help:SetWidth(620)
   help:SetJustifyH("LEFT")

@@ -1,14 +1,14 @@
 ## Interface: 16001
-## Title: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
+## Title: |cffe3d8c4BBG Guilds|r |cffd8423fBlacktide|r
 ## Category: Guild
 ## Category-esES: Hermandad
 ## Category-esMX: Hermandad
 ## Category-frFR: Guilde
 ## Category-ptBR: Guilda
-## Title-esES: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
-## Title-esMX: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
-## Title-frFR: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
-## Title-ptBR: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
+## Title-esES: |cffe3d8c4BBG Guilds|r |cffd8423fBlacktide|r
+## Title-esMX: |cffe3d8c4BBG Guilds|r |cffd8423fBlacktide|r
+## Title-frFR: |cffe3d8c4BBG Guilds|r |cffd8423fBlacktide|r
+## Title-ptBR: |cffe3d8c4BBG Guilds|r |cffd8423fBlacktide|r
 ## Notes: Official addon of the Blacktide guild: logo in chat, guild alerts, players, professions, bounty board, officer announcements and full gamepad support.
 ## Notes-esES: Addon oficial de la hermandad Blacktide: logo en el chat, alertas, jugadores, profesiones, Se Busca, avisos de oficiales y soporte completo de mando.
 ## Notes-esMX: Addon oficial de la hermandad Blacktide: logo en el chat, alertas, jugadores, profesiones, Se Busca, avisos de oficiales y soporte completo de mando.
@@ -25,6 +25,7 @@ Locale_frCA.lua
 Locale_ptBR.lua
 Config.lua
 Core.lua
+Fonts.lua
 Security.lua
 Trust.lua
 Comms.lua

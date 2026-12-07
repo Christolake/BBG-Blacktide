@@ -31,9 +31,9 @@ local function lineText(e)
   local color = (BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(e.g)) or "ffd100"
   local name = (e.class and BT.ClassHex and BT.ClassHex(e.class) or "|cffffffff") .. (e.author or "?") .. "|r"
   local when = date and date("%H:%M", e.at or 0) or ""
-  return "|cff888888" .. when .. "|r |cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name ..
-    (e.via and " |cff999999"..BT.Lf("chat_via",e.via).."|r" or "") ..
-    (e.unverified and " |cffff9933(?)|r" or "") .. ": " .. (e.text or "")
+  return "|cff978f9a" .. when .. "|r |cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name ..
+    (e.via and " |cff978f9a"..BT.Lf("chat_via",e.via).."|r" or "") ..
+    (e.unverified and " |cffb89a62(?)|r" or "") .. ": " .. (e.text or "")
 end
 
 local function build(parent)
@@ -59,7 +59,7 @@ local function fill()
   if not smf then return end
   smf:Clear()
   for _, e in ipairs(BT.Network.fleetLog or {}) do smf:AddMessage(lineText(e)) end
-  if #(BT.Network.fleetLog or {}) == 0 then smf:AddMessage("|cff999999" .. L.wm_fleet_empty .. "|r") end
+  if #(BT.Network.fleetLog or {}) == 0 then smf:AddMessage("|cff978f9a" .. L.wm_fleet_empty .. "|r") end
 end
 
 local function refreshBadge()

@@ -690,7 +690,7 @@ function T.OpenImport()
     local w=BT.UI.Window("BlacktideTrustImport",560,340,"bst_title")
     importWindow=w
     local content=w.content
-    local info=BT.UI.Text(content,"GameFontHighlight")
+    local info=BT.UI.Text(content,BT.Font("GameFontHighlight"))
     info:SetPoint("TOPLEFT",0,0);info:SetWidth(510);info:SetJustifyH("LEFT")
     importInfo=info
     local entry,viewport=BT.UI.ScrollEditBox(content,510,200)

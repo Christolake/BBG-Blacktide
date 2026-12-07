@@ -143,7 +143,7 @@ local function clear()
   entry:SetText(""); entry:ClearFocus()
 end
 local function statusLine(name,ok,absent)
-  return name..": "..(ok and "|cff70df78"..L().ready or "|cffffcc66"..(absent and L().notadmitted or L().pending)).."|r"
+  return name..": "..(ok and "|cff6fae8f"..L().ready or "|cffb89a62"..(absent and L().notadmitted or L().pending)).."|r"
 end
 local function render()
   local role=W.Role()
@@ -153,7 +153,7 @@ local function render()
   win.title:SetText(l.title)
   subtitle:SetText(string.format(l.step,page).."  |  "..BT.GuildName().."  |  "..l[role])
   heading:SetText(l.heading[page])
-  notice:SetText(not BT.Trust.Enabled() and "|cffffcc66"..l.disabled.."|r" or "")
+  notice:SetText(not BT.Trust.Enabled() and "|cffb89a62"..l.disabled.."|r" or "")
   local msg=({l.welcome,l.roster,role=="primary" and l.sign or l.receive,l.paste,l.check})[page]
   if page==3 or page==4 then msg=msg.."\n\n"..l.secrets end
   if page==5 then
@@ -163,7 +163,7 @@ local function render()
     lines[#lines+1]=statusLine(l.own,s.own)
     lines[#lines+1]=statusLine(l.channel,s.channel)
     msg=table.concat(lines,"\n")
-    if BT.Trust.Enabled() then notice:SetText(s.ready and "|cff70df78"..l.good.."|r" or l.wait) end
+    if BT.Trust.Enabled() then notice:SetText(s.ready and "|cff6fae8f"..l.good.."|r" or l.wait) end
   end
   body:SetText(msg)
   entryScroll:SetShown(page==2 or (page==4 and BT.Trust.Enabled()))
@@ -197,10 +197,10 @@ local function build()
   local function line(font,y)
     local f=UI.Text(c,font);f:SetPoint("TOPLEFT",12,y);f:SetWidth(586);f:SetJustifyH("LEFT");return f
   end
-  subtitle=line("GameFontHighlightSmall",0)
-  heading=line("GameFontNormalLarge",-27)
-  body=line("GameFontHighlight",-60)
-  notice=line("GameFontHighlightSmall",-305)
+  subtitle=line(BT.Font("GameFontHighlightSmall"),0)
+  heading=line(BT.Font("GameFontNormalLarge"),-27)
+  body=line(BT.Font("GameFontHighlight"),-60)
+  notice=line(BT.Font("GameFontHighlightSmall"),-305)
   entry,entryScroll=UI.ScrollEditBox(c,586,105);entryScroll:SetPoint("TOPLEFT",12,-188);entry:SetMaxLetters(50056)
   back=UI.Button(c,105,30,nil,function() if page>1 then page=page-1;render() end end)
   back:SetPoint("BOTTOMLEFT",12,0)

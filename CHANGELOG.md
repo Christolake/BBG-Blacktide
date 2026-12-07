@@ -3,7 +3,7 @@
 ## 1.3.0-rc1 (development)
 
 - The addon now looks like the guild website: near-black windows with fine edges, bone headings and text, blood red as the one accent (officers may set it to the guild colour in Warchief's Tent), the Cinzel and EB Garamond fonts (Settings: Fonts, to keep the game's), and chat messages in the same colours. The old red-tinted skin is retired.
-- The tabs are now a row of names along the top of the window, with no icons: the chosen one is underlined in red, a count after a name shows what is waiting there, and War Council says "officers" for everyone else. LB / RB sit at either end of the row. The window's title shows the guild's name on every tab.
+- The tabs are now a row of names along the top of the window, with no icons: the chosen one is underlined in red, a count after a name shows what is waiting there, and War Council is shown to officers only (others no longer see a locked tab). LB / RB sit at either end of the row. The window's title shows the guild's name on every tab.
 
 - War Council: eight original Blacktide illustrations, floating artwork, room for localized card titles and live summaries, clearer controller selection and separate notification badges.
 

@@ -593,8 +593,8 @@ BT.Plates=nil
 BT.UI.Grid=realGrid
 print("War Council: eight registered base/fill assets, live guild tint and heraldry, layout, badges, hover, mouse and controller smoke OK")
 -- Top tabs: names only, a red rule under the chosen one, the count of what is
--- waiting after the name, "officers" after a locked one; the row re-lays as
--- widths change.
+-- waiting after the name; a tab the player may not use is hidden and the row
+-- closes up; the row re-lays as widths change.
 do
   methods.GetStringWidth=function(self) return #(self.value or "")*7 end
   local UI=BT.UI
@@ -609,10 +609,10 @@ do
   assert(right==b.point[4]+b:GetWidth())
   a:SetActive(true); b:SetActive(false)
   assert(a.rule:IsShown() and not b.rule:IsShown(),"the chosen tab is underlined")
-  local wa=a:GetWidth()
-  a:SetLocked(true)
-  assert(a.tag:IsShown() and a.tag.value=="tab_locked_tag" and a:GetWidth()>wa,"a locked tab says officers")
-  assert(b.point[4]==112+a:GetWidth()+2,"the row moves over for the tag")
+  a:Hide(); row.Layout()
+  assert(b.point[4]==112 and row.first==b and row.last==b,"a hidden tab leaves the row, which closes up")
+  a:Show(); row.Layout()
+  assert(b.point[4]==112+a:GetWidth()+2 and row.first==a)
   b:SetAlert(3)
   assert(b.count:IsShown() and b.count.value=="3")
   b:SetAlert(12); assert(b.count.value=="9+")
@@ -621,7 +621,7 @@ do
   b:Click(); assert(clicked=="b")
   methods.GetStringWidth=nil
 end
-print("Top tabs: names, underline, officers tag, counts and row layout OK")
+print("Top tabs: names, underline, hidden officer tab, counts and row layout OK")
 print("UI smoke OK")
 
 -- War Council seal: same registered base/fill system as the other art,

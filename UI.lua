@@ -1440,9 +1440,10 @@ end
 -- Text tab in a row along the top of a window, as on the guild website: the
 -- name in Cinzel, bone with a red rule under the chosen one, no icon.
 --   UI.TopTab(parent, labelKey, tipTextKey, onClick) -> tab
---   tab:SetActive(on)   tab:SetLocked(on)   tab:SetAlert(count, red)
+--   tab:SetActive(on)   tab:SetAlert(count, red)
 --   tab:Fit() -> width it needs (the row lays the tabs out: UI.LayoutTabs)
--- Locked (officers only): dimmed, with a small "officers" after the name.
+-- A tab the player may not use (War Council for a member) is hidden, not
+-- locked: hide it and lay the row out again.
 -- Something waiting: a count after the name, in the accent ("!" for a
 -- warning with no count), where the old icon tabs had a glowing badge.
 local TAB_PAD, TAB_GAP = 12, 2
@@ -1452,10 +1453,6 @@ function UI.TopTab(parent, labelKey, tipTextKey, onClick)
   b.label = UI.Text(b, BT.Font("GameFontNormal"), labelKey)
   b.label:SetPoint("LEFT", TAB_PAD, 1)
   b.label:SetWordWrap(false)
-  b.tag = UI.Text(b, BT.Font("GameFontHighlightSmall"), "tab_locked_tag")
-  b.tag:SetPoint("LEFT", b.label, "RIGHT", 5, -1)
-  b.tag:SetTextColor(C.bloodText[1], C.bloodText[2], C.bloodText[3])
-  b.tag:Hide()
   b.count = UI.Text(b, BT.Font("GameFontNormal"))
   b.count:SetPoint("LEFT", b.label, "RIGHT", 6, 0)
   b.count:Hide()
@@ -1468,28 +1465,19 @@ function UI.TopTab(parent, labelKey, tipTextKey, onClick)
   b.hl:SetAllPoints()
   b.hl:SetColorTexture(unpack(C.hover))
   local function paint(self)
-    local c = self.locked and C.dim or (self.active or self.hover) and C.accent or C.bonedim
+    local c = (self.active or self.hover) and C.accent or C.bonedim
     self.label:SetTextColor(c[1], c[2], c[3])
     self.rule:SetColorTexture(C.blood[1], C.blood[2], C.blood[3], 1)
     self.rule:SetShown(self.active and true or false)
-    self.tag:SetTextColor(C.bloodText[1], C.bloodText[2], C.bloodText[3])
     self.count:SetTextColor(C.bloodText[1], C.bloodText[2], C.bloodText[3])
   end
   b.Paint = paint
   function b:Fit()
     local w = TAB_PAD * 2 + (self.label:GetStringWidth() or 0)
-    if self.tag:IsShown() then w = w + 5 + (self.tag:GetStringWidth() or 0) end
     if self.count:IsShown() then w = w + 6 + (self.count:GetStringWidth() or 0) end
     return math.ceil(w)
   end
   local function relayout(self) if self.onResize then self.onResize() end end
-  function b:SetLocked(on)
-    on = on and true or false
-    if self.locked == on then return end
-    self.locked = on
-    self.tag:SetShown(on)
-    paint(self); relayout(self)
-  end
   function b:SetActive(on)
     self.active = on and true or false
     paint(self)
@@ -1506,33 +1494,36 @@ function UI.TopTab(parent, labelKey, tipTextKey, onClick)
   b:SetScript("OnClick", function() if onClick then onClick() end end)
   b:SetScript("OnEnter", function(s)
     s.hover = true; paint(s)
-    if not tipTextKey and not s.locked then return end
+    if not tipTextKey then return end
     GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
     GameTooltip:SetText(BT.L[labelKey], C.accent[1], C.accent[2], C.accent[3])
-    if tipTextKey then GameTooltip:AddLine(BT.L[tipTextKey], C.text[1], C.text[2], C.text[3], true) end
-    if s.locked then GameTooltip:AddLine(BT.L.tab_locked_officers, C.bloodText[1], C.bloodText[2], C.bloodText[3], true) end
+    GameTooltip:AddLine(BT.L[tipTextKey], C.text[1], C.text[2], C.text[3], true)
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", function(s) s.hover = false; paint(s); GameTooltip:Hide() end)
   UI.AddFocus(b, 0)
-  b.active, b.locked = false, false
+  b.active = false
   paint(b)
   return b
 end
 
--- Lay a row of top tabs out from (x, y) of `anchor`, left to right; returns
--- the row's right edge. Each tab re-lays the row when its width changes.
+-- Lay a row of top tabs out from (x, y) of `anchor`, left to right, leaving
+-- out hidden ones; returns the row's right edge. Each tab re-lays the row
+-- when its width changes; call tabs.Layout() after showing or hiding one.
 function UI.LayoutTabs(tabs, anchor, x, y)
   local function lay()
-    local cx = x
+    local cx, first, last = x, nil, nil
     for _, t in ipairs(tabs) do
-      t:ClearAllPoints()
-      t:SetPoint("TOPLEFT", anchor, "TOPLEFT", cx, y)
-      t:SetWidth(t:Fit())
-      cx = cx + t:GetWidth() + TAB_GAP
+      if t:IsShown() then
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", anchor, "TOPLEFT", cx, y)
+        t:SetWidth(t:Fit())
+        cx = cx + t:GetWidth() + TAB_GAP
+        first, last = first or t, t
+      end
     end
-    tabs.right = cx - TAB_GAP
-    if tabs.onLayout then tabs.onLayout(tabs.right) end
+    tabs.right, tabs.first, tabs.last = cx - TAB_GAP, first, last
+    if tabs.onLayout then tabs.onLayout(tabs.right, first, last) end
     return tabs.right
   end
   for _, t in ipairs(tabs) do t.onResize = lay end

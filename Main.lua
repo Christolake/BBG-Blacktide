@@ -13,8 +13,8 @@ local win
 local tabs = {}
 local current = 1
 
--- Quarterdeck (officers) is first: locked and greyed for everyone else, who
--- start on the next tab.
+-- War Council (officers) is first: hidden from everyone else, who start on
+-- the next tab.
 local function notOfficer() return not BT.IsOfficerSelf() end
 -- The tabs are a row of names along the top of the window (no icons), as on
 -- the guild website.
@@ -62,6 +62,18 @@ local function closeChildren(keepTab)
   end
 end
 
+-- A tab the player may not use is left out of the row (it is hidden, not
+-- greyed); the row closes up behind it.
+function M.ShowTabs()
+  if not win or not win.tabRow then return end
+  local changed = false
+  for i, t in ipairs(tabs) do
+    local show = not isLocked(i)
+    if t.button:IsShown() ~= show then t.button:SetShown(show); changed = true end
+  end
+  if changed then win.tabRow.Layout() end
+end
+
 -- dir: which way to skip a locked tab (+1 next, -1 previous)
 local function selectTab(idx, dir)
   dir = dir or 1
@@ -75,7 +87,7 @@ local function selectTab(idx, dir)
   if idx > #tabs then idx = 1 end
   current = idx
   closeChildren(TAB_DEFS[idx] and TAB_DEFS[idx].key)      -- (the windows of the tab being left)
-  for i, t in ipairs(tabs) do t.button:SetLocked(isLocked(i)) end
+  M.ShowTabs()
   for i, t in ipairs(tabs) do
     t.panel:SetShown(i == idx)
     t.button:SetActive(i == idx)
@@ -272,7 +284,7 @@ local function build()
     panel:SetAllPoints(win.content)
     panel:Hide()
     local b = UI.TopTab(win, "tab_" .. d.key, "tab_tip_" .. d.key, function()
-      if isLocked(i) then return end                 -- (dimmed: officers only)
+      if isLocked(i) then return end                 -- (hidden: officers only)
       selectTab(i)
     end)
     tabs[i] = { button = b, panel = panel }
@@ -294,13 +306,14 @@ local function build()
     return t
   end
   win.padLB, win.padRB = padTabIcon(), padTabIcon()
-  win.padLB:SetPoint("RIGHT", row[1], "LEFT", 0, 0)
-  row.onLayout = function()
-    win.padRB:ClearAllPoints()
-    win.padRB:SetPoint("LEFT", row[#row], "RIGHT", 0, 0)
+  row.onLayout = function(_, first, last)
+    win.padLB:ClearAllPoints(); win.padRB:ClearAllPoints()
+    if first then win.padLB:SetPoint("RIGHT", first, "LEFT", 0, 0) end
+    if last then win.padRB:SetPoint("LEFT", last, "RIGHT", 0, 0) end
   end
   UI.LayoutTabs(row, win, 112, -34)
   win.tabRow = row
+  M.ShowTabs()
   UI.OnRefresh(function() row.Layout() end)          -- (another language: other widths)
   local function updatePadTabs()
     local on = BT.GamePad.UIActive() and BT.GamePad.HasFocus(win)
@@ -349,7 +362,7 @@ local function build()
   -- rank changes (promoted / demoted): the lock follows
   local function refreshLocks()
     if win:IsShown() and isLocked(current) then selectTab(current + 1) end
-    for i, t in ipairs(tabs) do t.button:SetLocked(isLocked(i)) end
+    M.ShowTabs()
   end
   BT.On("GUILD_ROSTER_UPDATE", refreshLocks)
   M.RefreshLocks = refreshLocks

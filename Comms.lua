@@ -256,8 +256,7 @@ end
 -- "No player named '%s' is currently playing." (the game's own text, any language)
 local notFound
 local function notFoundName(msg)
-  if notFound == nil then
-    notFound = false
+  if not notFound then
     local fmt = _G.ERR_CHAT_PLAYER_NOT_FOUND_S
     if type(fmt) == "string" and fmt:find("%s", 1, true) then
       local a, b = fmt:match("^(.-)%%s(.*)$")
@@ -265,27 +264,31 @@ local function notFoundName(msg)
       notFound = "^" .. esc(a) .. "(.-)" .. esc(b) .. "$"
     end
   end
-  return notFound and msg:match(notFound) or nil
+  local name = notFound and msg:match(notFound)
+  if name then return name end
+  -- Forever can report the target directly instead of using the localized template.
+  return msg:match('^"([^"]+)" is not currently playing%.?$')
+    or msg:match("^'([^']+)' is not currently playing%.?$")
 end
 
--- true when that answer was to one of OUR whispers (it is then hidden)
-function Comms.OnNotFound(msg)
-  if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return false end
+local function recentAddonWhisper(msg)
+  if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
   local name = notFoundName(msg)
+  local at = name and whisperedAt[lname(name)]
+  if at and GetTime() - at <= OURS_FOR then return name end
+end
+
+-- True when the reply matches a recently sent addon whisper.
+function Comms.OnNotFound(msg)
+  local name = recentAddonWhisper(msg)
   if not name then return false end
-  local k = lname(name)
-  local at = whisperedAt[k]
-  if not at or GetTime() - at > OURS_FOR then return false end
   Comms.Gone(name)
   return true
 end
 BT.On("CHAT_MSG_SYSTEM", function(_, msg) Comms.OnNotFound(msg) end)
 if ChatFrame_AddMessageEventFilter then
   pcall(ChatFrame_AddMessageEventFilter, "CHAT_MSG_SYSTEM", function(_, _, msg)
-    local name = type(msg) == "string" and not (issecretvalue and issecretvalue(msg)) and notFoundName(msg)
-    if not name then return false end
-    local at = whisperedAt[lname(name)]
-    return at ~= nil and GetTime() - at <= OURS_FOR            -- (answers to our own addon whispers only)
+    return recentAddonWhisper(msg) ~= nil
   end)
 end
 -- messages of that kind (and first field) still waiting for that target

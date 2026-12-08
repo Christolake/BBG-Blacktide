@@ -53,4 +53,11 @@ tick(2)
 check(to("Gone Officer") == before + 1, "gone: after a minute they can be whispered again")
 check(filters.CHAT_MSG_SYSTEM(nil, "CHAT_MSG_SYSTEM", "No player named 'Somebody Else' is currently playing.") == false,
   "gone: the answer to a whisper the player typed is never hidden")
+C.Whisper("Late Departure", "LS", 1)
+tick(2)
+local alternate = '"late departure" is not currently playing'
+check(filters.CHAT_MSG_SYSTEM(nil, "CHAT_MSG_SYSTEM", alternate) and C.OnNotFound(alternate)
+  and C.IsGone("Late Departure"), "gone: the short quoted offline notice is matched to a recent addon whisper")
+check(not filters.CHAT_MSG_SYSTEM(nil, "CHAT_MSG_SYSTEM", '"Somebody Else" is not currently playing'),
+  "gone: the alternate notice stays visible without a recent addon whisper")
 BT = nil

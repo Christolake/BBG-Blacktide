@@ -5,6 +5,22 @@ CreateFrame=function() return {RegisterEvent=function() end,SetScript=function()
 local b={}
 assert(loadfile("Config.lua"))("Blacktide",b)
 assert(loadfile("Core.lua"))("Blacktide",b)
+local oldUnitName, oldUnitGUID, oldInfo, oldSecret = UnitName, UnitGUID, GetPlayerInfoByGUID, issecretvalue
+local guid, resolved = "visible GUID", "restricted full name"
+local lookups = 0
+UnitName = function() return "Visible" end
+UnitGUID = function() return guid end
+GetPlayerInfoByGUID = function()
+  lookups = lookups + 1
+  return nil, nil, nil, nil, nil, resolved
+end
+issecretvalue = function(value) return value == "restricted full name" or value == "restricted GUID" end
+check(b.UnitFullName("nameplate1") == "Visible", "unit lookups keep the visible name when GUID data is protected")
+resolved = "Visible Surname"
+check(b.UnitFullName("nameplate1") == resolved, "unit lookups still prefer an available full name")
+guid = "restricted GUID"
+check(b.UnitFullName("nameplate1") == "Visible" and lookups == 2, "unit lookups never pass protected GUIDs to the name API")
+UnitName, UnitGUID, GetPlayerInfoByGUID, issecretvalue = oldUnitName, oldUnitGUID, oldInfo, oldSecret
 local bank={Blacktide={money={{amt=100000}},items={}}}
 local events={Blacktide={events={qa={title="Training"}},gone={}}}
 local roster={["The Tide Rises"]={n=1,members={Member={name="Member"}}}}

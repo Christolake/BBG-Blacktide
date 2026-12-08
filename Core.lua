@@ -186,10 +186,10 @@ end
 function BT.UnitFullName(unit)
   local n = UnitName(unit)
   if type(n) ~= "string" or (issecretvalue and issecretvalue(n)) then return nil end
-  local guid = UnitGUID and UnitGUID(unit)
+  local guid = BT.U(UnitGUID, unit)
   if guid and GetPlayerInfoByGUID then
     local ok, _, _, _, _, _, gn = pcall(GetPlayerInfoByGUID, guid)
-    if ok and type(gn) == "string" and #gn > #n then n = gn end
+    if ok and type(gn) == "string" and not (issecretvalue and issecretvalue(gn)) and #gn > #n then n = gn end
   end
   return BT.Short(n)
 end

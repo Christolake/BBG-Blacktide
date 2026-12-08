@@ -46,6 +46,7 @@ function methods:SetColorTexture(...) self.colorTexture={...} end
 function methods:SetTextColor(...) self.textColor={...} end
 function methods:GetText() return self.value end
 function methods:GetStringHeight() return 70 end
+function methods:GetStringWidth() return #(self.value or "") * 7 end
 function methods:SetShown(v) self.visible=not not v end
 function methods:Hide() self.visible=false end
 function methods:Show() self.visible=true end
@@ -544,6 +545,7 @@ end
 BT.Recruit={Count=function() return 2 end,OnChange=noop}
 BT.Ranks={CrewSummary=function()return "Roster" end,RulesSummary=function()return "Rules" end,
   BuildCrew=viewFrame,BuildRules=viewFrame,BuildStats=viewFrame,
+  CrewAction=function() return false end,
   ResetCrewZone=noop,RefreshCrew=noop,RefreshRules=noop,RefreshStats=noop,
   CrewZone=function()return "list" end,OnChange=noop}
 BT.Settings={BuildAnnounce=function()return viewFrame(nil) end,ShowSection=function(v)openedView=v end}
@@ -555,18 +557,38 @@ BT.IsOfficerSelf=function()return true end
 BT.db.joinReq={One={t=1},Two={t=2}}
 assert(loadfile("Quarterdeck.lua"))("Blacktide",BT)
 local selectedColor="a65c4e"
+local connected, officerOnline = true, true
 BT.Network={OwnColor=function() return selectedColor end,OwnColorChoice=function() return selectedColor end,
-  CompanyChatStatus=function() return "joined", "unknown", "self", "idle" end}
+  CompanyChatStatus=function()
+    if connected then return "joined", "unknown", "self", "idle" end
+    return "unlinked", "unknown", "unknown", "unknown"
+  end}
+local savedRelay = BT.ChatRelay
+BT.ChatRelay = {
+  State = function() return connected and "active" or "unavailable" end,
+  OfficerOnline = function() return officerOnline end,
+}
 local council=BT.Quarterdeck.Build()
 council.OnShowTab()
 local statusTexts = {}
+local statusDots = {}
 for _, frame in ipairs(frames) do
   if frame.kind=="FontString" and frame.parent and frame.parent.parent==council then
     statusTexts[frame:GetText() or ""]=true
+    if frame:GetText()=="•" then statusDots[#statusDots+1]=frame end
   end
 end
 assert(statusTexts.company_status_joined and statusTexts.company_status_unknown
   and statusTexts.company_status_self and statusTexts.company_status_idle)
+assert(#statusDots==5 and statusDots[1].textColor[1]==0.38 and statusDots[2].textColor[1]==1)
+officerOnline=false
+statusDots[1].parent.scripts.OnUpdate(nil, 2)
+assert(statusDots[1].textColor[1]==1 and statusDots[5].textColor[1]==1)
+connected=false
+statusDots[1].parent.scripts.OnUpdate(nil, 2)
+for _, dot in ipairs(statusDots) do assert(dot.textColor[1]==0.95) end
+connected=true
+BT.ChatRelay=savedRelay
 local savedMain=BT.Main
 local joins,bookCount
 BT.Main={SetCouncilAlerts=function(j,b) joins,bookCount=j,b end}
@@ -604,7 +626,8 @@ BT.Quarterdeck.UpdateAlert()
 BT.Main=savedMain
 if useHorde then
 assert(#grid.data==8 and grid.cols==4 and grid.frame:GetWidth()==732 and grid.frame:GetHeight()==414)
-assert(grid.gapY>=grid.artOverhang and 65-grid.artOverhang>=30 and grid.frame.point[3]==-65 and 65+grid.frame:GetHeight()<=482)
+local gridTop=-grid.frame.point[3]
+assert(grid.gapY>=grid.artOverhang and gridTop-grid.artOverhang>=36 and gridTop+grid.frame:GetHeight()<=482)
 assert(grid.cards[1].icon:GetWidth()==108 and grid.cards[1].artAnchor.point[3]==30 and grid.cards[1].icon.point[3]==0)
 assert(grid.cards[1].hitInsets[3]==-30 and grid.cards[5].point[3]==-225)
 local filenames={"warHorn","rankRoster","rankRegulations","guildLedger","warchiefsTent","coffers","companyIntelligence","officersHandbook"}
@@ -782,12 +805,61 @@ else
   BT.UI.PadPoint(menu.rows[2])
   assert(council.padTarget==rightTarget,"left-pane refresh cannot steal right focus")
   assert(menu.rows[2].selMark:IsShown() and menu.rows[2].selTex:IsShown(), "active section remains selected while content has focus")
-  assert(council.onBack() and not council.canBack())
+  council.onAction("LEFT")
+  assert(not council.canBack())
   assert(council.padTarget==menu.rows[2],"Back restores the left cursor")
+  council.onAction("ACCEPT")
+  assert(council.onBack() and not council.canBack(),"B also returns to the menu")
   for i,key in ipairs({"announce","crew","rules","stats","guild","bank","intel","handbook"}) do
     menu.rows[i]:Click()
     assert(council.titleKey=="qd_"..key and menu.rows[i].selMark:IsShown())
   end
+end
+-- Rank selection uses the same picker for mouse and controller activation.
+do
+  local oldCount, oldName=GuildControlGetNumRanks, GuildControlGetRankName
+  GuildControlGetNumRanks, GuildControlGetRankName=nil,nil
+  local rankBT=setmetatable({
+    db={}, me="Officer", Links=false, On=noop,
+    UI=setmetatable({
+      SecureButton=function(parent,w,h) return BT.UI.Button(parent,w,h) end,
+    }, {__index=BT.UI}),
+    roster={
+      Officer={name="Officer",rankIndex=1,rank="Officer",note="",onote=""},
+      Veteran={name="Veteran",rankIndex=2,rank="Veteran",note="",onote=""},
+      Recruit={name="Recruit",rankIndex=3,rank="Recruit",note="",onote=""},
+    },
+    HasAddon=function() return false end, MemberDays=noop,
+  }, {__index=BT})
+  assert(loadfile("Ranks.lua"))("Blacktide",rankBT)
+  local rankPanel=rankBT.Ranks.BuildCrew()
+  rankPanel:Show()
+  rankBT.Ranks.RefreshCrew()
+  local rankButton
+  for _, f in ipairs(frames) do
+    local label=rawget(f,"label")
+    if f.parent==rankPanel and label and label:GetText()=="rk_pick_rank  ..." then rankButton=f end
+  end
+  assert(rankButton)
+  local oldMenu, items=BT.UI.Menu
+  BT.UI.Menu=function(title, options) assert(title=="rk_pick_rank"); items=options end
+  assert(not rankBT.Ranks.CrewAction("LEFT") and not rankBT.Ranks.CrewAction("RIGHT"))
+  rankButton:Click()
+  assert(#items==2 and items[1].text=="Veteran" and items[2].text=="Recruit")
+  items[2].onClick()
+  assert(rankButton.label:GetText()=="Recruit  ..." and #rankBT.Ranks.queue==0)
+  items=nil
+  rankBT.Ranks.CrewAction("PAGEDOWN")
+  rankBT.Ranks.CrewAction("DOWN")
+  assert(rankBT.Ranks.CrewZone()=="bar")
+  rankBT.Ranks.CrewAction("ACCEPT")
+  assert(items and items[1].text=="Veteran")
+  items[1].onClick()
+  assert(rankButton.label:GetText()=="Veteran  ..." and not rankBT.Ranks.CrewAction("LEFT"))
+  assert(rankBT.Ranks.CrewAction("RIGHT") and rankBT.Ranks.CrewAction("LEFT"))
+  BT.UI.Menu=oldMenu
+  GuildControlGetNumRanks, GuildControlGetRankName=oldCount,oldName
+  rankPanel:Hide()
 end
 -- Company Intelligence is real, not the stub used for the hub tests above.
 do
@@ -912,30 +984,45 @@ for _,name in ipairs({"VerifiedSeal","VerifiedSealFill"}) do
 end
 print("War Council verified-officer seal: local / sender guild tint, gold detail, visibility and texture validation OK")
 
--- Settings keeps font selection and explicit reload, with no skin selector.
+-- Settings starts with General and emphasizes the two character resources.
 do
-  local savedReload, listFactory = ReloadUI, BT.UI.VList
-  local reloads, appearanceList = 0
-  ReloadUI=function() reloads=reloads+1 end
+  local listFactory = BT.UI.VList
+  local settingsList
   BT.UI.VList=function(...)
-    appearanceList=listFactory(...)
-    return appearanceList
+    settingsList=listFactory(...)
+    return settingsList
   end
   assert(loadfile("Settings.lua"))("Blacktide",BT)
   local settings=BT.Settings.BuildSettings()
   settings.OnShowTab()
-  for _, option in ipairs(appearanceList.data) do
-    assert(option.label()~="opt_skin")
+  for _, option in ipairs(settingsList.data) do
+    local label=option.label()
+    assert(label~="opt_skin" and label~="opt_fonts" and label~="opt_apply_appearance")
   end
-  assert(appearanceList.data[2].label()=="opt_fonts")
-  assert(appearanceList.data[3].label()=="opt_apply_appearance")
-  appearanceList.rows[3]:Click()
-  assert(reloads==1)
-  local optionsList=appearanceList
+  assert(settingsList.data[1].label():find("opt_sec_general",1,true))
+  assert(settingsList.data[2].label()=="opt_crew_guide" and settingsList.rows[2].headBg:IsShown())
+  assert(settingsList.data[3].label()=="opt_my_chars" and settingsList.rows[3].headBg:IsShown())
+  assert(settingsList.data[4].label()=="opt_bg_opacity" and not settingsList.rows[4].headBg:IsShown())
+  local optionsList=settingsList
   local function option(key)
     for _,o in ipairs(optionsList.data) do if o.label()==key then return o end end
   end
   local savedOfficer=BT.IsOfficerSelf
+  local settingsNetwork=BT.Network
+  BT.IsOfficerSelf=function()return false end
+  BT.Network={CompanyChatStatus=function()return "joined","verified","peer","idle" end}
+  settings.OnShowTab()
+  local settingsStatus=optionsList.frame.point[2]
+  assert(settingsStatus.parent==settings)
+  local publicState
+  for _, f in ipairs(frames) do
+    if f.parent==settingsStatus and f:GetText()=="company_status_peer" then publicState=f end
+  end
+  assert(publicState,"members see Company chat status outside the options list")
+  BT.Network.CompanyChatStatus=function()return "unlinked","unknown","unknown","unknown" end
+  settingsStatus.scripts.OnUpdate(nil, 2)
+  assert(publicState:GetText()=="company_status_unknown")
+  BT.Network=settingsNetwork
   BT.IsOfficerSelf=function()return true end
   settings.OnShowTab()
   assert(not option("opt_notice_book") and not option("opt_notice_joins") and option("opt_bounty_notices"))
@@ -945,7 +1032,7 @@ do
   BT.OfficerMaxRank=function()return 3 end
   local ann=BT.Settings.BuildAnnounce()
   BT.Settings.ShowSection("guild")
-  local annOptions=appearanceList
+  local annOptions=settingsList
   local oldRelay, oldSister, oldIdentity, oldMenu = BT.ChatRelay, BT.HasSisterGuild, BT.Identity, BT.UI.Menu
   local mode, menu, heading, updates = "day", nil, nil, 0
   BT.HasSisterGuild = function() return true end
@@ -985,9 +1072,9 @@ do
   ann:Hide()
   BT.Network,BT.OfficerMaxRank=savedNetwork,savedMax
   settings:Hide()
-  ReloadUI,BT.UI.VList=savedReload,listFactory
+  BT.UI.VList=listFactory
 end
-print("Appearance settings: skin hidden, explicit reload action OK")
+print("General settings: handbook and main selection emphasized, opacity retained, no font controls")
 
 -- Whisper Messenger: public panel API stays display-only. Quiet by default,
 -- optional unread notifications coalesce until opened / marked read.
@@ -997,6 +1084,7 @@ do
   local log={}
   local function emit(e) log[#log+1]=e; listener(e) end
   BT.Network={fleetLog=log, OnFleetLog=function(fn) listener=fn end,
+    CompanyChatStatus=function() return "joined", "verified", "peer", "idle" end,
     AllyColor=function() return "b3141a" end,
     RelayMarker=function(via) return " [via:"..via.."]" end}
   BT.HasSisterGuild=function() return true end
@@ -1016,7 +1104,15 @@ do
   BT.db.wmNotify=true;BT.WhisperLink.Setup()
   emit(e);emit(e)
   assert(definition.badge()==1 and refreshes==1)
-  definition.onShow(make("Frame"))
+  local messengerPanel=make("Frame")
+  definition.onShow(messengerPanel)
+  local messengerChat
+  for _, f in ipairs(frames) do
+    if f.kind=="ScrollingMessageFrame" and f.parent.parent==messengerPanel then messengerChat=f end
+  end
+  assert(messengerChat and messengerChat.points[1][3]=="BOTTOMLEFT")
+  local messengerStatus=messengerChat.points[1][2]
+  assert(messengerStatus.parent==messengerChat.parent and messengerStatus:GetHeight()==120)
   assert(definition.badge()==0 and refreshes==2)
   emit(e);assert(refreshes==2)
   definition.onHide()
@@ -1070,12 +1166,16 @@ do
   local officer=false
   BT.IsOfficerSelf=function() return officer end
   BT.InGuild=function() return true end
-  BT.GamePad.HasFocus=function() return false end
+  local padActive=false
+  local savedUIActive=BT.GamePad.UIActive
+  BT.GamePad.UIActive=function() return padActive end
+  BT.GamePad.HasFocus=function() return padActive end
   local panels={}
   local function stub(key)
     return function()
       local p=make("Frame")
       p.titleKey="tab_"..key
+      p.hintKey="hint_list"
       p.onAction=function(a) p.lastAction=a end
       panels[key]=p
       return p
@@ -1139,6 +1239,14 @@ do
   end
   assertVisibleTabs(4)
   assert(buttons[1].locked and not panels.announce:IsShown())
+  assert(not main.padLB:IsShown() and not main.padRB:IsShown())
+  padActive=true
+  BT.UI.PadChanged()
+  assert(main.padLB:IsShown() and main.padRB:IsShown())
+  assert(main.padLB.alpha==0.5 and main.padRB.alpha==1)
+  if not useHorde then assert(main.padLB:GetText()=="LB" and main.padRB:GetText()=="RB") end
+  main.ctx.onAction("PREV")
+  assert(BT.Main.IsTabShown("players"),"LB stops before the hidden War Council")
   buttons[1]:Click()
   assert(BT.Main.IsTabShown("players"),"mouse cannot select locked tab")
   main.ctx.onAction("NEXT")
@@ -1147,15 +1255,17 @@ do
   assert(BT.Main.IsTabShown("professions"))
   main.ctx.onAction("NEXT")
   assert(BT.Main.IsTabShown("settings"))
+  assert(main.padLB.alpha==1 and main.padRB.alpha==0.5)
   main.ctx.onAction("NEXT")
-  assert(BT.Main.IsTabShown("players"),"LB/RB wrap over locked tab")
+  assert(BT.Main.IsTabShown("settings"),"RB stops at the last tab")
   main.ctx.onAction("PREV")
-  assert(BT.Main.IsTabShown("settings"),"reverse wrap skips hidden War Council")
-  main.ctx.onAction("NEXT")
+  assert(BT.Main.IsTabShown("professions") and main.padRB.alpha==1)
+  buttons[2]:Click()
   officer=true
   BT.Main.RefreshLocks()
   assertVisibleTabs(5)
   assert(BT.Main.IsTabShown("players"),"promotion preserves current tab")
+  assert(main.padLB.alpha==1,"unlocking War Council re-enables LB")
   if not useHorde then
     local bar=buttons[2].tabBar
     local tick=bar:GetScript("OnUpdate")
@@ -1164,6 +1274,9 @@ do
   end
   buttons[1]:Click()
   assert(BT.Main.IsTabShown("announce"))
+  assert(main.padLB.alpha==0.5 and main.padRB.alpha==1)
+  main.ctx.onAction("PREV")
+  assert(BT.Main.IsTabShown("announce"),"LB stops at War Council for officers")
   if not useHorde then
     assert(main.crest:GetWidth()==26 and main.title:GetText()=="Blacktide")
     assert(main.plaque:GetHeight()==36 and main.content.point[3]==34)
@@ -1229,6 +1342,7 @@ do
   assert(BT.Main.qdAlert==0 and miniCount==1)
   BT.Main.RefreshLocks()
   assert(BT.Main.IsTabShown("players"),"demoted officer no longer sees War Council")
+  assert(main.padLB.alpha==0.5)
   assertVisibleTabs(4)
   assert(not panels.announce:IsShown())
   if not useHorde then
@@ -1238,6 +1352,7 @@ do
     assert(bar.indicatorX==buttons[2].tabX+3 and bar.indicatorW==buttons[2]:GetWidth()-6)
   end
   BT.UI.Window=origWindow
+  BT.GamePad.UIActive=savedUIActive
   SlashCmdList,_G.BlacktideToggle,_G.BlacktideOpenTab=savedSlash,savedToggle,savedOpen
 end
 print("Main tabs: layout, hidden officer destination, rank changes, alerts, mouse, LB/RB and nested title OK")

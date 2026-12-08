@@ -12,6 +12,19 @@ for synthetic trust and cross-guild scenarios.
 Do not package or distribute the sandbox. No developer authorization is
 available in the normal addon.
 
+## War Council status preview outside WoW
+
+Install Lupa with `python -m pip install lupa`, then run
+`python development/chat_status_preview.py` from the checkout. Open
+http://127.0.0.1:8765 in a browser or use **Simple Browser: Show** in VS Code.
+The preview reruns the Lua 5.1 status strip after edits and uses fictional
+connection states. The surrounding window and text rendering are approximated.
+Open **Animación de avisos** to compare the tentacle prototype and the swirl
+with the actual minimap icon at 30 px or 3× magnification.
+Open **Settings** for the split-panel prototype, including the notification
+selector and inline samples. Its option list is read from the addon Lua, and
+changes and actions are simulated for the current browser session.
+
 ## Officer onboarding preview
 
 After local authentication, use `/btdev bst preview primary` or

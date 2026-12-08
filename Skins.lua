@@ -56,7 +56,7 @@ local horde = {
   focus = { 1, .82, .2, 1 },
 }
 
-local active, activeFonts
+local active
 local function copy(t)
   if type(t) ~= "table" then return t end
   local out = {}
@@ -130,9 +130,7 @@ function S.Activate(db)
   end
   active=S.Resolve(db and db.skin)
   if db then db.skin=active.id end
-  if db and db.fonts == "blacktide" then db.fonts = "auto" end
-  activeFonts=db and db.fonts=="game" and "game" or active.fontPack
   return active
 end
-function S.FontPack() return activeFonts or S.Current().fontPack end
+function S.FontPack() return S.Current().fontPack end
 function S.Palette() return copy(S.Current().palette) end

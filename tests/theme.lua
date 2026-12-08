@@ -30,8 +30,8 @@ assert(made.BlacktideFontBody.path:match("Media\\fonts\\EBGaramond%-Regular%.ttf
 assert(isHex(made.BlacktideFontTitle.color, "e3d8c4"), "titles are bone")
 assert(B.Font("ChatFontNormal") == "ChatFontNormal", "fonts outside the map stay the game's")
 B.db.fonts = "game"
-assert(B.Font("GameFontHighlight") == "GameFontHighlight", "the player may keep the game's fonts")
-assert(B.FontFile("title", "Fonts\\MORPHEUS.TTF") == "Fonts\\MORPHEUS.TTF")
+assert(B.Font("GameFontHighlight") == "BlacktideFontBody", "old font preferences don't override the skin")
+assert(B.FontFile("title", "Fonts\\MORPHEUS.TTF"):match("Cinzel%-Bold%.ttf$"))
 B.db.fonts = nil
 assert(B.FontFile("title", "x"):match("Cinzel%-Bold%.ttf$"))
 GetLocale = function() return "koKR" end
@@ -100,7 +100,7 @@ T.db.skin="horde"
 local legacyAppearance = {skin="horde", fonts="game"}
 T.Skins.Activate(legacyAppearance)
 assert(legacyAppearance.skin=="blacktide" and T.Skins.Current().id=="blacktide")
-assert(legacyAppearance.fonts=="game" and T.Skins.FontPack()=="game")
+assert(legacyAppearance.fonts=="game" and T.Skins.FontPack()=="blacktide")
 T.db.hordeSkinOptIn=true
 assert(T.Skins.Current().id=="blacktide","settings do not change a live window before reload")
 T.Skins.Activate(T.db); T.UI.InitSkin()
@@ -112,9 +112,9 @@ assert(isHex({T.UI.ArtAccent()},"48c7ad"))
 T.db.skin="invalid"; T.Skins.Activate(T.db); T.UI.InitSkin()
 assert(T.db.skin=="blacktide" and T.Skins.Current().id=="blacktide")
 T.db.skin="horde"; T.db.fonts="blacktide"; T.Skins.Activate(T.db)
-assert(T.Skins.FontPack()=="fallback" and T.db.fonts=="auto")
+assert(T.Skins.FontPack()=="fallback" and T.db.fonts=="blacktide")
 T.db.skin="blacktide"; T.db.fonts="game"; T.Skins.Activate(T.db); T.UI.InitSkin()
-assert(T.Skins.FontPack()=="game")
+assert(T.Skins.FontPack()=="blacktide")
 T.db.fonts="auto"; T.Skins.Activate(T.db); T.UI.InitSkin()
 assert(T.Skins.FontPack()=="blacktide")
 neutrals()

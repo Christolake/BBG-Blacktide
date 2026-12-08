@@ -6,9 +6,8 @@ local ADDON, BT = ...
 --  Media/fonts under the SIL Open Font License (the licence files sit beside
 --  them). Never change the game's own font objects (GameFontNormal...): that
 --  would restyle the whole game UI. The addon asks BT.Font(name) instead,
---  which hands back one of the font objects below, or the game's own when the
---  player chose the game's fonts (Settings), or when the client's language
---  needs letters these fonts lack.
+--  which uses the active skin's font pack, or the game's own fonts when
+--  the client's language needs letters these fonts lack.
 --
 --  Font packs: "blacktide" (above: the Blacktide skin), "game" (the game's
 --  own), and "fallback" for other skins and missing Blacktide faces: Goodmountain for big titles,
@@ -68,7 +67,7 @@ local function pack()
   if NEEDS_GAME[loc] then return "game" end
   local p
   if BT.Skins then p = BT.Skins.FontPack()
-  else p = (BT.db ~= nil and BT.db.fonts == "game") and "game" or "blacktide" end
+  else p = "blacktide" end
   if p == "game" or p == "blacktide" then return p end
   return "fallback"
 end

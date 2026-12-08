@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es-AR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blacktide · Settings</title>
+<style>
+  @font-face { font-family: Garamond; src: url(/font); }
+  :root { color-scheme: dark; font: 14px system-ui; color: #eee5d4; background: #101015; }
+  body { margin: 0; padding: 22px; }
+  * { box-sizing: border-box; }
+  a { color: #d8bcb5; }
+  button, select, input { font: inherit; }
+  button, select { color: inherit; background: #25202b; border: 1px solid #52444e; border-radius: 3px; padding: 8px 10px; }
+  button, select, input { cursor: pointer; }
+  :focus-visible { outline: 2px solid #dd9a81; outline-offset: 3px; }
+  .toolbar, .window { max-width: 1020px; margin: 0 auto; }
+  .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 15px; }
+  .toolbar a { margin-right: auto; }
+  .window { --accent: #eb746b; --panel: #17141d; --edge: #443744; --head: #221c2a;
+    border: 1px solid var(--edge); background: #100e14; box-shadow: 0 14px 36px #0007; }
+  .window[data-skin=horde] { --accent: #dc9a70; --panel: #201714; --edge: #5e4739; --head: #33221a;
+    background: #15100e; border: 3px double var(--edge); }
+  .titlebar { background: var(--head); border-bottom: 1px solid var(--edge); padding: 12px 18px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font: 23px Garamond, Georgia, serif; }
+  h2 { font: 29px Garamond, Georgia, serif; margin-bottom: 14px; }
+  h3 { font: 19px Garamond, Georgia, serif; }
+  .layout { display: grid; grid-template-columns: 204px minmax(0, 1fr); min-height: 510px; }
+  nav { background: var(--panel); border-right: 1px solid var(--edge); padding: 12px 8px; }
+  nav button { position: relative; display: block; width: 100%; text-align: left; border-color: transparent; background: transparent; margin-bottom: 3px; }
+  nav button[aria-current=true] { background: var(--head); border-radius: 8px 0 0 8px; color: #eb746b; }
+  nav button[aria-current=true]::before {
+    content: ""; position: absolute; inset: 8px auto 8px 0; width: 3px;
+    background: currentColor; pointer-events: none;
+  }
+  nav button[aria-current=true] .edge::before, nav button[aria-current=true] .edge::after {
+    content: ""; position: absolute; left: 0; width: 8px; height: 8px;
+    background: currentColor; mask: url(/selection-edge.svg) center / contain no-repeat; pointer-events: none;
+  }
+  nav button[aria-current=true] .edge::before { top: 0; }
+  nav button[aria-current=true] .edge::after { bottom: 0; transform: scaleY(-1); }
+  nav button:hover, .row:hover { background-color: var(--head); }
+  .content { padding: 19px; min-width: 0; }
+  .details { display: grid; grid-template-columns: minmax(0, 1fr) 205px; gap: 16px; align-items: start; }
+  .details:has(#sample[hidden]) { grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 741px) {
+    .details:has(.bounty-widget-controls) { grid-template-columns: minmax(0, 1fr) 252px; }
+  }
+  #rows { display: grid; gap: 7px; min-width: 0; }
+  .row { display: flex; gap: 14px; justify-content: space-between; align-items: center; min-height: 57px;
+    border: 1px solid var(--edge); background: var(--panel); padding: 10px 12px; border-radius: 3px; }
+  .row > span { overflow-wrap: anywhere; }
+  .row.featured { width: 100%; min-height: 65px; border-left: 3px solid var(--accent); text-align: left;
+    font: 20px Garamond, Georgia, serif; background: var(--head); }
+  .featured span:last-child { color: var(--accent); }
+  .row select { max-width: 48%; }
+  .row small { display: block; margin-top: 5px; color: #b4a6a9; }
+  .switch { flex-shrink: 0; accent-color: var(--accent); width: 18px; height: 18px; }
+  .value { display: inline-flex; align-items: center; gap: 7px; }
+  input[type=range] { width: 95px; accent-color: var(--accent); }
+  .notice-control select { max-width: 54%; }
+  #sample { position: sticky; top: 12px; border: 1px solid var(--edge); background: var(--panel); border-radius: 3px; overflow: hidden; }
+  #sample h3 { padding: 8px 12px; background: var(--head); border-bottom: 1px solid var(--edge); }
+  #demo { display: grid; place-items: center; min-height: 160px; padding: 12px; }
+  #demo iframe { width: 156px; height: 156px; border: 0; }
+  .bounty-widget-controls { margin-top: 12px; }
+  .notice-sample { width: 100%; display: grid; justify-items: center; gap: 9px; }
+  .notice-sample iframe { margin: -14px 0; }
+  .notice-sample-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  .notice-sample-tools button, .notice-sample-tools select { font-size: 12px; padding: 5px 7px; }
+  .bounty-scroll { width: 100%; min-width: 0; position: relative; text-align: center; color: #321b13;
+    border: solid transparent; border-width: 25px 18px 29px;
+    border-image: url(/alert-art/bounty-scroll) 14% 11% 16% 11% fill / 25px 18px 29px stretch;
+    filter: drop-shadow(0 5px 5px #0007); padding: 1px 4px 3px; }
+  .bounty-scroll.replaying { animation: unroll 460ms ease-out both; transform-origin: top center; }
+  @keyframes unroll { from { clip-path: inset(0 0 87% 0); opacity: 0.55; } to { clip-path: inset(0); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .bounty-scroll.replaying { animation: none; } }
+  .bounty-scroll .caption { color: #762b23; font: 700 13px Garamond, Georgia, serif; letter-spacing: 0.075em; text-transform: uppercase; }
+  .bounty-scroll h4 { font: 700 22px/1.05 Garamond, Georgia, serif; margin: 5px 0; overflow-wrap: anywhere; }
+  .bounty-scroll .reward { margin-top: 4px; font: 700 14px Garamond, Georgia, serif; }
+  .bounty-scroll button { background: #6d3025; border: 1px solid #542315; color: #fff0d1; font-size: 12px; padding: 4px 8px; margin-top: 8px; }
+  .bounty-scroll .dismiss { position: absolute; top: -19px; right: -6px; margin: 0; padding: 0 3px; background: #4b2418; }
+  #connection { padding: 8px 12px 0; border-bottom: 1px solid var(--edge); background: var(--panel); }
+  #connection iframe { display: block; width: 100%; height: 58px; border: 0; }
+  .example { width: 100%; padding: 9px; border: 1px solid var(--edge); background: #211a25; border-radius: 4px; text-align: center; overflow-wrap: anywhere; }
+  .emblem { display: inline-block; color: var(--accent); }
+  .demo-note { font-size: 12px; color: #cbbdc1; text-align: center; padding-top: 7px; }
+  dialog { color: inherit; width: min(420px, 95vw); background: #221c2a; border: 1px solid #6a4e55; padding: 18px; }
+  dialog::backdrop { background: #0009; }
+  dialog p { margin: 12px 0 18px; }
+  .foot { color: #bfb0b7; padding: 8px 18px; border-top: 1px solid var(--edge); font-size: 12px; }
+  #error:empty { display: none; }
+  @media (max-width: 740px) {
+    .layout { grid-template-columns: 154px minmax(0,1fr); }
+    .details { grid-template-columns: minmax(0,1fr); }
+    #sample { position: static; grid-row: 1; }
+    #demo { min-height: 100px; }
+  }
+  @media (max-width: 670px) { #connection iframe { height: 113px; } }
+  @media (max-width: 490px) {
+    body { padding: 10px; }
+    .layout { display: block; }
+    nav { display: flex; overflow: auto; border-right: 0; border-bottom: 1px solid var(--edge); }
+    nav button { width: auto; flex: 0 0 auto; }
+    .content { padding: 12px; }
+  }
+  @media (max-width: 410px) { #connection iframe { height: 167px; } }
+</style>
+<div class="toolbar">
+  <a href="/">← War Council</a>
+  <label>Skin <select id="skin"><option value="blacktide">Blacktide</option><option value="horde">Horde</option></select></label>
+  <label>Idioma <select id="language"><option value="es">Español</option><option value="en">English</option><option value="fr">Français (Canada)</option><option value="pt">Português (Brasil)</option></select></label>
+</div>
+<main class="window" data-skin="blacktide">
+  <header class="titlebar"><h1 id="title">Settings</h1></header>
+  <section id="connection" aria-labelledby="connection-title">
+    <h3 id="connection-title">Estado del chat</h3>
+    <iframe title="Estado del chat"></iframe>
+  </section>
+  <div class="layout">
+    <nav aria-label="Secciones"></nav>
+    <section class="content" aria-labelledby="section-title">
+      <h2 id="section-title"></h2>
+      <div class="details">
+        <div id="rows"></div>
+        <aside id="sample" hidden><h3 id="sample-title">Vista previa</h3><div id="demo"></div></aside>
+      </div>
+      <p id="error" role="alert"></p>
+    </section>
+  </div>
+  <footer class="foot" id="footer">Vista local con datos de ejemplo</footer>
+</main>
+<dialog><h3 id="dialog-title"></h3><p id="dialog-body"></p><form method="dialog"><button id="dialog-close">Cerrar</button></form></dialog>
+<script src="/settings.js"></script>

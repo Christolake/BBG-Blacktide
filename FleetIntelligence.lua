@@ -474,6 +474,7 @@ local function build(parent)
   end
   f.onAction=function(a)
     if a=="LEFT" or a=="RIGHT" then
+      if a=="LEFT" and (day==0 and control==1 or day~=0 and hour==0) then return false end
       local delta=a=="LEFT" and -1 or 1
       if day==0 then control=math.max(1,math.min(3,control+delta))
       else hour=math.max(0,math.min(23,hour+delta)) end

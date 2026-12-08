@@ -21,7 +21,7 @@ local L = BT.L
 local PANEL = "blacktide_fleet"
 local api, conn, frame, smf
 local unread, shown, empty = 0, false, true
-local statusText, surface
+local statusText, surface, refreshChatStatus
 local firstInSession = {}
 local HISTORY_LIMIT, HISTORY_AGE = 200, 7 * 86400
 
@@ -90,8 +90,13 @@ local function build(parent)
   rule:SetPoint("TOPRIGHT", -16, -44)
   rule:SetHeight(2)
   rule:SetColorTexture(unpack(C.tabOnBorder))
+  local chatStatus
+  chatStatus, refreshChatStatus = BT.Quarterdeck.BuildChatStatus(surface, false, true)
+  chatStatus:ClearAllPoints()
+  chatStatus:SetPoint("TOPLEFT", 6, -47)
+  chatStatus:SetPoint("TOPRIGHT", -6, -47)
   smf = CreateFrame("ScrollingMessageFrame", nil, surface)
-  smf:SetPoint("TOPLEFT", 16, -56)
+  smf:SetPoint("TOPLEFT", chatStatus, "BOTTOMLEFT", 10, -4)
   smf:SetPoint("BOTTOMRIGHT", -16, 16)
   smf:SetFontObject(_G[BT.Font("GameFontHighlight")] or ChatFontNormal or GameFontHighlightSmall)
   if smf.SetSpacing then smf:SetSpacing(4) end
@@ -110,6 +115,7 @@ end
 
 local function fill()
   if not smf then return end
+  refreshChatStatus()
   smf:Clear()
   statusText:SetText(not on() and L.off or (notify() and L.wm_notify_on or L.wm_quiet))
   empty = true

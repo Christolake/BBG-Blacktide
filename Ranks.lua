@@ -497,7 +497,7 @@ function K.RefreshCrew()
   crew.filters:SetText(filterLabel())
   local n = #selectedNames()
   local t = target and K.RankName(target) or L.rk_pick_rank
-  crew.rankBtn:SetLabel("< " .. t .. " >")
+  crew.rankBtn:SetLabel(t .. "  ...")
   crew.queueBtn:SetLabel(BT.Lf("rk_queue_sel_short", n))
   local plan = #K.Plan()
   crew.planBtn:SetLabel(BT.Lf("rk_queue_rules_short", plan))
@@ -506,19 +506,18 @@ function K.RefreshCrew()
   crew.status:SetText(nxt and BT.Lf("rk_next_is", nxt.name, K.RankName(nxt.to), nxt.why or "") or L.rk_queue_empty)
 end
 
-local function cycleTarget(dir)
-  local n = K.NumRanks()
-  if n == 0 then return end
-  local mine = myRank() or -1
-  local t = target or (dir > 0 and mine or n)
-  for _ = 1, n do
-    t = t + dir
-    if t >= n then t = mine + 1 end
-    if t <= mine then t = n - 1 end
-    if t > mine and t < n then break end
+local function pickTarget()
+  local items = {}
+  for rank = (myRank() or -1) + 1, K.NumRanks() - 1 do
+    items[#items + 1] = {
+      text = K.RankName(rank),
+      onClick = function()
+        target = rank
+        K.RefreshCrew()
+      end,
+    }
   end
-  target = t
-  K.RefreshCrew()
+  if #items > 0 then UI.Menu(L.rk_pick_rank, items) end
 end
 
 local function queueSelected()
@@ -659,8 +658,6 @@ function K.BuildCrew(parent)
   local function toggle(m) if m then sel[m.name] = (not sel[m.name]) or nil; K.RefreshCrew() end end
   crew.list.onActivate = toggle
   crew.list.onClick = function(m) toggle(m) end
-  crew.list.onLeft = function() cycleTarget(-1) end
-  crew.list.onRight = function() cycleTarget(1) end
   crew.list.onAlt2 = function() K.CrewMenu() end
   crew.list.onEnter = memberTip
   crew.list.onLeave = function() GameTooltip:Hide() end
@@ -668,8 +665,7 @@ function K.BuildCrew(parent)
   -- bottom: rank for the selection, queue, apply
   -- (bigger buttons; the controller reaches them going Down past the last
   -- row of the list: Left / Right choose, A presses, Up goes back)
-  crew.rankBtn = UI.Button(f, 140, 32, nil, function(_, btn) cycleTarget(btn == "RightButton" and -1 or 1) end)
-  crew.rankBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  crew.rankBtn = UI.Button(f, 140, 32, nil, pickTarget)
   crew.rankBtn:SetPoint("BOTTOMLEFT", 0, 28)
   crew.queueBtn = UI.Button(f, 140, 32, nil, queueSelected)
   crew.queueBtn:SetPoint("LEFT", crew.rankBtn, "RIGHT", 6, 0)
@@ -821,12 +817,14 @@ function K.CrewAction(action)
   local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
   if focus == crew.search and action == "BACK" then crew.search:ClearFocus() return true end
   if crewZone == "bar" then
-    if action == "LEFT" then setZone("bar", barIdx - 1)
+    if action == "LEFT" then
+      if barIdx == 1 then return false end
+      setZone("bar", barIdx - 1)
     elseif action == "RIGHT" then setZone("bar", barIdx + 1)
     elseif action == "UP" then setZone("list")
     elseif action == "ACCEPT" then
       local b = crew.bar[barIdx]
-      if b == crew.rankBtn then cycleTarget(1)
+      if b == crew.rankBtn then pickTarget()
       elseif b == crew.queueBtn then queueSelected()
       elseif b == crew.planBtn then BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end
     elseif action == "ALT2" then queueSelected()

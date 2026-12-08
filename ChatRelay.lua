@@ -88,6 +88,11 @@ local function officerOnline(name, now)
   return false
 end
 
+function R.OfficerOnline()
+  local name = guild()
+  return name ~= nil and officerOnline(name, BT.Now())
+end
+
 function R.State()
   local name, p = guild(), policy()
   if not name then return "unavailable" end

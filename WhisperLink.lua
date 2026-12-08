@@ -8,11 +8,11 @@ local ADDON, BT = ...
 --
 --  Its public API (WhisperMessengerAPI, v1): Connect(our name) and
 --  RegisterPanel(id, { title, onShow(frame), onHide, badge, onMarkAllRead }).
---  Safety: display only. Nothing is sent, nothing of theirs is read; the lines
+--  Nothing is sent, nothing of theirs is read; the lines
 --  are the ones our addon already took and checked (Network.lua, fleetLog);
 --  "(?)" marks the unconfirmed ones as in the chat. A player who turned
 --  integrations off in Whisper Messenger gets nothing (their API refuses),
---  and Rigging > Chat turns it off on our side (wmPanel).
+--  and Settings > Chat turns it off on our side (wmPanel).
 -- ============================================================================
 local W = {}
 BT.WhisperLink = W
@@ -22,17 +22,49 @@ local PANEL = "blacktide_fleet"
 local api, conn, frame, smf
 local unread, shown, empty = 0, false, true
 local statusText, surface
+local firstInSession = {}
+local HISTORY_LIMIT, HISTORY_AGE = 200, 7 * 86400
 
 local function on() return BT.db and BT.db.wmPanel ~= false end
 local function notify() return on() and BT.db.wmNotify == true end
 
-local function lineText(e)
+local function scope()
+  return BT.Network.CompanyChatScope and BT.Network.CompanyChatScope()
+end
+
+local function pruneHistory(now)
+  local all = BT.db.wmCompanyHistory
+  for id, history in pairs(all or {}) do
+    while #history.lines > 0 and (history.lines[1].at < now - HISTORY_AGE or #history.lines > HISTORY_LIMIT) do
+      table.remove(history.lines, 1)
+    end
+    if #history.lines == 0 then all[id] = nil; firstInSession[id] = nil end
+  end
+end
+
+local function saveLine(e)
+  if not on() or not BT.db.wmHistory or e.unverified or not e.scope or e.scope ~= scope() then return end
+  pruneHistory(e.at)
+  local all = BT.db.wmCompanyHistory or {}
+  BT.db.wmCompanyHistory = all
+  local history = all[e.scope] or { lines = {}, next = 1, read = 0 }
+  all[e.scope] = history
+  firstInSession[e.scope] = firstInSession[e.scope] or history.next
+  local id = history.next
+  history.next = id + 1
+  local lines = history.lines
+  lines[#lines + 1] = { id = id, at = e.at, g = e.g, author = e.author, class = e.class, text = e.text, via = e.via }
+  if #lines > HISTORY_LIMIT then table.remove(lines, 1) end
+  if shown then history.read = id end
+end
+
+local function lineText(e, archived)
   local tag = e.g
   local cfg = BT.GuildCfgByName and BT.GuildCfgByName(e.g)
   if cfg and cfg.chatTag then tag = cfg.chatTag end
   local color = (BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(e.g)) or "ffd100"
   local name = (e.class and BT.ClassHex and BT.ClassHex(e.class) or "|cffffffff") .. (e.author or "?") .. "|r"
-  local when = date and date("%H:%M", e.at or 0) or ""
+  local when = date and date(archived and "%x %H:%M" or "%H:%M", e.at or 0) or ""
   return "|cff978f9a" .. when .. "|r |cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name ..
     (e.via and BT.Network.RelayMarker(e.via) or "") ..
     (e.unverified and " |cffb89a62(?)|r" or "") .. ": " .. (e.text or "")
@@ -65,7 +97,7 @@ local function build(parent)
   if smf.SetSpacing then smf:SetSpacing(4) end
   smf:SetJustifyH("LEFT")
   smf:SetFading(false)
-  smf:SetMaxLines(200)
+  smf:SetMaxLines(HISTORY_LIMIT + 3)
   smf:SetHyperlinksEnabled(true)
   smf:EnableMouseWheel(true)
   smf:SetScript("OnMouseWheel", function(self, d)
@@ -80,9 +112,34 @@ local function fill()
   if not smf then return end
   smf:Clear()
   statusText:SetText(not on() and L.off or (notify() and L.wm_notify_on or L.wm_quiet))
-  if not on() then empty = true; return end
-  for _, e in ipairs(BT.Network.fleetLog or {}) do smf:AddMessage(lineText(e)) end
-  empty = #(BT.Network.fleetLog or {}) == 0
+  empty = true
+  if not on() or not BT.HasSisterGuild() then return end
+  local id = scope()
+  local history
+  if BT.db.wmHistory and id then
+    pruneHistory(BT.Now())
+    history = BT.db.wmCompanyHistory and BT.db.wmCompanyHistory[id]
+  end
+  if history then
+    local first = firstInSession[id] or history.next
+    local heading, unreadHeading
+    for _, e in ipairs(history.lines) do
+      if e.id < first and (BT.SameGuild(e.g, BT.GuildName()) or BT.IsSisterGuild(e.g)) then
+        if not heading then smf:AddMessage("|cff978f9a" .. L.wm_history_saved .. "|r"); heading = true end
+        if e.id > history.read and not unreadHeading then
+          smf:AddMessage("|cff978f9a" .. L.wm_history_unread .. "|r")
+          unreadHeading = true
+        end
+        smf:AddMessage(lineText(e, true))
+        empty = false
+      end
+    end
+    if not empty then smf:AddMessage("|cff978f9a" .. L.wm_history_current .. "|r") end
+    history.read = history.next - 1
+  end
+  for _, e in ipairs(BT.Network.fleetLog or {}) do
+    if e.scope == id then smf:AddMessage(lineText(e)); empty = false end
+  end
   if empty then smf:AddMessage("|cff978f9a" .. L.wm_fleet_empty .. "|r") end
 end
 
@@ -92,6 +149,7 @@ end
 
 -- a new line of the Fleet's chat
 local function onLine(e)
+  saveLine(e)
   if not conn or not on() then return end
   if shown and smf then
     if empty then smf:Clear(); empty = false end
@@ -102,7 +160,16 @@ local function onLine(e)
   end
 end
 
+function W.UpdateHistory()
+  if not BT.db.wmHistory then
+    BT.db.wmCompanyHistory = nil
+    firstInSession = {}
+  end
+  if shown then fill() end
+end
+
 function W.Setup()
+  if BT.db and BT.db.wmHistory then pruneHistory(BT.Now()) end
   if conn then
     if not notify() and unread ~= 0 then unread = 0; refreshBadge() end
     if shown then fill() end
@@ -129,9 +196,12 @@ function W.Setup()
   })
   if okReg and done then
     conn = c
-    BT.Network.OnFleetLog(onLine)
   end
 end
 
+BT.Network.OnFleetLog(onLine)
 BT.On("PLAYER_LOGIN", function() BT.After(6, W.Setup) end)
-BT.On("PLAYER_GUILD_UPDATE", function() BT.After(5, W.Setup) end)
+BT.On("PLAYER_GUILD_UPDATE", function()
+  if shown then fill() end
+  BT.After(5, W.Setup)
+end)

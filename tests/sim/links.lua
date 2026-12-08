@@ -285,6 +285,23 @@ if ok then
   check(K.Planned(ttr2["Old Alt"]) == nil, "an alt whose main left (or is only in a note) is never moved")
   local bidx = K.MainRankIndex(ttr2["Boss Alt"])
   check(bidx == 1 and K.Planned(ttr2["Boss Alt"]) == nil, "main is a Warlord -> Warlord here is an officer rank: never by the rule")
+  local reviews = K.MainRankReviews()
+  check(#reviews == 2 and reviews[1].name == "Alt Two" and reviews[2].name == "Boss Alt"
+    and reviews[2].main == "Boss Main" and reviews[2].expected == "Warlord",
+    "rank review includes confirmed mismatches, including officer ranks for manual review only")
+  local view, focused
+  K.OpenView = function(key, focus) view, focused = key, focus end
+  check(K.OpenMainRankReview("Boss Alt") and view == "crew" and focused and #K.queue == 0,
+    "rank review opens the roster without queuing an officer promotion")
+  check(not K.OpenMainRankReview("Old Alt"), "departed mains are excluded from rank review")
+  ttr2["Alt Two"].rankIndex = idx
+  check(not K.OpenMainRankReview("Alt Two") and #K.MainRankReviews() == 1,
+    "aligned ranks clear pending review and invalidate stale actions")
+  local realOfficer = T2.BT.RealOfficerSelf
+  T2.BT.RealOfficerSelf = function() return false end
+  check(#K.MainRankReviews() == 0 and not K.OpenMainRankReview("Boss Alt"),
+    "members cannot list or open pending officer rank reviews")
+  T2.BT.RealOfficerSelf = realOfficer
 end
 
 -- 7. claims passed on by officers (LKR): never over a character's own word; guild from MY rosters; floods

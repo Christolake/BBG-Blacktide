@@ -8,6 +8,7 @@ ignore:
   - .gitignore
   - .gitattributes
   - Art
+  - Media/fonts/Goodmountain/README.md
   - .previews
   - docs
   - tests

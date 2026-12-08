@@ -101,6 +101,7 @@ BT.defaults = {
   councilDismissed = {},      -- local acknowledgement snapshots by character/guild
   bountySay = true,
   wmNotify = false,           -- Company messages are quiet by default
+  wmHistory = false,          -- local Company chat retention is opt-in
   wmPanel = true,             -- a "Fleet" panel in Whisper Messenger, when it is installed (WhisperLink.lua)           -- new bounties in guild chat for members without the addon (Network.lua)
   guildMapMini = true,       -- guild pins on the minimap (needs guildMap on)
   gmapStyle = "emblem",      -- guild map pins: "emblem" (guild tabard in class color) or "dot"
@@ -121,7 +122,7 @@ BT.defaults = {
   plateTags = true,          -- guild tag + emblem on friendly nameplates
   theme = nil,               -- last accent used ({ accent = {r,g,b} }), applied at load
   skin = "blacktide",        -- local presentation, never transmitted
-  fonts = "auto",            -- auto follows skin, or explicit blacktide / game
+  fonts = "auto",            -- follow the skin or explicitly use game fonts
 }
 
 local function merge(dst, src)

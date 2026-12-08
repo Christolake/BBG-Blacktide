@@ -2,15 +2,21 @@
 
 ## Player settings
 
-**Settings → Skin** selects Blacktide (default, based on the guild website) or Horde
-(the original immersive interface), independently of guild membership. Blacktide
+Blacktide is the default skin. Use `/bt skin horde` to select the original
+immersive interface and `/bt skin blacktide` to switch back, independently of
+guild membership. Blacktide
 uses a small guild-crest header with horizontal text tabs and a colored active
 underline; Horde keeps the external illustrated icon tabs. Both expose all five
 sections, notification counts, officer locks and LB/RB navigation. **Fonts**
-can follow the selected skin, use the website fonts, or use the game fonts.
+can follow the selected skin or use the game fonts. Blacktide uses Cinzel
+and EB Garamond, with the alternate faces as fallbacks when a file cannot be
+loaded. Other addon skins use Goodmountain for large titles, Marcellus SC
+for headings, and Marcellus for body text.
 Run `/reload` after either selection. This avoids rebuilding secure controls during
 combat; there is no automatic reload. SavedVariables store only the local choice,
-never transmit it. Missing/invalid IDs fall back to Blacktide.
+never transmit it. Missing/invalid IDs and Horde selections from the former
+Settings picker fall back to Blacktide. Selecting Horde with the command
+persists across reloads.
 
 The website contribution is preserved in its original commit
 [`7b40615`](https://github.com/Christolake/BBG-Blacktide/commit/7b4061575a2291e55c77cca6703456043b86a7b9).

@@ -107,6 +107,12 @@ function H.Pending(officer)
     if n > 0 then out[#out + 1] = { text = BT.Lf("hb_p_unlinked", n), entry = "unlinked" } end
     local gone = #BT.Links.Departures()
     if gone > 0 then out[#out + 1] = { text = BT.Lf("hb_p_departures", gone), entry = "departures" } end
+    if type(BT.Ranks) == "table" and BT.Ranks.MainRankReviews then
+      for _, review in ipairs(BT.Ranks.MainRankReviews()) do
+        out[#out + 1] = { entry = "rankbymain", member = review.name,
+          text = BT.Lf("hb_p_rank_review", review.name, review.current, BT.Short(review.main), review.expected) }
+      end
+    end
   end
   if officer and BT.Bank.Available() then
     local d = BT.Bank.Data(BT.GuildName())
@@ -161,7 +167,7 @@ local function rows()
   for _, p in ipairs(pend) do
     local e = byId[p.entry]
     local t, b = textOf(e)
-    if hit(p.text, b) then shownP[#shownP + 1] = { kind = "pending", text = p.text, e = e } end
+    if hit(p.text, b) then shownP[#shownP + 1] = { kind = "pending", text = p.text, e = e, member = p.member } end
   end
   out[#out + 1] = { kind = "head", text = L.hb_s_pending }
   if #shownP == 0 then out[#out + 1] = { kind = "ok", text = L.hb_all_good } end
@@ -199,6 +205,15 @@ local function show(it)
   title:SetText(it.kind == "pending" and it.text or t)
   body:SetText(b)
   cmdLine:SetText(e.cmd and ("|cff978f9a" .. BT.Lf("hb_cmd", e.cmd) .. "|r") or "")
+  if it.member then
+    local btn = actBtns[1]
+    btn:SetLabel(L.hb_a_review_rank)
+    btn.run = function()
+      if BT.Ranks.OpenMainRankReview(it.member) and not parent then win:Hide() end
+    end
+    btn:Show()
+    return
+  end
   for i, a in ipairs(e.actions or {}) do
     local def, btn = ACTIONS[a], actBtns[i]
     if def and btn then

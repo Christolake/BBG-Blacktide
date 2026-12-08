@@ -644,6 +644,16 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else
       BT.Print(L.help_lang)
     end
+  elseif cmd == "skin" then
+    local skin = rest:lower()
+    if skin == "blacktide" or skin == "horde" then
+      BT.db.skin = skin
+      BT.db.hordeSkinOptIn = skin == "horde" or nil
+      BT.Print(L.opt_skin .. ": " .. BT.Skins.Name(skin))
+      if skin ~= BT.Skins.Current().id then BT.Print(L.skin_reload) end
+    else
+      BT.Print(SLASH_BLACKTIDE2 .. " skin blacktide|horde")
+    end
   elseif cmd == "gamepad" then
     local v = rest:lower()
     if v == "auto" or v == "on" or v == "off" then

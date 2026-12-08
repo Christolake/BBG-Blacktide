@@ -64,6 +64,12 @@ local function officerPeer(target)
 end
 local function guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
+  if dist == "GUILD" and kind == "RLP" then
+    local identity = BT.Identity()
+    return function()
+      return BT.Identity() == identity and BT.ChatRelay and BT.ChatRelay.CanSet()
+    end
+  end
   -- GUILD delivery goes to the guild at send time, not enqueue time. Never
   -- deliver an old guild's queued channel credentials after a membership change.
   if dist=="GUILD" and legacyRecovery[kind] then
@@ -366,12 +372,18 @@ function Comms.CommunityId() return channelId(BT.Network and BT.Network.ChannelN
 function Comms.LobbyId() return channelId(BT.Config.community.lobby) end
 function Comms.FleetId() return BT.Fleet and BT.Fleet.Id() or nil end
 
-local function sendOn(id, kind, ...)
+local function sendOn(id, kind, relayGuard, ...)
   local g = BT.SafeName(((BT.GuildName() or "-"):gsub("%" .. SEP, " ")))
   if g == "" then g = "-" end
   local msg = build(kind, ...)
   local k, rest = msg:match("^([^%^]*%^[^%^]*)(.*)$")
-  enqueue("CHANNEL", id, k .. SEP .. g .. rest, 3)
+  msg = k .. SEP .. g .. rest
+  local guard
+  if relayGuard then
+    local transportGuard = guardFor("CHANNEL", id, msg)
+    guard = function() return relayGuard() and (not transportGuard or transportGuard()) end
+  end
+  enqueue("CHANNEL", id, msg, 3, guard)
 end
 
 -- private community channel (members of community guilds only)
@@ -384,17 +396,24 @@ function Comms.Community(kind, ...)
   if not BT.InGuild() or not BT.db then return false end
   local id = Comms.CommunityId()
   if not id then return false end
-  sendOn(id, kind, ...)
+  sendOn(id, kind, nil, ...)
   return true
 end
 
 -- the Fleet's own channel (members of the Fleet's guilds only)
-function Comms.Fleet(kind, ...)
+local function fleet(kind, relayGuard, ...)
   if not BT.InGuild() or not BT.db or not BT.HasSisterGuild() then return false end
   local id = Comms.FleetId()
   if not id then return false end
-  sendOn(id, kind, ...)
+  sendOn(id, kind, relayGuard, ...)
   return true
+end
+
+function Comms.Fleet(kind, ...) return fleet(kind, nil, ...) end
+function Comms.FleetRelayed(kind, ...)
+  local guard = BT.ChatRelay and BT.ChatRelay.Guard()
+  if guard then return fleet(kind, guard, ...) end
+  return false
 end
 
 -- public lobby (works without a guild too)
@@ -402,7 +421,7 @@ function Comms.Lobby(kind, ...)
   if not BT.db then return false end
   local id = Comms.LobbyId()
   if not id then return false end
-  sendOn(id, kind, ...)
+  sendOn(id, kind, nil, ...)
   return true
 end
 Comms.CommunityAny = Comms.Lobby      -- (older name)

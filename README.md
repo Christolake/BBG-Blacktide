@@ -18,7 +18,7 @@ Official addon of the **Blacktide** guild (Big Billy Games community) for WoW *F
 - **Professions** tab: skill bars, notes, favorites, recipes and materials shared between members.
 - **The Campfire** tab with the **Bounty Board**: wanted scrolls with the target's model, auto-filled race / class / guild, rewards paid by a member or the guild bank, automatic kill detection with a guild-wide "BOUNTY CLAIMED" banner, last-seen tracking and auto bounties on players who keep killing you.
 - **War Council**: War Horn announcements, Rank & Roster, Rank Regulations, Guild Ledger, Warchief's Tent and The Coffers. Blacktide and The Tide Rises share the Company channel.
-- **Dressed like the guild website** ([bbgblacktide.com](https://bbgblacktide.com/)): near-black windows with fine edges, bone headings and blood red kept to small marks, in Cinzel and EB Garamond (bundled, SIL Open Font License). Officers may change the red accent to the guild colour; players may choose their skin (Blacktide is default, Horde restores the immersive original) and independently choose fonts in Settings. See [skin development](docs/SKINS.md).
+- **Dressed like the guild website** ([bbgblacktide.com](https://bbgblacktide.com/)): near-black windows with fine edges, bone headings and blood red kept to small marks, in Cinzel and EB Garamond (bundled, SIL Open Font License). Officers may change the red accent to the guild colour; players can choose fonts in Settings. See [skin development](docs/SKINS.md).
 - **English / Spanish** and **full gamepad support**.
 
 ## Install

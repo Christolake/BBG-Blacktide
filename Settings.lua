@@ -115,10 +115,7 @@ local EMBLEM_SIZES = { "shield", 1, 2, 3 }
 local function buildOptions()
   options = {
     header("opt_sec_appearance"),
-    cycle("skin", "opt_skin", BT.Skins.Ids(), function(v)
-      return BT.Skins.Name(v) .. (v ~= BT.Skins.Current().id and " *" or "")
-    end, function() BT.Print(L.skin_reload) end),
-    cycle("fonts", "opt_fonts", { "auto", "blacktide", "game" }, function(v) return L["fonts_" .. (v or "auto")] end,
+    cycle("fonts", "opt_fonts", { "auto", "game" }, function(v) return L["fonts_" .. (v or "auto")] end,
       function() BT.Print(L.fonts_reload) end),
     action("opt_apply_appearance", function() if ReloadUI then ReloadUI() end end),
     header("opt_sec_notices"),
@@ -147,6 +144,7 @@ local function buildOptions()
     toggle("communityChat", "opt_community_chat"),
     toggle("wmPanel", "opt_wm_panel", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
     toggle("wmNotify", "opt_wm_notify", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
+    toggle("wmHistory", "opt_wm_history", function() if BT.WhisperLink then BT.WhisperLink.UpdateHistory() end end),
 
     header("opt_sec_map"),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
@@ -285,6 +283,9 @@ local function annItems()
     items[#items + 1] = { kind = "motd", text = L.qd_motd_item }
     if BT.Skins.Current().colorMode ~= "fixed" then items[#items + 1] = { kind = "gcolor" } end
     items[#items + 1] = { kind = "orank" }
+    if type(BT.ChatRelay) == "table" and BT.HasSisterGuild() then
+      items[#items + 1] = { kind = "chatrelay" }
+    end
     items[#items + 1] = { kind = "requests" }
     items[#items + 1] = { kind = "glog", text = L.glog_item }
     items[#items + 1] = { kind = "unlinked", text = L.links_unlinked_item }
@@ -312,6 +313,30 @@ local function confirmSend(text)
       end },
     { text = L.no },
   })
+end
+
+local function relayMenu()
+  local relay = BT.ChatRelay
+  if not relay.CanSet() then BT.Print(L.chat_relay_gm_only); return end
+  local identity = BT.Identity()
+  local function apply(mode, confirmed)
+    if BT.Identity() == identity and relay.SetMode(mode, confirmed) then annList:Refresh() end
+  end
+  local items = {}
+  for _, mode in ipairs(relay.modes) do
+    local choice = mode
+    items[#items + 1] = { text = L["chat_relay_" .. choice], onClick = function()
+      if choice == "forever" then
+        UI.Menu(L.chat_relay_forever_warning, {
+          { text = L.chat_relay_agree, onClick = function() apply(choice, true) end },
+          { text = L.cancel },
+        })
+      else
+        apply(choice)
+      end
+    end }
+  end
+  UI.Menu(L.chat_relay_menu, items)
 end
 
 local function showHowTo(owner)
@@ -431,6 +456,10 @@ function S.BuildAnnounce()
         or (hex and BT.Network.ColorName(hex)) or L.off_gcolor_none
       t:SetText("   " .. L.off_gcolor .. "  |cffe3d8c4<|r " .. (hex and ("|cff" .. hex .. name .. "|r") or name) .. " |cffe3d8c4>|r")
       return
+    elseif it.kind == "chatrelay" then
+      local mode = BT.ChatRelay.Mode()
+      t:SetText("   " .. L.chat_relay_policy .. "  |cffe3d8c4" ..
+        (mode and L["chat_relay_" .. mode] or L.company_status_policy_wait) .. "|r")
     elseif it.kind == "orank" then
       local N = BT.Network
       local max = BT.OfficerMaxRank()
@@ -479,6 +508,7 @@ function S.BuildAnnounce()
         end }
       end
       UI.Menu(L.off_gcolor_menu, items)
+    elseif it.kind == "chatrelay" then relayMenu()
     elseif it.kind == "orank" then
       if BT.Network.OfficerRankFixed() then BT.Print(L.off_orank_fixed) return end
       if not BT.Network.CanSetOfficerRank() then BT.Print(L.off_orank_locked) return end

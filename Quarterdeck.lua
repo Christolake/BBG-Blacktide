@@ -188,10 +188,13 @@ local function setView(v)
     BT.Main.UpdateHint()
   end
 end
-BT.Ranks.OpenView = function(v)
+BT.Ranks.OpenView = function(v, focusContent)
   if not BT.IsOfficerSelf() then return end
   if BT.Main then BT.Main.OpenTab("announce") end
-  if panel then setView(v) end
+  if panel then
+    if focusContent then contentFocus = true end
+    setView(v)
+  end
 end
 
 function Q.Open(v) BT.Ranks.OpenView(v or "hub") end
@@ -207,22 +210,60 @@ if BT.Voyages and BT.Voyages.OnChange then BT.Voyages.OnChange(queueAlert) end
 function Q.Build()
   panel = CreateFrame("Frame")
 
+  local status = CreateFrame("Frame", nil, panel)
+  status:SetPoint("TOPLEFT", 0, 0)
+  status:SetPoint("TOPRIGHT", 0, 0)
+  status:SetHeight(30)
+  local fields = { "channel", "remote", "relay", "bridge", "window" }
+  local labels, values = {}, {}
+  for i, key in ipairs(fields) do
+    labels[i] = UI.Text(status, BT.Font("GameFontHighlightSmall"), "company_status_" .. key)
+    values[i] = UI.Text(status, BT.Font("GameFontNormalSmall"))
+    labels[i]:SetWordWrap(false)
+    values[i]:SetWordWrap(false)
+    labels[i]:SetJustifyH("LEFT")
+    values[i]:SetJustifyH("LEFT")
+  end
+  local function refreshStatus()
+    if not BT.Network or not BT.Network.CompanyChatStatus then return end
+    local states = { BT.Network.CompanyChatStatus() }
+    local width = status:GetWidth() / #fields
+    local window, remaining
+    if type(BT.ChatRelay) == "table" then window, remaining = BT.ChatRelay.State() end
+    states[5] = window or "unknown"
+    for i, state in ipairs(states) do
+      local offset = (i - 1) * width + 6
+      labels[i]:SetPoint("TOPLEFT", offset, 0)
+      labels[i]:SetWidth(math.max(1, width - 8))
+      values[i]:SetPoint("TOPLEFT", offset, -13)
+      values[i]:SetWidth(math.max(1, width - 8))
+      values[i]:SetText(i == 5 and remaining and BT.Lf("company_status_minutes", math.ceil(remaining / 60))
+        or L["company_status_" .. state])
+    end
+  end
+  local elapsed = 0
+  status:SetScript("OnUpdate", function(_, delta)
+    elapsed = elapsed + delta
+    if elapsed < 2 then return end
+    elapsed = 0
+    refreshStatus()
+  end)
+
   split=BT.Skins.Current().councilLayout=="list"
   contentFocus=false
-  body=panel
+  body=CreateFrame("Frame",nil,panel)
+  body:SetPoint("TOPLEFT",split and 224 or 0,-30)
+  body:SetPoint("BOTTOMRIGHT",0,0)
   hub=CreateFrame("Frame",nil,panel)
   if split then
-    hub:SetPoint("TOPLEFT",0,0)
-    hub:SetSize(218,482)
-    body=CreateFrame("Frame",nil,panel)
-    body:SetPoint("TOPLEFT",224,0)
-    body:SetPoint("BOTTOMRIGHT",0,0)
+    hub:SetPoint("TOPLEFT",0,-30)
+    hub:SetSize(218,450)
     local rule=hub:CreateTexture(nil,"BORDER")
     rule:SetPoint("TOPRIGHT",0,0)
     rule:SetPoint("BOTTOMRIGHT",0,0)
     rule:SetWidth(1)
     rule:SetColorTexture(unpack(C.border))
-    hubList=UI.VList(hub,{rows=8,rowH=59,width=216,persistentSelection=true,sidebarSelection=true,cols={{x=43,w=159,font=BT.Font("GameFontNormal")},{x=43,w=159,font=BT.Font("GameFontHighlightSmall")}},
+    hubList=UI.VList(hub,{rows=8,rowH=55,width=216,persistentSelection=true,sidebarSelection=true,cols={{x=43,w=159,font=BT.Font("GameFontNormal")},{x=43,w=159,font=BT.Font("GameFontHighlightSmall")}},
       buildRow=function(row)
         row.icon:ClearAllPoints()
         row.icon:SetPoint("LEFT", 9, 0)
@@ -260,8 +301,8 @@ function Q.Build()
     panel.councilMenu=hubList
   else
     hub:SetAllPoints()
-    hubList=UI.Grid(hub,{cols=4,cardW=174,cardH=202,gap=12,gapY=36,max=8,artOverhang=30,iconSize=108,layeredArt=true,alertSwirl=BT.Skins.Current().id~="blacktide"})
-    hubList.frame:SetPoint("TOP",0,-40)
+    hubList=UI.Grid(hub,{cols=4,cardW=174,cardH=189,gap=12,gapY=36,max=8,artOverhang=30,iconSize=108,layeredArt=true,alertSwirl=BT.Skins.Current().id~="blacktide"})
+    hubList.frame:SetPoint("TOP",0,-65)
     hubList.onActivate=function(it)
       if not it then return end
       if it.key=="handbook" then BT.Handbook.Open(true) return end
@@ -307,6 +348,7 @@ function Q.Build()
     return false
   end
   panel.OnShowTab = function()
+    refreshStatus()
     Q.UpdateAlert()
     BT.RequestRoster()
     if ann.OnShowTab and ann:IsShown() then ann.OnShowTab() end
@@ -324,6 +366,6 @@ function Q.Build()
   end
   BT.After(0, Q.UpdateAlert)
   BT.On("GUILD_ROSTER_UPDATE", refreshHub)
-  UI.OnRefresh(function() if panel:IsVisible() then refreshHub() end end)
+  UI.OnRefresh(function() if panel:IsVisible() then refreshHub(); refreshStatus() end end)
   return panel
 end

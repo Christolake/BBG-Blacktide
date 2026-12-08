@@ -107,7 +107,10 @@ if a.practice:
         shutil.copy2(root/"development"/name,out/name)
     toc += "\nPracticeKeys.lua\nPracticeContext.lua\nPracticeUI.lua\n"
 toc=patch(toc,"Blacktide|r","BlacktideDev (LOCAL TEST)|r")
-toc=patch(toc,"## Version: 1.3.0-rc1","## Version: 1.3.0-rc1-dev")
+version_lines = [line for line in toc.splitlines() if line.startswith("## Version: ")]
+if len(version_lines) != 1 or not version_lines[0].removeprefix("## Version: ").strip():
+    raise RuntimeError("Expected one non-empty version in Blacktide.toc")
+toc = patch(toc, version_lines[0] + "\n", version_lines[0] + "-dev\n")
 (out/"BlacktideDev.toc").write_text(toc,encoding="utf-8")
 print("Local sandbox created. Disable production Blacktide before loading it.")
 if not a.quiet:

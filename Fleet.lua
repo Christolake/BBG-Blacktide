@@ -65,6 +65,13 @@ local function contextMatches(domain,p)
 end
 function F.ChannelName() local d=data(); return d and (not bst() or not d.due) and d.name or nil end
 
+function F.RelayStamp()
+  if not F.Id() then return end
+  if bst() then return F.TrustStamp() end
+  local d = data()
+  if d and not d.due then return d.name .. ":" .. d.rev end
+end
+
 function F.Id()
   local n = F.ChannelName()
   if not n or not GetChannelName then return nil end

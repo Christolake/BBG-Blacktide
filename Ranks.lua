@@ -130,9 +130,28 @@ function K.MainRankIndex(m)
   local st = BT.Links.MainStatus(main)
   if not st or not st.present or not st.rank or st.rank == "" then return nil end
   for i = 0, K.NumRanks() - 1 do
-    if lower(K.RankName(i)) == lower(st.rank) then return i, st.rank end
+    if lower(K.RankName(i)) == lower(st.rank) then return i, st.rank, main end
   end
   return nil, st.rank
+end
+
+local function mainRankReview(member)
+  if not member or type(member.rankIndex) ~= "number" then return end
+  local rank, rankName, main = K.MainRankIndex(member)
+  if rank and rank ~= member.rankIndex then
+    return { name = member.name, main = main, current = K.RankName(member.rankIndex), expected = rankName }
+  end
+end
+
+function K.MainRankReviews()
+  local reviews = {}
+  if not BT.RealOfficerSelf() or not BT.Links.IsAltGuild(BT.GuildName()) then return reviews end
+  for _, member in pairs(BT.roster) do
+    local review = mainRankReview(member)
+    if review then reviews[#reviews + 1] = review end
+  end
+  table.sort(reviews, function(a, b) return a.name < b.name end)
+  return reviews
 end
 
 -- the highest rank a rule may give: never an officer rank (those are set by
@@ -830,6 +849,25 @@ function K.ShowFiltered(f)
   F.search, F.rank, F.band, F.online, F.change, F.class, F.departed = "", -1, 0, false, false, nil, false
   for k, v in pairs(f or {}) do F[k] = v end
   if crew.search then crew.search:SetText("") end
+end
+
+function K.OpenMainRankReview(name)
+  if not BT.RealOfficerSelf() or not BT.Links.IsAltGuild(BT.GuildName()) or not K.OpenView then return end
+  if not mainRankReview(BT.roster[name]) then return end
+  K.ShowFiltered()
+  sel, target = { [name] = true }, nil
+  K.OpenView("crew", true)
+  if crew.list and crew.frame:IsVisible() then
+    for i, member in ipairs(crew.list.data) do
+      if member.name == name then
+        crew.list.sel = i
+        crew.list:EnsureVisible()
+        crew.list:Refresh()
+        break
+      end
+    end
+  end
+  return true
 end
 
 -- ============================================================================

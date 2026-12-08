@@ -107,4 +107,16 @@ C.Whisper("Dora-Connected","LS2","valid");drain()
 check(#sent==before+1,"connected realm officer matched by exact roster target")
 C.Whisper("Dora-Unrelated","LS2","valid");drain()
 check(#sent==before+1,"unrelated realm namesake never authorized")
+local relayActive = true
+BT.ChatRelay = { Guard = function()
+  if relayActive then return function() return relayActive end end
+end }
+before = #sent
+C.FleetRelayed("GP", 1, 1, "", "", "relay", "Member", "1")
+relayActive = false
+drain()
+check(#sent == before, "outbound relay policy is checked at real queue send time")
+C.Fleet("GP", 1, 1, "", "", "direct", "Member", "0")
+drain()
+check(#sent == before + 1, "outbound relay policy does not gate direct chat")
 C_Timer,SendAddonMessage,C_ChatInfo,GetTime=oldTimer,oldSend,oldChat,oldTime

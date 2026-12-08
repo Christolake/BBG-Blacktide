@@ -71,7 +71,17 @@ local N = BT.Network
 check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[via]|h",1,true) ~= nil,"relay marker preserves identifiable sender")
 check(not N.RelayMarker("bad|Hitem:1"):find("|H",1,true),"relay marker rejects injected link syntax")
 BT.Links = false                                       -- (no alt tags here)
-BT.Fleet = { Member = function() return true end }
+local joined = true
+BT.Fleet = { Member = function() return true end, Id = function() return joined and 1 or nil end,
+  ChannelName = function() return "fixture" end }
+local channel, remote, outgoing, incoming = N.CompanyChatStatus()
+check(channel == "joined" and remote == "unknown" and outgoing == "self" and incoming == "self",
+  "Company status distinguishes local relay election from unconfirmed remote traffic")
+joined = false
+channel, remote, outgoing, incoming = N.CompanyChatStatus()
+check(channel == "joining" and outgoing == "unknown" and incoming == "unknown",
+  "Company status does not show working relays before the local client joins")
+joined = true
 
 local n = 0
 local function gp(sender, verified, text, author, relayed)
@@ -86,11 +96,13 @@ local function last() return sent[#sent] and sent[#sent].text end
 gp("Tess", true, "hola a todos")
 run(5)
 check(last() == "[TTR] Tess: hola a todos" and sent[#sent].kind == "GUILD", "bridge: a line of the other ship is written in guild chat for members without the addon")
+check(select(2, N.CompanyChatStatus()) == "verified", "Company status reflects received verified chat")
 -- 2. never an unverified one
 local before = #sent
 gp("Fake", false, "soy oficial")
 run(5)
 check(#sent == before, "bridge: a line marked (?) is never bridged")
+check(select(2, N.CompanyChatStatus()) == "unverified", "Company status distinguishes unverified traffic")
 -- 3. plain text only, never cut inside a character, at most 255 bytes
 gp("Tess", true, "mirá |cffa335ee|Hitem:19019::::::::60:::::|h[Thunderfury]|h|r ya |TInterface\\Icons\\x:0|t")
 run(5)
@@ -220,6 +232,24 @@ check(registered.p.badge() == 1 and refreshed == 1, "whisper messenger: optional
 registered.p.onShow(setmetatable({}, { __index = function() return noop end }))
 check(registered.p.badge() == 0 and #lines >= 2 and lines[#lines]:find("otra nueva", 1, true) and lines[#lines]:find("[TTR]", 1, true), "whisper messenger: opening the panel shows the lines with their ship, and clears the badge")
 _G.WhisperMessengerAPI = nil
+
+-- After officers log out, an ordinary member can take over on a valid channel.
+run(120)
+BT.roster.Alice = {rankIndex = 0, online = false}
+BT.db.versions.Alice = "1.3.0-beta4"
+BT.roster.NewArrival = {rankIndex = 7, online = true}
+BT.roster.NoAddon.online = false
+local outgoingBefore, incomingBefore = #fleetSent, #sent
+events.CHAT_MSG_GUILD(nil, "Late arrival check", "NewArrival")
+check(#fleetSent == outgoingBefore + 1 and fleetSent[#fleetSent][1] == "GP",
+  "legacy Company chat relays a newly online non-addon member with officers offline")
+gp("RemoteMember", true, "Reply for the late arrival")
+run(5)
+check(#sent == incomingBefore + 1 and last():find("Reply for the late arrival", 1, true),
+  "legacy Company chat writes the remote reply for a newly online member with officers offline")
+BT.roster.Alice, BT.db.versions.Alice, BT.roster.NewArrival = nil, nil, nil
+BT.roster.NoAddon.online = true
+
 -- BST considers only a guild-local heartbeat in the current generation.
 BT.Trust={Enabled=function() return true end}
 local stamp="generation"
@@ -258,4 +288,71 @@ check(rendered:find("(?)",1,true) and not rendered:find("ExtraName",1,true) and 
   and rendered:find("Relay",1,true), "chat: unverified line hides identity embellishments but retains provenance")
 N.ShowChat("The Tide Rises","Tess","MAGE","ExtraName","hello","Relay",false)
 check(rendered:find("ExtraName",1,true) and rendered:find("MAIN-TAG",1,true), "chat: verified line retains identity embellishments")
+
+-- Policy checks use a guild-local, game-authenticated GM and bounded leases.
+local oldGuildInfo = GetGuildInfo
+local rank, channel, localGuild = 7, "generation-1", "Blacktide"
+GetGuildInfo = function() return localGuild, "", rank end
+BT.Now = function() return 1800000000 + math.floor(clock) end
+BT.GuildName = function() return localGuild end
+BT.Identity = function(name) return name or localGuild end
+BT.RealOfficerSelf = function() return rank <= 3 end
+BT.IsOfficerName = function(name) return BT.roster[name] and BT.roster[name].rankIndex <= 3 end
+BT.Trust.Enabled = function() return false end
+BT.roster.GuildMaster = {rankIndex = 0, online = true}
+BT.roster.Officer = {rankIndex = 2, online = true}
+BT.roster.Aaron.online = false
+BT.Fleet.RelayStamp = function() return channel end
+BT.Fleet.Id = function() return channel and 7 end
+BT.Comms.Broadcast = noop
+BT.Comms.FleetRelayed = BT.Comms.Fleet
+assert(loadfile("ChatRelay.lua"))("Blacktide", BT)
+local relay = BT.ChatRelay
+events.GUILD_ROSTER_UPDATE()
+check(relay.State() == "policy_wait" and not relay.Guard(), "relay stays off before the guild policy is received")
+local now = BT.Now()
+handlers.RLP("Officer", "GUILD", "x", localGuild, now, "forever", now)
+handlers.RLP("GuildMaster", "WHISPER", "x", localGuild, now, "forever", now)
+check(not relay.Mode(), "non-GM and cross-transport relay policies are refused")
+handlers.RLP("GuildMaster", "GUILD", "x", localGuild, now, "hour", now)
+local guard = relay.Guard()
+check(guard and guard(), "guild policy opens the relay with an officer on the roster")
+local activeOut = #fleetSent
+events.CHAT_MSG_GUILD(nil, "A relayed member line", "NoAddon")
+check(#fleetSent == activeOut + 1, "active policy permits outbound native guild chat")
+BT.roster.GuildMaster.online, BT.roster.Officer.online = false, false
+events.GUILD_ROSTER_UPDATE()
+check(select(2, relay.State()) == 3600, "the last roster confirmation starts the officer absence window")
+run(3600)
+check(relay.State() == "paused" and not guard(), "expiration drops queued relay traffic")
+local out = #fleetSent
+events.CHAT_MSG_GUILD(nil, "A native member line", "NoAddon")
+check(#fleetSent == out, "expired policy does not relay native member chat")
+events.CHAT_MSG_GUILD(nil, "A direct addon line", me)
+check(#fleetSent > out, "expired relay policy preserves direct Company chat")
+check(not relay.SetMode("forever", true), "non-GM cannot set the relay policy")
+rank = 0
+check(not relay.SetMode("forever") and relay.SetMode("forever", true), "Forever requires explicit assent")
+guard = relay.Guard()
+rank = 7
+check(guard and guard() and relay.State() == "forever", "Forever does not require an officer online")
+local pending = #sent
+N.Bridge("The Tide Rises", "Tess", "Queued before pause")
+rank = 0
+check(relay.SetMode("off"), "GM can disable the relay")
+run(5)
+check(#sent == pending, "a policy change drops incoming guild chat already queued")
+check(relay.SetMode("forever", true), "GM can explicitly restore Forever")
+rank = 7
+guard = relay.Guard()
+channel = nil
+check(not guard() and relay.State() == "unavailable", "even Forever stops when the channel is invalid")
+channel = "generation-2"
+check(not guard(), "queued relay traffic cannot cross channel generations")
+localGuild = "The Tide Rises"
+check(relay.State() == "policy_wait", "relay policy is isolated by guild")
+localGuild = "Blacktide"
+clock = clock + 7 * 86400
+check(relay.State() == "policy_wait", "an unrefreshed guild policy stops relaying after its lease")
+GetGuildInfo = oldGuildInfo
 BT = nil

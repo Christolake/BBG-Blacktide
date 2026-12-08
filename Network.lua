@@ -1009,14 +1009,26 @@ end
 --    GP  part total class full text author relayed
 -- ---------------------------------------------------------------------------
 N.gpStats = { heard = 0, verified = 0, unverified = 0, senders = {} }    -- (/bt bridge)
--- the Fleet's guild chat, both ships, in one list (this session only, in memory)
+-- Company chat captured during this session. WhisperLink manages optional local retention.
 N.fleetLog = {}
 local logListeners = {}
+function N.CompanyChatScope()
+  if not BT.HasSisterGuild() or type(BT.CompanyOf) ~= "function" or type(BT.Identity) ~= "function" then return end
+  local company = BT.CompanyOf(BT.GuildName())
+  if not company then return end
+  if bstChat() then
+    local domain = BT.Trust.Domain()
+    if domain then return "bst:" .. domain end
+    return
+  end
+  return "legacy:" .. BT.Identity(company)
+end
 function N.OnFleetLog(fn) logListeners[#logListeners + 1] = fn end
 function N.AddFleetLine(g, author, class, text, unverified, via)
   if not BT.HasSisterGuild() or type(text) ~= "string" or text == "" then return end
   local log = N.fleetLog
-  log[#log + 1] = { t = GetTime(), at = BT.Now(), g = g, author = author, class = class, text = text, unverified = unverified and true or nil, via=via }
+  log[#log + 1] = { t = GetTime(), at = BT.Now(), g = g, author = author, class = class, text = text,
+    unverified = unverified and true or nil, via = via, scope = N.CompanyChatScope() }
   if #log > 200 then table.remove(log, 1) end
   for _, fn in ipairs(logListeners) do pcall(fn, log[#log]) end
 end
@@ -1066,17 +1078,24 @@ local function sendsOwnGP(name)
   return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, COMPANY_MIN)
 end
 -- am I the one who passes on lines of guildmates without the addon?
-local function iRelay()
-  if bstChat() and not readyPeer(BT.me) then return false end
+local function relayCandidate()
   local best
   for name, m in pairs(BT.roster) do
     if m.online and sendsOwnGP(name) and (not best or name < best) then best = name end
   end
+  return best
+end
+
+local function iRelay()
+  if bstChat() and not readyPeer(BT.me) then return false end
+  local best = relayCandidate()
   return best == nil or BT.IsMe(best)
 end
 
 local msgSeq=0
 local function sendCompany(text, author, class, full, relayed)
+  local send = BT.Comms.Fleet
+  if relayed and type(BT.ChatRelay) == "table" then send = BT.Comms.FleetRelayed end
   if bstChat() then
     if not BT.Fleet.TrustStamp() then return end
     author=BT.Officers.Full(author)
@@ -1091,12 +1110,12 @@ local function sendCompany(text, author, class, full, relayed)
     if #parts>6 then return end
     msgSeq=msgSeq+1
     local id=tostring(BT.Now()).."-"..tostring(math.random(100000,999999)).."-"..tostring(msgSeq)
-    for i,p in ipairs(parts) do BT.Comms.Fleet("GP2",id,i,#parts,p) end
+    for i,p in ipairs(parts) do send("GP2",id,i,#parts,p) end
     return
   end
   local parts = splitParts(text)
   for i, p in ipairs(parts) do
-    BT.Comms.Fleet("GP", i, #parts, class or "", full or "", p, author, relayed and "1" or "")
+    send("GP", i, #parts, class or "", full or "", p, author, relayed and "1" or "")
   end
 end
 
@@ -1118,6 +1137,7 @@ BT.On("CHAT_MSG_GUILD", function(_, text, author)
   end
   -- a guildmate without a 1.3 addon: passed on to my company's other guild by one of us
   if BT.HasSisterGuild() and BT.roster[who] and not sendsOwnGP(who) and iRelay() then
+    if type(BT.ChatRelay) == "table" and not BT.ChatRelay.Guard() then return end
     sendCompany(text, who, BT.roster[who].class, "", true)
     N.relayStats.sent, N.relayStats.at = N.relayStats.sent + 1, GetTime()
   end
@@ -1148,7 +1168,7 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
   N.gpStats.heard, N.gpStats.at = N.gpStats.heard + 1, GetTime()
   N.gpStats.senders[sender] = verified and "verified" or "unverified"
   part, total = tonumber(part) or 1, math.min(tonumber(total) or 1, 3)
-  full = BT.Clip((full or ""):gsub("|", ""), 40)
+  full = BT.Security.CleanName(full, 40)
   -- my own line must be by its sender; a relayed one names its author
   if relayed == "1" then
     -- only a VERIFIED member passes lines on, and only of a member of its own ship
@@ -1165,6 +1185,7 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
   local function show(all)
     all = BT.Security.CleanChat(all)
     if firstTime(g, BT.Short(author), all) then
+      if all ~= "" then N.lastRemoteChat = {guild = BT.GuildName(), at = GetTime(), verified = verified} end
       if verified then N.gpStats.verified = N.gpStats.verified + 1 else N.gpStats.unverified = N.gpStats.unverified + 1 end
       N.ShowChat(g, author, class, full, all, relayed == "1" and sender or nil, not verified)
       if verified then N.Bridge(g, author, all, nil, relayed == "1" and sender or nil) end         -- (guildmates without the addon read it too)
@@ -1248,6 +1269,7 @@ BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
     BT.Security.Cap(bstRelaySeen,1024,"at")
   end
   if show then
+    N.lastRemoteChat = {guild = BT.GuildName(), at = now, verified = b.verified}
     if b.verified then N.gpStats.verified=N.gpStats.verified+1 else N.gpStats.unverified=N.gpStats.unverified+1 end
     N.ShowChat(g,author,class,full,text,via,not b.verified)
     if b.verified then N.Bridge(g,author,text,nil,via,id) end
@@ -1279,10 +1301,7 @@ local function bridges(name)
   return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, BRIDGE_MIN)
 end
 
--- am I the bridge? (and is one needed: a guildmate online who can't read the Fleet)
-function N.IBridge()
-  if bstChat() and not readyPeer(BT.me) then return false end
-  if BT.Config.fleetChatBridge == false or not BT.HasSisterGuild() or not BT.InGuild() then return false end
+local function bridgeCandidate()
   local best, needed = nil, false
   for name, m in pairs(BT.roster or {}) do
     if m.online or BT.IsMe(name) then
@@ -1290,7 +1309,38 @@ function N.IBridge()
       if m.online and not BT.IsMe(name) and not sendsOwnGP(name) then needed = true end
     end
   end
+  return best, needed
+end
+
+-- am I the bridge? (and is one needed: a guildmate online who can't read the Fleet)
+function N.IBridge()
+  if bstChat() and not readyPeer(BT.me) then return false end
+  if BT.Config.fleetChatBridge == false or not BT.HasSisterGuild() or not BT.InGuild() then return false end
+  local best, needed = bridgeCandidate()
   return needed and best ~= nil and BT.IsMe(best)
+end
+
+function N.CompanyChatStatus()
+  if not BT.InGuild() or not BT.HasSisterGuild() then
+    return "unlinked", "unknown", "unknown", "unknown"
+  end
+  local F = BT.Fleet
+  local joined = F and F.Id and F.Id()
+  local channel = joined and "joined" or (F and F.ChannelName() and "joining" or "waiting")
+  local traffic = N.lastRemoteChat
+  local remote = joined and traffic and traffic.guild == BT.GuildName() and GetTime() - traffic.at <= 300
+    and (traffic.verified and "verified" or "unverified") or "unknown"
+  if not joined then return channel, remote, "unknown", "unknown" end
+  local relay = relayCandidate()
+  local best, needed = bridgeCandidate()
+  local outbound = relay and (BT.IsMe(relay) and "self" or "peer") or (iRelay() and "self" or "unavailable")
+  local inbound = BT.Config.fleetChatBridge == false and "off" or not needed and "idle"
+    or (best and (BT.IsMe(best) and "self" or "peer") or "unavailable")
+  if type(BT.ChatRelay) == "table" then
+    local state = BT.ChatRelay.State()
+    if state ~= "active" and state ~= "forever" then return channel, remote, state, state end
+  end
+  return channel, remote, outbound, inbound
 end
 
 -- the tag of a guild of the Fleet in chat, and back
@@ -1359,7 +1409,8 @@ N.bridgeStats = { sent = 0, asked = 0, dropped = 0 }
 local function pump()
   local item = table.remove(bridgeQ, 1)
   if not item then bridgeBusy = false return end
-  if (not item.stamp or readyStamp()==item.stamp) and (item.unique or not fresh(bridgeSeen, item.key, 60)) and (item.check or N.IBridge)() and SendChatMessage then
+  if (not item.relayGuard or item.relayGuard()) and (not item.stamp or readyStamp()==item.stamp)
+    and (item.unique or not fresh(bridgeSeen, item.key, 60)) and (item.check or N.IBridge)() and SendChatMessage then
     bridgedOut[item.line] = GetTime()
     prune(bridgedOut, 120)
     local ok, err = pcall(SendChatMessage, item.line, "GUILD")
@@ -1373,6 +1424,11 @@ end
 function N.Bridge(g, who, text, kind, via, id)
   N.bridgeStats.asked = N.bridgeStats.asked + 1
   if not BT.IsSisterGuild(g) or not N.IBridge() then return end
+  local relayGuard
+  if type(BT.ChatRelay) == "table" and kind ~= "ann" then
+    relayGuard = BT.ChatRelay.Guard()
+    if not relayGuard then return end
+  end
   local body = N.PlainText(text)
   if body == "" then return end
   local name = bstChat() and (who or "?") or BT.Short(who or "?")
@@ -1382,7 +1438,8 @@ function N.Bridge(g, who, text, kind, via, id)
   -- (one person of the other ship can never make the bridge flood our chat:
   -- 6 lines a minute each, 20 a minute in all - more are simply not bridged)
   if not BT.Security.Budget("bridge:" .. name:lower(), 6, 60) or not BT.Security.Budget("bridge_all", 20, 60) then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
-  bridgeQ[#bridgeQ + 1] = { line = line, key = lineKey(g, name, body), stamp=bstChat() and readyStamp() or nil, unique=bstChat() and id~=nil }
+  bridgeQ[#bridgeQ + 1] = { line = line, key = lineKey(g, name, body), stamp=bstChat() and readyStamp() or nil,
+    unique=bstChat() and id~=nil, relayGuard=relayGuard }
   if not bridgeBusy then
     bridgeBusy = true
     BT.After(0.5 + math.random() * 1.5, pump)              -- (another bridge may write it first)
@@ -1580,7 +1637,7 @@ BT.Comms.On("GC", function(sender, dist, gk, part, total, class, full, text)
   -- keep item links and colors, drop textures / atlas / other escapes
   -- keep colors and item / spell links, drop icons and any other link (Security.lua)
   text = BT.Security.CleanChat(text)
-  full = BT.Clip((full or ""):gsub("|", ""), 40)
+  full = BT.Security.CleanName(full, 40)
   local g = BT.Comms.fromGuild
   if BT.db.communitySeen[g] then BT.db.communitySeen[g].t = BT.Now() end
   local sister = BT.IsSisterGuild(g)

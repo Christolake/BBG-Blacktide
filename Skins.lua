@@ -84,7 +84,8 @@ function S.Register(id, profile)
   assert(p.colorMode=="fixed" or p.colorMode=="accent" or p.colorMode=="tabard", "unknown color mode")
   assert(p.councilLayout=="list" or p.councilLayout=="grid", "unknown council layout")
   assert(p.roleIcons=="minimal" or p.roleIcons=="illustrated", "unknown role icons")
-  assert(p.fontPack=="game" or p.fontPack=="blacktide", "unknown font pack")
+  if id ~= S.DEFAULT and p.fontPack == "blacktide" then p.fontPack = "fallback" end
+  assert(p.fontPack=="game" or p.fontPack=="blacktide" or p.fontPack=="fallback", "unknown font pack")
   assert(type(p.palette)=="table", "missing palette")
   assert(type(p.artFallback)=="string" and p.artFallback:match("^%x%x%x%x%x%x$"), "invalid accent fallback")
   if p.chrome=="classic" then
@@ -110,7 +111,7 @@ S.Register("blacktide", {
   heatmap={{.055,.047,.075},{.165,.145,.200},{.227,.204,.267},{.424,.384,.361},{.659,.612,.533},{.890,.847,.769}},
 })
 S.Register("horde", {
-  name="Horde", chrome="classic", navigation="vertical", colorMode="tabard", councilLayout="grid", roleIcons="illustrated", fontPack="game",
+  name="Horde", chrome="classic", navigation="vertical", colorMode="tabard", councilLayout="grid", roleIcons="illustrated", fontPack="fallback",
   palette=horde, artFallback="a65c4e", boneBanner=false, heatmapLegend="fi_scale_horde",
   windowBackground="Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
   windowBorder="Interface\\DialogFrame\\UI-DialogBox-Border",
@@ -123,10 +124,14 @@ function S.Current() return active or S.Resolve(S.DEFAULT) end
 function S.Ids() return copy(S.order) end
 function S.Name(id) return S.Resolve(id).name end
 function S.Activate(db)
+  -- Horde selections made by the old Settings picker fall back to Blacktide.
+  if db and db.skin == "horde" and db.hordeSkinOptIn ~= true then
+    db.skin = S.DEFAULT
+  end
   active=S.Resolve(db and db.skin)
   if db then db.skin=active.id end
-  local choice=db and db.fonts
-  activeFonts=(choice=="game" or choice=="blacktide") and choice or active.fontPack
+  if db and db.fonts == "blacktide" then db.fonts = "auto" end
+  activeFonts=db and db.fonts=="game" and "game" or active.fontPack
   return active
 end
 function S.FontPack() return activeFonts or S.Current().fontPack end

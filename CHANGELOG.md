@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0-rc2 (release candidate)
+
+- Added a Company chat status strip and a guild-master-controlled relay policy. Forever requires explicit confirmation. Older clients can still use their previous relay behavior.
+- Hardened legacy cross-guild chat display names and added regression checks for late arrivals and relay expiry.
+- Added manual main/alt rank review in the Officer's Handbook with a shortcut to select the alt in Rank & Roster.
+- Made Blacktide the default skin and moved Horde selection to slash commands. Added bundled display, heading, and body font fallbacks.
+- Added optional local Company chat history in Whisper Messenger across character changes. Retention is capped at 200 verified messages for up to seven days.
+
 ## 1.3.0-rc1 (development)
 
 - Company channel recovery (credit: HackHellfury): request credentials on guild membership changes, retry late officer handouts after the cooldown, discard queued recovery traffic after guild or officer changes, and hide extra identity tags on unverified chat. Retain officer-only credential authority; historical proposal archived without adopting member consensus or automatic credential carry.

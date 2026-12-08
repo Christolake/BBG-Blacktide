@@ -1,29 +1,44 @@
 #!/usr/bin/env python3
 """Check the production package manifest without creating or publishing a release."""
+import argparse
 from pathlib import Path
 import re
 import subprocess
 
 root = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--working-tree", action="store_true", help="Include untracked work for local QA")
+args = parser.parse_args()
 toc = (root / "Blacktide.toc").read_text(encoding="utf-8")
 meta = (root / ".pkgmeta").read_text(encoding="utf-8")
 ignored = set(re.findall(r"^\s+-\s+([^\s#]+)\s*$", meta, re.MULTILINE))
 assert {"development", "tests", "tools", "docs", ".github"} <= ignored
-tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
-packaged = {p for p in tracked if p and p.split("/")[0] not in ignored and p != ".pkgmeta"}
+files_command = ["git", "ls-files", "-z"]
+if args.working_tree:
+    files_command.extend(("--cached", "--others", "--exclude-standard"))
+tracked = subprocess.check_output(files_command, cwd=root).decode().split("\0")
+packaged = {
+    p for p in tracked
+    if p and p != ".pkgmeta"
+    and not any(p == entry or p.startswith(entry + "/") for entry in ignored)
+}
 loaded = {p.strip() for p in toc.splitlines() if p.strip() and not p.startswith("#")}
 # Media: textures, plus the bundled fonts and their licences (SIL OFL 1.1 asks
 # that the licence travels with the fonts)
+goodmountain = {"Media/fonts/Goodmountain/Goodmountain-Regular.otf", "Media/fonts/Goodmountain/LICENSE.md"}
 def media_ok(p):
     if not p.startswith("Media/"):
         return False
     low = p.lower()
     if low.endswith(".tga"):
         return True
+    if p in goodmountain:
+        return True
     return p.startswith("Media/fonts/") and (low.endswith(".ttf") or re.fullmatch(r"media/fonts/ofl-[a-z]+\.txt", low) is not None)
 fonts = {p for p in packaged if p.startswith("Media/fonts/")}
 assert {p for p in fonts if p.lower().endswith(".ttf")}, "Bundled fonts missing"
 assert {p for p in fonts if p.lower().endswith(".txt")}, "Font licence missing"
+assert goodmountain <= fonts, "Goodmountain must ship with its original license"
 expected = {"Blacktide.toc", "Bindings.xml"} | loaded | {p for p in packaged if media_ok(p)}
 assert packaged == expected, "Unexpected package contents or missing TOC entry"
 assert re.search(r"^## SavedVariables:\s+BlacktideDB\s*$", toc, re.MULTILINE)

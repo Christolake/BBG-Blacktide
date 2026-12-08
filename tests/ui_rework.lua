@@ -112,6 +112,7 @@ end
 local useHorde=arg and arg[1]=="horde"
 assert(loadfile("Skins.lua"))("Blacktide",BT)
 BT.db.skin=useHorde and "horde" or "blacktide"
+BT.db.hordeSkinOptIn=useHorde and true or nil
 BT.Skins.Activate(BT.db)
 assert(loadfile("Fonts.lua"))("Blacktide",BT)
 assert(loadfile("UI.lua"))("Blacktide",BT)
@@ -554,9 +555,18 @@ BT.IsOfficerSelf=function()return true end
 BT.db.joinReq={One={t=1},Two={t=2}}
 assert(loadfile("Quarterdeck.lua"))("Blacktide",BT)
 local selectedColor="a65c4e"
-BT.Network={OwnColor=function() return selectedColor end,OwnColorChoice=function() return selectedColor end}
+BT.Network={OwnColor=function() return selectedColor end,OwnColorChoice=function() return selectedColor end,
+  CompanyChatStatus=function() return "joined", "unknown", "self", "idle" end}
 local council=BT.Quarterdeck.Build()
 council.OnShowTab()
+local statusTexts = {}
+for _, frame in ipairs(frames) do
+  if frame.kind=="FontString" and frame.parent and frame.parent.parent==council then
+    statusTexts[frame:GetText() or ""]=true
+  end
+end
+assert(statusTexts.company_status_joined and statusTexts.company_status_unknown
+  and statusTexts.company_status_self and statusTexts.company_status_idle)
 local savedMain=BT.Main
 local joins,bookCount
 BT.Main={SetCouncilAlerts=function(j,b) joins,bookCount=j,b end}
@@ -593,10 +603,10 @@ BT.db.councilDismissed={}
 BT.Quarterdeck.UpdateAlert()
 BT.Main=savedMain
 if useHorde then
-assert(#grid.data==8 and grid.cols==4 and grid.frame:GetWidth()==732 and grid.frame:GetHeight()==440)
-assert(grid.gapY>=grid.artOverhang and grid.frame.point[3]==-40 and 40+grid.frame:GetHeight()<=482)
+assert(#grid.data==8 and grid.cols==4 and grid.frame:GetWidth()==732 and grid.frame:GetHeight()==414)
+assert(grid.gapY>=grid.artOverhang and 65-grid.artOverhang>=30 and grid.frame.point[3]==-65 and 65+grid.frame:GetHeight()<=482)
 assert(grid.cards[1].icon:GetWidth()==108 and grid.cards[1].artAnchor.point[3]==30 and grid.cards[1].icon.point[3]==0)
-assert(grid.cards[1].hitInsets[3]==-30 and grid.cards[5].point[3]==-238)
+assert(grid.cards[1].hitInsets[3]==-30 and grid.cards[5].point[3]==-225)
 local filenames={"warHorn","rankRoster","rankRegulations","guildLedger","warchiefsTent","coffers","companyIntelligence","officersHandbook"}
 for i,name in ipairs(filenames) do
   local card=grid.cards[i]
@@ -607,7 +617,7 @@ for i,name in ipairs(filenames) do
   assert(rawget(card.icon,"vertexColor")==nil,"base artwork must not be tinted")
   assert(math.abs(card.iconFill.vertexColor[1]-166/255)<0.0001)
   assert(card.title.wrap and card.desc.wrap and card.title:GetHeight()==30 and card.desc:GetHeight()==28)
-  assert(card.sub.wrap and card.sub:GetHeight()==50)
+  assert(card.sub.wrap and card.sub:GetHeight()==37)
   local asset=assert(io.open("Media/quarterdeck/warCouncil/"..name..suffix..".tga","rb"))
   local h=asset:read(18)
   assert(h:byte(3)==2 and h:byte(13)==0 and h:byte(14)==1 and h:byte(15)==0 and h:byte(16)==1 and h:byte(17)==32)
@@ -902,12 +912,11 @@ for _,name in ipairs({"VerifiedSeal","VerifiedSealFill"}) do
 end
 print("War Council verified-officer seal: local / sender guild tint, gold detail, visibility and texture validation OK")
 
--- Changing skins is explicit, no surprise reload while browsing options.
+-- Settings keeps font selection and explicit reload, with no skin selector.
 do
-  local savedReload, savedPrint, listFactory = ReloadUI, BT.Print, BT.UI.VList
-  local reloads, notice, appearanceList = 0
+  local savedReload, listFactory = ReloadUI, BT.UI.VList
+  local reloads, appearanceList = 0
   ReloadUI=function() reloads=reloads+1 end
-  BT.Print=function(msg) notice=msg end
   BT.UI.VList=function(...)
     appearanceList=listFactory(...)
     return appearanceList
@@ -915,14 +924,13 @@ do
   assert(loadfile("Settings.lua"))("Blacktide",BT)
   local settings=BT.Settings.BuildSettings()
   settings.OnShowTab()
-  local old=BT.Skins.Current().id
-  assert(appearanceList.data[2].label()=="opt_skin")
-  appearanceList.rows[2]:Click()
-  assert(BT.db.skin~=old and BT.Skins.Current().id==old and reloads==0 and notice=="skin_reload")
-  assert(appearanceList.data[2].value():match("%*$"))
-  appearanceList.rows[4]:Click()
+  for _, option in ipairs(appearanceList.data) do
+    assert(option.label()~="opt_skin")
+  end
+  assert(appearanceList.data[2].label()=="opt_fonts")
+  assert(appearanceList.data[3].label()=="opt_apply_appearance")
+  appearanceList.rows[3]:Click()
   assert(reloads==1)
-  BT.db.skin=old
   local optionsList=appearanceList
   local function option(key)
     for _,o in ipairs(optionsList.data) do if o.label()==key then return o end end
@@ -938,6 +946,27 @@ do
   local ann=BT.Settings.BuildAnnounce()
   BT.Settings.ShowSection("guild")
   local annOptions=appearanceList
+  local oldRelay, oldSister, oldIdentity, oldMenu = BT.ChatRelay, BT.HasSisterGuild, BT.Identity, BT.UI.Menu
+  local mode, menu, heading, updates = "day", nil, nil, 0
+  BT.HasSisterGuild = function() return true end
+  BT.Identity = function() return "fixture guild" end
+  BT.ChatRelay = { modes = {"day", "forever"}, Mode = function() return mode end, CanSet = function() return true end,
+    SetMode = function(choice, confirmed)
+      assert(choice == "forever" and confirmed == true)
+      mode = choice; updates = updates + 1; return true
+    end }
+  BT.UI.Menu = function(title, items) heading, menu = title, items end
+  BT.Settings.ShowSection("guild")
+  for _, row in ipairs(annOptions.data) do
+    if row.kind == "chatrelay" then annOptions.onActivate(row); break end
+  end
+  assert(heading == "chat_relay_menu" and menu[2].text == "chat_relay_forever")
+  menu[2].onClick()
+  assert(heading == "chat_relay_forever_warning" and updates == 0 and not menu[2].onClick)
+  menu[1].onClick()
+  assert(mode == "forever" and updates == 1)
+  BT.ChatRelay, BT.HasSisterGuild, BT.Identity, BT.UI.Menu = oldRelay, oldSister, oldIdentity, oldMenu
+  BT.Settings.ShowSection("guild")
   local item
   for _,it in ipairs(annOptions.data) do
     if it.kind=="notice" and it.option.label()=="opt_notice_book" then item=it end
@@ -956,9 +985,9 @@ do
   ann:Hide()
   BT.Network,BT.OfficerMaxRank=savedNetwork,savedMax
   settings:Hide()
-  ReloadUI,BT.Print,BT.UI.VList=savedReload,savedPrint,listFactory
+  ReloadUI,BT.UI.VList=savedReload,listFactory
 end
-print("Appearance selector: pending skin, explicit reload action OK")
+print("Appearance settings: skin hidden, explicit reload action OK")
 
 -- Whisper Messenger: public panel API stays display-only. Quiet by default,
 -- optional unread notifications coalesce until opened / marked read.
@@ -995,6 +1024,40 @@ do
   BT.db.wmNotify=false;BT.WhisperLink.Setup()
   assert(definition.badge()==0 and refreshes==4)
   BT.db.wmPanel=false;emit(e);assert(refreshes==4)
+  local oldScope, oldSame, oldRemote, oldGuild, oldNow = BT.Network.CompanyChatScope, BT.SameGuild, BT.IsSisterGuild, BT.GuildName, BT.Now
+  local id, guild, now = "fixture-company", "Blacktide", 1800000000
+  BT.Network.CompanyChatScope = function() return id end
+  BT.GuildName = function() return guild end
+  BT.SameGuild = function(a,b) return a==b end
+  BT.IsSisterGuild = function(g) return g~=guild end
+  BT.Now = function() return now end
+  BT.db.wmPanel, BT.db.wmHistory = true, true
+  emit({author="Local",g="Blacktide",text="Sent locally",scope=id,at=now})
+  emit({author="Remote",g="The Tide Rises",text="Received remotely",scope=id,at=now})
+  emit({author="Unverified",g="The Tide Rises",text="Unverified line",scope=id,at=now,unverified=true})
+  assert(#BT.db.wmCompanyHistory[id].lines==2)
+  guild = "The Tide Rises"
+  BT.Network.fleetLog = {}
+  assert(loadfile("WhisperLink.lua"))("Blacktide",BT)
+  BT.WhisperLink.Setup()
+  definition.onShow(make("Frame"))
+  local historyFrame
+  for _, f in ipairs(frames) do
+    if f.kind == "ScrollingMessageFrame" then historyFrame = f end
+  end
+  local historyText = table.concat(historyFrame.messages, "\n")
+  assert(historyText:find("Sent locally",1,true) and historyText:find("Received remotely",1,true)
+    and historyText:find("wm_history_unread",1,true) and not historyText:find("Unverified line",1,true))
+  id = "other-company"
+  definition.onShow(make("Frame"))
+  assert(not table.concat(historyFrame.messages,"\n"):find("Sent locally",1,true))
+  id, now = "fixture-company", now + 8 * 86400
+  definition.onShow(make("Frame"))
+  assert(not BT.db.wmCompanyHistory[id], "local Company history expires")
+  BT.db.wmHistory=false
+  BT.WhisperLink.UpdateHistory()
+  assert(not BT.db.wmCompanyHistory)
+  BT.Network.CompanyChatScope, BT.SameGuild, BT.IsSisterGuild, BT.GuildName, BT.Now = oldScope, oldSame, oldRemote, oldGuild, oldNow
   _G.WhisperMessengerAPI,BT.Network,BT.HasSisterGuild=oldAPI,oldNet,oldHas
 end
 print("Whisper Messenger: quiet default, coalesced unread badge, safe panel lifecycle OK")
@@ -1031,6 +1094,18 @@ do
     return w
   end
   assert(loadfile("Main.lua"))("Blacktide",BT)
+  local selectedSkin, savedPrint = BT.db.skin, BT.Print
+  local skinNotice
+  BT.Print=function(msg) skinNotice=msg end
+  SlashCmdList.BLACKTIDE("skin " .. (useHorde and "blacktide" or "horde"))
+  assert(BT.db.skin~=selectedSkin and BT.Skins.Current().id==selectedSkin and skinNotice=="skin_reload")
+  assert(BT.db.hordeSkinOptIn==(not useHorde and true or nil))
+  SlashCmdList.BLACKTIDE("skin invalid")
+  assert(BT.db.skin~=selectedSkin and skinNotice=="/bt skin blacktide|horde")
+  SlashCmdList.BLACKTIDE("skin " .. selectedSkin)
+  assert(BT.db.skin==selectedSkin)
+  assert(BT.db.hordeSkinOptIn==(useHorde and true or nil))
+  BT.Print=savedPrint
   BT.Main.SetTabAlert("announce",3)
   BT.Main.OpenTab("announce")
   assert(main)

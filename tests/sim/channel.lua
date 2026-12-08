@@ -146,7 +146,7 @@ check(N.SeenGuildOf("Wolf") == "Sea Wolves", "armada: seen in the world: the gam
 BT.IsSisterGuild = function(g) return g == "The Tide Rises" end
 BT.Security.CleanChat = BT.Security.CleanChat or function(t) return t end
 local shown
-N.ShowChat = function(g, author, class, full, text, via, unverified) shown = { g = g, author = author, text = text, via = via, unverified = unverified } end
+N.ShowChat = function(g, author, class, full, text, via, unverified) shown = { g = g, author = author, full = full, text = text, via = via, unverified = unverified } end
 local roster
 BT.Fleet = { Member = function(g, name) if not roster then return nil end; return roster[name] ~= nil end }
 local n = 0
@@ -179,11 +179,16 @@ BT.Security.CleanChat = function(t)
   return "bad fragment"
 end
 BT.Comms.fromChannel, BT.Comms.fromGuild, BT.Comms.fromOwn, BT.Comms.fromVerified = "fleet", "The Tide Rises", false, true
+BT.db.communitySeen = BT.db.communitySeen or {}
+handlers.GC("Tess", "CHANNEL", "x", 1, 1, "MAGE", "Tess\t Vale", "Community alias check")
+check(shown and shown.full == "Tess Vale", "legacy GC sanitizes display names")
 shown=nil
-handlers.GP("Tess", "CHANNEL", "x", 1, 2, "MAGE", "", fragmented:sub(1,42), "", "")
+sanitizerCalls = 0
+handlers.GP("Tess", "CHANNEL", "x", 1, 2, "MAGE", "Tess\t Vale", fragmented:sub(1,42), "", "")
 check(not shown and sanitizerCalls==0, "legacy GP waits for complete message before cleaning")
-handlers.GP("Tess", "CHANNEL", "x", 2, 2, "MAGE", "", fragmented:sub(43), "", "")
+handlers.GP("Tess", "CHANNEL", "x", 2, 2, "MAGE", "Tess\t Vale", fragmented:sub(43), "", "")
 check(shown and shown.text=="[Salt Shaker]" and sanitizerCalls==1, "legacy GP reassembles an item link before cleaning")
+check(shown and shown.full == "Tess Vale", "legacy GP sanitizes display names after reassembly")
 BT.Security.CleanChat = previousClean
 -- BST chat uses separate message IDs and preserves relay attribution.
 BT.Trust={Enabled=function() return true end}

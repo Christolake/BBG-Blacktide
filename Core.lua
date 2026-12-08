@@ -122,7 +122,6 @@ BT.defaults = {
   plateTags = true,          -- guild tag + emblem on friendly nameplates
   theme = nil,               -- last accent used ({ accent = {r,g,b} }), applied at load
   skin = "blacktide",        -- local presentation, never transmitted
-  fonts = "auto",            -- follow the skin or explicitly use game fonts
 }
 
 local function merge(dst, src)

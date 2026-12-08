@@ -13,7 +13,7 @@ local win
 local tabs = {}
 local tabAlerts = {}
 local current = 1
-local layoutTabs
+local layoutTabs, updatePadTabs
 
 -- War Council (officers) is first: hidden from everyone else, who
 -- start on the next tab. Keep stable indices for commands and controller navigation.
@@ -33,6 +33,12 @@ local TAB_DEFS = {
 local function isLocked(i)
   local d = TAB_DEFS[i]
   return d and d.locked and d.locked() or false
+end
+
+local function adjacentTab(dir)
+  for idx = current + dir, dir < 0 and 1 or #tabs, dir do
+    if not isLocked(idx) then return idx end
+  end
 end
 
 -- ---------------------------------------------------------------------------
@@ -63,17 +69,9 @@ local function closeChildren(keepTab)
   end
 end
 
--- dir: which way to skip a locked tab (+1 next, -1 previous)
-local function selectTab(idx, dir)
-  dir = dir or 1
-  for _ = 1, #tabs do
-    if idx < 1 then idx = #tabs end
-    if idx > #tabs then idx = 1 end
-    if not isLocked(idx) then break end
-    idx = idx + dir
-  end
-  if idx < 1 then idx = #tabs end
-  if idx > #tabs then idx = 1 end
+local function selectTab(idx)
+  while idx <= #tabs and isLocked(idx) do idx = idx + 1 end
+  if not tabs[idx] then return end
   current = idx
   if BT.Skins.Current().councilLayout == "list" then
     local width=idx==1 and 1004 or 780
@@ -91,6 +89,7 @@ local function selectTab(idx, dir)
   end
   local t = tabs[idx]
   if t.panel.OnShowTab then t.panel.OnShowTab() end
+  updatePadTabs()
   M.UpdateTitle()
   M.UpdateHint()
 end
@@ -321,8 +320,8 @@ local function build()
   end
 
   -- controller: LB/RB flank the horizontal row or the original side tabs
-  local function padTabIcon(token, y)
-    local t = (tabBar or win):CreateTexture(nil, "OVERLAY")
+  local function padTabIcon(token, label, y)
+    local t = UI.Text(tabBar or win, BT.Font("GameFontHighlightSmall"))
     if horizontal then
       t:SetSize(22, 22)
       t:SetPoint(token=="PADLSHOULDER" and "LEFT" or "RIGHT", tabBar,
@@ -331,11 +330,14 @@ local function build()
       t:SetSize(30, 30)
       t:SetPoint("CENTER", win, "TOPRIGHT", 21, y)
     end
+    t:SetText(horizontal and label or UI.PadIcon(token, 26, label))
+    t:SetJustifyH("CENTER")
     t:Hide()
     return t
   end
   local lastY = -54 - (#TAB_DEFS - 1) * 52 - 48
-  win.padLB, win.padRB = padTabIcon("PADLSHOULDER", -36), padTabIcon("PADRSHOULDER", lastY - 18)
+  win.padLB = padTabIcon("PADLSHOULDER", "LB", -36)
+  win.padRB = padTabIcon("PADRSHOULDER", "RB", lastY - 18)
   -- Reflow both navigation styles when the officer permission changes. Keep
   -- the full tab array so commands and shoulder navigation retain stable indices.
   local lastOfficer
@@ -375,19 +377,27 @@ local function build()
   end
   layoutTabs()
 
-  local function updatePadTabs()
+  updatePadTabs = function()
     local on = BT.GamePad.UIActive() and BT.GamePad.HasFocus(win)
-    for tex, token in pairs({ [win.padLB] = "PADLSHOULDER", [win.padRB] = "PADRSHOULDER" }) do
-      local a = on and UI.PadAtlas(token)
-      if a then tex:SetAtlas(a); tex:Show() else tex:Hide() end
+    local function update(hint, dir)
+      local available = adjacentTab(dir) ~= nil
+      hint:SetAlpha(available and 1 or 0.5)
+      local shade = available and 1 or 0.72
+      hint:SetTextColor(shade, shade, shade)
+      hint:SetShown(on)
     end
+    update(win.padLB, -1)
+    update(win.padRB, 1)
   end
   UI.padWatchers[#UI.padWatchers + 1] = updatePadTabs
   win:HookScript("OnShow", updatePadTabs)
 
   win.ctx.onAction = function(action)
-    if action == "PREV" then selectTab(current - 1, -1) return end
-    if action == "NEXT" then selectTab(current + 1, 1) return end
+    if action == "PREV" or action == "NEXT" then
+      local idx = adjacentTab(action == "PREV" and -1 or 1)
+      if idx then selectTab(idx) end
+      return
+    end
     local t = tabs[current]
     if action == "BACK" then
       if t.panel.onBack and t.panel.onBack() then return end
@@ -423,6 +433,7 @@ local function build()
   local function refreshLocks()
     if win:IsShown() and isLocked(current) then selectTab(current + 1) end
     layoutTabs()
+    updatePadTabs()
   end
   BT.On("GUILD_ROSTER_UPDATE", refreshLocks)
   M.RefreshLocks = refreshLocks

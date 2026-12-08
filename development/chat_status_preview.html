@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="es-AR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>War Council · Estado del chat</title>
+<style>
+  @font-face { font-family: Blacktide; src: url(/font); }
+  body { background: #101015; color: #e3d8c4; font: 15px system-ui; margin: 24px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  select { background: #211d29; color: inherit; padding: 5px; }
+  .viewport { overflow: auto; }
+  main { background: #0c0b10; border: 1px solid #43394c; }
+  h1, .section { margin: 0; padding: 9px 14px; font: 17px Blacktide, serif; background: #211d29; }
+  #status { position: relative; font: 13px/13px Blacktide, serif; color: #f1ebdf; }
+  #status span { position: absolute; overflow: hidden; overflow-wrap: anywhere; }
+  .section { border-top: 1px solid #43394c; }
+  #error:empty { display: none; }
+  .chat-status { display: none; }
+  .embedded body { background: transparent; margin: 0; }
+  .embedded header, .embedded .viewport { display: none; }
+  .embedded .chat-status, .messenger .chat-status { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .chat-status > div { display: grid; align-content: start; gap: 3px; min-width: 0; padding: 6px 8px;
+    border: 1px solid #493d4b; background: #19151e; overflow-wrap: anywhere; }
+  .chat-status strong { font: 14px Blacktide, serif; }
+  .chat-status .value { display: flex; align-items: baseline; gap: 6px; color: #e3d8c4; font: 13px Blacktide, serif; }
+  #messenger { max-width: 780px; padding: 12px; }
+  #messenger h1 { margin-bottom: 12px; }
+  .messages { min-height: 250px; padding: 14px 4px 0; font: 16px Blacktide, serif; }
+  .messages p { margin: 0 0 8px; }
+  .messages time { margin-right: 8px; color: #a99aa9; }
+  @media (max-width: 600px) {
+    .embedded .chat-status, .messenger .chat-status { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 350px) {
+    .embedded .chat-status, .messenger .chat-status { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+<header>
+  <label>Estado
+    <select id="scenario">
+      <option value="online">Con oficial en línea</option>
+      <option value="grace">Funcionando sin oficial</option>
+      <option value="offline">Desconectado</option>
+      <option value="waiting">Esperando confirmación</option>
+    </select>
+  </label>
+  <label>Idioma
+    <select id="lang">
+      <option value="en">English</option>
+      <option value="es">Español</option>
+      <option value="fr">Français (Canada)</option>
+      <option value="pt">Português (Brasil)</option>
+    </select>
+  </label>
+  <label>Ancho
+    <select id="width">
+      <option value="980">980 px</option>
+      <option value="756">756 px</option>
+    </select>
+  </label>
+  <a href="/alerts" style="color: inherit; align-self: center">Animación de avisos</a>
+  <a href="/settings?section=chat" style="color: inherit; align-self: center">Settings · Chat</a>
+  <a href="/?view=messenger" style="color: inherit; align-self: center">Whisper Messenger</a>
+</header>
+<div class="viewport">
+  <main>
+    <h1>War Council</h1>
+    <div id="status"></div>
+    <div class="section">War Horn</div>
+  </main>
+</div>
+<section id="messenger" hidden aria-label="Whisper Messenger">
+  <h1>Whisper Messenger · Company</h1>
+  <div class="chat-status" aria-label="Estado del chat"></div>
+  <div class="messages" id="messages"></div>
+</section>
+<div class="chat-status" id="embedded-status" aria-label="Estado del chat" hidden></div>
+<p id="error" role="alert"></p>
+<script>
+  const bar = document.querySelector("#status");
+  const error = document.querySelector("#error");
+  const controls = [...document.querySelectorAll("select")];
+  const query = new URLSearchParams(location.search);
+  const view = query.get("view");
+  const compactBar = view === "settings" ? document.querySelector("#embedded-status")
+    : view === "messenger" ? document.querySelector("#messenger .chat-status") : null;
+  if (view === "settings") {
+    document.documentElement.classList.add("embedded");
+    compactBar.hidden = false;
+    const lang = query.get("lang");
+    if (["es", "en", "fr", "pt"].includes(lang)) document.querySelector("#lang").value = lang;
+    const scenario = query.get("scenario") || "grace";
+    if (["online", "grace", "offline", "waiting"].includes(scenario)) {
+      document.querySelector("#scenario").value = scenario;
+    }
+  }
+  if (view === "messenger") {
+    document.documentElement.classList.add("messenger");
+    document.querySelector(".viewport").hidden = true;
+    document.querySelector('label:has(#width)').hidden = true;
+    document.querySelector("#messenger").hidden = false;
+  }
+  let previous;
+  let request = 0;
+  async function refresh() {
+    const current = ++request;
+    const params = new URLSearchParams(controls.map(control => [control.id, control.value]));
+    try {
+      const response = await fetch("/status?" + params);
+      const body = await response.text();
+      if (current !== request) return;
+      if (!response.ok) throw new Error(body);
+      error.textContent = "";
+      document.querySelector("main").style.width = params.get("width") + "px";
+      const revision = body + params.get("scenario");
+      if (revision === previous) return;
+      const { height, nodes } = JSON.parse(body);
+      if (compactBar) {
+        const cells = [];
+        for (let i = 0; i < nodes.length; i += 3) {
+          const [label, value, dot] = nodes.slice(i, i + 3);
+          const cell = document.createElement("div");
+          const heading = document.createElement("strong");
+          heading.textContent = label.text;
+          const line = document.createElement("span");
+          line.className = "value";
+          const marker = document.createElement("span");
+          marker.textContent = dot.text;
+          marker.style.color = "rgb(" + dot.color.map(channel => Math.round(channel * 255)).join(",") + ")";
+          marker.setAttribute("aria-hidden", "true");
+          line.append(marker, value.text);
+          cell.append(heading, line);
+          cells.push(cell);
+        }
+        compactBar.replaceChildren(...cells);
+        if (view === "messenger") {
+          const active = ["online", "grace"].includes(params.get("scenario"));
+          document.querySelector("#messages").innerHTML = active
+            ? "<p><time>20:14</time>[BT] Ari: ¿Sale una mazmorra?</p><p><time>20:15</time>[TTR] Nox: Dale, me sumo.</p>"
+            : "<p>Sin mensajes en esta sesión.</p>";
+        }
+        previous = revision;
+        return;
+      }
+      bar.style.height = height + "px";
+      bar.replaceChildren(...nodes.map(node => {
+        const label = document.createElement("span");
+        label.textContent = node.text;
+        label.style.left = node.x + "px";
+        label.style.top = node.y + "px";
+        if (node.width !== undefined) label.style.width = node.width + "px";
+        if (node.height !== undefined) label.style.height = node.height + "px";
+        if (node.wrap === false) {
+          label.style.whiteSpace = "nowrap";
+          label.style.textOverflow = "ellipsis";
+        }
+        if (node.color) {
+          label.style.color = "rgb(" + node.color.map(channel => Math.round(channel * 255)).join(",") + ")";
+          label.setAttribute("aria-hidden", "true");
+        }
+        return label;
+      }));
+      previous = revision;
+    } catch (err) {
+      if (current === request) error.textContent = err.message;
+    }
+  }
+  for (const control of controls) control.addEventListener("change", refresh);
+  refresh();
+  setInterval(refresh, 1000);
+</script>

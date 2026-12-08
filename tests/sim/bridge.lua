@@ -217,6 +217,7 @@ CreateFrame = function(kind) local f = setmetatable({CreateTexture=stub,CreateFo
   if kind == "ScrollingMessageFrame" then f.AddMessage = function(_, t) lines[#lines + 1] = t end; f.Clear = function() lines = {} end end
   return f end
 BT.UI.colors={bg={0,0,0,1},accent={1,1,1},dim={.5,.5,.5},tabOnBorder={.7,.1,.1,1}}
+BT.Quarterdeck = { BuildChatStatus = function(parent) return CreateFrame("Frame", nil, parent), noop end }
 BT.Font=function(n) return n end
 BT.db.wmPanel = true
 BT.db.wmNotify = false

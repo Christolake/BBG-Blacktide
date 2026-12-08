@@ -207,38 +207,70 @@ BT.On("PLAYER_LOGIN",function() BT.After(3,pollAlert) end)
 if BT.Links and BT.Links.OnChange then BT.Links.OnChange(queueAlert) end
 if BT.Voyages and BT.Voyages.OnChange then BT.Voyages.OnChange(queueAlert) end
 
-function Q.Build()
-  panel = CreateFrame("Frame")
+local STATUS_HEIGHT = 60
+local STATUS_COMPACT_HEIGHT = 36
+local STATUS_COLORS = {
+  green = { 0.38, 0.84, 0.51 },
+  yellow = { 1, 0.78, 0.30 },
+  red = { 0.95, 0.39, 0.36 },
+}
+local working = { joined=true, verified=true, self=true, peer=true, idle=true, active=true, forever=true }
+local uncertain = { unknown=true, unverified=true, joining=true, waiting=true, policy_wait=true }
 
-  local status = CreateFrame("Frame", nil, panel)
+-- Shared read-only connection status for both members and officers.
+function Q.BuildChatStatus(parent, compact, wrapFields)
+  local status = CreateFrame("Frame", nil, parent)
   status:SetPoint("TOPLEFT", 0, 0)
   status:SetPoint("TOPRIGHT", 0, 0)
-  status:SetHeight(30)
+  status:SetHeight(compact and STATUS_COMPACT_HEIGHT or STATUS_HEIGHT)
+  local labelY, valueY = compact and -3 or -6, compact and -19 or -34
   local fields = { "channel", "remote", "relay", "bridge", "window" }
-  local labels, values = {}, {}
+  local labels, values, dots = {}, {}, {}
   for i, key in ipairs(fields) do
     labels[i] = UI.Text(status, BT.Font("GameFontHighlightSmall"), "company_status_" .. key)
-    values[i] = UI.Text(status, BT.Font("GameFontNormalSmall"))
-    labels[i]:SetWordWrap(false)
-    values[i]:SetWordWrap(false)
+    values[i] = UI.Text(status, BT.Font("GameFontHighlightSmall"))
+    dots[i] = UI.Text(status, BT.Font("GameFontHighlightSmall"))
+    dots[i]:SetText("•")
+    labels[i]:SetHeight(compact and 15 or 27)
+    values[i]:SetHeight(compact and 15 or 24)
+    labels[i]:SetWordWrap(not compact)
+    values[i]:SetWordWrap(not compact)
+    labels[i]:SetJustifyV("TOP")
+    values[i]:SetJustifyV("TOP")
     labels[i]:SetJustifyH("LEFT")
     values[i]:SetJustifyH("LEFT")
   end
   local function refreshStatus()
     if not BT.Network or not BT.Network.CompanyChatStatus then return end
     local states = { BT.Network.CompanyChatStatus() }
-    local width = status:GetWidth() / #fields
-    local window, remaining
-    if type(BT.ChatRelay) == "table" then window, remaining = BT.ChatRelay.State() end
+    local totalWidth = status:GetWidth()
+    local columns = wrapFields and totalWidth < 650 and 3 or #fields
+    local rowHeight = compact and STATUS_COMPACT_HEIGHT or STATUS_HEIGHT
+    local height = rowHeight * math.ceil(#fields / columns)
+    if status:GetHeight() ~= height then status:SetHeight(height) end
+    local width = totalWidth / columns
+    local window, remaining, officer
+    if type(BT.ChatRelay) == "table" then
+      window, remaining = BT.ChatRelay.State()
+      officer = BT.ChatRelay.OfficerOnline and BT.ChatRelay.OfficerOnline()
+    end
     states[5] = window or "unknown"
     for i, state in ipairs(states) do
-      local offset = (i - 1) * width + 6
-      labels[i]:SetPoint("TOPLEFT", offset, 0)
-      labels[i]:SetWidth(math.max(1, width - 8))
-      values[i]:SetPoint("TOPLEFT", offset, -13)
-      values[i]:SetWidth(math.max(1, width - 8))
+      local offset = ((i - 1) % columns) * width + 10
+      local row = math.floor((i - 1) / columns) * rowHeight
+      labels[i]:SetPoint("TOPLEFT", offset, labelY - row)
+      labels[i]:SetWidth(math.max(1, width - 20))
+      dots[i]:SetPoint("TOPLEFT", offset, valueY - row)
+      values[i]:SetPoint("TOPLEFT", offset + 14, valueY - row)
+      values[i]:SetWidth(math.max(1, width - 34))
       values[i]:SetText(i == 5 and remaining and BT.Lf("company_status_minutes", math.ceil(remaining / 60))
         or L["company_status_" .. state])
+      local color = "red"
+      if states[1] == "joined" or (i == 1 and uncertain[state]) then
+        if working[state] then color = officer and "green" or "yellow"
+        elseif uncertain[state] then color = "yellow" end
+      end
+      dots[i]:SetTextColor(unpack(STATUS_COLORS[color]))
     end
   end
   local elapsed = 0
@@ -248,15 +280,21 @@ function Q.Build()
     elapsed = 0
     refreshStatus()
   end)
+  return status, refreshStatus
+end
 
+function Q.Build()
+  panel = CreateFrame("Frame")
   split=BT.Skins.Current().councilLayout=="list"
+  local status, refreshStatus = Q.BuildChatStatus(panel, not split)
+  local statusHeight = status:GetHeight()
   contentFocus=false
   body=CreateFrame("Frame",nil,panel)
-  body:SetPoint("TOPLEFT",split and 224 or 0,-30)
+  body:SetPoint("TOPLEFT",split and 224 or 0,-statusHeight)
   body:SetPoint("BOTTOMRIGHT",0,0)
   hub=CreateFrame("Frame",nil,panel)
   if split then
-    hub:SetPoint("TOPLEFT",0,-30)
+    hub:SetPoint("TOPLEFT",0,-STATUS_HEIGHT)
     hub:SetSize(218,450)
     local rule=hub:CreateTexture(nil,"BORDER")
     rule:SetPoint("TOPRIGHT",0,0)
@@ -302,7 +340,7 @@ function Q.Build()
   else
     hub:SetAllPoints()
     hubList=UI.Grid(hub,{cols=4,cardW=174,cardH=189,gap=12,gapY=36,max=8,artOverhang=30,iconSize=108,layeredArt=true,alertSwirl=BT.Skins.Current().id~="blacktide"})
-    hubList.frame:SetPoint("TOP",0,-65)
+    hubList.frame:SetPoint("TOP",0,-(statusHeight + 32))
     hubList.onActivate=function(it)
       if not it then return end
       if it.key=="handbook" then BT.Handbook.Open(true) return end
@@ -327,6 +365,10 @@ function Q.Build()
   panel.onAction = function(action)
     if split and not contentFocus then
       hubList:HandleAction(action == "RIGHT" and "ACCEPT" or action)
+    elseif split and action == "LEFT" then
+      if view == "crew" and BT.Ranks.CrewAction(action) then return end
+      if view == "intel" and views.intel.onAction(action) then return end
+      panel.onBack()
     elseif view == "hub" then hubList:HandleAction(action)
     elseif view == "crew" then BT.Ranks.CrewAction(action)
     elseif view == "rules" then BT.Ranks.RulesAction(action)

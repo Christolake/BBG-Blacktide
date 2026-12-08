@@ -64,8 +64,9 @@ local function cycle(key, labelKey, values, labelOf, after)
   }
 end
 
-local function action(labelKey, fn)
-  return { label = function() return L[labelKey] end, value = function() return "" end, change = function() fn() end, isAction = true }
+local function action(labelKey, fn, featured)
+  return { label = function() return L[labelKey] end, value = function() return "" end, change = function() fn() end,
+           isAction = true, featured = featured }
 end
 
 -- a number on a horizontal slider (mouse: drag / click / wheel; controller:
@@ -114,10 +115,22 @@ local EMBLEM_SIZES = { "shield", 1, 2, 3 }
 
 local function buildOptions()
   options = {
-    header("opt_sec_appearance"),
-    cycle("fonts", "opt_fonts", { "auto", "game" }, function(v) return L["fonts_" .. (v or "auto")] end,
-      function() BT.Print(L.fonts_reload) end),
-    action("opt_apply_appearance", function() if ReloadUI then ReloadUI() end end),
+    header("opt_sec_general"),
+    action("opt_crew_guide", function() BT.Handbook.Open(false) end, true),
+    action("opt_my_chars", function() BT.Links.OpenMine() end, true),
+    slider("bgOpacity", "opt_bg_opacity", 50, 100, 5, 90, function() UI.RefreshTheme() end),
+    toggle("reopenLast", "opt_reopen_last"),
+    cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
+      BT.SetLanguage(BT.db.lang)
+    end),
+    cycle("gamepad", "opt_gamepad", { "auto", "on", "off" }, function(v) return L[v] end, function()
+      BT.GamePad.Reapply()
+      if BT.Main then BT.Main.UpdateHint() end
+    end),
+    action("opt_bug", function() BT.BugReport.Open() end),
+    action("opt_move", function() BT.Alerts.SetUnlocked(not BT.Alerts.unlocked) end),
+    action("opt_bindings", function() BT.Print(L.gamepad_hint_bindings) end),
+
     header("opt_sec_notices"),
   }
   for _, o in ipairs(noticeOptions()) do options[#options+1]=o end
@@ -172,21 +185,6 @@ local function buildOptions()
     action("opt_test_bounty", function() BT.Bounty.TestBanners() end),
     action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
 
-    header("opt_sec_general"),
-    action("opt_crew_guide", function() BT.Handbook.Open(false) end),
-    action("opt_my_chars", function() BT.Links.OpenMine() end),
-    toggle("reopenLast", "opt_reopen_last"),
-    slider("bgOpacity", "opt_bg_opacity", 50, 100, 5, 90, function() UI.RefreshTheme() end),
-    cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
-      BT.SetLanguage(BT.db.lang)
-    end),
-    cycle("gamepad", "opt_gamepad", { "auto", "on", "off" }, function(v) return L[v] end, function()
-      BT.GamePad.Reapply()
-      if BT.Main then BT.Main.UpdateHint() end
-    end),
-    action("opt_bug", function() BT.BugReport.Open() end),
-    action("opt_move", function() BT.Alerts.SetUnlocked(not BT.Alerts.unlocked) end),
-    action("opt_bindings", function() BT.Print(L.gamepad_hint_bindings) end),
   }
   for _, o in ipairs(rest) do options[#options + 1] = o end
 end
@@ -202,8 +200,9 @@ end
 function S.BuildSettings()
   buildOptions()
   settingsPanel = CreateFrame("Frame")
+  local status, refreshStatus = BT.Quarterdeck.BuildChatStatus(settingsPanel)
   settingsList = UI.VList(settingsPanel, {
-    rows = 17, rowH = 26, width = 730,
+    rows = 16, rowH = 26, width = 730,
     cols = { { x = 8, w = 440 }, { x = 450, w = 110, justify = "RIGHT" } },
     buildRow = function(r)
       -- "Show example" for the guild alerts (X on the controller)
@@ -222,11 +221,12 @@ function S.BuildSettings()
       r.slider:Hide()
     end,
   })
-  settingsList.frame:SetPoint("TOPLEFT", 0, 0)
+  settingsList.frame:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 0, 0)
   settingsList.render = function(row, o)
     row.cols[1]:SetText(o.label())
     row.cols[2]:SetText(o.value())
     if o.isAction then row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end
+    if o.featured then row.headBg:Show() end
     row.cols[2]:SetTextColor(unpack(UI.colors.accent))
     row.example:SetShown(o.preview ~= nil)
     if o.slider then
@@ -248,7 +248,10 @@ function S.BuildSettings()
   settingsList.onClick = function(o, idx, btn) if not o.slider then change(o, btn == "RightButton" and -1 or 1) end end
   settingsList.onLeft = function(o) if o and not o.isAction and not o.isHeader then change(o, -1) end end
   settingsList.onRight = function(o) if o and not o.isAction and not o.isHeader then change(o, 1) end end
-  settingsPanel.OnShowTab = refreshSettings
+  settingsPanel.OnShowTab = function()
+    refreshStatus()
+    refreshSettings()
+  end
   settingsPanel.onAction = function(a) settingsList:HandleAction(a) end
   settingsPanel.hintKey = "hint_settings"
   UI.OnRefresh(refreshSettings)

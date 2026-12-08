@@ -119,6 +119,7 @@ local function buildOptions()
     action("opt_crew_guide", function() BT.Handbook.Open(false) end, true),
     action("opt_my_chars", function() BT.Links.OpenMine() end, true),
     slider("bgOpacity", "opt_bg_opacity", 50, 100, 5, 90, function() UI.RefreshTheme() end),
+    action("raid_points_title", function() BT.RaidPoints.Open() end, true),
     toggle("reopenLast", "opt_reopen_last"),
     cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
       BT.SetLanguage(BT.db.lang)

@@ -267,6 +267,25 @@ function T.Status()
   return {active=active,reason=active and "active" or (not allowed and "not_admitted" or "not_current"),version=doc.version,expires=doc.expires}
 end
 
+-- Raid accounting is a distinct document type, signed offline by the current
+-- GM root only. Officer-roster and legacy shared keys cannot authorize it.
+function T.RaidPointsContext()
+  local status=T.Status()
+  if not status.active then return nil end
+  local domain=T.Domain()
+  local generation=epoch(domain)
+  if generation==nil or not root("gm",domain) then return nil end
+  return domain,generation,root("gm",domain)
+end
+
+function T.VerifyRaidPoints(raw,sig)
+  local domain,generation=T.RaidPointsContext()
+  if not domain or type(raw)~="string" or #raw>131072
+    or raw:sub(1,#("RAIDPOINTS1|"..domain.."|"..generation.."|"))~=
+      "RAIDPOINTS1|"..domain.."|"..generation.."|" then return false end
+  return verify(raw,sig,root("gm",domain))==true
+end
+
 -- Verify authenticity and authorization of a delegated record. Application
 -- modules must still validate payload schema, sequence/replay and provenance
 -- before using one. This is not a network receiver or an action dispatcher.

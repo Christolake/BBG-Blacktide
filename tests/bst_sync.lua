@@ -136,4 +136,36 @@ fleetEnabled=false;recoveryEnabled=true
 local e=new("Recovery","The Tide Rises");bootstrap(e)
 advance(120);a.TrustSync.Announce();advance(60)
 check(e.Trust.Status().version==2,"signed policy recovers even when Company chat is disconnected")
+-- Raid journal synchronization uses the real parser and GM signatures.
+peers,queue,wire={}, {}, {}
+wall=1800000000;clock=0;fleetEnabled=true;recoveryEnabled=true
+local RF=dofile("tests/raid_points_fixture.lua")
+local source,receiver=new("Raid Source","Blacktide"),new("Raid Reader","The Tide Rises")
+for _,p in ipairs({source,receiver}) do
+  bootstrap(p)
+  p.Config.trust.rootKeys.gm=RF.n
+  assert(loadfile("RaidPoints.lua"))("Blacktide",p)
+  check(p.Trust.InstallPolicy(RF.policy.raw,RF.policy.sig,"gm"),"raid sync policy accepted")
+end
+check(source.RaidPoints.Import(RF.one.raw,RF.one.sig),"raid sync signed source")
+source.TrustSync.Announce();advance(30)
+check(receiver.RaidPoints.View() and receiver.RaidPoints.View().sequence==1,"raid sync signed journal crosses Company channel")
+check(source.RaidPoints.Import(RF.two.raw,RF.two.sig),"raid sync append source")
+advance(90);source.TrustSync.Announce();advance(45)
+check(receiver.RaidPoints.View() and receiver.RaidPoints.View().sequence==2,"raid sync new signed revision")
+local leaked=false
+for _,m in ipairs(wire) do
+  if m.route=="RECOVERY" and (m.kind=="RPA" or m.kind=="RPR" or m.kind=="RPD") then leaked=true end
+end
+check(not leaked,"raid sync never enters recovery route")
+local doc=source.RaidPoints.SyncDocument()
+local h=source.Security.SHA256(doc.raw)
+local n=#wire
+feed(receiver,"Raid Source","RECOVERY","RPA","D","-",doc.policy,doc.sequence,h,#doc.raw)
+feed(receiver,"Raid Source","LOBBY","RPA","D","-",doc.policy,doc.sequence,h,#doc.raw)
+feed(receiver,"Raid Source","WHISPER","RPA","D","-",doc.policy,doc.sequence,h,#doc.raw)
+feed(receiver,"Raid Source","FLEET","RPA","D","-",doc.policy,doc.sequence,h,#doc.raw)
+check(#wire==n,"raid sync wrong routes and identical snapshot offer ignored")
+wall=1800001001;advance(90);source.TrustSync.Announce()
+check(not source.RaidPoints.SyncDocument() and not receiver.RaidPoints.View(),"raid sync stops on policy expiry")
 GetTime=oldTime

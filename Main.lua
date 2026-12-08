@@ -712,6 +712,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else
       BT.Roleplay.OpenBoard()
     end
+  elseif cmd == "raidpoints" or cmd == "spoils" then
+    BT.RaidPoints.Open()
   elseif cmd == "musters" or cmd == "muster" then
     BT.Voyages.Slash((rest or ""):lower())
   elseif cmd == "emblem" then

@@ -1,0 +1,405 @@
+local ADDON,BT=...
+local R,S=BT.RaidPoints,{}
+BT.RaidPointsSession=S
+-- Operator-local evidence only. Never grants loot, writes balances, receives
+-- claimed rolls, or distributes unapproved wishlists. No persistence on reload.
+local session
+local function safe(v)
+  return not (issecretvalue and issecretvalue(v))
+end
+local function text(v,max)
+  return safe(v) and type(v)=="string" and #v>0 and #v<=max and not v:find("[%c|]") and v or nil
+end
+local function int(v,max)
+  return safe(v) and type(v)=="number" and v>=1 and v<=max and v==math.floor(v)
+end
+local function call(f,...)
+  if type(f)~="function" then return nil end
+  local ok,a,b,c=pcall(f,...)
+  if ok and safe(a) and safe(b) and safe(c) then return a,b,c end
+end
+local function authority()
+  local domain,epoch,key=BT.Trust.RaidPointsContext()
+  if not domain or not BT.RealOfficerSelf() then return nil end
+  local view=R.View()
+  if not view then return nil end
+  return view,domain,epoch,key
+end
+local function current()
+  if not session then return nil end
+  local view,domain,epoch,key=authority()
+  if not view or domain~=session.domain or epoch~=session.epoch or key~=session.key
+    or view.sequence~=session.sequence or BT.Trust.Status().version~=session.policy or BT.GuildName()~=session.guild then
+    session=nil;return nil
+  end
+  return session
+end
+local function nameKey(name,realm,localRealm)
+  if not text(name,60) or not text(realm,80) or realm:lower()~=localRealm:lower() then return nil end
+  -- The journal uses full two-part character names, never RP display names.
+  local n,r=name:match("^([^%-]+)%-(.+)$")
+  if r and r:lower()~=realm:lower() then return nil end
+  return (n or name):lower()
+end
+local function group(realm,guild)
+  if call(IsInRaid)~=true then return nil end
+  local n=call(GetNumGroupMembers)
+  if not int(n,40) then return nil end
+  local out={}
+  for i=1,n do
+    local unit="raid"..i
+    if call(GetGuildInfo,unit)~=guild then return nil end
+    local guid=call(UnitGUID,unit)
+    local _,r=call(UnitName,unit)
+    local name=call(BT.UnitFullName,unit)
+    if not text(guid,100) or not text(name,60) then return nil end
+    local k=nameKey(name,r and r~="" and r or realm,realm)
+    if not k then return nil end
+    if k then
+      if out[k] then return nil end
+      out[k]={guid=guid,name=name,index=i,online=call(UnitIsConnected,unit)==true}
+    end
+  end
+  return out
+end
+local function master(s)
+  local method,_,raidIndex=call(GetLootMethod)
+  if method~="master" or not int(raidIndex,40) then return false end
+  local guid=call(UnitGUID,"player")
+  return guid~=nil and guid==call(UnitGUID,"raid"..raidIndex)
+end
+local function inGroup(s,p)
+  local g=group(s.realm,s.guild)
+  local m=g and g[p.nameKey]
+  return m and m.guid==p.guid and m.online
+end
+
+local function groupMatches(s)
+  local g=group(s.realm,s.guild)
+  if not g then return false end
+  local known={}
+  for _,p in pairs(s.people) do
+    if p.guid then
+      local m=g[p.nameKey]
+      if not m or m.guid~=p.guid or not m.online then return false end
+      known[p.nameKey]=true
+    end
+  end
+  for k in pairs(g) do if not known[k] then return false end end
+  return true
+end
+
+-- No invocation of GoW debug or RCLC helpers, and no mutation of foreign data.
+-- The published schema does not expose a reliable export timestamp everywhere:
+-- even a non-stale indicator is not proof of freshness. Require explicit review.
+local function wishes(s)
+  local gow=rawget(_G,"GuildsOfWow")
+  local w=type(gow)=="table" and gow.Wishlists
+  local state=type(w)=="table" and w.state
+  local d=type(state)=="table" and state.guildWishlistData
+  if type(d)~="table" or d.guild~=s.guild or d.guildRealmNormalized~=s.realm
+    or d.guildRegionId~=s.region or type(d.wishlists)~="table" then return nil end
+  if type(w.IsWishlistDataStale)=="function" and call(w.IsWishlistDataStale,w)~=false then return nil end
+  local byName,seen={},{}
+  if #d.wishlists>1500 then return nil end
+  for i,e in pairs(d.wishlists) do
+    if not int(i,1500) or type(e)~="table" then return nil end
+    local k=nameKey(e.name,e.realmNameNormalized,s.realm)
+    if k then
+      if seen[k] or type(e.wishlist)~="table" or #e.wishlist>250 then return nil end
+      seen[k]=true
+      local items={}
+      for j,item in pairs(e.wishlist) do
+        if not int(j,250) or type(item)~="table" or not int(item.itemId,99999999)
+          or (item.isObtained~=nil and type(item.isObtained)~="boolean") then return nil end
+        if not item.isObtained then items[item.itemId]=true end
+      end
+      byName[k]=items
+    end
+  end
+  return byName
+end
+function S.Prepare(eventId,crew)
+  if current() then return false,"active" end
+  local view,domain,epoch,key=authority()
+  if not view or type(crew)~="string" then return false,"authority" end
+  local event
+  for _,e in ipairs(BT.Voyages.RaidEvents()) do if e.id==eventId then event=e end end
+  if not event or event.t<BT.Now() or view.raids[event.id] or (view.phase==1 and view.phaseOneRaids>=8) then return false,"event" end
+  local g=group(event.realm,event.guild)
+  if not g then return false,"group" end
+  local s={domain=domain,epoch=epoch,key=key,sequence=view.sequence,phase=view.phase,policy=BT.Trust.Status().version,
+    id=event.id,title=event.title,sourceId=event.sourceId,t=event.t,scheduled=event.scheduled or event.t,guild=event.guild,realm=event.realm,region=event.region,
+    crew=crew,people={},phaseOneRaids=view.phaseOneRaids,stage="prepare",receipts={},audit={},roundNo=0}
+  local count=0
+  for _,m in ipairs(view.members) do
+    if m.crew==crew then
+      local k=nameKey(m.main,s.realm,s.realm)
+      if not k then return false,"identity" end
+      local p=g[k]
+      s.people[m.id]={id=m.id,name=m.main,nameKey=k,balance=m.balance,guid=p and p.guid,active=false}
+      if p and p.online then count=count+1 end
+    end
+  end
+  if count==0 then return false,"group" end
+  -- No unsupported guests/alts may silently be excluded from the ranking.
+  local known={}
+  for _,p in pairs(s.people) do if known[p.nameKey] then return false,"identity" end;known[p.nameKey]=true end
+  for k in pairs(g) do if not known[k] then return false,"identity" end end
+  session=s
+  return true
+end
+function S.Declare(id,spec,activate)
+  local s=current();local p=s and s.people[id]
+  if not p or s.stage~="prepare" or not p.guid or not inGroup(s,p)
+    or (spec~="tank" and spec~="healer" and spec~="dps") or type(activate)~="boolean"
+    or (s.phase==1 and activate) then return false end
+  p.spec,p.active=spec,activate
+  return true
+end
+function S.Start(approved)
+  local s=current()
+  if not s or s.stage~="prepare" or approved~=true or BT.Now()>s.t or not master(s) then return false,"start" end
+  local valid=false
+  for _,e in ipairs(BT.Voyages.RaidEvents()) do if e.id==s.id and (e.scheduled or e.t)==s.scheduled then valid=true end end
+  if not valid or not groupMatches(s) then return false,"event" end
+  local w=wishes(s)
+  if not w then return false,"wishlist" end
+  local present=0
+  for _,p in pairs(s.people) do
+    if p.guid then
+      if not p.spec or not inGroup(s,p) or not w[p.nameKey] then return false,"wishlist" end
+      present=present+1
+    end
+  end
+  if present==0 then return false,"group" end
+  for _,p in pairs(s.people) do p.wishlist=w[p.nameKey] end
+  s.stage="running"
+  return true
+end
+function S.Attendance(id,kind,confirmed)
+  local s=current();local p=s and s.people[id]
+  if not p or s.stage~="running" or confirmed~=true or s.round then return false end
+  if kind=="present" then
+    if not p.guid or not inGroup(s,p) then return false end
+  elseif kind=="standby" then
+    if s.phase~=2 or p.guid then return false end
+  elseif kind~="clear" then return false end
+  if kind=="clear" then p.attendance=nil else p.attendance=kind end
+  return true
+end
+
+-- Compile only the localized Blizzard format, including positional formats.
+-- Match complete system message, not a substring or a player's chat.
+function S.RollParser(fmt)
+  if not text(fmt,300) then return nil end
+  local p,slots,i,nextSlot={}, {},1,1
+  local seen={}
+  while i<=#fmt do
+    local c=fmt:sub(i,i)
+    if c=="%" then
+      local tail=fmt:sub(i)
+      local pos,typ=tail:match("^%%([1-4])%$([sd])")
+      local size
+      if pos then size=4;pos=tonumber(pos)
+      else typ=tail:match("^%%([sd])");pos=nextSlot;nextSlot=nextSlot+1;size=2 end
+      if not typ or pos>4 or seen[pos] or (pos==1 and typ~="s") or (pos~=1 and typ~="d") then return nil end
+      seen[pos]=true;slots[#slots+1]=pos
+      p[#p+1]=typ=="s" and "(.+)" or "(%d+)"
+      i=i+size
+    else
+      p[#p+1]=c:match("[%^%$%(%)%%%.%[%]%*%+%-%?]") and "%"..c or c
+      i=i+1
+    end
+  end
+  if #slots~=4 then return nil end
+  local pattern="^"..table.concat(p).."$"
+  return function(msg)
+    if not text(msg,300) then return nil end
+    local captured={msg:match(pattern)}
+    if #captured~=4 then return nil end
+    local v={}
+    for j,k in ipairs(slots) do v[k]=captured[j] end
+    local roll,low,high=tonumber(v[2]),tonumber(v[3]),tonumber(v[4])
+    if low==1 and high==100 and int(roll,100) and text(v[1],80) then return v[1],roll end
+  end
+end
+function S.OpenRound(item)
+  local s=current()
+  if not s or s.stage~="running" or s.round or not master(s)
+    or not int(item,99999999) or s.roundNo>=250 then return false end
+  s.roundNo=s.roundNo+1
+  s.round={item=item,id="drop-"..s.roundNo,tiers={},rolls={},state="classify"}
+  return true
+end
+function S.Classify(id,tier)
+  local s=current();local r=s and s.round;local p=s and s.people[id]
+  if not r or r.state~="classify" or not p or not p.guid or not p.wishlist
+    or not inGroup(s,p) or (tier~="pass" and tier~="main" and tier~="off" and tier~="wish") then return false end
+  if tier=="wish" and not p.wishlist[r.item] then return false end
+  if (tier=="main" or tier=="off") and p.wishlist[r.item] then return false end
+  r.tiers[id]=tier
+  return true
+end
+function S.BeginRoll()
+  local s=current();local r=s and s.round
+  if not r or r.state~="classify" or not master(s) or not S.RollParser(RANDOM_ROLL_RESULT) then return false end
+  if not groupMatches(s) then return false end
+  for id,p in pairs(s.people) do if p.guid and not r.tiers[id] then return false end end
+  r.state="rolling";r.started=BT.Now()
+  return true
+end
+local function receive(_,msg)
+  local s=current();local r=s and s.round
+  if not r or r.state~="rolling" or not master(s) or BT.Now()-r.started>120 then return end
+  local parse=S.RollParser(RANDOM_ROLL_RESULT)
+  if not parse then return end
+  local name,roll=parse(msg)
+  if not name then return end
+  local k=nameKey(name,s.realm,s.realm)
+  if not k then return end
+  for id,p in pairs(s.people) do
+    if k==p.nameKey and r.tiers[id] and r.tiers[id]~="pass" and not r.rolls[id]
+      and (not r.restricted or r.restricted[id]) and inGroup(s,p) then r.rolls[id]=roll;return end
+  end
+end
+BT.On("CHAT_MSG_SYSTEM",receive)
+function S.Pass(id)
+  local s=current();local r=s and s.round
+  if not r or r.state~="rolling" or r.restricted or not r.tiers[id] or r.rolls[id] then return false end
+  r.tiers[id]="pass";return true
+end
+function S.CloseRoll()
+  local s=current();local r=s and s.round
+  if not r or r.state~="rolling" or not master(s) or not groupMatches(s) then return false end
+  local candidates,wishesCount={},0
+  for id,roll in pairs(r.rolls) do
+    local p=s.people[id];local t=r.tiers[id]
+    if not inGroup(s,p) then return false end
+    if t=="wish" then wishesCount=wishesCount+1 end
+    candidates[#candidates+1]={member=id,roll=roll,priority=t=="wish" and 1 or t=="main" and 2 or 3,
+      balance=p.balance,activated=s.phase==2 and t=="wish" and p.active,spent=p.spent==true}
+  end
+  if #candidates==0 then return false end
+  -- A classified wish who has not rolled must explicitly pass or roll; don't
+  -- silently change priority. Same for MS/OS. Ties may be rerolled in phase I.
+  for id,t in pairs(r.tiers) do
+    if t~="pass" and (not r.restricted or r.restricted[id]) and not r.rolls[id] then return false end
+  end
+  local contested=r.contested or wishesCount>=2
+  for _,c in ipairs(candidates) do c.activated=c.activated and contested end
+  local winners,score=R.Resolve(candidates)
+  if not winners then return false end
+  -- Retain all closed round scores for the officer/GM review export, including
+  -- tie attempts. This evidence is still untrusted until independently reviewed.
+  local record={item=r.item,drop=r.id,contested=contested,score=score,winners=table.concat(winners,","),scores={}}
+  for _,c in ipairs(candidates) do
+    local p=s.people[c.member]
+    record.scores[#record.scores+1]=p.name.." | "..r.tiers[c.member].." | "..c.roll.." | +"..
+      ((c.activated and not c.spent) and c.balance or 0)
+  end
+  table.sort(record.scores)
+  if #s.audit>=500 then return false end
+  s.audit[#s.audit+1]=record
+  r.winners,r.score,r.contested=winners,score,contested
+  r.state=#winners==1 and "result" or "tie"
+  return true
+end
+function S.Reroll()
+  local s=current();local r=s and s.round
+  if not r or r.state~="tie" or s.phase~=1 or not master(s) or not groupMatches(s) then return false end
+  r.restricted={}
+  for _,id in ipairs(r.winners) do r.restricted[id]=true end
+  r.rolls={};r.state="rolling";r.started=BT.Now()
+  return true
+end
+function S.ConfirmDelivery(confirmed)
+  local s=current();local r=s and s.round
+  if not r or r.state~="result" or confirmed~=true or not master(s) or not groupMatches(s) then return false end
+  local id=r.winners[1];local p=s.people[id]
+  if not inGroup(s,p) or p.attendance~="present" then return false,"attendance" end
+  local debit=s.phase==2 and r.tiers[id]=="wish" and r.contested and p.balance>0
+  -- The rules don't fully settle deductions for non-activated or subsequent
+  -- wins. Fail closed; no unsigned exception can override this.
+  if debit and (not p.active or p.spent) then return false,"policy" end
+  local row
+  if debit then
+    row=table.concat({"L",id,r.item,r.id},"|")
+    p.spent=true
+  else
+    row=table.concat({"W",id,r.item,r.id,s.phase==1 and "phase1" or
+      r.tiers[id]=="wish" and (r.contested and "zero" or "uncontested") or "other"},"|")
+  end
+  -- Full balance stays frozen for scoring; spent prevents its reuse.
+  s.receipts[#s.receipts+1]=row
+  s.audit[#s.audit].delivered=true
+  s.round=nil
+  return true
+end
+-- No automatic award or disenchant. A cancelled round is for a mistaken
+-- selection before rolls only; after rolling, abort the entire unsigned session.
+function S.CancelRound()
+  local s=current()
+  if not s or not s.round or s.round.state~="classify" then return false end
+  s.round=nil;return true
+end
+function S.Draft()
+  local s=current()
+  if not s or (s.stage~="running" and s.stage~="closed") or s.round then return nil end
+  if s.stage=="closed" then return s.draft end
+  local lines={"R|"..s.id.."|"..s.crew}
+  for _,row in ipairs(s.receipts) do lines[#lines+1]=row end
+  local ids={}
+  for id,p in pairs(s.people) do if p.attendance then ids[#ids+1]=id end end
+  table.sort(ids)
+  for _,id in ipairs(ids) do lines[#lines+1]="A|"..id.."|"..s.people[id].attendance end
+  lines[#lines+1]="E"
+  local raw,err=R.Draft(s.sequence,lines)
+  if raw then s.stage="closed";s.draft=raw end
+  return raw,err
+end
+function S.Review()
+  local s=current()
+  if not s or s.stage~="closed" then return nil end
+  local rows={"UNSIGNED OPERATOR EVIDENCE — NOT AN AUTHORIZATION",
+    "GoW event: "..s.title.." / "..s.sourceId,"Event hash: "..s.id,
+    "Guild: "..s.guild.." / Realm: "..s.realm.." / Region: "..s.region,
+    "Scheduled UTC epoch: "..s.t,"Crew: "..s.crew.." / Phase: "..s.phase.." / Base revision: "..s.sequence,
+    "Declarations and attendance (operator approved):"}
+  local participants={}
+  for id,p in pairs(s.people) do
+    if p.guid or p.attendance then
+      participants[#participants+1]=p.name.." | "..id.." | "..(p.spec or "-").." | "..(p.active and "activated" or "inactive").." | "..p.balance.." | "..(p.attendance or "not credited")
+    end
+  end
+  table.sort(participants)
+  for _,line in ipairs(participants) do rows[#rows+1]=line end
+  for _,r in ipairs(s.audit) do
+    rows[#rows+1]=r.drop.." item #"..r.item.." | contested: "..tostring(r.contested).." | winners: "..r.winners..
+      " | score: "..r.score.." | delivered: "..tostring(r.delivered==true)
+    for _,line in ipairs(r.scores) do rows[#rows+1]=line end
+  end
+  local out=table.concat(rows,"\n")
+  if #out>R.MaxBytes then return nil end
+  -- Plain clipboard text, no WoW markup or arbitrary notes.
+  return (out:gsub("|","/"))
+end
+function S.Abort() session=nil end
+function S.View()
+  local s=current()
+  if not s then return nil end
+  local v={stage=s.stage,title=s.title,sourceId=s.sourceId,phase=s.phase,crew=s.crew,people={},receipts=#s.receipts}
+  local r=s.round
+  if r then
+    v.round={state=r.state,item=r.item,score=r.score,winners={}}
+    for _,id in ipairs(r.winners or {}) do v.round.winners[#v.round.winners+1]=s.people[id].name end
+  end
+  for id,p in pairs(s.people) do
+    v.people[#v.people+1]={id=id,name=p.name,balance=p.balance,active=p.active,spent=p.spent,
+      present=p.guid~=nil,spec=p.spec,attendance=p.attendance,tier=r and r.tiers[id],
+      roll=r and r.rolls[id],wish=r and p.wishlist and p.wishlist[r.item] or false}
+  end
+  table.sort(v.people,function(a,b)return a.name<b.name end)
+  return v
+end
+BT.On("PLAYER_GUILD_UPDATE",function() current() end)

@@ -1,0 +1,110 @@
+-- Real accounting parser/signatures; simulated game and GoW interfaces.
+local F=dofile("tests/raid_points_fixture.lua")
+local now=1800000000
+local domain="US:RPPVP:Horde:blacktide"
+local officer=true
+local events={}
+local BT={db={},Config={},Now=function()return now end,Identity=function()return domain end,
+  Trim=function(s)return s:match("^%s*(.-)%s*$")end,On=function(k,f)events[k]=f end,After=function()end,
+  GuildName=function()return "Blacktide" end,RealOfficerSelf=function()return officer end}
+assert(loadfile("Config.lua"))("Blacktide",BT)
+BT.Config.trust.enabled=true;BT.Config.trust.rootKeys.gm=F.n
+BT.GuildCfgByName=function(g)for _,c in pairs(BT.Config.guilds)do if c.displayName==g then return c end end end
+BT.MyGuildCfg=function()return BT.GuildCfgByName("Blacktide")end
+assert(loadfile("Security.lua"))("Blacktide",BT)
+assert(loadfile("Trust.lua"))("Blacktide",BT)
+assert(loadfile("RaidPoints.lua"))("Blacktide",BT)
+assert(loadfile("RaidPointsSession.lua"))("Blacktide",BT)
+local R,S,T=BT.RaidPoints,BT.RaidPointsSession,BT.Trust
+local function test(ok,label)check(ok,"raid session: "..label)end
+local previous={}
+for _,k in ipairs({"IsInRaid","GetNumGroupMembers","UnitGUID","UnitName","UnitIsConnected","GetGuildInfo","GetLootMethod","RANDOM_ROLL_RESULT","GuildsOfWow"}) do previous[k]={_G[k]} end
+local units={raid1="Demo One",raid2="Demo Two",player="Demo One"}
+IsInRaid=function()return true end
+GetNumGroupMembers=function()return 2 end
+UnitGUID=function(u)return units[u] and "Player-"..units[u] end
+UnitName=function(u)return units[u],"Realm" end
+UnitIsConnected=function()return true end
+GetGuildInfo=function()return "Blacktide" end
+BT.UnitFullName=function(u)return units[u] end
+GetLootMethod=function()return "master",nil,1 end
+RANDOM_ROLL_RESULT="%s rolls %d (%d-%d)"
+local eventID=string.rep("a",64)
+BT.Voyages={RaidEvents=function()return {{id=eventID,sourceId="abc-long",title="Demo raid",t=now+60,guild="Blacktide",realm="Realm",region=1}} end}
+-- Fixed scheduled time ensures Start rechecks the actual occurrence.
+local event=BT.Voyages.RaidEvents()[1];BT.Voyages.RaidEvents=function()return {event}end
+local d={guild="Blacktide",guildRealmNormalized="Realm",guildRegionId=1,wishlists={
+  {name="Demo One",realmNameNormalized="Realm",wishlist={{itemId=123,isObtained=false}}},
+  {name="Demo Two",realmNameNormalized="Realm",wishlist={{itemId=123,isObtained=false}}}}}
+GuildsOfWow={Wishlists={state={guildWishlistData=d},IsWishlistDataStale=function()return false end}}
+test(T.InstallPolicy(F.policy.raw,F.policy.sig,"gm") and R.Import(F.one.raw,F.one.sig),"verified source")
+officer=false;test(not S.Prepare(eventID,"crew-a"),"non-officer cannot prepare");officer=true
+test(S.Prepare(eventID,"crew-a"),"current signed crew and scoped occurrence")
+test(not S.Start(true),"no undeclared specs")
+test(S.Declare("one","tank",false) and S.Declare("two","dps",false),"phase I declarations")
+test(not S.Declare("one","tank",true),"phase I activation refused")
+test(not S.Start(false),"explicit approval required")
+d.guild="Other";test(not S.Start(true),"wrong guild wishlist rejected");d.guild="Blacktide"
+local first=d.wishlists[1]
+d.wishlists[1]=d.wishlists[2];test(not S.Start(true),"duplicate and missing wishlist rejected");d.wishlists[1]=first
+test(S.Start(true),"approved wishlists frozen")
+d.wishlists[1].wishlist[1].itemId=999
+test(not S.Declare("one","healer",false),"spec immutable during raid")
+test(S.Attendance("one","present",true) and S.Attendance("two","present",true),"manual present approvals")
+test(not S.Attendance("one","standby",true),"phase I standby refused")
+test(S.OpenRound(123),"prepare item")
+test(not S.Classify("one","main") and S.Classify("one","wish") and S.Classify("two","wish"),"frozen original wishlist priority")
+test(S.BeginRoll(),"round opens")
+events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo One rolls 90 (1-100)")
+events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo One rolls 100 (1-100)")
+events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo Two rolls 100 (1-150)")
+test(not S.CloseRoll(),"wrong range does not count")
+events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo Two rolls 90 (1-100)")
+units.raid2="Foreign Player";test(not S.CloseRoll(),"roster changes cannot silently alter ranking");units.raid2="Demo Two"
+test(S.CloseRoll() and S.View().round.state=="tie","duplicates ignored, genuine tie")
+test(S.Reroll(),"phase I reroll")
+events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo One rolls 80 (1-100)")
+events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo Two rolls 70 (1-100)")
+test(S.CloseRoll() and S.View().round.winners[1]=="Demo One","winner determined")
+test(not S.ConfirmDelivery(false),"delivery requires confirmation")
+test(S.ConfirmDelivery(true),"no-charge receipt")
+local raw=S.Draft()
+local parsed=raw and R.Replay(raw,domain,0)
+test(parsed and parsed.members.one.balance==10 and parsed.raids[eventID],"valid extension and full occurrence hash")
+test(R.View().members[1].balance==5 and R.View().sequence==1,"unsigned draft never changes signed balance")
+test(not S.OpenRound(123),"closed draft immutable")
+test(S.Review() and S.Review():find("abc%-long") and S.Review():find("Demo One",1,true),"review retains event provenance and rolls")
+test(not R.Import(raw,string.rep("0",512)),"draft cannot bypass signature")
+S.Abort()
+-- Phase II true contested winner pays; activation and bonus survive losing.
+test(R.Import(F.two.raw,F.two.sig),"phase II signed baseline")
+d.wishlists[1].wishlist[1].itemId=123
+test(S.Prepare(eventID,"crew-a") and S.Declare("one","tank",true) and S.Declare("two","dps",false) and S.Start(true),"phase II activation frozen")
+test(S.Attendance("one","present",true) and S.Attendance("two","present",true),"phase II attendance")
+test(S.OpenRound(123) and S.Classify("one","wish") and S.Classify("two","wish") and S.BeginRoll(),"contested wishlist")
+events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo One rolls 85 (1-100)")
+events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo Two rolls 90 (1-100)")
+test(S.CloseRoll() and S.View().round.winners[1]=="Demo One","activated balance beats raw roll")
+test(S.ConfirmDelivery(true),"confirmed contested award consumes bonus")
+raw=S.Draft();parsed=raw and R.Replay(raw,domain,0)
+test(parsed and parsed.members.one.balance==10 and parsed.members.two.balance==20,"debit before credits")
+test(R.View().members[2].balance==10,"not applied until signed")
+S.Abort()
+test(S.Prepare(eventID,"crew-a"),"session can be prepared anew before signing")
+test(S.Declare("one","tank",true) and S.Declare("two","dps",false) and S.Start(true),"second test session")
+test(S.Attendance("one","present",true) and S.Attendance("two","present",true),"approve second attendance")
+test(S.OpenRound(123) and S.Classify("one","wish") and S.Classify("two","wish") and S.BeginRoll(),"second contested round")
+events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo One rolls 1 (1-100)")
+events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo Two rolls 100 (1-100)")
+test(S.CloseRoll() and not S.ConfirmDelivery(true) and not S.Draft(),"unresolved inactive winner cannot auto-generate debit or free receipt")
+officer=false;test(not S.View(),"rank revocation invalidates session")
+local parse=S.RollParser("%2$d (%3$d-%4$d) : %1$s")
+local name,roll=parse("75 (1-100) : Demo One")
+test(name=="Demo One" and roll==75 and not parse("75 (1-99) : Demo One"),"localized positional format")
+-- Same revision transport: unchanged digest ignored, tamper and mismatch refused.
+local doc=R.SyncDocument()
+test(doc and not R.WantsDocument("-",doc.policy,doc.sequence,BT.Security.SHA256(doc.raw)),"identical sync offer ignored")
+test(not R.ImportDocument(doc.raw,"-",doc.policy,doc.sequence+1),"sequence mismatch")
+test(not R.ImportDocument(doc.raw:gsub("drop1","drop2"),"-",doc.policy,doc.sequence),"tampered relay rejected")
+test(R.ImportDocument(doc.raw,"-",doc.policy,doc.sequence),"authentic public document idempotent")
+for k,v in pairs(previous) do _G[k]=v[1] end

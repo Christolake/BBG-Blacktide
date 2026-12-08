@@ -1356,3 +1356,56 @@ do
   SlashCmdList,_G.BlacktideToggle,_G.BlacktideOpenTab=savedSlash,savedToggle,savedOpen
 end
 print("Main tabs: layout, hidden officer destination, rank changes, alerts, mouse, LB/RB and nested title OK")
+
+-- The accounting view is separate from the five permanent navigation tabs.
+do
+  local oldWindow,oldList,oldPrint=BT.UI.Window,BT.UI.VList,BT.Print
+  local window,list,accepted,view,pasted
+  BT.UI.Window=function(...)window=oldWindow(...);return window end
+  BT.UI.VList=function(...)list=oldList(...);return list end
+  BT.Print=function(msg) accepted=msg end
+  BT.RaidPoints={
+    MaxBytes=131072,View=function()return view end,
+    ImportPasted=function(raw)pasted=raw;return false end,
+  }
+  assert(loadfile("RaidPointsUI.lua"))("BlacktideDev",BT)
+  BT.RaidPoints.Open()
+  assert(window:IsShown() and #list.data==0,"missing signed ledger shows no balance")
+  view={sequence=1,phase=1,members={{id="one",main="Demo One",crew="crew-a",balance=5}},
+    history={{member="one",raid="raid-a",kind="present",delta=5}}}
+  window.refreshRaidPoints(true)
+  assert(#list.data==1 and list.data[1].balance==5)
+  window.ctx.onAction("ALT2")
+  assert(#list.data==1 and list.data[1].crew:find("raid-a",1,true))
+  window.ctx.onAction("ALT")
+  assert(pasted=="" and accepted=="raid_points_rejected")
+  view=nil
+  window:GetScript("OnUpdate")(window,2)
+  assert(#list.data==0,"stale authorization removes signed view while open")
+  window.ctx.onAction("BACK")
+  assert(not window:IsShown())
+  BT.UI.Window,BT.UI.VList,BT.Print=oldWindow,oldList,oldPrint
+end
+print("Spoils of War: signed snapshot view, history, import rejection, trust expiry and controller close OK")
+
+
+-- Provisional raid-session window and its controller navigation.
+do
+  local oldWindow,oldList=BT.UI.Window,BT.UI.VList
+  local window,list
+  BT.UI.Window=function(...)window=oldWindow(...);return window end
+  BT.UI.VList=function(...)list=oldList(...);return list end
+  BT.RaidPointsSession={View=function()
+    return {title="Demo raid",crew="crew-a",stage="running",phase=2,people={{id="one",name="Demo One",present=true,
+      balance=10,active=true,spec="tank",attendance="present",tier="wish",roll=95}},round={item=123,state="result",winners={"Demo One"},score=105}}
+  end}
+  assert(loadfile("RaidPointsSessionUI.lua"))("BlacktideDev",BT)
+  BT.RaidPointsSessionUI.Open()
+  assert(window:IsShown() and #list.data==1 and list.data[1].roll==95)
+  window:GetScript("OnUpdate")(window,2)
+  window.ctx.onAction("BACK")
+  assert(not window:IsShown())
+  BT.UI.Window,BT.UI.VList=oldWindow,oldList
+  BT.RaidPointsSessionUI=nil
+end
+print("Spoils of War: provisional session window, live rows and controller close OK")

@@ -86,5 +86,29 @@ calTitles[2] = "Fishing derby [K2]"
 check(#V.GowMissing() == 0, "gow calendar: once added to the calendar, it's no longer listed")
 V.OpenGoWEvents()
 check(opened[1] == "events" and opened[2] == "window", "gow calendar: Guilds of WoW opens on its Events tab")
+-- Accounting feed ignores the truncated display IDs and calendar title matching.
+local oldGuild,oldRegion,oldRealm=GetGuildInfo,GetCurrentRegion,GetNormalizedRealmName
+GetGuildInfo=function() return "Blacktide",nil,nil,"DemoRealm" end
+GetCurrentRegion=function() return 1 end
+GetNormalizedRealmName=function() return "DemoRealm" end
+local hashBT={}
+assert(loadfile("Security.lua"))("Blacktide",hashBT)
+BT.Security.SHA256=hashBT.Security.SHA256
+local list=GuildsOfWow.AttendanceManager.upcomingEvents.events
+list[1].id="abcdefghijklmn-one";list[2].id="abcdefghijklmn-two"
+for _,e in ipairs(list) do e.guildRealmNormalized="DemoRealm";e.guildRegionId=1 end
+local selected=V.RaidEvents()
+check(#selected==2 and selected[1].id~=selected[2].id and #selected[1].id==64,"Musters: full scoped IDs do not collide after display prefix")
+local id=selected[1].id
+local event=selected[1].sourceId==list[1].id and list[1] or list[2]
+event.eventDate=event.eventDate+86400;event.title="Renamed"
+local same=false
+for _,e in ipairs(V.RaidEvents()) do if e.id==id then same=true end end
+check(same,"Musters: rescheduled occurrence keeps accounting identity")
+list[#list+1]=event
+check(#V.RaidEvents()==1,"Musters: conflicting duplicate occurrence withheld")
+event.guildRegionId=2
+check(#V.RaidEvents()==1,"Musters: foreign region excluded")
+GetGuildInfo,GetCurrentRegion,GetNormalizedRealmName=oldGuild,oldRegion,oldRealm
 GuildsOfWow, C_Calendar, C_AddOns, C_DateAndTime = nil, nil, nil, nil
 BT = nil

@@ -65,5 +65,9 @@ Ranks.lua
 FleetIntelligence.lua
 Quarterdeck.lua
 BugReport.lua
+RaidPoints.lua
+RaidPointsSession.lua
+RaidPointsSessionUI.lua
+RaidPointsUI.lua
 Main.lua
 WhisperLink.lua

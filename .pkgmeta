@@ -2,6 +2,7 @@ package-as: Blacktide
 
 ignore:
   - README.md
+  - AGENTS.md
   - CHANGELOG.md
   - LICENSE
   - .github

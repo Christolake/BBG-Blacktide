@@ -6,6 +6,14 @@ local ADDON, BT = ...
 -- Machine-assisted translation: native speakers, please report anything that sounds off.
 
 BT.strings.pt = {
+  opt_sec_dice = "Dados e rolagens",
+  opt_dice_color = "Colorir rolagens no bate-papo",
+  opt_dice_icons = "Mostrar dados no bate-papo",
+  opt_dice_bonus = "Mostrar resultados Dad KP",
+  opt_dice_animate = "Animar minhas rolagens",
+  opt_dice_sound = "Reproduzir sons dos dados",
+  opt_dice_others = "Animar rolagens de outros jogadores",
+  dice_provisional = "Provisório",
   raid_session_closed = "Sessão encerrada — não assinada",
   raid_session_close_q = "Encerrar definitivamente a sessão e gerar o rascunho não assinado?",
   raid_session_review = "Copiar evidências não assinadas",

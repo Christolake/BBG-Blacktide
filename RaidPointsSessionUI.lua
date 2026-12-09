@@ -83,7 +83,7 @@ function P.Open()
       row.cols[2]:SetText(p.spec and L["raid_session_"..p.spec] or "-")
       row.cols[3]:SetText(p.attendance and L["raid_points_"..p.attendance] or "-")
       row.cols[4]:SetText(tostring(p.balance)..(p.active and (p.spent and " (-)" or " (+)") or ""))
-      row.cols[5]:SetText((p.tier and L["raid_session_"..p.tier] or "")..(p.roll and " "..p.roll or ""))
+      row.cols[5]:SetText((p.tier and L["raid_session_"..p.tier] or "")..(p.roll and " "..(BT.DiceRolls and BT.DiceRolls.Format(p.roll,true,true) or tostring(p.roll)) or ""))
     end
     list.onActivate=member
     list.onClick=member

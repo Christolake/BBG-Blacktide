@@ -303,6 +303,8 @@ function S.CloseRoll()
   s.audit[#s.audit+1]=record
   r.winners,r.score,r.contested=winners,score,contested
   r.state=#winners==1 and "result" or "tie"
+  -- Presentation only; a cosmetic failure must never affect adjudication.
+  if BT.DiceRolls then pcall(BT.DiceRolls.ShowResults,candidates,s.people) end
   return true
 end
 function S.Reroll()

@@ -6,6 +6,14 @@ local ADDON, BT = ...
 -- Machine-assisted translation: native speakers, please report anything that sounds off.
 
 BT.strings.fr = {
+  opt_sec_dice = "Dés et jets",
+  opt_dice_color = "Colorer les jets dans le clavardage",
+  opt_dice_icons = "Afficher les dés dans le clavardage",
+  opt_dice_bonus = "Afficher les résultats Dad KP",
+  opt_dice_animate = "Animer mes jets",
+  opt_dice_sound = "Jouer les sons des dés",
+  opt_dice_others = "Animer les jets des autres joueurs",
+  dice_provisional = "Provisoire",
   raid_session_closed = "Séance fermée — non signée",
   raid_session_close_q = "Fermer définitivement la séance et générer le brouillon non signé?",
   raid_session_review = "Copier les preuves non signées",

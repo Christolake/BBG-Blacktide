@@ -8,6 +8,14 @@ BT.strings = strings   -- Locale_frCA.lua / Locale_ptBR.lua add their tables her
 --  ENGLISH
 -- ============================================================================
 strings.en = {
+  opt_sec_dice = "Dice & Rolls",
+  opt_dice_color = "Colorize chat rolls",
+  opt_dice_icons = "Show dice icons in chat",
+  opt_dice_bonus = "Show Dad KP results",
+  opt_dice_animate = "Animate my rolls",
+  opt_dice_sound = "Play dice sounds",
+  opt_dice_others = "Animate other players' rolls",
+  dice_provisional = "Provisional",
   raid_session_closed = "Closed — unsigned",
   raid_session_close_q = "Close the session permanently and generate the unsigned draft?",
   raid_session_review = "Copy unsigned review evidence",
@@ -1421,6 +1429,14 @@ strings.en = {
 --  ESPAÑOL
 -- ============================================================================
 strings.es = {
+  opt_sec_dice = "Dados y tiradas",
+  opt_dice_color = "Colorear tiradas del chat",
+  opt_dice_icons = "Mostrar dados en el chat",
+  opt_dice_bonus = "Mostrar resultados Dad KP",
+  opt_dice_animate = "Animar mis tiradas",
+  opt_dice_sound = "Reproducir sonidos de dados",
+  opt_dice_others = "Animar tiradas de otros jugadores",
+  dice_provisional = "Provisional",
   raid_session_closed = "Sesión cerrada — sin firma",
   raid_session_close_q = "¿Cerrar definitivamente la sesión y generar el borrador sin firma?",
   raid_session_review = "Copiar evidencia sin firma",

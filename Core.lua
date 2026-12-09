@@ -53,6 +53,7 @@ end)
 --  Saved variables
 -- ============================================================================
 BT.defaults = {
+  diceColor=true, diceIcons=true, diceBonus=true, diceAnimate=true, diceSound=false, diceOthers=false,
   lang = "auto",
   gamepad = "auto",          -- auto / on / off
   emblemChat = true,

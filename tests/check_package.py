@@ -70,6 +70,7 @@ required_art = {
         "warCouncil", "roster", "campfire", "workshop", "settings")),
     "Media/campfire/musters.tga", "Media/campfire/mustersFill.tga",
     "Media/alerts/bountyPosted.tga", "Media/alerts/bountyClaimed.tga",
+    "Media/alerts/krakenArm.tga", "Media/alerts/shieldGlow.tga", "Media/tabs/spoilsOfWar.tga",
     "Media/spoils/spoilsOfWar.tga", "Media/spoils/spoilsOfWarFill.tga",
 }
 assert required_art <= packaged, "Missing active UI artwork"

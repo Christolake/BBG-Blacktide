@@ -15,8 +15,8 @@ def generate(root):
     sys.path.insert(0, str(root / "tools"))
     from lore_suggest import suggest
     records = json.loads((root / "development/deeds_preview.json").read_text(encoding="utf-8"))["deeds"]
-    lines = ["-- Local QA view only; never signed or imported.",
-             "local _,BT=...", "BT.DevDeedsPreview={entries={"]
+    lines = ["-- Generated from development/deeds_preview.json. Editorial samples only.",
+             "local _,BT=...", "BT.DeedsSamples={entries={"]
     for e in sorted(records, key=lambda e:(e["year"],e["month"],e["day"],e["id"]), reverse=True):
         hints = suggest(e["title"], e["story"])
         locations = hints["locations"]

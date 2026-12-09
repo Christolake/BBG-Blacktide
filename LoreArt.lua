@@ -17,6 +17,26 @@ end
 local function number(n,lo,hi)
   return type(n)=="number" and n>=lo and n<=hi and n==math.floor(n)
 end
+local function fileExtent(pixels, limit)
+  local size=16
+  while size<pixels do size=size*2 end
+  return math.min(limit,size)
+end
+
+local function addOverlay(append, area, tw, th)
+  local w,h,x,y,files=area[1],area[2],area[3],area[4],area[5]
+  if not (number(w,1,16384) and number(h,1,16384) and number(x,-16384,16384)
+    and number(y,-16384,16384) and type(files)=="table") then return end
+  local cols,rows=math.ceil(w/tw),math.ceil(h/th)
+  if cols*rows>64 then return end
+  for row=0,rows-1 do
+    for col=0,cols-1 do
+      local cw,ch=math.min(tw,w-col*tw),math.min(th,h-row*th)
+      append(files[row*cols+col+1],x+col*tw,y+row*th,cw,ch,fileExtent(cw,tw),fileExtent(ch,th),true)
+    end
+  end
+end
+
 -- Compute a bounded map from the client's own map textures, not network data.
 function A.MapTiles(id,w,h)
   if not number(id,1,1000000) or not C_Map then return nil end
@@ -32,12 +52,35 @@ function A.MapTiles(id,w,h)
   local scale=math.min(w/lw,h/lh)
   local ox,oy=(w-lw*scale)/2,(h-lh*scale)/2
   local out={}
+  local function append(file,x,y,cw,ch,fw,fh,overlay)
+    if #out>=256 or not number(file,1,2147483647) then return end
+    local left,top=math.max(0,x),math.max(0,y)
+    local right,bottom=math.min(lw,x+cw),math.min(lh,y+ch)
+    if right<=left or bottom<=top then return end
+    out[#out+1]={file=file,x=ox+left*scale,y=oy+top*scale,w=(right-left)*scale,h=(bottom-top)*scale,
+      u0=(left-x)/fw,v0=(top-y)/fh,u=(right-x)/fw,v=(bottom-y)/fh,overlay=overlay}
+  end
   for y=0,rows-1 do for x=0,cols-1 do
     local file=files[y*cols+x+1]
     if not number(file,1,2147483647) then return nil end
     local cw,ch=math.min(tw,lw-x*tw),math.min(th,lh-y*th)
-    out[#out+1]={file=file,x=ox+x*tw*scale,y=oy+y*th*scale,w=cw*scale,h=ch*scale,u=cw/tw,v=ch/th}
+    append(file,x*tw,y*th,cw,ch,tw,th)
   end end
+  local hasArt,artID=global(C_Map.GetMapArtID,id)
+  local catalog=hasArt and BT.LoreMapData and BT.LoreMapData[artID]
+  if catalog then
+    for _,area in ipairs(catalog) do addOverlay(append,area,tw,th) end
+  else
+    local explored=C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures
+    local available,areas=global(explored,id)
+    if available and type(areas)=="table" then
+      for _,area in ipairs(areas) do
+        if not area.isShownByMouseOver then
+          addOverlay(append,{area.textureWidth,area.textureHeight,area.offsetX,area.offsetY,area.fileDataIDs},tw,th)
+        end
+      end
+    end
+  end
   return out
 end
 local function ink(model)
@@ -97,8 +140,8 @@ local function showCreature(c,obj)
   end) end
 end
 function A.New(parent)
-  local f=CreateFrame("Frame",nil,parent);f:SetSize(460,284);f:Hide()
-  local map=CreateFrame("Frame",nil,f);map:SetSize(440,164);map:SetPoint("TOP",0,-9)
+  local f=CreateFrame("Frame",nil,parent);f:SetSize(460,308);f:Hide()
+  local map=CreateFrame("Frame",nil,f);map:SetSize(440,196);map:SetPoint("TOP",0,-9)
   -- Mount native map tiles on a separate aged clipping. The adhesive is
   -- static local art, not a network-supplied texture or external screenshot.
   local shadow=map:CreateTexture(nil,"BACKGROUND",nil,-2)
@@ -113,7 +156,7 @@ function A.New(parent)
     tapes[i]=t
   end
   local function mount(list)
-    local left,top,right,bottom=440,164,0,0
+    local left,top,right,bottom=440,map:GetHeight(),0,0
     for _,p in ipairs(list or {}) do
       left=math.min(left,p.x);top=math.min(top,p.y)
       right=math.max(right,p.x+p.w);bottom=math.max(bottom,p.y+p.h)
@@ -129,7 +172,7 @@ function A.New(parent)
   local note=BT.UI.Text(map,BT.Font("GameFontHighlightSmall"));note:SetPoint("CENTER");note:SetTextColor(.28,.17,.09);note:SetShadowColor(0,0,0,0)
   local tiles,cards={},{}
   for i=1,4 do
-    local panel=CreateFrame("Frame",nil,f);panel:SetSize(110,100);panel:SetPoint("TOPLEFT",(i-1)*115,-180)
+    local panel=CreateFrame("Frame",nil,f);panel:SetSize(110,100);panel:SetPoint("TOPLEFT",(i-1)*115,-209)
     local art=panel:CreateTexture(nil,"ARTWORK");art:SetSize(56,56);art:SetPoint("TOP",0,3);art:Hide()
     local label=BT.UI.Text(panel,BT.Font("GameFontHighlightSmall"));label:SetPoint("TOPLEFT",2,-65)
     label:SetWidth(106);label:SetHeight(32);label:SetWordWrap(true);label:SetTextColor(.24,.15,.09);label:SetShadowColor(0,0,0,0)
@@ -143,13 +186,15 @@ function A.New(parent)
   function f:ShowEntry(r)
     self:Clear()
     if not r then return end
-    local list=A.MapTiles(r.mapID,440,164)
+    map:SetHeight(r.objectives and #r.objectives>0 and 196 or 252)
+    local list=A.MapTiles(r.mapID,440,map:GetHeight())
     mount(list)
     if list then
       for i,p in ipairs(list) do
         local t=tiles[i] or map:CreateTexture(nil,"ARTWORK");tiles[i]=t
         t:ClearAllPoints();t:SetPoint("TOPLEFT",p.x,-p.y);t:SetSize(p.w,p.h)
-        t:SetTexture(p.file);t:SetTexCoord(0,p.u,0,p.v);t:SetVertexColor(.86,.76,.58);t:Show()
+        t:SetDrawLayer("ARTWORK",p.overlay and 1 or 0)
+        t:SetTexture(p.file);t:SetTexCoord(p.u0,p.u,p.v0,p.v);t:SetVertexColor(.94,.84,.67);t:Show()
       end
     else note:SetText(BT.L.lore_no_map) end
     for i,c in ipairs(cards) do showCreature(c,(r.objectives or {})[i]) end

@@ -790,7 +790,7 @@ else
   handbook:Hide()
   BT.Handbook=mockHandbook
   local menu=council.councilMenu
-  assert(#menu.data==8 and menu.frame:GetWidth()==216 and openedView=="announce")
+  assert(#menu.data==8 and menu.frame:GetWidth()==224 and openedView=="announce")
   assert(council.titleKey=="qd_announce" and not council.canBack())
   assert(menu.rows[1].selTex:IsShown() and menu.rows[1].selMark:IsShown())
   local menuRoot=menu.frame:GetParent():GetParent()
@@ -805,7 +805,7 @@ else
   assert(council.padTarget==menu.rows[1],"right-pane refresh cannot steal left focus")
   assert(menu.rows[1].selTex.colorTexture[1]==0x1c/255 and menu.rows[1].selMark.colorTexture[1]==0xb3/255)
   assert(menu.rows[1].cols[1].textColor[1]==0xd8/255)
-  assert(menu.rows[1].cols[1].point[2]==43 and menu.rows[1].icon.point[2]==9)
+  assert(menu.rows[1].cols[1].point[2]==45 and menu.rows[1].icon.point[2]==9)
   assert(#menu.rows[1].selParts==5)
   local ordinary=BT.UI.VList(make("Frame"),{rows=1,cols={{x=4,w=100}}})
   ordinary:SetData({{name="row"}})
@@ -1005,8 +1005,12 @@ print("War Council verified-officer seal: local / sender guild tint, gold detail
 -- Settings starts with General and emphasizes the two character resources.
 do
   local listFactory = BT.UI.VList
-  local settingsList
+  local settingsList, settingsCategories
   BT.UI.VList=function(...)
+    if not settingsCategories then
+      settingsCategories=listFactory(...)
+      return settingsCategories
+    end
     settingsList=listFactory(...)
     return settingsList
   end
@@ -1019,15 +1023,18 @@ do
   end
   assert(settingsList.data[1].label():find("opt_sec_general",1,true))
   assert(settingsList.data[2].label()=="opt_crew_guide" and settingsList.rows[2].headBg:IsShown())
-  local spoils
   for i,o in ipairs(settingsList.data) do
-    if o.label()=="raid_points_title" then spoils=settingsList.rows[i] end
+    assert(o.label()~="raid_points_title","Spoils has its own tab")
   end
-  assert(spoils and spoils.icon:IsShown() and spoils.actionFill:IsShown())
-  assert(spoils.icon.texture:match("spoilsOfWar$") and spoils.actionFill.texture:match("spoilsOfWarFill$"))
-  assert(not settingsList.rows[2].actionFill:IsShown(),"recycled non-icon rows hide the fill")
   assert(settingsList.data[3].label()=="opt_my_chars" and settingsList.rows[3].headBg:IsShown())
   assert(settingsList.data[4].label()=="opt_bg_opacity" and not settingsList.rows[4].headBg:IsShown())
+  for _, category in ipairs(settingsCategories.data) do
+    if category.key=="opt_sec_alerts" then settingsCategories.onClick(category); break end
+  end
+  local alertRow=settingsList.rows[2]
+  assert(alertRow.example:IsShown())
+  assert(alertRow.cols[1].point[2]+alertRow.cols[1]:GetWidth()<alertRow.cols[2].point[2])
+  assert(alertRow.cols[2].point[2]+alertRow.cols[2]:GetWidth()<530-8-alertRow.example:GetWidth())
   local optionsList=settingsList
   local function option(key)
     for _,o in ipairs(optionsList.data) do if o.label()==key then return o end end
@@ -1039,6 +1046,7 @@ do
   settings.OnShowTab()
   local settingsStatus=optionsList.frame.point[2]
   assert(settingsStatus.parent==settings)
+  assert(settingsStatus:GetHeight()==34)
   local publicState
   for _, f in ipairs(frames) do
     if f.parent==settingsStatus and f:GetText()=="company_status_peer" then publicState=f end
@@ -1050,6 +1058,17 @@ do
   BT.Network=settingsNetwork
   BT.IsOfficerSelf=function()return true end
   settings.OnShowTab()
+  for _, category in ipairs(settingsCategories.data) do
+    if category.key=="opt_sec_notices" then settingsCategories.onClick(category); break end
+  end
+  local effect=assert(option("opt_notice_effect"))
+  assert(effect.value()=="opt_notice_tentacles")
+  BT.db.noticeEffect="tentacles"
+  effect.change(1)
+  assert(effect.value()=="opt_notice_swirl")
+  effect.change(1)
+  assert(effect.value()=="opt_notice_glow")
+  BT.db.noticeEffect=nil
   assert(not option("opt_notice_book") and not option("opt_notice_joins") and option("opt_bounty_notices"))
   local savedNetwork, savedMax=BT.Network,BT.OfficerMaxRank
   BT.Network={OwnColor=function()return nil end,OwnColorChoice=function()return "tabard" end,
@@ -1137,7 +1156,7 @@ do
   end
   assert(messengerChat and messengerChat.points[1][3]=="BOTTOMLEFT")
   local messengerStatus=messengerChat.points[1][2]
-  assert(messengerStatus.parent==messengerChat.parent and messengerStatus:GetHeight()==120)
+  assert(messengerStatus.parent==messengerChat.parent and messengerStatus:GetHeight()==34)
   assert(definition.badge()==0 and refreshes==2)
   emit(e);assert(refreshes==2)
   definition.onHide()
@@ -1211,6 +1230,7 @@ do
   BT.Roleplay.Build=stub("roleplay")
   BT.Professions.Build=stub("professions")
   BT.Settings={BuildSettings=stub("settings")}
+  BT.RaidPoints={Build=stub("spoils")}
   local origWindow=BT.UI.Window
   local main
   BT.UI.Window=function(...)
@@ -1241,35 +1261,36 @@ do
     if f.kind=="Button" and ((not useHorde and type(rawget(f,"tabBar"))=="table") or
       (useHorde and rawget(f,"baseY")~=nil and f.parent==main)) then buttons[#buttons+1]=f end
   end
-  assert(#buttons==5,"all five destinations retain stable indices")
+  assert(#buttons==6,"the sixth tab preserves the original five tab indices")
   local function assertVisibleTabs(expected)
     local count=0
     for i,b in ipairs(buttons) do
       if b:IsShown() then
         count=count+1
         if not useHorde then
-          local x = expected==4 and 26+(count-1)*181 or (count==1 and 26 or 26+186+(count-2)*135)
+          local x = expected==5 and 26+(count-1)*145 or (count==1 and 26 or 26+186+(count-2)*108)
           assert(b.tabX==x, "horizontal tabs reflow without gaps")
-          assert(b:GetWidth()==(expected==5 and i==1 and 186 or expected==5 and 135 or 181))
+          assert(b:GetWidth()==(expected==6 and i==1 and 186 or expected==6 and 108 or 145))
         else
           assert(b.baseY==-54-(count-1)*52,"side tabs reflow without gaps")
         end
       end
     end
     assert(count==expected)
-    assert(buttons[1]:IsShown()==(expected==5))
+    assert(buttons[1]:IsShown()==(expected==6))
     if useHorde then
       assert(main.padRB.point[5]==-54-(expected-1)*52-48-18)
     end
   end
-  assertVisibleTabs(4)
+  assertVisibleTabs(5)
   assert(buttons[1].locked and not panels.announce:IsShown())
   assert(not main.padLB:IsShown() and not main.padRB:IsShown())
   padActive=true
   BT.UI.PadChanged()
   assert(main.padLB:IsShown() and main.padRB:IsShown())
   assert(main.padLB.alpha==0.5 and main.padRB.alpha==1)
-  if not useHorde then assert(main.padLB:GetText()=="LB" and main.padRB:GetText()=="RB") end
+  assert(main.padLB:GetText()==BT.UI.PadIcon("PADLSHOULDER",useHorde and 26 or 18,"LB"))
+  assert(main.padRB:GetText()==BT.UI.PadIcon("PADRSHOULDER",useHorde and 26 or 18,"RB"))
   main.ctx.onAction("PREV")
   assert(BT.Main.IsTabShown("players"),"LB stops before the hidden War Council")
   buttons[1]:Click()
@@ -1280,15 +1301,18 @@ do
   assert(BT.Main.IsTabShown("professions"))
   main.ctx.onAction("NEXT")
   assert(BT.Main.IsTabShown("settings"))
+  main.ctx.onAction("NEXT")
+  assert(BT.Main.IsTabShown("spoils"))
   assert(main.padLB.alpha==1 and main.padRB.alpha==0.5)
   main.ctx.onAction("NEXT")
-  assert(BT.Main.IsTabShown("settings"),"RB stops at the last tab")
+  assert(BT.Main.IsTabShown("spoils"),"RB stops at the last tab")
+  main.ctx.onAction("PREV")
   main.ctx.onAction("PREV")
   assert(BT.Main.IsTabShown("professions") and main.padRB.alpha==1)
   buttons[2]:Click()
   officer=true
   BT.Main.RefreshLocks()
-  assertVisibleTabs(5)
+  assertVisibleTabs(6)
   assert(BT.Main.IsTabShown("players"),"promotion preserves current tab")
   assert(main.padLB.alpha==1,"unlocking War Council re-enables LB")
   if not useHorde then
@@ -1339,7 +1363,7 @@ do
   else
     assert(main.crest:GetWidth()==118 and not main.sectionTitle)
     assert(buttons[1].icon and buttons[1].active)
-    local names={"warCouncil","roster","campfire","workshop","settings"}
+    local names={"warCouncil","roster","campfire","workshop","settings","spoilsOfWar"}
     for i,name in ipairs(names) do
       local ico=buttons[i].icon
       assert(ico.texture=="Interface\\AddOns\\Blacktide\\Media\\tabs\\"..name)
@@ -1368,7 +1392,7 @@ do
   BT.Main.RefreshLocks()
   assert(BT.Main.IsTabShown("players"),"demoted officer no longer sees War Council")
   assert(main.padLB.alpha==0.5)
-  assertVisibleTabs(4)
+  assertVisibleTabs(5)
   assert(not panels.announce:IsShown())
   if not useHorde then
     local bar=buttons[2].tabBar
@@ -1382,9 +1406,11 @@ do
 end
 print("Main tabs: layout, hidden officer destination, rank changes, alerts, mouse, LB/RB and nested title OK")
 
--- The accounting view is separate from the five permanent navigation tabs.
+-- The accounting view can render standalone for callers without the main frame.
 do
   local oldWindow,oldList,oldPrint=BT.UI.Window,BT.UI.VList,BT.Print
+  local oldMain=BT.Main
+  BT.Main=nil
   local window,list,accepted,view,pasted
   BT.UI.Window=function(...)window=oldWindow(...);return window end
   BT.UI.VList=function(...)list=oldList(...);return list end
@@ -1407,7 +1433,7 @@ do
   assert(artBase and artFill and artBase:IsVisible() and artFill:IsVisible(),"Spoils art is visible in both layers")
   view={sequence=1,phase=1,members={{id="one",main="Demo One",crew="crew-a",balance=5}},
     history={{member="one",raid="raid-a",kind="present",delta=5}}}
-  window.refreshRaidPoints(true)
+  window.OnShowTab()
   assert(#list.data==1 and list.data[1].balance==5)
   window.ctx.onAction("ALT2")
   assert(#list.data==1 and list.data[1].crew:find("raid-a",1,true))
@@ -1419,6 +1445,7 @@ do
   window.ctx.onAction("BACK")
   assert(not window:IsShown())
   BT.UI.Window,BT.UI.VList,BT.Print=oldWindow,oldList,oldPrint
+  BT.Main=oldMain
 end
 print("Spoils of War: signed snapshot view, history, import rejection, trust expiry and controller close OK")
 
@@ -1463,13 +1490,19 @@ do
   methods.FreezeAnimation=function(self)self.frozen=true end
   local tiles=BT.LoreArt.MapTiles(1440,402,126)
   assert(#tiles==4 and tiles[4].u==144/256 and tiles[4].v==44/256)
+  C_Map.GetMapArtID=function() return 123 end
+  BT.LoreMapData={[123]={{90,40,-10,20,{21}}}}
+  tiles=BT.LoreArt.MapTiles(1440,402,126)
+  assert(#tiles==5 and tiles[5].overlay and tiles[5].file==21)
+  assert(tiles[5].u0==10/128 and tiles[5].u==90/128,"full overlays preserve the visible tile coordinates")
+  BT.LoreMapData=nil
   assert(not BT.LoreArt.MapTiles(-1,402,126))
   local getFiles=C_Map.GetMapArtLayerTextures
   C_Map.GetMapArtLayerTextures=function()return {"Interface\\bad",11,12,13}end
   assert(not BT.LoreArt.MapTiles(1440,402,126))
   C_Map.GetMapArtLayerTextures=getFiles
   local sandbox=os.getenv("BT_DEEDS_SANDBOX")
-  if sandbox then assert(loadfile(sandbox.."/DeedsPreview.lua"))("BlacktideDev",BT) end
+  assert(loadfile(sandbox and sandbox.."/DeedsSamples.lua" or "DeedsSamples.lua"))("BlacktideDev",BT)
   assert(loadfile(sandbox and sandbox.."/LoreUI.lua" or "LoreUI.lua"))("BlacktideDev",BT)
   local savedFont=methods.SetFont
   local skurri=0
@@ -1482,8 +1515,7 @@ do
   methods.SetFont=savedFont
   assert(skurri>=3,"journal falls back to native Skurri")
   assert(w:IsShown() and #list.data==0)
-  assert(list.frame.point[2]==532,"chronicle bookmarks on the right")
-  assert(list.rows[1].bg.texture:find("bookmark",1,true),"black bookmark art")
+  assert(list.frame.point[2]==541,"chronicle index on the narrow right page")
   view={grant=1,revision=1,entries={{id="first",year=25,month=11,day=0,title="Fictional chronicle",story="Sample text",mapID=1440,objectives={{displayID=123,label="Enemy"}}}}}
   w.refreshLore(true);assert(#list.data==1)
   w.ctx.onAction("ACCEPT");w.ctx.onAction("DOWN");w.ctx.onAction("NEXT")
@@ -1520,12 +1552,12 @@ do
   w.ctx.onAction("PREV");w.ctx.onAction("LEFT");w.ctx.onAction("BACK")
   C_Map,CreateVector3D=oldMap,oldVector
   assert(not w:IsShown())
-  if sandbox then
+  do
     local reads,imports=0,0
     BT.Lore.View=function() reads=reads+1;return view end
     BT.Lore.ImportPasted=function() imports=imports+1;return false end
-    BT.LoreUI.Preview()
-    assert(w:IsShown() and #list.data==12 and reads==0 and hasText("NOT VERIFIED"))
+    BT.LoreUI.Open(true)
+    assert(w:IsShown() and #list.data==12 and reads==0 and hasText("lore_sample_status"))
     local sel=list.sel
     assert(BT.UI.PadScroll(w,3) and list.offset==3 and list.sel==sel,"right stick scrolls bookmarks, not selection")
     w.ctx.onAction("RIGHT");w.ctx.onAction("DOWN")
@@ -1545,12 +1577,10 @@ do
         assert(r.mapID==1429 and r.objectives[1].displayID==384)
       end
     end
-    -- The mock Hide does not dispatch hooks; simulate WoW's OnHide.
-    w:Hide();w:GetScript("OnHide")(w)
-    BT.LoreUI.Open()
-    assert(reads==1 and #list.data==1 and not hasText("NOT VERIFIED"))
+    w.ctx.onAction("MENU")
+    assert(reads==1 and #list.data==1 and not hasText("lore_sample_status"))
     w:Hide()
-    BT.DevDeedsPreview=nil
+    BT.DeedsSamples=nil
     print("Deeds QA: 12 unsigned samples isolated from official view and importer")
   end
   BT.UI.Window,BT.UI.VList=oldWindow,oldList

@@ -53,7 +53,9 @@ Recruit.lua
 Guild.lua
 Voyages.lua
 Lore.lua
+LoreMapData.lua
 LoreArt.lua
+DeedsSamples.lua
 LoreUI.lua
 Roleplay.lua
 Bank.lua

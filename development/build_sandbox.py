@@ -9,7 +9,6 @@ import sys
 sys.dont_write_bytecode=True
 from test_assets import factories, fixtures
 from heraldry_assets import generate as generate_heraldry
-from deeds_preview import generate as generate_deeds
 
 def patch(text, old, new):
     if old not in text:
@@ -83,25 +82,10 @@ for line in toc.splitlines():
             text=patch(text, 'local function refreshStatus()\n','local function refreshStatus()\n  if preview then if BT.DevAuthenticated() then render();status:SetText("[QA ONLY] Checked. This is a sample list.") end;return end\n')
             text=patch(text, 'win:HookScript("OnHide",clear)','win:HookScript("OnHide",function() clear();preview=nil;previewDone=nil end)')
             text+='\nfunction W.Preview(kind)\n  if not BT.DevAuthenticated() then BT.Print("[QA ONLY] Authenticate first.");return end\n  if InCombatLockdown and InCombatLockdown() then return end\n  preview=kind=="broken" and "broken" or "renew"\n  previewDone=false\n  W.Open()\nend\n'
-        if line=="LoreUI.lua":
-            # Read-only view of unverified editorial samples. No Lore state,
-            # importer, signature, or network path is used in this mode.
-            text=patch(text, 'local win\n', 'local win,preview\n')
-            text=patch(text, '      local raw=paste:GetText()', '      if preview then return end\n      local raw=paste:GetText()')
-            text=patch(text, '      local v,why=D.View()', '      local v,why\n      if preview then v=BT.DevDeedsPreview else v,why=D.View() end')
-            text=patch(text, '      local key=v and', '      local key=preview and "preview" or v and')
-            text=patch(text, '      status:SetText(v and BT.Lf("lore_verified",v.revision,v.grant) or L["lore_"..(why or "missing")] or L.lore_missing)',
-                '      if preview then status:SetText("[DEMO ONLY] Website summaries and suggested art; NOT VERIFIED.")\n      else status:SetText(v and BT.Lf("lore_verified",v.revision,v.grant) or L["lore_"..(why or "missing")] or L.lore_missing) end\n      area:SetShown(not preview);import:SetShown(not preview)')
-            text=patch(text, 'elseif action=="ALT" then import:Click()', 'elseif action=="ALT" then if not preview then import:Click() end')
-            text=patch(text, 'elseif action=="ALT2" then paste:SetFocus()', 'elseif action=="ALT2" then if not preview then paste:SetFocus() end')
-            text=patch(text, 'win.hintFn=function() return L.lore_hint end', 'win.hintFn=function() return preview and "[DEMO] Right stick: scroll bookmarks. LB/RB: pages. B: close." or L.lore_hint end')
-            text=patch(text, 'win:HookScript("OnHide",function() paste:SetText', 'win:HookScript("OnHide",function() preview=nil;paste:SetText')
-            text+='\nfunction P.Preview()\n  preview=true;P.Open()\nend\n'
         if line=="Main.lua":
             for old,new in (('"/bt"','"/btdev"'), ('"/blacktide"','"/blacktidedev"'), ("SLASH_BLACKTIDE","SLASH_BLACKTIDEDEV"), ('SlashCmdList["BLACKTIDE"]','SlashCmdList["BLACKTIDEDEV"]')):
                 text=patch(text,old,new)
             text=patch(text, '  elseif cmd == "bst" then','  elseif cmd == "bst" and rest:lower():match("^%s*preview") then\n    BT.TrustSetup.Preview(rest:lower():match("preview%s+(%w+)"))\n  elseif cmd == "bst" and rest:lower():match("^%s*renewpreview") then\n    BT.TrustRenewal.Preview(rest:lower():match("renewpreview%s+(%w+)"))\n  elseif cmd == "bst" then')
-            text=patch(text, '  elseif cmd == "bst" then', '  elseif cmd=="deeds" then\n    BT.LoreUI.Preview()\n  elseif cmd == "bst" then')
             needle='  elseif cmd=="dev" and BT.ToggleDevOfficer() then'
             if needle not in text: raise RuntimeError("Local command hook changed")
             text=patch(text, needle, '  elseif cmd=="security" then\n    BT.DevTestCenter.Open()\n  elseif cmd=="net" then\n    BT.DevNetwork.Command(rest)\n  elseif cmd=="sim" then\n    BT.DevSimulation.Command(rest)\n  elseif cmd=="mvp" then\n    BT.DevMVP.Command(rest)\n  elseif cmd=="pilot" then\n    BT.DevPilot.Command(rest)\n  elseif cmd=="heraldry" or cmd=="warcrest" or cmd=="forge" or cmd=="heraldryforge" then\n    BT.DevHeraldry.Open()\n  elseif cmd=="practice" then\n    if BT.DevPractice then BT.DevPractice.Command(rest) else BT.Print("Build with --practice first.") end\n  elseif cmd=="dev" then\n    BT.ToggleDevOfficer()')
@@ -118,8 +102,6 @@ toc=patch(patch(toc,"BlacktideDB","BlacktideDevDB"),"Security.lua\n","Security.l
 for name in ("TestEngine.lua","TestCenter.lua","TestNetwork.lua","TestSimulation.lua","TestMVP.lua","TestPilot.lua","Heraldry.lua","HeraldryUI.lua"):
     shutil.copy2(root/"development"/name,out/name)
 toc += "\nTestFactories.lua\nTestFixtures.lua\nTestEngine.lua\nTestCenter.lua\nTestNetwork.lua\nTestSimulation.lua\nTestMVP.lua\nTestPilot.lua\nHeraldry.lua\nHeraldryUI.lua\n"
-(out/"DeedsPreview.lua").write_text(generate_deeds(root),encoding="utf-8")
-toc += "\nDeedsPreview.lua\n"
 if a.practice:
     for name in ("PracticeContext.lua","PracticeUI.lua"):
         shutil.copy2(root/"development"/name,out/name)

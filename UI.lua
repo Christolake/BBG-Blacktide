@@ -1696,7 +1696,7 @@ function UI.TopTabBar(win)
   return bar
 end
 
-function UI.TopTab(bar, x, width, titleKey, tipTextKey, officer, onClick)
+function UI.TopTab(bar, x, width, titleKey, tipTextKey, officer, onClick, icon)
   local b = CreateFrame("Button", nil, bar)
   b:SetSize(width, 37)
   b.active, b.locked, b.hovered, b.officerLabel, b.alertCount, b.alertRed = false, false, false, false, 0, false
@@ -1707,8 +1707,15 @@ function UI.TopTab(bar, x, width, titleKey, tipTextKey, officer, onClick)
   b.hover:Hide()
   b.tabX, b.tabBar = x, bar
   b.label = UI.Text(b, BT.Font("GameFontNormal"), titleKey)
-  b.label:SetPoint("CENTER", -5, officer and 6 or 0)
-  b.label:SetWidth(width - 28)
+  local textInset = icon and 23 or officer and 28 or 8
+  b.label:SetPoint("CENTER", icon and 8 or officer and -5 or 0, officer and 6 or 0)
+  b.label:SetWidth(width - textInset)
+  if icon then
+    local texture = b:CreateTexture(nil, "ARTWORK")
+    texture:SetSize(16, 16)
+    texture:SetPoint("LEFT", 3, 0)
+    texture:SetTexture(icon)
+  end
   b.label:SetWordWrap(false)
   if officer then
     b.officerLabel = UI.Text(b, BT.Font("GameFontNormalSmall"), "tab_officer_badge")
@@ -1750,7 +1757,7 @@ function UI.TopTab(bar, x, width, titleKey, tipTextKey, officer, onClick)
     self:ClearAllPoints()
     self:SetPoint("TOPLEFT", x, 0)
     self:SetWidth(width)
-    self.label:SetWidth(width - 28)
+    self.label:SetWidth(width - textInset)
     if self.officerLabel then self.officerLabel:SetWidth(width - 28) end
   end
   function b:SetActive(on) self.active=not not on; self:Paint(); if self.active and not self.locked then bar:SelectTab(self) end end

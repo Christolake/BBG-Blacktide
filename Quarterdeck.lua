@@ -207,8 +207,7 @@ BT.On("PLAYER_LOGIN",function() BT.After(3,pollAlert) end)
 if BT.Links and BT.Links.OnChange then BT.Links.OnChange(queueAlert) end
 if BT.Voyages and BT.Voyages.OnChange then BT.Voyages.OnChange(queueAlert) end
 
-local STATUS_HEIGHT = 60
-local STATUS_COMPACT_HEIGHT = 36
+local STATUS_HEIGHT = 34
 local STATUS_COLORS = {
   green = { 0.38, 0.84, 0.51 },
   yellow = { 1, 0.78, 0.30 },
@@ -218,37 +217,40 @@ local working = { joined=true, verified=true, self=true, peer=true, idle=true, a
 local uncertain = { unknown=true, unverified=true, joining=true, waiting=true, policy_wait=true }
 
 -- Shared read-only connection status for both members and officers.
-function Q.BuildChatStatus(parent, compact, wrapFields)
+function Q.BuildChatStatus(parent)
   local status = CreateFrame("Frame", nil, parent)
   status:SetPoint("TOPLEFT", 0, 0)
   status:SetPoint("TOPRIGHT", 0, 0)
-  status:SetHeight(compact and STATUS_COMPACT_HEIGHT or STATUS_HEIGHT)
-  local labelY, valueY = compact and -3 or -6, compact and -19 or -34
+  status:SetHeight(STATUS_HEIGHT)
+  local outline = status:CreateTexture(nil, "BACKGROUND")
+  outline:SetPoint("TOPLEFT", 0, -1)
+  outline:SetPoint("BOTTOMRIGHT", 0, 7)
+  outline:SetColorTexture(unpack(C.border))
+  local background = status:CreateTexture(nil, "BACKGROUND", nil, 1)
+  background:SetPoint("TOPLEFT", outline, "TOPLEFT", 1, -1)
+  background:SetPoint("BOTTOMRIGHT", outline, "BOTTOMRIGHT", -1, 1)
+  background:SetColorTexture(.075, .065, .09, .94)
   local fields = { "channel", "remote", "relay", "bridge", "window" }
   local labels, values, dots = {}, {}, {}
   for i, key in ipairs(fields) do
-    labels[i] = UI.Text(status, BT.Font("GameFontHighlightSmall"), "company_status_" .. key)
+    labels[i] = UI.Text(status, BT.Font("GameFontHighlightSmall"), "company_status_short_" .. key)
     values[i] = UI.Text(status, BT.Font("GameFontHighlightSmall"))
     dots[i] = UI.Text(status, BT.Font("GameFontHighlightSmall"))
     dots[i]:SetText("•")
-    labels[i]:SetHeight(compact and 15 or 27)
-    values[i]:SetHeight(compact and 15 or 24)
-    labels[i]:SetWordWrap(not compact)
-    values[i]:SetWordWrap(not compact)
-    labels[i]:SetJustifyV("TOP")
-    values[i]:SetJustifyV("TOP")
+    for _, text in ipairs({ labels[i], dots[i], values[i] }) do
+      local file = BT.FontFile and BT.FontFile("body", STANDARD_TEXT_FONT)
+      if file then text:SetFont(file, 10) end
+      text:SetHeight(16)
+      text:SetWordWrap(false)
+    end
+    labels[i]:SetTextColor(unpack(C.dim))
     labels[i]:SetJustifyH("LEFT")
     values[i]:SetJustifyH("LEFT")
   end
   local function refreshStatus()
     if not BT.Network or not BT.Network.CompanyChatStatus then return end
     local states = { BT.Network.CompanyChatStatus() }
-    local totalWidth = status:GetWidth()
-    local columns = wrapFields and totalWidth < 650 and 3 or #fields
-    local rowHeight = compact and STATUS_COMPACT_HEIGHT or STATUS_HEIGHT
-    local height = rowHeight * math.ceil(#fields / columns)
-    if status:GetHeight() ~= height then status:SetHeight(height) end
-    local width = totalWidth / columns
+    local width = math.max(1, status:GetWidth() - 12) / #fields
     local window, remaining, officer
     if type(BT.ChatRelay) == "table" then
       window, remaining = BT.ChatRelay.State()
@@ -256,13 +258,13 @@ function Q.BuildChatStatus(parent, compact, wrapFields)
     end
     states[5] = window or "unknown"
     for i, state in ipairs(states) do
-      local offset = ((i - 1) % columns) * width + 10
-      local row = math.floor((i - 1) / columns) * rowHeight
-      labels[i]:SetPoint("TOPLEFT", offset, labelY - row)
-      labels[i]:SetWidth(math.max(1, width - 20))
-      dots[i]:SetPoint("TOPLEFT", offset, valueY - row)
-      values[i]:SetPoint("TOPLEFT", offset + 14, valueY - row)
-      values[i]:SetWidth(math.max(1, width - 34))
+      local offset = (i - 1) * width + 8
+      local labelWidth = math.min(width * .42, (labels[i].GetStringWidth and labels[i]:GetStringWidth() or 40) + 4)
+      labels[i]:SetPoint("TOPLEFT", offset, -6)
+      labels[i]:SetWidth(math.max(1, labelWidth))
+      dots[i]:SetPoint("TOPLEFT", offset + labelWidth, -6)
+      values[i]:SetPoint("TOPLEFT", offset + labelWidth + 9, -6)
+      values[i]:SetWidth(math.max(1, width - labelWidth - 15))
       values[i]:SetText(i == 5 and remaining and BT.Lf("company_status_minutes", math.ceil(remaining / 60))
         or L["company_status_" .. state])
       local color = "red"
@@ -273,6 +275,15 @@ function Q.BuildChatStatus(parent, compact, wrapFields)
       dots[i]:SetTextColor(unpack(STATUS_COLORS[color]))
     end
   end
+  status:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    for i, key in ipairs(fields) do
+      GameTooltip:AddDoubleLine(L["company_status_" .. key], values[i]:GetText() or "")
+    end
+    GameTooltip:Show()
+  end)
+  status:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  status:EnableMouse(true)
   local elapsed = 0
   status:SetScript("OnUpdate", function(_, delta)
     elapsed = elapsed + delta
@@ -286,30 +297,32 @@ end
 function Q.Build()
   panel = CreateFrame("Frame")
   split=BT.Skins.Current().councilLayout=="list"
-  local status, refreshStatus = Q.BuildChatStatus(panel, not split)
+  local status, refreshStatus = Q.BuildChatStatus(panel)
   local statusHeight = status:GetHeight()
   contentFocus=false
   body=CreateFrame("Frame",nil,panel)
-  body:SetPoint("TOPLEFT",split and 224 or 0,-statusHeight)
+  body:SetPoint("TOPLEFT",split and 236 or 0,-statusHeight)
   body:SetPoint("BOTTOMRIGHT",0,0)
   hub=CreateFrame("Frame",nil,panel)
   if split then
     hub:SetPoint("TOPLEFT",0,-STATUS_HEIGHT)
-    hub:SetSize(218,450)
+    hub:SetSize(228,464)
     local rule=hub:CreateTexture(nil,"BORDER")
     rule:SetPoint("TOPRIGHT",0,0)
     rule:SetPoint("BOTTOMRIGHT",0,0)
     rule:SetWidth(1)
     rule:SetColorTexture(unpack(C.border))
-    hubList=UI.VList(hub,{rows=8,rowH=55,width=216,persistentSelection=true,sidebarSelection=true,cols={{x=43,w=159,font=BT.Font("GameFontNormal")},{x=43,w=159,font=BT.Font("GameFontHighlightSmall")}},
+    hubList=UI.VList(hub,{rows=8,rowH=58,width=224,persistentSelection=true,sidebarSelection=true,cols={{x=45,w=167,font=BT.Font("GameFontNormal")},{x=45,w=167,font=BT.Font("GameFontHighlightSmall")}},
       buildRow=function(row)
         row.icon:ClearAllPoints()
         row.icon:SetPoint("LEFT", 9, 0)
         row.icon:SetSize(24, 24)
         for i,fs in ipairs(row.cols) do
           fs:ClearAllPoints()
-          fs:SetPoint("TOPLEFT",43,i==1 and -8 or -29)
-          fs:SetWordWrap(true)
+          fs:SetPoint("TOPLEFT",45,i==1 and -7 or -26)
+          fs:SetHeight(i==1 and 18 or 26)
+          fs:SetJustifyV("TOP")
+          fs:SetWordWrap(i==2)
         end
       end})
     hubList.frame:SetPoint("TOPLEFT",0,0)

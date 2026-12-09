@@ -169,7 +169,8 @@ none of the preview files are in the production manifest.
 
 ### Website Deeds preview
 
-Open `/btdev deeds` in the generated local sandbox (no authentication needed).
+Open `/btdev deeds` in the generated sandbox or `/bt deeds` in the raid-points
+development checkout. The sample button in the Deeds journal opens the same view.
 The twelve website chronicles are represented by short editorial summaries in
 `deeds_preview.json`, not imported official documents. The builder runs the
 offline catalogue matcher in `tools/lore_suggest.py` to choose candidate maps
@@ -179,5 +180,5 @@ native game assets, whose availability must be checked in the target client.
 
 This view is read-only and explicitly marked unverified. It does not use
 signatures, keys, SavedVariables or network synchronization, and it disables
-the import controls until the preview is closed. Neither the sample data nor
-the preview entry point is included in release builds.
+the import controls until the official journal view is restored. Regenerate
+`DeedsSamples.lua` from `development/deeds_preview.py` when refreshing the fixture.

@@ -75,6 +75,7 @@ BT.defaults = {
   voyagesOn = true,          -- the Voyages module          -- banner WIDTH in percent (50 .. 200), on its own        -- banner size in percent (50 .. 150); false = not chosen yet: starts from alertSize
   alertPos = 1,
   alertDuration = 6,
+  noticeEffect = "tentacles",
   minimap = true,
   minimapAngle = 215,
   roles = {},

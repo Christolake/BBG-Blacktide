@@ -1,7 +1,9 @@
 local width, language, scenario = ...
 local nodes = {}
 local methods = {}
-function methods:SetPoint(_, x, y) self.x, self.y = x, -y end
+function methods:SetPoint(_, x, y)
+  if type(x) == "number" and type(y) == "number" then self.x, self.y = x, -y end
+end
 function methods:SetWidth(w) self.width = w end
 function methods:SetHeight(h) self.height = h end
 function methods:GetHeight() return self.height end
@@ -12,9 +14,12 @@ function methods:SetJustifyH() end
 function methods:SetJustifyV() end
 function methods:SetWordWrap(wrap) self.wrap = wrap end
 function methods:SetScript() end
+function methods:EnableMouse() end
+function methods:SetColorTexture() end
 local function node()
   return setmetatable({}, { __index = methods })
 end
+function methods:CreateTexture() return node() end
 CreateFrame = node
 
 local fixtures = {
@@ -28,6 +33,7 @@ local function noop() end
 local BT
 BT = {
   UI = {
+    colors = { border = { .25, .21, .28, 1 }, dim = { .65, .61, .68 } },
     Text = function(_, _, key)
       local label = node()
       nodes[#nodes + 1] = label
@@ -47,6 +53,6 @@ for _, name in ipairs({ "Locale", "Locale_frCA", "Locale_ptBR", "Quarterdeck" })
   assert(loadfile(name .. ".lua"))("Blacktide", BT)
 end
 BT.SetLanguage(language)
-local bar, refresh = BT.Quarterdeck.BuildChatStatus(node(), width == 756)
+local bar, refresh = BT.Quarterdeck.BuildChatStatus(node())
 refresh()
 return bar.height, nodes

@@ -2,7 +2,7 @@ local ADDON,BT=...
 local L,UI,D=BT.L,BT.UI,BT.Lore
 local P={}
 BT.LoreUI=P
-local win
+local win, samples
 local MEDIA="Interface\\AddOns\\"..ADDON.."\\Media\\deeds\\"
 local function manuscript(fs,kind,size)
   -- Use the client's own Skurri face if the manuscript face cannot load.
@@ -26,29 +26,41 @@ local function dateText(r)
   if r.day==0 then return BT.Lf("lore_month_year",month,r.year) end
   return BT.Lf("lore_full_date",r.day,month,r.year)
 end
-function P.Open()
+function P.Open(showSamples)
+  samples = showSamples == true and BT.DeedsSamples ~= nil
   if not win then
     win=UI.Window(ADDON.."Deeds",820,620,"lore_title")
     local status=UI.Text(win.content,BT.Font("GameFontHighlightSmall"))
     status:SetPoint("TOPLEFT",0,0);status:SetWidth(780);status:SetJustifyH("LEFT")
+    local cover=win.content:CreateTexture(nil,"BACKGROUND")
+    cover:SetPoint("TOPLEFT",-6,-23);cover:SetSize(790,423)
+    cover:SetColorTexture(.22,.115,.068,1)
+    local binding=win.content:CreateTexture(nil,"BORDER")
+    binding:SetPoint("TOPLEFT",516,-26);binding:SetSize(16,414)
+    binding:SetColorTexture(.32,.19,.10,.98)
+    local indexPaper=win.content:CreateTexture(nil,"BORDER")
+    indexPaper:SetPoint("TOPLEFT",531,-30);indexPaper:SetSize(247,407)
+    indexPaper:SetTexture(MEDIA.."journalPage")
+    indexPaper:SetVertexColor(.92,.84,.69)
     local book=CreateFrame("Frame",nil,win.content)
     book:SetPoint("TOPLEFT",0,-30);book:SetSize(522,407)
     local paper=book:CreateTexture(nil,"BACKGROUND")
     paper:SetAllPoints();paper:SetTexture(MEDIA.."journalPage")
     local spine=book:CreateTexture(nil,"BORDER")
-    spine:SetPoint("TOPLEFT",2,-3);spine:SetPoint("BOTTOMLEFT",2,3)
-    spine:SetWidth(8);spine:SetColorTexture(.24,.13,.07,.22)
-    local list=UI.VList(win.content,{rows=8,rowH=50,width=246,
-      cols={{x=15,w=205,font=BT.Font("GameFontHighlight")}},
+    spine:SetPoint("TOPRIGHT",0,-3);spine:SetPoint("BOTTOMRIGHT",0,3)
+    spine:SetWidth(9);spine:SetColorTexture(.24,.13,.07,.23)
+    local list=UI.VList(win.content,{rows=8,rowH=48,width=226,
+      cols={{x=9,w=194,font=BT.Font("GameFontHighlightSmall")}},
       persistentSelection=true,buildRow=function(row)
-        row.bg:SetTexture(MEDIA.."bookmark");row.bg:SetVertexColor(1,1,1,1)
-        row.selTex:SetTexture(MEDIA.."bookmarkSelected");row.selTex:SetVertexColor(1,1,1,1)
+        row.bg:SetColorTexture(.36,.23,.14,.10)
+        row.selTex:SetColorTexture(.50,.22,.16,.26)
         row.cols[1]:SetWordWrap(true);row.cols[1]:SetHeight(44)
       end})
-    list.frame:SetPoint("TOPLEFT",532,-30)
+    list.frame:SetPoint("TOPLEFT",541,-41)
     list.render=function(row,r)
       row.cols[1]:SetText(r.title.."\n"..dateText(r))
-      row.cols[1]:SetTextColor(.94,.87,.74)
+      row.cols[1]:SetTextColor(.31,.105,.065)
+      row.cols[1]:SetShadowColor(0,0,0,0)
     end
     local entryTitle=UI.Text(book,BT.Font("GameFontNormalLarge"))
     entryTitle:SetPoint("TOPLEFT",23,-14);entryTitle:SetWidth(477);entryTitle:SetHeight(46)
@@ -84,9 +96,11 @@ function P.Open()
     end
     local function animate(direction)
       if not win:IsShown() then return end
-      sweep:ClearAllPoints();sweep:SetPoint(direction==-1 and "TOPLEFT" or "TOPRIGHT")
+      sweep:ClearAllPoints();sweep:SetPoint(direction==-1 and "TOPRIGHT" or "TOPLEFT")
       curl:ClearAllPoints()
-      curl:SetPoint(direction==-1 and "TOPRIGHT" or "TOPLEFT")
+      curl:SetPoint(direction==-1 and "TOPLEFT" or "TOPRIGHT")
+      sweep.direction=direction
+      sheet:SetTexCoord(0,1,0,1)
       curl:SetPoint(direction==-1 and "BOTTOMRIGHT" or "BOTTOMLEFT")
       sweepTime=0;sweep:SetWidth(522);sweep:SetAlpha(.92);sweep:Show()
     end
@@ -137,6 +151,7 @@ function P.Open()
     UI.Placeholder(paste,"lore_paste")
     local refresh
     local import=UI.Button(win.content,180,26,"lore_import",function()
+      if samples then return end
       local raw=paste:GetText();paste:SetText("");paste:ClearFocus()
       local ok=D.ImportPasted(raw)
       BT.Print(ok and L.lore_accepted or L.lore_refused)
@@ -144,11 +159,23 @@ function P.Open()
       refresh(true)
     end)
     import:SetPoint("TOPLEFT",0,-510)
+    local function toggleSamples()
+      samples=not samples
+      paste:SetText("");paste:ClearFocus()
+      refresh(true)
+      win:UpdateHint()
+    end
+    local sampleButton=UI.Button(win.content,295,26,"lore_samples",toggleSamples)
+    sampleButton:SetPoint("TOPRIGHT",0,-510)
     local last
     refresh=function(force)
-      local v,why=D.View()
-      local key=v and (v.grant..":"..v.revision) or tostring(why)
-      status:SetText(v and BT.Lf("lore_verified",v.revision,v.grant) or L["lore_"..(why or "missing")] or L.lore_missing)
+      local v,why
+      if samples then v=BT.DeedsSamples else v,why=D.View() end
+      local key=samples and "samples" or v and (v.grant..":"..v.revision) or tostring(why)
+      status:SetText(samples and L.lore_sample_status or v and BT.Lf("lore_verified",v.revision,v.grant)
+        or L["lore_"..(why or "missing")] or L.lore_missing)
+      area:SetShown(not samples);import:SetShown(not samples)
+      sampleButton:SetLabel(samples and L.lore_official or L.lore_samples)
       if not force and key==last then return end
       last=key;latest=v and v.entries or {}
       list:SetData(latest,true)
@@ -160,8 +187,9 @@ function P.Open()
     end
     win.ctx.onAction=function(action)
       if action=="BACK" then win:Hide()
-      elseif action=="ALT" then import:Click()
-      elseif action=="ALT2" then paste:SetFocus()
+      elseif action=="MENU" then toggleSamples()
+      elseif action=="ALT" then if not samples then import:Click() end
+      elseif action=="ALT2" then if not samples then paste:SetFocus() end
       elseif action=="PREV" then turn(-1)
       elseif action=="NEXT" then turn(1)
       elseif action=="LEFT" then focusReading(true)
@@ -171,7 +199,7 @@ function P.Open()
       elseif reading and page==2 and (action=="UP" or action=="DOWN") then return
       else list:HandleAction(action) end
     end
-    win.hintFn=function() return L.lore_hint end
+    win.hintFn=function() return (samples and L.lore_sample_hint or L.lore_hint).."  "..L.lore_switch_hint end
     win:HookScript("OnHide",function() paste:SetText("");paste:ClearFocus();story:ClearFocus();art:Clear();stopSweep() end)
     local elapsed=0
     win:SetScript("OnUpdate",function(_,dt)
@@ -179,11 +207,17 @@ function P.Open()
         sweepTime=sweepTime+dt
         local t=math.min(1,sweepTime/.28)
         if t>=1 then stopSweep()
-        else sweep:SetWidth(math.max(1,522*(1-t*t)));sweep:SetAlpha(.92*(1-t)) end
+        else
+          local remaining=1-t*t
+          sweep:SetWidth(math.max(1,522*remaining))
+          if sweep.direction==1 then sheet:SetTexCoord(0,remaining,0,1)
+          else sheet:SetTexCoord(1-remaining,1,0,1) end
+          sweep:SetAlpha(.92*(1-t*.55))
+        end
       end
       elapsed=elapsed+dt;if elapsed>=3 then elapsed=0;refresh() end
     end)
     win.refreshLore=refresh
   end
-  win.refreshLore(true);win:Show()
+  win.refreshLore(true);win:Show();win:UpdateHint()
 end

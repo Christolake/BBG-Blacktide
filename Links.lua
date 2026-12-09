@@ -138,6 +138,11 @@ function Lk.MyMain()
   return defaultMain(), false
 end
 
+function Lk.ChosenMain()
+  local name, chosen = Lk.MyMain()
+  if chosen then return account().chars[name] end
+end
+
 -- ---------------------------------------------------------------------------
 --  Claims: BT.db.linkClaims[lower Name-Realm] =
 --    { who, rev, guild, main, names = {...}, t, by }
@@ -760,6 +765,7 @@ function Lk.SetMain(name)
   a.main = name
   Lk.Announce()
   if Lk.Refresh then Lk.Refresh() end
+  if BT.Settings and BT.Settings.Refresh then BT.Settings.Refresh() end
   BT.Print(BT.Lf("links_main_set", name))
 end
 

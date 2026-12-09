@@ -180,6 +180,7 @@ local function paint(tex, shadow, cls)
   local r, g, b = c and c.r or 1, c and c.g or 1, c and c.b or 1
   if pin then
     tex:SetTexture(pin)
+    tex:SetTexCoord(0, 1, 0, 1)
     shadow:SetTexture(pin)
     shadow:Show()
   elseif tex.SetAtlas and pcall(tex.SetAtlas, tex, "PlayerPartyBlip") then
@@ -190,6 +191,11 @@ local function paint(tex, shadow, cls)
   end
   tex:SetVertexColor(r, g, b)
   shadow:SetVertexColor(0, 0, 0, 0.85)
+end
+
+function GMP.PaintPreview(tex, shadow)
+  local _, class = UnitClass("player")
+  paint(tex, shadow, class)
 end
 
 local function inGroup(name)

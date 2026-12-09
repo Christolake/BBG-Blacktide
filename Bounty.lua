@@ -35,9 +35,9 @@ B.CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE
 B.DURATIONS = { 0, 1, 3, 7, 14, 30 }    -- days; 0 = until slain
 B.GUILDBANK = "@guildbank"
 B.SKULL = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
--- banner art: the wanted poster (new bounty), the same with a skull (claimed)
-B.BANNER_NEW = "Interface\\AddOns\\Blacktide\\Media\\bountyNew"
-B.BANNER_DEAD = "Interface\\AddOns\\Blacktide\\Media\\bountyDead"
+-- banner art: the approved Campfire warrant, with local posted / claimed badges
+B.BANNER_NEW = "Interface\\AddOns\\Blacktide\\Media\\alerts\\bountyPosted"
+B.BANNER_DEAD = "Interface\\AddOns\\Blacktide\\Media\\alerts\\bountyClaimed"
 B.RACE_ID = { Human = 1, Orc = 2, Dwarf = 3, NightElf = 4, Scourge = 5, Tauren = 6, Gnome = 7, Troll = 8,
               SkyborneAlliance = 95, SkyborneHorde = 96 }
 

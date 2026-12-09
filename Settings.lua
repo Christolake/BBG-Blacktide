@@ -89,13 +89,13 @@ end
 
 local function header(labelKey)
   return { label = function() return "|cffe3d8c4" .. L[labelKey] .. "|r" end, value = function() return "" end,
-           change = function() end, isHeader = true }
+           change = function() end, isHeader = true, section = labelKey }
 end
 
 -- one kind of guild alert: on / off, and an example banner (X / the button)
 local function alertKind(kind)
   return {
-    label = function() return "   " .. L["alertkind_" .. kind] end,
+    label = function() return L["alertkind_" .. kind] end,
     value = function() return BT.Alerts.KindOn(kind) and L.on or L.off end,
     change = function() BT.Alerts.SetKind(kind, not BT.Alerts.KindOn(kind)) end,
     preview = function() BT.Alerts.Preview(kind) end,
@@ -114,10 +114,17 @@ local options
 local EMBLEM_SIZES = { "shield", 1, 2, 3 }
 
 local function buildOptions()
+  local main = BT.Links and BT.Links.ChosenMain and BT.Links.ChosenMain()
+  local chooseMain = action("opt_my_chars", function() BT.Links.OpenMine() end, true)
+  if main then
+    chooseMain.label = function()
+      return BT.Lf("opt_main_character", BT.ClassHex(main.class) .. main.name .. "|r")
+    end
+  end
   options = {
     header("opt_sec_general"),
     action("opt_crew_guide", function() BT.Handbook.Open(false) end, true),
-    action("opt_my_chars", function() BT.Links.OpenMine() end, true),
+    chooseMain,
     slider("bgOpacity", "opt_bg_opacity", 50, 100, 5, 90, function() UI.RefreshTheme() end),
     toggle("reopenLast", "opt_reopen_last"),
     cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
@@ -133,7 +140,22 @@ local function buildOptions()
 
     header("opt_sec_notices"),
   }
+  local effect = cycle("noticeEffect", "opt_notice_effect", { "tentacles", "swirl", "glow" },
+    function(v) return L["opt_notice_" .. (v or "tentacles")] or L.opt_notice_tentacles end)
+  effect.preview = function() BT.Main.PreviewNotice() end
+  effect.noticeSample = true
+  options[#options+1] = effect
   for _, o in ipairs(noticeOptions()) do options[#options+1]=o end
+  options[#options+1] = toggle("bountyAlerts", "opt_bounty_alerts")
+  options[#options+1] = action("opt_test_bounty", function() BT.Bounty.TestBanners() end)
+  local mapPin = cycle("gmapStyle", "opt_gmap_style", { "emblem", "dot" },
+    function(v) return L["gmap_style_" .. (v or "emblem")] end,
+    function()
+      if not BT.GuildMap then return end
+      BT.GuildMap.RefreshMap()
+      BT.GuildMap.RefreshMinimap()
+    end)
+  mapPin.mapPin = true
   options[#options+1]=header("opt_sec_alerts")
   for _, kind in ipairs(BT.Alerts.KINDS) do options[#options + 1] = alertKind(kind) end
   local rest = {
@@ -159,12 +181,12 @@ local function buildOptions()
     toggle("wmNotify", "opt_wm_notify", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
     toggle("wmHistory", "opt_wm_history", function() if BT.WhisperLink then BT.WhisperLink.UpdateHistory() end end),
 
+
     header("opt_sec_map"),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),
     toggle("guildMap", "opt_guild_map", function() BT.db.guildMapConsent = BT.db.guildMap == true; if BT.GuildMap then BT.GuildMap.Apply() end end),
     toggle("guildMapMini", "opt_guild_minimap", function() if BT.GuildMap then BT.GuildMap.RefreshMinimap() end end),
-    cycle("gmapStyle", "opt_gmap_style", { "emblem", "dot" }, function(v) return L["gmap_style_" .. (v or "emblem")] end,
-      function() if BT.GuildMap then BT.GuildMap.RefreshMap() end end),
+    mapPin,
 
     header("opt_sec_plates"),
     toggle("plateTags", "opt_plate_tags", function() if BT.Plates then BT.Plates.RefreshAll() end end),
@@ -174,7 +196,6 @@ local function buildOptions()
     header("opt_sec_bounty"),
     toggle("bountyBoard", "opt_bounty_board", function() if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end end),
     toggle("voyagesOn", "opt_voyages", function() if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end end),
-    toggle("bountyAlerts", "opt_bounty_alerts"),
     toggle("bountyWarn", "opt_bounty_warn"),
     toggle("grudgeLink", "opt_grudge_link"),
     toggle("bountySay", "opt_bounty_say"),
@@ -182,33 +203,81 @@ local function buildOptions()
     cycle("autoBounty", "opt_auto_bounty", { 0, 2, 3, 4, 5 }, function(v)
       return (v or 0) == 0 and L.off or BT.Lf("n_deaths", v)
     end),
-    action("opt_test_bounty", function() BT.Bounty.TestBanners() end),
     action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
 
   }
   for _, o in ipairs(rest) do options[#options + 1] = o end
 end
 
-local settingsPanel, settingsList
+local settingsPanel, settingsList, categoryList
+local categories, categoryKey, detailFocus
+
+local function showCategory(category, keepPosition)
+  categoryKey = category.key
+  settingsList:SetData(category.options, keepPosition)
+end
+
+local function focusDetails(active)
+  detailFocus = active
+  categoryList.showSel = not active
+  settingsList.showSel = active
+  categoryList:Refresh()
+  settingsList:Refresh()
+end
 
 local function refreshSettings()
   if not settingsPanel or not settingsPanel:IsVisible() then return end
   buildOptions()
-  settingsList:SetData(options, true)
+  categories = {}
+  local category, selected
+  for _, option in ipairs(options) do
+    if option.section then
+      category = { key = option.section, options = {} }
+      categories[#categories+1] = category
+      if category.key == categoryKey then selected = #categories end
+    end
+    category.options[#category.options+1] = option
+  end
+  categoryList:SetData(categories, true)
+  categoryList.sel = selected or 1
+  categoryList:EnsureVisible()
+  categoryList:Refresh()
+  showCategory(categories[categoryList.sel], true)
 end
+S.Refresh = refreshSettings
 
 function S.BuildSettings()
   buildOptions()
   settingsPanel = CreateFrame("Frame")
   local status, refreshStatus = BT.Quarterdeck.BuildChatStatus(settingsPanel)
+  categoryList = UI.VList(settingsPanel, {
+    rows = 9, rowH = 36, width = 190, sidebarSelection = true, persistentSelection = true,
+    cols = { { x = 8, w = 169, font = BT.Font("GameFontHighlightSmall") } },
+    buildRow = function(row) row.cols[1]:SetWordWrap(false) end,
+  })
+  categoryList.frame:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 0, 0)
+  categoryList.render = function(row, category) row.cols[1]:SetText(L[category.key]) end
+  categoryList.onSelect = function(category) showCategory(category, false) end
+  categoryList.onActivate = function() focusDetails(true) end
+  categoryList.onClick = function(category) showCategory(category, false); focusDetails(false) end
   settingsList = UI.VList(settingsPanel, {
-    rows = 16, rowH = 26, width = 730,
-    cols = { { x = 8, w = 440 }, { x = 450, w = 110, justify = "RIGHT" } },
+    rows = 11, rowH = 41, width = 530,
+    cols = { { x = 8, w = 280 }, { x = 290, w = 95, justify = "RIGHT" } },
     buildRow = function(r)
       -- "Show example" for the guild alerts (X on the controller)
       r.example = UI.Button(r, 130, 20, "opt_example", function() if r.item and r.item.preview then r.item.preview() end end)
       r.example:SetPoint("RIGHT", -8, 0)
       r.example:Hide()
+      r.cols[1]:SetWordWrap(true)
+      r.cols[1]:SetHeight(36)
+      r.cols[1]:SetJustifyV("MIDDLE")
+      r.cols[2]:SetWordWrap(false)
+      r.pinShadow = r:CreateTexture(nil, "ARTWORK")
+      r.pinShadow:SetSize(21, 21)
+      r.pinShadow:SetPoint("RIGHT", -15, 0)
+      r.pin = r:CreateTexture(nil, "OVERLAY")
+      r.pin:SetSize(18, 18)
+      r.pin:SetPoint("CENTER", r.pinShadow, "CENTER")
       -- the slider of number options (opacity, banner width / height)
       r.slider = UI.Slider(r, 180, 0, 100, 1, function(v)
         local o = r.item
@@ -217,18 +286,32 @@ function S.BuildSettings()
           r.cols[2]:SetText(o.value())
         end
       end)
-      r.slider:SetPoint("RIGHT", r, "LEFT", 500, 0)      -- (ends left of the "90%" value, x 450 - 560)
+      r.slider:SetPoint("RIGHT", r, "RIGHT", -24, 0)
       r.slider:Hide()
     end,
   })
-  settingsList.frame:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 0, 0)
+  settingsList.frame:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 200, 0)
+  local noticeSample = BT.Main and BT.Main.BuildNoticeSample and BT.Main.BuildNoticeSample(settingsList.frame)
+  if noticeSample then noticeSample:Hide() end
   settingsList.render = function(row, o)
     row.cols[1]:SetText(o.label())
     row.cols[2]:SetText(o.value())
+    row.cols[1]:ClearAllPoints()
+    row.cols[1]:SetPoint("LEFT", 8, 0)
+    row.cols[1]:SetWidth((o.isHeader or o.isAction) and 495 or o.slider and 205
+      or o.preview and not o.noticeSample and 312 or 297)
+    row.cols[2]:ClearAllPoints()
+    row.cols[2]:SetPoint("LEFT", o.slider and 216 or o.preview and not o.noticeSample and 326 or 316, 0)
+    row.cols[2]:SetWidth(o.slider and 90 or o.preview and not o.noticeSample and 57 or 142)
     if o.isAction then row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end
     if o.featured then row.headBg:Show() end
     row.cols[2]:SetTextColor(unpack(UI.colors.accent))
-    row.example:SetShown(o.preview ~= nil)
+    row.example:SetShown(o.preview ~= nil and not o.noticeSample)
+    row.pin:Hide(); row.pinShadow:Hide()
+    if o.mapPin and BT.GuildMap and BT.GuildMap.PaintPreview then
+      BT.GuildMap.PaintPreview(row.pin, row.pinShadow)
+      row.pin:Show()
+    end
     if o.slider then
       row.slider:SetMinMaxValues(o.slider.min, o.slider.max)
       row.slider:SetValueStep(o.slider.step)
@@ -238,6 +321,21 @@ function S.BuildSettings()
       row.slider:Hide()
     end
   end
+  if noticeSample then
+    local refresh = settingsList.Refresh
+    function settingsList:Refresh()
+      refresh(self)
+      noticeSample:Hide()
+      for _, row in ipairs(self.rows) do
+        if row.item and row.item.noticeSample then
+          noticeSample:ClearAllPoints()
+          noticeSample:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+          noticeSample:Show()
+          break
+        end
+      end
+    end
+  end
   local function change(o, dir)
     o.change(dir)
     settingsList:Refresh()
@@ -245,15 +343,23 @@ function S.BuildSettings()
   settingsList.canSelect = function(o) return not o.isHeader end   -- (the cursor skips the headings)
   settingsList.onActivate = function(o) change(o, 1) end
   settingsList.onAlt = function(o) if o and o.preview then o.preview() end end
-  settingsList.onClick = function(o, idx, btn) if not o.slider then change(o, btn == "RightButton" and -1 or 1) end end
+  settingsList.onClick = function(o, idx, btn)
+    focusDetails(true)
+    if not o.slider then change(o, btn == "RightButton" and -1 or 1) end
+  end
   settingsList.onLeft = function(o) if o and not o.isAction and not o.isHeader then change(o, -1) end end
   settingsList.onRight = function(o) if o and not o.isAction and not o.isHeader then change(o, 1) end end
   settingsPanel.OnShowTab = function()
     refreshStatus()
     refreshSettings()
+    focusDetails(detailFocus == true)
   end
-  settingsPanel.onAction = function(a) settingsList:HandleAction(a) end
-  settingsPanel.hintKey = "hint_settings"
+  settingsPanel.onAction = function(a)
+    if a == "ALT2" then focusDetails(not detailFocus)
+    elseif detailFocus then settingsList:HandleAction(a)
+    else categoryList:HandleAction(a == "RIGHT" and "ACCEPT" or a) end
+  end
+  settingsPanel.hintFn = function() return L.hint_settings .. "   " .. L.hint_settings_switch end
   UI.OnRefresh(refreshSettings)
   return settingsPanel
 end

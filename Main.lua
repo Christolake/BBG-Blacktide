@@ -20,11 +20,11 @@ local layoutTabs, updatePadTabs
 local function notOfficer() return not BT.IsOfficerSelf() end
 -- Tab icons: our own set (Media/tabs).
 local TAB_DEFS = {
-  { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\quarterdeck", locked = notOfficer },
-  { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\crewManifest" },
-  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\tavern" },
+  { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\warCouncil", locked = notOfficer },
+  { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\roster" },
+  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\campfire" },
   { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
-  { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\rigging" },
+  { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\settings" },
 }
 
 -- ---------------------------------------------------------------------------
@@ -149,8 +149,15 @@ end
 local COLLECTORS = { "OneForAllMinimapCollector", "MBB_MinimapButtonFrame", "MinimapButtonFrame", "MinimapButtonButton",
                      "BugSackMinimapButtonCollector" }
 local swirl
-local function buildSwirl()
-  swirl = CreateFrame("Frame", nil, UIParent)
+local noticePreviewUntil = 0
+local noticeMedia = "Interface\\AddOns\\Blacktide\\Media\\"
+
+function M.PreviewNotice()
+  noticePreviewUntil = GetTime() + 5
+end
+
+local function buildSwirl(parent)
+  local swirl = CreateFrame("Frame", nil, parent)
   swirl:EnableMouse(false)
   swirl.tex = swirl:CreateTexture(nil, "BACKGROUND")
   swirl.tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\swirl")
@@ -177,7 +184,68 @@ local function buildSwirl()
   a:SetToAlpha(0.45)
   a:SetDuration(0.6)
   pulse:Play()
+  swirl.halo = swirl:CreateTexture(nil, "BACKGROUND")
+  swirl.halo:SetTexture(noticeMedia .. "swirl")
+  swirl.halo:SetAllPoints()
+  swirl.halo:SetBlendMode("ADD")
+  swirl.halo:SetVertexColor(.85, .23, .23)
+  swirl.arms = {}
+  for i = 1, 4 do
+    local arm = swirl:CreateTexture(nil, "ARTWORK")
+    arm:SetTexture(noticeMedia .. "alerts\\krakenArm")
+    swirl.arms[i] = arm
+  end
+  local shieldGlow = swirl:CreateTexture(nil, "ARTWORK", nil, 1)
+  shieldGlow:SetTexture(noticeMedia .. "alerts\\shieldGlow")
+  shieldGlow:SetBlendMode("ADD")
+  shieldGlow:SetPoint("CENTER")
+  swirl:SetScript("OnUpdate", function(frame, dt)
+    frame.elapsed = (frame.elapsed or 0) + dt
+    local time = frame.elapsed
+    local effect = BT.db.noticeEffect or "tentacles"
+    local tentacles = effect == "tentacles"
+    local glow = effect == "glow"
+    local shield = frame.shieldSize
+    frame.tex:SetShown(not tentacles and not glow)
+    frame.tex2:SetShown(not tentacles and not glow)
+    frame.halo:SetShown(glow and not shield)
+    shieldGlow:SetShown(shield ~= nil)
+    if shield then
+      shieldGlow:SetSize(shield * 4 / 3, shield * 4 / 3)
+      shieldGlow:SetAlpha(.66 + .26 * math.cos(time * 5))
+    elseif glow then frame.halo:SetAlpha(.5 + .3 * math.cos(time * 5)) end
+    for i, arm in ipairs(frame.arms) do
+      local phase = (time - (i - 1) * .34) % 3.4
+      local reach = math.max(0, math.min(1, phase / .28, (2.75 - phase) / .42))
+      arm:SetShown(tentacles and reach > 0)
+      if tentacles and reach > 0 then
+        local angle = time * 1.5 + (i - 1) * math.pi / 2 + .13 * math.sin(time * 7 + i)
+        local radius = frame:GetWidth() * .21 * reach
+        arm:ClearAllPoints()
+        arm:SetPoint("CENTER", frame, "CENTER", math.sin(angle) * radius, math.cos(angle) * radius)
+        arm:SetSize(radius * 1.55, radius * 1.9)
+        arm:SetAlpha(reach)
+        arm:SetRotation(-angle)
+      end
+    end
+  end)
+  swirl:HookScript("OnHide", function(frame) frame.elapsed = 0 end)
   swirl:Hide()
+  return swirl
+end
+
+function M.BuildNoticeSample(parent)
+  local sample = CreateFrame("Frame", nil, parent)
+  sample:SetSize(44, 44)
+  local effect = buildSwirl(sample)
+  effect:SetAllPoints()
+  effect.shieldSize = 20
+  effect:Show()
+  local shield = effect:CreateTexture(nil, "OVERLAY")
+  shield:SetSize(20, 20)
+  shield:SetPoint("CENTER")
+  shield:SetTexture(BT.Config.icon)
+  return sample
 end
 
 -- what shows us now: our button, a collector's button, or the minimap
@@ -197,11 +265,12 @@ swirlWatch:SetScript("OnUpdate", function(_, e)
   swirlElapsed = swirlElapsed + e
   if swirlElapsed < 0.5 then return end
   swirlElapsed = 0
-  local on = (M.minimapAlert or 0) > 0
+  local on = (M.minimapAlert or 0) > 0 or GetTime() < noticePreviewUntil
   if not on then if swirl then swirl:Hide() end return end
-  if not swirl then buildSwirl() end
+  if not swirl then swirl = buildSwirl(UIParent) end
   local t, k = swirlTarget()
   if not t then swirl:Hide() return end
+  swirl.shieldSize = t == M.minimapBtn and t:GetWidth() or nil
   if swirl.target ~= t then
     swirl.target = t
     local s = math.max(t:GetWidth() or 30, t:GetHeight() or 30) * k
@@ -223,7 +292,7 @@ local function paintMinimap()
   M.minimapAlert = (M.qdAlert or 0) + (M.bountyAlert or 0)
   local red = GetTime() < (M.nearUntil or 0)
   if M.minimapBtn and M.minimapBtn.SetAlert then M.minimapBtn:SetAlert(M.minimapAlert, red) end
-  if M.minimapAlert <= 0 and swirl then swirl:Hide(); swirl.target = nil end
+  if M.minimapAlert <= 0 and GetTime() >= noticePreviewUntil and swirl then swirl:Hide(); swirl.target = nil end
 end
 M.PaintMinimap = paintMinimap
 
@@ -279,7 +348,7 @@ function M.UpdateHint()
   if not win then return end
   win.hintFn = function()
     local t = tabs[current]
-    local s = t and L[t.panel.hintKey or "hint_list"] or ""
+    local s = t and (t.panel.hintFn and t.panel.hintFn() or L[t.panel.hintKey or "hint_list"]) or ""
     -- the Back button shows its (B) itself: no "[B] ..." in the legend then
     if win.backBtn and win.backBtn:IsShown() then s = s:gsub("%s*%[B%][^%[]*", "") end
     return s
@@ -310,7 +379,7 @@ local function build()
     local b
     if horizontal then
       local width = i == 1 and 186 or regularWidth
-      b = UI.TopTab(tabBar, x, width, "tab_" .. d.key, "tab_tip_" .. d.key, d.locked ~= nil, click)
+      b = UI.TopTab(tabBar, x, width, "tab_" .. d.key, "tab_tip_" .. d.key, d.locked ~= nil, click, d.topIcon and d.icon)
       x = x + width
     else
       b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, click)
@@ -330,7 +399,7 @@ local function build()
       t:SetSize(30, 30)
       t:SetPoint("CENTER", win, "TOPRIGHT", 21, y)
     end
-    t:SetText(horizontal and label or UI.PadIcon(token, 26, label))
+    t:SetText(UI.PadIcon(token, horizontal and 18 or 26, label))
     t:SetJustifyH("CENTER")
     t:Hide()
     return t
@@ -502,7 +571,7 @@ local function buildMinimap()
   icon:SetTexture(BT.Config.icon)
   icon:SetAllPoints()
   -- Pending council tasks / join requests and unread bounties.
-  UI.AddAlert(btn, icon, 10)
+  UI.AddAlert(btn, icon, 10, true)
   btn:SetAlert(M.minimapAlert or 0)
   M.minimapBtn = btn
   local glow = btn:CreateTexture(nil, "HIGHLIGHT")
@@ -514,7 +583,7 @@ local function buildMinimap()
   btn:SetScript("OnMouseUp", function() icon:SetAllPoints() end)
 
   btn:SetScript("OnClick", function(_, button)
-    if button == "RightButton" then M.Open(#TAB_DEFS) return end
+    if button == "RightButton" then M.OpenTab("settings") return end
     -- unread bounties: Shift-click marks them all read; a click opens the newest
     local unread = (M.bountyAlert or 0) > 0 and BT.Bounty.Unread() or {}
     if IsShiftKeyDown and IsShiftKeyDown() and #unread > 0 then BT.Bounty.MarkAllRead() return end

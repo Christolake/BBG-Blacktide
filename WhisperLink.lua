@@ -91,7 +91,7 @@ local function build(parent)
   rule:SetHeight(2)
   rule:SetColorTexture(unpack(C.tabOnBorder))
   local chatStatus
-  chatStatus, refreshChatStatus = BT.Quarterdeck.BuildChatStatus(surface, false, true)
+  chatStatus, refreshChatStatus = BT.Quarterdeck.BuildChatStatus(surface)
   chatStatus:ClearAllPoints()
   chatStatus:SetPoint("TOPLEFT", 6, -47)
   chatStatus:SetPoint("TOPRIGHT", -6, -47)

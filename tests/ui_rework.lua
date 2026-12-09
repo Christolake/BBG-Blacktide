@@ -772,7 +772,7 @@ else
   handbook:Hide()
   BT.Handbook=mockHandbook
   local menu=council.councilMenu
-  assert(#menu.data==8 and menu.frame:GetWidth()==216 and openedView=="announce")
+  assert(#menu.data==8 and menu.frame:GetWidth()==224 and openedView=="announce")
   assert(council.titleKey=="qd_announce" and not council.canBack())
   assert(menu.rows[1].selTex:IsShown() and menu.rows[1].selMark:IsShown())
   local menuRoot=menu.frame:GetParent():GetParent()
@@ -787,7 +787,7 @@ else
   assert(council.padTarget==menu.rows[1],"right-pane refresh cannot steal left focus")
   assert(menu.rows[1].selTex.colorTexture[1]==0x1c/255 and menu.rows[1].selMark.colorTexture[1]==0xb3/255)
   assert(menu.rows[1].cols[1].textColor[1]==0xd8/255)
-  assert(menu.rows[1].cols[1].point[2]==43 and menu.rows[1].icon.point[2]==9)
+  assert(menu.rows[1].cols[1].point[2]==45 and menu.rows[1].icon.point[2]==9)
   assert(#menu.rows[1].selParts==5)
   local ordinary=BT.UI.VList(make("Frame"),{rows=1,cols={{x=4,w=100}}})
   ordinary:SetData({{name="row"}})
@@ -987,8 +987,12 @@ print("War Council verified-officer seal: local / sender guild tint, gold detail
 -- Settings starts with General and emphasizes the two character resources.
 do
   local listFactory = BT.UI.VList
-  local settingsList
+  local settingsList, settingsCategories
   BT.UI.VList=function(...)
+    if not settingsCategories then
+      settingsCategories=listFactory(...)
+      return settingsCategories
+    end
     settingsList=listFactory(...)
     return settingsList
   end
@@ -1003,6 +1007,13 @@ do
   assert(settingsList.data[2].label()=="opt_crew_guide" and settingsList.rows[2].headBg:IsShown())
   assert(settingsList.data[3].label()=="opt_my_chars" and settingsList.rows[3].headBg:IsShown())
   assert(settingsList.data[4].label()=="opt_bg_opacity" and not settingsList.rows[4].headBg:IsShown())
+  for _, category in ipairs(settingsCategories.data) do
+    if category.key=="opt_sec_alerts" then settingsCategories.onClick(category); break end
+  end
+  local alertRow=settingsList.rows[2]
+  assert(alertRow.example:IsShown())
+  assert(alertRow.cols[1].point[2]+alertRow.cols[1]:GetWidth()<alertRow.cols[2].point[2])
+  assert(alertRow.cols[2].point[2]+alertRow.cols[2]:GetWidth()<530-8-alertRow.example:GetWidth())
   local optionsList=settingsList
   local function option(key)
     for _,o in ipairs(optionsList.data) do if o.label()==key then return o end end
@@ -1014,6 +1025,7 @@ do
   settings.OnShowTab()
   local settingsStatus=optionsList.frame.point[2]
   assert(settingsStatus.parent==settings)
+  assert(settingsStatus:GetHeight()==34)
   local publicState
   for _, f in ipairs(frames) do
     if f.parent==settingsStatus and f:GetText()=="company_status_peer" then publicState=f end
@@ -1025,6 +1037,17 @@ do
   BT.Network=settingsNetwork
   BT.IsOfficerSelf=function()return true end
   settings.OnShowTab()
+  for _, category in ipairs(settingsCategories.data) do
+    if category.key=="opt_sec_notices" then settingsCategories.onClick(category); break end
+  end
+  local effect=assert(option("opt_notice_effect"))
+  assert(effect.value()=="opt_notice_tentacles")
+  BT.db.noticeEffect="tentacles"
+  effect.change(1)
+  assert(effect.value()=="opt_notice_swirl")
+  effect.change(1)
+  assert(effect.value()=="opt_notice_glow")
+  BT.db.noticeEffect=nil
   assert(not option("opt_notice_book") and not option("opt_notice_joins") and option("opt_bounty_notices"))
   local savedNetwork, savedMax=BT.Network,BT.OfficerMaxRank
   BT.Network={OwnColor=function()return nil end,OwnColorChoice=function()return "tabard" end,
@@ -1112,7 +1135,7 @@ do
   end
   assert(messengerChat and messengerChat.points[1][3]=="BOTTOMLEFT")
   local messengerStatus=messengerChat.points[1][2]
-  assert(messengerStatus.parent==messengerChat.parent and messengerStatus:GetHeight()==120)
+  assert(messengerStatus.parent==messengerChat.parent and messengerStatus:GetHeight()==34)
   assert(definition.badge()==0 and refreshes==2)
   emit(e);assert(refreshes==2)
   definition.onHide()
@@ -1244,7 +1267,8 @@ do
   BT.UI.PadChanged()
   assert(main.padLB:IsShown() and main.padRB:IsShown())
   assert(main.padLB.alpha==0.5 and main.padRB.alpha==1)
-  if not useHorde then assert(main.padLB:GetText()=="LB" and main.padRB:GetText()=="RB") end
+  assert(main.padLB:GetText()==BT.UI.PadIcon("PADLSHOULDER",useHorde and 26 or 18,"LB"))
+  assert(main.padRB:GetText()==BT.UI.PadIcon("PADRSHOULDER",useHorde and 26 or 18,"RB"))
   main.ctx.onAction("PREV")
   assert(BT.Main.IsTabShown("players"),"LB stops before the hidden War Council")
   buttons[1]:Click()
@@ -1314,7 +1338,7 @@ do
   else
     assert(main.crest:GetWidth()==118 and not main.sectionTitle)
     assert(buttons[1].icon and buttons[1].active)
-    local names={"quarterdeck","crewManifest","tavern","workshop","rigging"}
+    local names={"warCouncil","roster","campfire","workshop","settings"}
     for i,name in ipairs(names) do
       local ico=buttons[i].icon
       assert(ico.texture=="Interface\\AddOns\\Blacktide\\Media\\tabs\\"..name)

@@ -10,6 +10,7 @@ local L = BT.L
 local C = UI.colors
 local S = {}
 BT.Settings = S
+local SPOILS_ICON = "Interface\\AddOns\\"..ADDON.."\\Media\\spoils\\spoilsOfWar"
 
 -- ---------------------------------------------------------------------------
 --  Options
@@ -64,9 +65,9 @@ local function cycle(key, labelKey, values, labelOf, after)
   }
 end
 
-local function action(labelKey, fn, featured)
+local function action(labelKey, fn, featured, icon)
   return { label = function() return L[labelKey] end, value = function() return "" end, change = function() fn() end,
-           isAction = true, featured = featured }
+           isAction = true, featured = featured, icon = icon }
 end
 
 -- a number on a horizontal slider (mouse: drag / click / wheel; controller:
@@ -119,7 +120,7 @@ local function buildOptions()
     action("opt_crew_guide", function() BT.Handbook.Open(false) end, true),
     action("opt_my_chars", function() BT.Links.OpenMine() end, true),
     slider("bgOpacity", "opt_bg_opacity", 50, 100, 5, 90, function() UI.RefreshTheme() end),
-    action("raid_points_title", function() BT.RaidPoints.Open() end, true),
+    action("raid_points_title", function() BT.RaidPoints.Open() end, true, SPOILS_ICON),
     toggle("reopenLast", "opt_reopen_last"),
     cycle("lang", "opt_lang", { "auto", "en", "es", "fr", "pt" }, function(v) return langFlag(v) .. L["lang_" .. v] end, function()
       BT.SetLanguage(BT.db.lang)
@@ -206,6 +207,9 @@ function S.BuildSettings()
     rows = 16, rowH = 26, width = 730,
     cols = { { x = 8, w = 440 }, { x = 450, w = 110, justify = "RIGHT" } },
     buildRow = function(r)
+      r.actionFill = r:CreateTexture(nil, "ARTWORK", nil, 1)
+      r.actionFill:SetAllPoints(r.icon)
+      r.actionFill:Hide()
       -- "Show example" for the guild alerts (X on the controller)
       r.example = UI.Button(r, 130, 20, "opt_example", function() if r.item and r.item.preview then r.item.preview() end end)
       r.example:SetPoint("RIGHT", -8, 0)
@@ -226,6 +230,17 @@ function S.BuildSettings()
   settingsList.render = function(row, o)
     row.cols[1]:SetText(o.label())
     row.cols[2]:SetText(o.value())
+    -- VList recycles rows: reset both layers and the label position.
+    row.cols[1]:ClearAllPoints()
+    row.cols[1]:SetPoint("LEFT", o.icon and 30 or 8, 0)
+    row.cols[1]:SetWidth(o.icon and 418 or 440)
+    row.icon:SetShown(o.icon ~= nil)
+    row.actionFill:SetShown(o.icon ~= nil)
+    if o.icon then
+      row.icon:SetTexture(o.icon)
+      row.actionFill:SetTexture(o.icon .. "Fill")
+      row.actionFill:SetVertexColor(UI.ArtAccent())
+    end
     if o.isAction then row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end
     if o.featured then row.headBg:Show() end
     row.cols[2]:SetTextColor(unpack(UI.colors.accent))

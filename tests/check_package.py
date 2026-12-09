@@ -20,6 +20,7 @@ tracked = subprocess.check_output(files_command, cwd=root).decode().split("\0")
 packaged = {
     p for p in tracked
     if p and p != ".pkgmeta"
+    and (not args.working_tree or (root / p).is_file())
     and not any(p == entry or p.startswith(entry + "/") for entry in ignored)
 }
 loaded = {p.strip() for p in toc.splitlines() if p.strip() and not p.startswith("#")}
@@ -48,9 +49,38 @@ for p in loaded | {"Bindings.xml"}:
     data = path.read_text(encoding="utf-8")
     # Public verification keys are permitted; local development assets and
     # common serialized private-key formats do not belong in the package.
-    assert not re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|__LOCAL_TOKEN_HASH__|BlacktideDevDB|BTDEVQA1|BTDEVPILOT1|DevTestFactories|DevPilot|DebugViewer", data), "Unexpected development or key artifact"
+    assert not re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|__LOCAL_TOKEN_HASH__|BlacktideDevDB|BTDEVQA1|BTDEVPILOT1|DevTestFactories|DevPilot|DebugViewer|DevDeedsPreview|DEMO ONLY", data), "Unexpected development or key artifact"
     assert not re.search(r'\bd\s*=\s*["\'][0-9a-fA-F]{256,}["\']', data), "Unexpected embedded key material"
 assert not any("Heraldry" in p and (p.startswith("Media/Heraldry/") or p.endswith(".lua")) for p in packaged), "Forge is development-only"
+# All currently supported tabs, the active hub art, and the notification
+# replacements must be present; do not silently repackage obsolete art.
+retired = {
+    "Media/bgQuarterdeck.tga", "Media/bgTavern.tga",
+    "Media/bountyNew.tga", "Media/bountyDead.tga",
+    *("Media/tabs/" + name + ".tga" for name in (
+        "bbgArmada", "bountyBoard", "explore", "voyages", "quarterdeck",
+        "crewManifest", "tavern", "rigging")),
+    *("Media/quarterdeck/" + name + ".tga" for name in (
+        "captainsCabin", "crewLedger", "fleetDispatch", "officersMuster",
+        "rankRegulations", "shipsTreasury")),
+}
+assert not retired & packaged, "Retired nautical / legacy artwork"
+required_art = {
+    *("Media/tabs/" + name + ".tga" for name in (
+        "warCouncil", "roster", "campfire", "workshop", "settings")),
+    "Media/campfire/musters.tga", "Media/campfire/mustersFill.tga",
+    "Media/alerts/bountyPosted.tga", "Media/alerts/bountyClaimed.tga",
+    "Media/spoils/spoilsOfWar.tga", "Media/spoils/spoilsOfWarFill.tga",
+}
+assert required_art <= packaged, "Missing active UI artwork"
+for p in loaded:
+    if not p.endswith(".lua"):
+        continue
+    data = (root / p).read_text(encoding="utf-8")
+    for old in retired:
+        # Lua source uses escaped separators; filenames often omit extension.
+        path = old.removesuffix(".tga").replace("/", r"\\")
+        assert not any(path + suffix in data for suffix in ('"', "'", ".tga")), "Retired artwork reference: " + p
 main = (root / "Main.lua").read_text(encoding="utf-8")
 assert "DevHeraldry.Open" not in main and "HeraldryPreview.Open" not in main
 print(f"Production manifest validated: {len(loaded)} loaded files, {len(packaged)} packaged files")

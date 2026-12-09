@@ -286,6 +286,23 @@ function T.VerifyRaidPoints(raw,sig)
   return verify(raw,sig,root("gm",domain))==true
 end
 
+-- Lorekeeper authorizations are independent of the administrative BST
+-- delegate format, so older clients can still accept the current BST policy.
+-- The GM signs a grant only; the editorial key cannot sign other BST records.
+function T.VerifyLoreGrant(raw,sig,editorialKey,historical)
+  local domain,generation=T.RaidPointsContext()
+  if not domain or type(raw)~="string" or #raw>1024
+    or raw:sub(1,#("LOREGRANT1|"..domain.."|"..generation.."|"))~=
+      "LOREGRANT1|"..domain.."|"..generation.."|" then return false end
+  if raw:match("|([^|]+)$")~=editorialKey then return false end
+  if editorialKey~="-" and (not modulus(editorialKey) or (not historical and forbiddenDelegate(editorialKey,domain))) then return false end
+  local doc=current(domain)
+  if not historical and editorialKey~="-" and doc then
+    for _,d in pairs(doc.delegates) do if d.n==editorialKey then return false end end
+  end
+  return verify(raw,sig,root("gm",domain))==true
+end
+
 -- Verify authenticity and authorization of a delegated record. Application
 -- modules must still validate payload schema, sequence/replay and provenance
 -- before using one. This is not a network receiver or an action dispatcher.

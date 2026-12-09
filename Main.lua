@@ -20,11 +20,11 @@ local layoutTabs, updatePadTabs
 local function notOfficer() return not BT.IsOfficerSelf() end
 -- Tab icons: our own set (Media/tabs).
 local TAB_DEFS = {
-  { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\quarterdeck", locked = notOfficer },
-  { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\crewManifest" },
-  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\tavern" },
+  { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\warCouncil", locked = notOfficer },
+  { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\roster" },
+  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\campfire" },
   { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
-  { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\rigging" },
+  { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\settings" },
 }
 
 -- ---------------------------------------------------------------------------

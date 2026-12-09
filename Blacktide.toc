@@ -52,6 +52,9 @@ GrudgeLink.lua
 Recruit.lua
 Guild.lua
 Voyages.lua
+Lore.lua
+LoreArt.lua
+LoreUI.lua
 Roleplay.lua
 Bank.lua
 Ledger.lua

@@ -4,8 +4,15 @@ local win
 function R.Open()
   if not win then
     win=UI.Window(ADDON.."RaidPoints",680,500,"raid_points_title")
+    local path="Interface\\AddOns\\"..ADDON.."\\Media\\spoils\\spoilsOfWar"
+    local icon=win.content:CreateTexture(nil,"ARTWORK")
+    icon:SetPoint("TOPLEFT",0,0);icon:SetSize(50,50);icon:SetTexture(path)
+    local fill=win.content:CreateTexture(nil,"ARTWORK",nil,1)
+    fill:SetAllPoints(icon);fill:SetTexture(path.."Fill")
+    local function tint() fill:SetVertexColor(UI.ArtAccent()) end
+    tint();UI.OnRefresh(tint)
     local status=UI.Text(win.content,BT.Font("GameFontHighlight"))
-    status:SetPoint("TOPLEFT",0,0);status:SetWidth(620);status:SetJustifyH("LEFT")
+    status:SetPoint("TOPLEFT",58,-4);status:SetWidth(562);status:SetJustifyH("LEFT")
     local list=UI.VList(win.content,{rows=9,rowH=24,width=620,cols={{x=8,w=270},{x=282,w=200},{x=500,w=90,justify="RIGHT"}}})
     list.frame:SetPoint("TOPLEFT",0,-54)
     list.render=function(row,m)

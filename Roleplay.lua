@@ -335,7 +335,7 @@ local function hubItems()
   local bountyOn = BT.Bounty.Enabled()
   local voyOff = BT.db and BT.db.voyagesOn == false
   local voyOn = not voyOff and BT.Voyages.On()
-  return {
+  local items={
     hubCard(bountyOn and "bounty" or "off", "bountyBoard", L.bounty_board,
       L.campfire_bounty_desc, bountyOn and BT.Lf("bounty_hub_sub", n) or L.module_off, not bountyOn),
     hubCard(voyOn and "voyages" or (voyOff and "off" or "voyages_soon"), "musters", L.voy_title,
@@ -344,6 +344,10 @@ local function hubItems()
     -- Names and totals published by officers; visible to every member.
     hubCard("donors", "topDonors", L.bank_board_card, L.bank_board_card_sub, ""),
   }
+  if BT.LoreUI then
+    items[#items+1]=hubCard("deeds","companyChronicles",L.lore_title,L.lore_card,"")
+  end
+  return items
 end
 
 local function buildHub()
@@ -360,16 +364,17 @@ local function buildHub()
   blurb:SetPoint("TOP", crest, "BOTTOM", 0, -6)
   blurb:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
-  -- The three implemented Campfire tools share War Council's floating art
-  -- and live guild tint. Future art is prepared in Media/campfire but is
-  -- deliberately not presented as an available action.
-  hubList = UI.Grid(hub, { cols = 3, cardW = 232, cardH = 202, gap = 12,
-    max = 3, artOverhang = 30, iconSize = 108, layeredArt = true })
+  -- Implemented Campfire tools share War Council's floating art and live
+  -- guild tint. Deeds reuses the approved chronicle artwork.
+  local lore=BT.LoreUI~=nil
+  hubList = UI.Grid(hub, { cols = lore and 4 or 3, cardW = lore and 171 or 232, cardH = 202, gap = 12,
+    max = lore and 4 or 3, artOverhang = 30, iconSize = lore and 96 or 108, layeredArt = true })
   hubList.frame:SetPoint("TOP", 0, -184)
   hubList.onActivate = function(it)
     if it.key == "bounty" then setView("board")
     elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages")
-    elseif it.key == "donors" then BT.Bank.OpenBoard() end
+    elseif it.key == "donors" then BT.Bank.OpenBoard()
+    elseif it.key=="deeds" and BT.LoreUI then BT.LoreUI.Open() end
   end
 end
 
@@ -711,7 +716,12 @@ local function buildBoard()
       r.seen = field(103, 41, 150, 10)
       r.ago = field(254, 41, 66, 10, "RIGHT")
       r.reward = field(251, 13, 69, 12, "RIGHT", nil, true)
-      r.level = field(61, 44, 17, 10, "CENTER", nil, true)
+      -- The physical badge is small, but its text box must not be:
+      -- WoW adds an ellipsis when two glyphs + outline exceed its width.
+      -- Anchor the wider box by its center, independently of the glyph size.
+      r.level = field(52, 44, 34, 10, "CENTER", nil, true)
+      r.level:ClearAllPoints()
+      r.level:SetPoint("CENTER", r, "TOPLEFT", 69, -51)
       r.poster = field(123, 65, 195, 11, "RIGHT", nil, true)
       r.poster:SetTextColor(1, 0.91, 0.78)
       r.reward:SetTextColor(1, 0.82, 0.24)
@@ -747,7 +757,15 @@ local function buildBoard()
     local reward = b.payer == BT.Bounty.DECIDE and total == 0 and L.reward_tbd or BT.Bounty.Money(total)
     font(row.reward, STANDARD_TEXT_FONT, 12, "OUTLINE")
     if not fits(row.reward, reward, 69) then font(row.reward, STANDARD_TEXT_FONT, 9, "OUTLINE") end
+    font(row.level, STANDARD_TEXT_FONT, 10, "OUTLINE")
     showLevel(row.level, b)
+    -- Measure actual glyphs, not a guessed character count. Keep the number
+    -- centered in the medallion; the wider label prevents engine truncation.
+    local size=10
+    while size>7 and not fits(row.level, row.level:GetText(), 16) do
+      size=size-1
+      font(row.level, STANDARD_TEXT_FONT, size, "OUTLINE")
+    end
     row.paper:SetAlpha(row.dataIndex == boardSel and 1 or 0.85)
     local poster = BT.FullName(b.by) or "?"
     -- Only show an origin we actually know; do not infer a guild from a

@@ -209,8 +209,8 @@ StaticPopupDialogs=nativeDialogs
 assert(loadfile("Roleplay.lua"))("Blacktide",BT)
 assert(StaticPopupDialogs==nativeDialogs and next(nativeDialogs)==nil,"bounty dialog must not register at addon load")
 assert(loadfile("Professions.lua"))("Blacktide",BT)
--- Campfire: only the three implemented tools are visible. The eight artwork
--- pairs are ready, but the five future functions have no click actions.
+-- Campfire: only the four implemented tools are visible. The eight artwork
+-- pairs are ready, but the four future functions have no click actions.
 local originalGrid=BT.UI.Grid
 local campfire
 BT.UI.Grid=function(parent,opt)
@@ -218,6 +218,10 @@ BT.UI.Grid=function(parent,opt)
   if opt.layeredArt then campfire=result end
   return result
 end
+BT.RealOfficerSelf=function() return true end
+BT.ExperimentalVisible=function() return BT.RealOfficerSelf() end
+local deedsOpens=0
+BT.LoreUI={Open=function() deedsOpens=deedsOpens+1 end}
 local board=BT.Roleplay.Build()
 BT.UI.Grid=originalGrid
 local campColor="a65c4e"
@@ -237,9 +241,9 @@ BT.Voyages.Refresh=function() mustersOpens=mustersOpens+1 end
 BT.Bounty.Enabled=function() return bountyOn end
 BT.Bank.OpenBoard=function() donorsOpens=donorsOpens+1 end
 board.OnShowTab()
-assert(campfire and #campfire.data==3 and campfire.cols==3 and campfire.maxCards==3)
+assert(campfire and #campfire.data==4 and campfire.cols==4 and campfire.maxCards==4)
 assert(campfire.frame:GetWidth()==720 and 184+campfire.frame:GetHeight()<=482)
-assert(campfire.cards[1].icon:GetWidth()==108 and campfire.cards[1].artAnchor.point[3]==30 and campfire.cards[1].icon.point[3]==0)
+assert(campfire.cards[1].icon:GetWidth()==96 and campfire.cards[1].artAnchor.point[3]==30 and campfire.cards[1].icon.point[3]==0)
 local campNames={"bountyBoard","musters","topDonors","gamePit","companyHonors",
   "trainingGrounds","companyChronicles","fieldContracts"}
 for i,name in ipairs(campNames) do
@@ -281,6 +285,8 @@ assert(board.onBack())
 board.onAction("RIGHT");board.onAction("ACCEPT")
 assert(donorsOpens==1 and not board.canBack())
 campfire.cards[3]:Click();assert(donorsOpens==2)
+assert(campfire.cards[4].icon.texture:match("campfire\\companyChronicles$"))
+campfire.cards[4]:Click();assert(deedsOpens==1)
 mustersOn=false;BT.Roleplay.RefreshHub()
 assert(campfire.data[2].dim and campfire.data[2].key=="voyages_soon")
 campfire.cards[2]:Click();assert(not board.canBack())
@@ -289,7 +295,7 @@ assert(campfire.data[1].dim and campfire.data[2].key=="off")
 campfire.cards[1]:Click();assert(not board.canBack())
 BT.db.voyagesOn=nil;bountyOn=true;BT.Network=nil
 BT.Roleplay.RefreshHub()
-print("Campfire: eight registered asset pairs, three active cards, live tint, gamepad and disabled actions OK")
+print("Campfire: eight registered asset pairs, four active cards, live tint, gamepad and disabled actions OK")
 -- Rolled-scroll fields are live data and the portrait is below the painted aperture.
 bounties[1].full="Enemy of the Tide"
 bounties[1].guild="Stormguard"
@@ -342,6 +348,20 @@ assert(rolled.target:GetText():find("Enemy",1,true))
 assert(rolled.guild:GetText()=="<Stormguard>")
 assert(rolled.seen:GetText()=="Hillsbrad Foothills" and rolled.ago:GetText()=="ago")
 assert(rolled.level:GetText()=="60" and rolled.poster:GetText()=="Member • Blacktide")
+assert(rolled.level:GetWidth()>=32 and rolled.level.point[1]=="CENTER","level label has room and stays centered on the medallion")
+-- Simulate a client font whose outlined digits exceed the badge size.
+local savedFont=methods.SetFont
+methods.SetFont=function(self,path,size,flags)
+  self.fontSize=size
+  return savedFont(self,path,size,flags)
+end
+rolled.level.GetUnboundedStringWidth=function(f) return f.fontSize*2 end
+BT.Roleplay.RefreshBoard()
+assert(rolled.level:GetText()=="60" and rolled.level.fontSize==8,"wide numeric glyphs shrink rather than ellipsize")
+rolled.level.GetUnboundedStringWidth=nil
+BT.Roleplay.RefreshBoard()
+assert(rolled.level.fontSize==10,"font size resets on recycled rows")
+methods.SetFont=savedFont
 assert(rolled.level.textColor[1]==1 and rolled.level.textColor[2]==0.1,"numeric skull level uses difficulty color")
 local function whiteLevel(fs)
   return fs.textColor and fs.textColor[1]==1 and fs.textColor[2]==1 and fs.textColor[3]==1
@@ -1005,6 +1025,9 @@ do
   end
   assert(settingsList.data[1].label():find("opt_sec_general",1,true))
   assert(settingsList.data[2].label()=="opt_crew_guide" and settingsList.rows[2].headBg:IsShown())
+  for i,o in ipairs(settingsList.data) do
+    assert(o.label()~="raid_points_title","Spoils has its own tab")
+  end
   assert(settingsList.data[3].label()=="opt_my_chars" and settingsList.rows[3].headBg:IsShown())
   assert(settingsList.data[4].label()=="opt_bg_opacity" and not settingsList.rows[4].headBg:IsShown())
   for _, category in ipairs(settingsCategories.data) do
@@ -1188,6 +1211,7 @@ do
   SlashCmdList={}
   local officer=false
   BT.IsOfficerSelf=function() return officer end
+  BT.RealOfficerSelf=function() return officer end
   BT.InGuild=function() return true end
   local padActive=false
   local savedUIActive=BT.GamePad.UIActive
@@ -1209,6 +1233,7 @@ do
   BT.Roleplay.Build=stub("roleplay")
   BT.Professions.Build=stub("professions")
   BT.Settings={BuildSettings=stub("settings")}
+  BT.RaidPoints={Build=stub("spoils")}
   local origWindow=BT.UI.Window
   local main
   BT.UI.Window=function(...)
@@ -1231,6 +1256,7 @@ do
   BT.Print=savedPrint
   BT.Main.SetTabAlert("announce",3)
   BT.Main.OpenTab("announce")
+  BT.Main.OpenTab("players")
   assert(main)
   main.OnWindowShow()
   assert(BT.Main.IsTabShown("players"),"member skips War Council")
@@ -1239,23 +1265,23 @@ do
     if f.kind=="Button" and ((not useHorde and type(rawget(f,"tabBar"))=="table") or
       (useHorde and rawget(f,"baseY")~=nil and f.parent==main)) then buttons[#buttons+1]=f end
   end
-  assert(#buttons==5,"all five destinations retain stable indices")
+  assert(#buttons==6,"the sixth tab preserves the original five tab indices")
   local function assertVisibleTabs(expected)
     local count=0
     for i,b in ipairs(buttons) do
       if b:IsShown() then
         count=count+1
         if not useHorde then
-          local x = expected==4 and 26+(count-1)*181 or (count==1 and 26 or 26+186+(count-2)*135)
+          local x = expected==4 and 26+(count-1)*181 or (count==1 and 26 or 26+186+(count-2)*108)
           assert(b.tabX==x, "horizontal tabs reflow without gaps")
-          assert(b:GetWidth()==(expected==5 and i==1 and 186 or expected==5 and 135 or 181))
+          assert(b:GetWidth()==(expected==6 and i==1 and 186 or expected==6 and 108 or 181))
         else
           assert(b.baseY==-54-(count-1)*52,"side tabs reflow without gaps")
         end
       end
     end
     assert(count==expected)
-    assert(buttons[1]:IsShown()==(expected==5))
+    assert(buttons[1]:IsShown()==(expected==6))
     if useHorde then
       assert(main.padRB.point[5]==-54-(expected-1)*52-48-18)
     end
@@ -1279,15 +1305,18 @@ do
   assert(BT.Main.IsTabShown("professions"))
   main.ctx.onAction("NEXT")
   assert(BT.Main.IsTabShown("settings"))
-  assert(main.padLB.alpha==1 and main.padRB.alpha==0.5)
   main.ctx.onAction("NEXT")
-  assert(BT.Main.IsTabShown("settings"),"RB stops at the last tab")
+  assert(BT.Main.IsTabShown("settings"),"member cannot navigate to Spoils")
+  assert(not buttons[6]:IsShown() and not panels.spoils:IsShown())
+  BT.Main.OpenTab("spoils")
+  assert(BT.Main.IsTabShown("settings"),"direct tab access refused")
+  assert(main.padLB.alpha==1 and main.padRB.alpha==0.5)
   main.ctx.onAction("PREV")
   assert(BT.Main.IsTabShown("professions") and main.padRB.alpha==1)
   buttons[2]:Click()
   officer=true
   BT.Main.RefreshLocks()
-  assertVisibleTabs(5)
+  assertVisibleTabs(6)
   assert(BT.Main.IsTabShown("players"),"promotion preserves current tab")
   assert(main.padLB.alpha==1,"unlocking War Council re-enables LB")
   if not useHorde then
@@ -1338,7 +1367,7 @@ do
   else
     assert(main.crest:GetWidth()==118 and not main.sectionTitle)
     assert(buttons[1].icon and buttons[1].active)
-    local names={"warCouncil","roster","campfire","workshop","settings"}
+    local names={"warCouncil","roster","campfire","workshop","settings","spoilsOfWar"}
     for i,name in ipairs(names) do
       local ico=buttons[i].icon
       assert(ico.texture=="Interface\\AddOns\\Blacktide\\Media\\tabs\\"..name)
@@ -1380,3 +1409,190 @@ do
   SlashCmdList,_G.BlacktideToggle,_G.BlacktideOpenTab=savedSlash,savedToggle,savedOpen
 end
 print("Main tabs: layout, hidden officer destination, rank changes, alerts, mouse, LB/RB and nested title OK")
+
+-- The accounting view can render standalone for callers without the main frame.
+do
+  local oldWindow,oldList,oldPrint=BT.UI.Window,BT.UI.VList,BT.Print
+  local oldMain=BT.Main
+  BT.RealOfficerSelf=function() return true end
+  BT.Main=nil
+  local window,list,accepted,view,pasted
+  BT.UI.Window=function(...)window=oldWindow(...);return window end
+  BT.UI.VList=function(...)list=oldList(...);return list end
+  BT.Print=function(msg) accepted=msg end
+  BT.RaidPoints={
+    MaxBytes=131072,View=function()return view end,
+    ImportPasted=function(raw)pasted=raw;return false end,
+  }
+  assert(loadfile("RaidPointsUI.lua"))("BlacktideDev",BT)
+  BT.RealOfficerSelf=function() return false end
+  BT.RaidPoints.Open()
+  assert(window==nil,"member cannot open standalone accounting preview")
+  BT.RealOfficerSelf=function() return true end
+  BT.RaidPoints.Open()
+  assert(window:IsShown() and #list.data==0,"missing signed ledger shows no balance")
+  local artBase,artFill
+  for _,f in ipairs(frames) do
+    local path=rawget(f,"texture")
+    if f.parent==window.content and type(path)=="string" then
+      if path:match("spoilsOfWar$") then artBase=f end
+      if path:match("spoilsOfWarFill$") then artFill=f end
+    end
+  end
+  assert(artBase and artFill and artBase:IsVisible() and artFill:IsVisible(),"Spoils art is visible in both layers")
+  view={sequence=1,phase=1,members={{id="one",main="Demo One",crew="crew-a",balance=5}},
+    history={{member="one",raid="raid-a",kind="present",delta=5}}}
+  window.OnShowTab()
+  assert(#list.data==1 and list.data[1].balance==5)
+  window.ctx.onAction("ALT2")
+  assert(#list.data==1 and list.data[1].crew:find("raid-a",1,true))
+  window.ctx.onAction("ALT")
+  assert(pasted==nil and accepted==nil,"read-only view cannot import")
+  view=nil
+  window:GetScript("OnUpdate")(window,2)
+  assert(#list.data==0,"stale authorization removes signed view while open")
+  window.ctx.onAction("BACK")
+  assert(not window:IsShown())
+  BT.UI.Window,BT.UI.VList,BT.Print=oldWindow,oldList,oldPrint
+  BT.Main=oldMain
+end
+print("Spoils of War: signed snapshot view, history, import rejection, trust expiry and controller close OK")
+
+
+-- Provisional raid-session window and its controller navigation.
+do
+  local oldWindow,oldList=BT.UI.Window,BT.UI.VList
+  local window,list
+  BT.UI.Window=function(...)window=oldWindow(...);return window end
+  BT.UI.VList=function(...)list=oldList(...);return list end
+  BT.RaidPointsSession={View=function()
+    return {title="Demo raid",crew="crew-a",stage="running",phase=2,people={{id="one",name="Demo One",present=true,
+      balance=10,active=true,spec="tank",attendance="present",tier="wish",roll=95}},round={item=123,state="result",winners={"Demo One"},score=105}}
+  end}
+  assert(loadfile("RaidPointsSessionUI.lua"))("BlacktideDev",BT)
+  BT.RaidPointsSessionUI.Open()
+  assert(window:IsShown() and #list.data==1 and list.data[1].roll==95)
+  window:GetScript("OnUpdate")(window,2)
+  window.ctx.onAction("BACK")
+  assert(not window:IsShown())
+  BT.UI.Window,BT.UI.VList=oldWindow,oldList
+  BT.RaidPointsSessionUI=nil
+end
+print("Spoils of War: provisional session window, live rows and controller close OK")
+
+
+-- Deeds: real UI with simulated verified content; no signing or networking.
+do
+  local oldWindow,oldList=BT.UI.Window,BT.UI.VList
+  local w,list,view
+  BT.UI.Window=function(...)w=oldWindow(...);return w end
+  BT.UI.VList=function(...)list=oldList(...);return list end
+  BT.Lore={MaxBytes=25024,View=function()return view end,ImportPasted=function()return false end}
+  assert(loadfile("LoreArt.lua"))("BlacktideDev",BT)
+  local oldMap,oldVector=C_Map,CreateVector3D
+  C_Map={GetMapArtLayers=function()return {{layerWidth=400,layerHeight=300,tileWidth=256,tileHeight=256}}end,
+    GetMapArtLayerTextures=function()return {10,11,12,13}end}
+  CreateVector3D=function()return {}end
+  local savedLight,savedDisplay,savedFreeze=methods.SetLight,methods.SetDisplayInfo,methods.FreezeAnimation
+  methods.SetLight=function(self,enabled,light)self.ink=enabled and light.ambientIntensity==0 and light.diffuseIntensity==0 end
+  methods.SetDisplayInfo=function(self,id)self.display=id end
+  methods.FreezeAnimation=function(self)self.frozen=true end
+  local tiles=BT.LoreArt.MapTiles(1440,402,126)
+  assert(#tiles==4 and tiles[4].u==144/256 and tiles[4].v==44/256)
+  C_Map.GetMapArtID=function() return 123 end
+  BT.LoreMapData={[123]={{90,40,-10,20,{21}}}}
+  tiles=BT.LoreArt.MapTiles(1440,402,126)
+  assert(#tiles==5 and tiles[5].overlay and tiles[5].file==21)
+  assert(tiles[5].u0==10/128 and tiles[5].u==90/128,"full overlays preserve the visible tile coordinates")
+  BT.LoreMapData=nil
+  assert(not BT.LoreArt.MapTiles(-1,402,126))
+  local getFiles=C_Map.GetMapArtLayerTextures
+  C_Map.GetMapArtLayerTextures=function()return {"Interface\\bad",11,12,13}end
+  assert(not BT.LoreArt.MapTiles(1440,402,126))
+  C_Map.GetMapArtLayerTextures=getFiles
+  local sandbox=os.getenv("BT_DEEDS_SANDBOX")
+  assert(loadfile(sandbox and sandbox.."/DeedsSamples.lua" or "DeedsSamples.lua"))("BlacktideDev",BT)
+  assert(loadfile(sandbox and sandbox.."/LoreUI.lua" or "LoreUI.lua"))("BlacktideDev",BT)
+  local savedFont=methods.SetFont
+  local skurri=0
+  methods.SetFont=function(self,path,...)
+    if type(path)=="string" and path:find("EBGaramond-Italic.ttf",1,true) then return false end
+    if path=="Fonts\\SKURRI.TTF" then skurri=skurri+1 end
+    return savedFont(self,path,...)
+  end
+  BT.LoreUI.Open()
+  methods.SetFont=savedFont
+  assert(skurri>=3,"journal falls back to native Skurri")
+  assert(w:IsShown() and #list.data==0)
+  assert(list.frame.point[2]==541,"chronicle index on the narrow right page")
+  view={grant=1,revision=1,entries={{id="first",year=25,month=11,day=0,title="Fictional chronicle",story="Sample text",mapID=1440,objectives={{displayID=123,label="Enemy"}}}}}
+  w.refreshLore(true);assert(#list.data==1)
+  w.ctx.onAction("ACCEPT");w.ctx.onAction("DOWN");w.ctx.onAction("NEXT")
+  local loaded=false
+  for _,f in ipairs(frames) do if f.kind=="Texture" and rawget(f,"texture")==13 and f:IsVisible() then loaded=true end end
+  assert(loaded,"native map is shown on the illustration page")
+  local tapeCount,sweep=0,nil
+  for _,f in ipairs(frames) do
+    local texture=rawget(f,"texture")
+    if type(texture)=="string" and texture:find("deeds",1,true) and f:IsVisible() then
+      if texture:find("tape",1,true) then tapeCount=tapeCount+1 end
+      if texture:find("journalPage",1,true) and f.parent:GetWidth()==522 and f.parent:GetHeight()==407 then
+        if f.parent:GetFrameLevel()>10 then sweep=f.parent end
+      end
+    end
+  end
+  assert(tapeCount==2 and sweep and sweep:IsShown(),"taped mount and page sweep")
+  w:GetScript("OnUpdate")(w,.14);assert(sweep:GetWidth()<522 and sweep:IsShown())
+  w:GetScript("OnUpdate")(w,.15);assert(not sweep:IsShown(),"page sweep completes")
+  local model
+  for _,f in ipairs(frames) do if f.kind=="PlayerModel" and rawget(f,"display")==123 then model=f end end
+  assert(model and model:IsVisible() and model.ink and model.frozen,"client model lit as silhouette")
+  w.ctx.onAction("PREV");assert(not model:IsVisible())
+  -- A rendering failure must keep the signed label and use a native portrait.
+  local oldPortrait=SetPortraitTextureFromCreatureDisplayID
+  SetPortraitTextureFromCreatureDisplayID=function(t,id)t:SetTexture(id+1000)end
+  methods.SetLight=function()error("unsupported")end
+  w.ctx.onAction("NEXT")
+  local fallback=false
+  for _,f in ipairs(frames) do if f.kind=="Texture" and rawget(f,"texture")==1123 and f:IsVisible() then fallback=true end end
+  assert(fallback and not model:IsVisible(),"unavailable lighting uses native portrait")
+  methods.SetLight,methods.SetDisplayInfo,methods.FreezeAnimation=savedLight,savedDisplay,savedFreeze
+  SetPortraitTextureFromCreatureDisplayID=oldPortrait
+  w.ctx.onAction("PREV");w.ctx.onAction("LEFT");w.ctx.onAction("BACK")
+  C_Map,CreateVector3D=oldMap,oldVector
+  assert(not w:IsShown())
+  do
+    local reads,imports=0,0
+    BT.Lore.View=function() reads=reads+1;return view end
+    BT.Lore.ImportPasted=function() imports=imports+1;return false end
+    BT.LoreUI.Open(true)
+    assert(w:IsShown() and #list.data==12 and reads==0 and hasText("lore_sample_status"))
+    local sel=list.sel
+    assert(BT.UI.PadScroll(w,3) and list.offset==3 and list.sel==sel,"right stick scrolls bookmarks, not selection")
+    w.ctx.onAction("RIGHT");w.ctx.onAction("DOWN")
+    assert(list.sel~=sel,"right D-pad scope selects visible bookmarks")
+    w.ctx.onAction("ALT");w.ctx.onAction("ALT2")
+    assert(imports==0)
+    for _,f in ipairs(frames) do
+      if f.kind=="Button" and type(rawget(f,"label"))=="table" and f.label:GetText()=="lore_import" and f.parent==w.content then
+        assert(not f:IsVisible())
+        f:Click() -- even a direct callback cannot invoke the importer
+      end
+    end
+    assert(imports==0)
+    for _,r in ipairs(list.data) do
+      if r.id=="the-siege-of-goldshire" then
+        list.onSelect(r)
+        assert(r.mapID==1429 and r.objectives[1].displayID==384)
+      end
+    end
+    w.ctx.onAction("MENU")
+    assert(reads==1 and #list.data==1 and not hasText("lore_sample_status"))
+    w:Hide()
+    BT.DeedsSamples=nil
+    print("Deeds QA: 12 unsigned samples isolated from official view and importer")
+  end
+  BT.UI.Window,BT.UI.VList=oldWindow,oldList
+  BT.LoreUI,BT.Lore,BT.LoreArt=nil,nil,nil
+end
+print("Deeds: signed chronicle list, native map and silhouette, fallback, gamepad paging and close OK")

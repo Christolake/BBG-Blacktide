@@ -15,8 +15,15 @@ local function tocVersion()
   return (type(v) == "string" and v ~= "") and v or "?"
 end
 
+function BT.ExperimentalVisible(feature)
+  local mode = BT.Config and BT.Config.experimental and BT.Config.experimental[feature]
+  return mode == "public" or (mode == "officers" and BT.RealOfficerSelf and BT.RealOfficerSelf()) or false
+end
+
 BT.Config = {
   version = tocVersion(),
+  -- Experimental signed content is local-only until its release review.
+  experimental = { deeds = "officers", spoils = "officers", sync = false },
   addonPrefix = "BLKT",
   -- Images (Media folder; game copies, 256x256 or 128x128 - originals in Art/):
   --   logo  : round Blacktide shield with the name (Blacktide banners, chat)

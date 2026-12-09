@@ -52,6 +52,13 @@ GrudgeLink.lua
 Recruit.lua
 Guild.lua
 Voyages.lua
+Lore.lua
+LoreMapData.lua
+LoreArt.lua
+DeedsSamples.lua
+LoreUI.lua
+LoreDrafts.lua
+LoreDraftsUI.lua
 Roleplay.lua
 Bank.lua
 Ledger.lua
@@ -65,5 +72,11 @@ Ranks.lua
 FleetIntelligence.lua
 Quarterdeck.lua
 BugReport.lua
+RaidPoints.lua
+RaidPointsSession.lua
+DiceRolls.lua
+RaidPointsSessionUI.lua
+RaidPointsUI.lua
+RaidPointsAdministration.lua
 Main.lua
 WhisperLink.lua

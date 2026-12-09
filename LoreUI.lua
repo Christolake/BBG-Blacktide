@@ -168,6 +168,9 @@ function P.Open(showSamples)
     end
     local sampleButton=UI.Button(win.content,295,26,"lore_samples",toggleSamples)
     sampleButton:SetPoint("TOPRIGHT",0,-510)
+    local drafts=UI.Button(win.content,190,26,"lore_drafts_title",function() if BT.LoreDraftsUI then BT.LoreDraftsUI.Open() end end)
+    drafts:SetPoint("LEFT",import,"RIGHT",10,0)
+    drafts:SetShown(BT.LoreDrafts and BT.LoreDrafts.CanCreate())
     local last
     refresh=function(force)
       local v,why
@@ -175,7 +178,8 @@ function P.Open(showSamples)
       local key=samples and "samples" or v and (v.grant..":"..v.revision) or tostring(why)
       status:SetText(samples and L.lore_sample_status or v and BT.Lf("lore_verified",v.revision,v.grant)
         or L["lore_"..(why or "missing")] or L.lore_missing)
-      area:SetShown(not samples);import:SetShown(not samples)
+      area:SetShown(not samples and BT.RealOfficerSelf());import:SetShown(not samples and BT.RealOfficerSelf())
+      drafts:SetShown(BT.LoreDrafts and BT.LoreDrafts.CanCreate())
       sampleButton:SetLabel(samples and L.lore_official or L.lore_samples)
       if not force and key==last then return end
       last=key;latest=v and v.entries or {}

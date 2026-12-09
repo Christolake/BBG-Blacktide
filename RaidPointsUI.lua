@@ -18,10 +18,6 @@ local function build(panel, content)
     row.cols[2]:SetText(m.crew)
     row.cols[3]:SetText(tostring(m.balance))
   end
-  local entry,viewport=UI.ScrollEditBox(content,620,70)
-  viewport:SetPoint("TOPLEFT",0,-284)
-  entry:SetMaxLetters((R.MaxBytes+514)*2+10)
-  UI.Placeholder(entry,"raid_points_paste")
   local showingHistory=false
   local lastView
   local refresh=function(force)
@@ -43,33 +39,16 @@ local function build(panel, content)
     end
     list:SetData(rows,true)
   end
-  local import=UI.Button(content,180,26,"raid_points_import",function()
-    if not BT.RealOfficerSelf() then return end
-    local raw=entry:GetText()
-    entry:SetText("");entry:ClearFocus()
-    local ok=R.ImportPasted(raw)
-    if ok and BT.TrustSync then BT.TrustSync.AnnounceSoon() end
-    BT.Print(ok and L.raid_points_accepted or L.raid_points_rejected)
-    refresh(true)
-  end)
-  import:SetPoint("TOPLEFT",0,-366)
   local history=UI.Button(content,180,26,"raid_points_history",function()
     showingHistory=not showingHistory
     refresh(true)
   end)
-  history:SetPoint("LEFT",import,"RIGHT",10,0)
-  if BT.RaidPointsSessionUI then
-    local sessionButton=UI.Button(content,220,26,"raid_session_title",function() BT.RaidPointsSessionUI.Open() end)
-    sessionButton:SetPoint("LEFT",history,"RIGHT",10,0)
-  end
+  history:SetPoint("TOPLEFT",0,-300)
   panel.onAction=function(action)
-    if action=="ALT" then import:Click()
-    elseif action=="ALT2" then history:Click()
-    elseif action=="ACCEPT" and BT.RaidPointsSessionUI then BT.RaidPointsSessionUI.Open()
+    if action=="ALT2" then history:Click()
     else list:HandleAction(action) end
   end
-  panel.hintKey="raid_points_hint"
-  panel:HookScript("OnHide",function() entry:SetText("");entry:ClearFocus() end)
+  panel.hintKey="raid_points_read_hint"
   panel.OnShowTab=function() refresh(true) end
   local elapsed=0
   panel:SetScript("OnUpdate",function(_,dt)
@@ -90,7 +69,7 @@ function R.Open()
   if not win then
     win=UI.Window(ADDON.."RaidPoints",680,500,"raid_points_title")
     build(win,win.content)
-    win.hintFn=function() return L.raid_points_hint end
+    win.hintFn=function() return L.raid_points_read_hint end
     win.ctx.onAction=function(action)
       if action=="BACK" then win:Hide() else win.onAction(action) end
     end

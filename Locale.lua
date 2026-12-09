@@ -8,6 +8,17 @@ BT.strings = strings   -- Locale_frCA.lua / Locale_ptBR.lua add their tables her
 --  ENGLISH
 -- ============================================================================
 strings.en = {
+  lore_drafts_title = "My Deeds drafts",
+  lore_draft_name = "Title",
+  lore_draft_story = "Story (single paragraph)",
+  lore_draft_save = "Save draft",
+  lore_draft_new = "New draft",
+  lore_draft_submit = "Export for review",
+  lore_draft_draft = "Draft",
+  lore_draft_pending = "Pending manual review",
+  raid_admin_title = "Spoils of War · Administration",
+  raid_admin_hint = "[A] Sessions  [X] Import  [Y] Paste  [B] Close",
+  raid_points_read_hint = "[Y] History / balances  [B] Back",
   opt_sec_dice = "Dice & Rolls",
   opt_dice_color = "Colorize chat rolls",
   opt_dice_icons = "Show dice icons in chat",
@@ -1447,6 +1458,17 @@ strings.en = {
 --  ESPAÑOL
 -- ============================================================================
 strings.es = {
+  lore_drafts_title = "Mis borradores de Deeds",
+  lore_draft_name = "Título",
+  lore_draft_story = "Crónica (un párrafo)",
+  lore_draft_save = "Guardar borrador",
+  lore_draft_new = "Nuevo borrador",
+  lore_draft_submit = "Exportar para revisión",
+  lore_draft_draft = "Borrador",
+  lore_draft_pending = "Pendiente de revisión manual",
+  raid_admin_title = "Botín de guerra · Administración",
+  raid_admin_hint = "[A] Sesiones  [X] Importar  [Y] Pegar  [B] Cerrar",
+  raid_points_read_hint = "[Y] Historial / saldo  [B] Volver",
   opt_sec_dice = "Dados y tiradas",
   opt_dice_color = "Colorear tiradas del chat",
   opt_dice_icons = "Mostrar dados en el chat",

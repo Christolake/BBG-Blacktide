@@ -57,6 +57,8 @@ LoreMapData.lua
 LoreArt.lua
 DeedsSamples.lua
 LoreUI.lua
+LoreDrafts.lua
+LoreDraftsUI.lua
 Roleplay.lua
 Bank.lua
 Ledger.lua
@@ -75,5 +77,6 @@ RaidPointsSession.lua
 DiceRolls.lua
 RaidPointsSessionUI.lua
 RaidPointsUI.lua
+RaidPointsAdministration.lua
 Main.lua
 WhisperLink.lua

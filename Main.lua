@@ -712,7 +712,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   if cmd == "" then
     M.Toggle()
   elseif cmd == "deeds" then
-    BT.LoreUI.Open(true)
+    if rest:lower()=="drafts" then BT.LoreDraftsUI.Open() else BT.LoreUI.Open(true) end
   elseif cmd == "minimap" then
     flip("minimap")
     M.UpdateMinimap()
@@ -791,7 +791,9 @@ SlashCmdList["BLACKTIDE"] = function(input)
       BT.Roleplay.OpenBoard()
     end
   elseif cmd == "raidpoints" or cmd == "spoils" then
-    M.OpenTab("spoils")
+    if rest:lower()=="admin" then
+      if BT.RealOfficerSelf() then BT.Main.OpenTab("announce");BT.RaidPointsAdministration.Open() end
+    else M.OpenTab("spoils") end
   elseif cmd == "musters" or cmd == "muster" then
     BT.Voyages.Slash((rest or ""):lower())
   elseif cmd == "emblem" then

@@ -454,8 +454,17 @@ function T.LoreApproverKey(role,id,policy)
     or not checkRecord(old.record,old.sig,false,cachedRoster(domain,"blacktide")) then return nil end
   for line in old.record.payload:sub(9):gmatch("[^\n]+") do
     local rank,name=line:match("^(%d)|(.+)$")
-    if name==d.subject and tonumber(rank)==(role=="rank1" and 1 or 2) then return d.n end
+    if name==d.subject and tonumber(rank)==(role=="rank1" and 1 or 2) then return d.n,d.subject end
   end
+end
+
+function T.LoreGMName()
+  local domain=T.Domain()
+  local store=domain and rosterStore(domain)
+  local old=store and store.blacktide
+  if not T.Status().active or not old or not old.record or old.record.guild~="blacktide" or not rosterPayload(old.record)
+    or not checkRecord(old.record,old.sig,false,cachedRoster(domain,"blacktide")) then return nil end
+  return old.record.payload:match("\n0|([^\n]+)")
 end
 
 -- Public signed documents only. The transport never touches private keys.

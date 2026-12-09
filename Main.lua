@@ -712,7 +712,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
   if cmd == "" then
     M.Toggle()
   elseif cmd == "deeds" then
-    if rest:lower()=="drafts" then BT.LoreDraftsUI.Open() else BT.LoreUI.Open() end
+    if rest:lower()=="drafts" then BT.LoreDraftsUI.Open()
+    elseif rest:lower()=="inbox" then BT.LoreInboxUI.Open() else BT.LoreUI.Open() end
   elseif cmd == "minimap" then
     flip("minimap")
     M.UpdateMinimap()

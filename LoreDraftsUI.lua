@@ -36,7 +36,11 @@ function P.Open()
     local submit=UI.Button(win.content,220,26,"lore_draft_submit",function()
       if not D.CanCreate() then win:Hide();return end
       local raw=selected and (D.Export(selected) or D.Submit(selected))
-      if raw then output:SetText(raw);output:HighlightText();output:SetFocus();refresh() end
+      if raw then
+        local queued=BT.LoreInbox and BT.LoreInbox.Send(raw)
+        output:SetText(raw);output:HighlightText();output:SetFocus();refresh()
+        BT.Print(queued and L.lore_draft_queued or L.lore_draft_manual)
+      end
     end)
     submit:SetPoint("LEFT",new,"RIGHT",8,0)
     win.ctx.onAction=function(action)

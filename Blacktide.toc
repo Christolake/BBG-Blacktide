@@ -58,6 +58,8 @@ LoreArt.lua
 DeedsSamples.lua
 LoreUI.lua
 LoreDrafts.lua
+LoreInbox.lua
+LoreInboxUI.lua
 LoreDraftsUI.lua
 Roleplay.lua
 Bank.lua

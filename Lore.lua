@@ -201,6 +201,22 @@ function L.View()
   end
   return {revision=v.revision,grant=v.grant.serial,entries=entries}
 end
+function L.Reviewers()
+  local d,e,k=context()
+  if not d then return {} end
+  local v=read(d,e,k)
+  if not v or not v.grant.v2 or not v.grant.roles or v.grant.policy~=BT.Trust.Status().version
+    or BT.Now()<v.grant.issued or BT.Now()>=v.grant.expires then return {} end
+  local out={}
+  local gm=BT.Trust.LoreGMName()
+  if gm then out[gm]=0 end
+  for _,role in ipairs({"rank1","historian"}) do
+    local pub,name=BT.Trust.LoreApproverKey(role,v.grant.roles[role],v.grant.policy)
+    if pub and name then out[name]=role=="rank1" and 1 or 2 end
+  end
+  return out
+end
+
 function L.SyncDocument()
   local d,e,k=context()
   if not d then return nil end

@@ -136,6 +136,8 @@ fleetEnabled=false;recoveryEnabled=true
 local e=new("Recovery","The Tide Rises");bootstrap(e)
 advance(120);a.TrustSync.Announce();advance(60)
 check(e.Trust.Status().version==2,"signed policy recovers even when Company chat is disconnected")
+-- Local-only Security Test Center exercises core BST; auxiliary tests run in CI.
+if BT_CORE_SYNC_ONLY then GetTime=oldTime;return end
 -- Raid journal synchronization uses the real parser and GM signatures.
 peers,queue,wire={}, {}, {}
 wall=1800000000;clock=0;fleetEnabled=true;recoveryEnabled=true

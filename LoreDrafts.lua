@@ -6,11 +6,11 @@ function D.CanCreate()
   if not BT.db or not BT.RealOfficerSelf() then return false end
   local cfg=BT.MyGuildCfg()
   local _,_,rank=GetGuildInfo("player")
-  return cfg~=nil and cfg.key=="blacktide" and type(rank)=="number" and rank>=0 and rank<=2
+  return cfg~=nil and cfg.key=="blacktide" and type(rank)=="number" and rank>=0 and rank<=BT.OfficerMaxRank()
 end
 local function owner()
   if not D.CanCreate() then return nil end
-  return BT.Identity() and BT.MyFullName()
+  return BT.Identity() and BT.Officers.Full(BT.me)
 end
 local function records()
   local who=owner()

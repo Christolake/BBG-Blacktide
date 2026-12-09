@@ -56,7 +56,7 @@ def fixtures(root: Path) -> str:
     # Reuse the actual synchronization regression suite, not a parallel mock
     # implementation. The engine supplies private loadfile/dofile/check/time.
     lines += ["BT.DevSyncSuite = function(loadfile, dofile, check, initialTime)",
-              "local GetTime = initialTime",
+              "local GetTime = initialTime", "local BT_CORE_SYNC_ONLY = true",
               "local function clock() return GetTime() end",
               "local moduleLoader = loadfile",
               "local function loadfile(path) return moduleLoader(path, clock) end",

@@ -8,6 +8,10 @@ BT.strings = strings   -- Locale_frCA.lua / Locale_ptBR.lua add their tables her
 --  ENGLISH
 -- ============================================================================
 strings.en = {
+  lore_inbox_title = "Deeds · Pending Approval",
+  lore_inbox_export = "Copy for offline approval",
+  lore_draft_queued = "Draft queued for delivery to authorized reviewers; receipt not confirmed.",
+  lore_draft_manual = "Automatic delivery unavailable; copy draft for manual review.",
   lore_drafts_title = "My Deeds drafts",
   lore_draft_name = "Title",
   lore_draft_story = "Story (single paragraph)",
@@ -1458,6 +1462,10 @@ strings.en = {
 --  ESPAÑOL
 -- ============================================================================
 strings.es = {
+  lore_inbox_title = "Deeds · Pendientes de aprobación",
+  lore_inbox_export = "Copiar para aprobación offline",
+  lore_draft_queued = "Borrador en cola para revisores autorizados; recepción no confirmada.",
+  lore_draft_manual = "Entrega automática no disponible; copiá el borrador para revisión manual.",
   lore_drafts_title = "Mis borradores de Deeds",
   lore_draft_name = "Título",
   lore_draft_story = "Crónica (un párrafo)",

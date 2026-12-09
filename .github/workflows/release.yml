@@ -1,68 +1,57 @@
 name: Release
 
-# Push a tag like v0.2.0 and GitHub builds Blacktide-v0.2.0.zip (folder "Blacktide"
-# inside, ready to drop in Interface/AddOns) and attaches it to a GitHub Release.
-#
-# Optional CurseForge upload: add `## X-Curse-Project-ID: <id>` to Blacktide.toc and a
-# repository secret CF_API_KEY. Without them the packager just builds the zip.
-#
-# Also automatic: a push to main that touches Blacktide.toc or this file creates the tag
-# v<## Version> from the .toc if it does not exist yet, then packages. (No tag, no release.)
+# Only the repository owner creates immutable v* tags from reviewed main commits.
+# GitHub Actions validates the tagged version and tests before approval; publishing
+# requires the protected release environment, which holds CF_API_KEY.
 on:
   push:
     tags:
       - "v*"
-    branches:
-      - main
-    paths:
-      - "Blacktide.toc"
-      - ".github/workflows/release.yml"
-  # Manual run from the Actions tab (works from a phone): creates the tag, then packages.
+  # Retry a release from an existing official tag, never from a branch.
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Tag to create and release, e.g. v1.1.1 (empty = version from Blacktide.toc)"
-        required: false
-        type: string
 
 permissions:
-  contents: write
-  actions: write     # to start the tag run below
+  contents: read
 
 jobs:
-  package:
+  verify:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (pinned: credit CyberM00)
         with:
           fetch-depth: 0
-      - name: Create tag from Blacktide.toc (branch push or manual run)
-        id: tag
-        if: github.ref_type != 'tag'
+      - name: Verify tag provenance and version
         env:
-          INPUT_VERSION: ${{ inputs.version }}
-          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          VERSION="$INPUT_VERSION"
-          if [ -z "$VERSION" ]; then
-            VERSION="v$(sed -n 's/^## Version:[[:space:]]*//p' Blacktide.toc | head -n1 | tr -d '\r ')"
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || { echo "Release tag is not on main"; exit 1; }
+          EXPECTED="v$(sed -n 's/^## Version:[[:space:]]*//p' Blacktide.toc | head -n1 | tr -d '\r ')"
+          if [ "$RELEASE_TAG" != "$EXPECTED" ] || [ "$EXPECTED" = "v" ]; then
+            echo "Tag must match the version in Blacktide.toc"
+            exit 1
           fi
-          case "$VERSION" in v[0-9]*) ;; *) echo "Version must look like v1.2.3, got: $VERSION"; exit 1;; esac
-          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null || git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null 2>&1; then
-            echo "Tag $VERSION already exists, nothing to release."
-            echo "created=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "$VERSION"
-          git push origin "refs/tags/$VERSION"
-          echo "created=true" >> "$GITHUB_OUTPUT"
-          # The packager only publishes a release when it runs ON the tag, so start
-          # this same workflow on the new tag (a run on a branch only builds).
-          gh workflow run release.yml --ref "$VERSION"
-      - if: github.ref_type == 'tag'
-        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0 (pinned)
+      - name: Install Lua
+        run: sudo apt-get update && sudo apt-get install -y lua5.1 lua-bitop
+      - name: Verify release readiness
+        run: |
+          for f in *.lua; do luac5.1 -p "$f" || exit 1; done
+          lua5.1 tests/run.lua
+
+
+  publish:
+    needs: verify
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (pinned: credit CyberM00)
+        with:
+          fetch-depth: 0
+      - uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0 (pinned)
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}

@@ -117,5 +117,6 @@ check(not R.IsMember("Sea Wolves"), "a saved list below the new minimum no longe
 BT.Config.authority.minVersion = 0
 
 -- ---------------------------------------------------------------------------
+dofile("tests/hotfix_channel.lua")
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

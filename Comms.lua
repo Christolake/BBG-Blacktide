@@ -42,7 +42,7 @@ local function pump()
   local n = 0
   while #queue > 0 and n < 2 do
     local item = table.remove(queue, 1)
-    rawSend(item.dist, item.target, item.msg)
+    if not item.guard or item.guard() then rawSend(item.dist, item.target, item.msg) end
     n = n + 1
   end
   if #queue == 0 and ticker then
@@ -87,8 +87,16 @@ local function fit(msg, protected)
 end
 
 local function enqueue(dist, target, msg, protected)
+  local kind, guard = msg:match("^([^%^]+)"), nil
+  if dist == "GUILD" and (kind == "CK" or kind == "KQ" or kind == "CQ") then
+    local guild = BT.GuildName()
+    guard = function()
+      return guild ~= nil and BT.GuildName() == guild and BT.InGuild()
+        and (kind ~= "CK" or BT.RealOfficerSelf())
+    end
+  end
   msg = fit(msg, protected or 2)
-  queue[#queue + 1] = { dist = dist, target = target, msg = msg }
+  queue[#queue + 1] = { dist = dist, target = target, msg = msg, guard = guard }
   if not ticker then
     ticker = C_Timer.NewTicker(0.25, pump)
   end
@@ -146,7 +154,7 @@ local WHISPER_KINDS = {
   P = true, N = true,          -- professions / note sent to whoever asked (PS)
   X = true, Y = true,          -- recipe materials request / answer
   JA = true,                   -- "your join request was received"
-  CK = true,                   -- community channel name + password (from an officer)
+  -- CK is guild-only: whisper senders are not guild authenticated.
 }
 -- per sender, per minute (received)
 local LIMITS = { lobby = 10, community = 300, WHISPER = 200, GUILD = 600 }
@@ -256,7 +264,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   -- A player from ANOTHER realm keeps the realm in the name, so "Bob-Other"
   -- never passes as guildmate / officer "Bob" (credit: CyberM00). Guildmates
   -- on a connected realm are recognised through the roster.
-  if dist ~= "GUILD" and foreignRealm(sender) then
+  if foreignRealm(sender) then
     who = (BT.rosterFull and BT.rosterFull[sender:lower()]) or BT.SenderKey(sender)
   end
   local kind, gk, rest = text:match("^([^%^]*)%^([^%^]*)%^?(.*)$")

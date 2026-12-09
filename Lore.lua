@@ -23,6 +23,18 @@ local function plain(s,max)
   return type(s)=="string" and #s>0 and #s<=max and not s:find("[%c|]")
 end
 local function grant(raw,sig,domain,epoch,historical)
+  if raw:sub(1,11)=="LOREGRANT2|" then
+    local d,e,p,s,i,x,roles=raw:match("^LOREGRANT2|([^|]+)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|([^|]+)$")
+    e,p,s,i,x=num(e,999),num(p,999999999999),num(s,999999),num(i,999999999999),num(x,999999999999)
+    if d~=domain or e~=epoch or not p or not s or s==0 or not i or not x or x<=i or x-i>90*86400 or i>BT.Now()+300
+      or not hex(sig,512) or not BT.Trust.VerifyLoreGrant2(raw,sig,p,historical) then return nil end
+    local rank1,historian
+    if roles~="-" then
+      rank1,historian=roles:match("^gm:root,rank1:([a-z0-9_%-]+),historian:([a-z0-9_%-]+)$")
+      if not rank1 or #rank1>40 or #historian>40 or rank1==historian then return nil end
+    end
+    return {raw=raw,sig=sig,serial=s,issued=i,expires=x,key=roles,policy=p,roles=roles~="-" and {gm="root",rank1=rank1,historian=historian} or nil,v2=true}
+  end
   local d,e,serial,issued,expires,key=raw:match("^LOREGRANT1|([^|]+)|(%d+)|(%d+)|(%d+)|(%d+)|([^|]+)$")
   e,serial,issued,expires=num(e,999),num(serial,999999),num(issued,999999999999),num(expires,999999999999)
   if d~=domain or e~=epoch or not serial or serial==0 or not issued or not expires or expires<=issued
@@ -87,9 +99,21 @@ local function verify(raw,domain,epoch)
   local state={grant=author,revision=0,entries={},raw=raw}
   if tail~="" then
     local esig,doc=tail:match("^([0-9a-f]+)\n(.+)$")
-    if author.key=="-" or not hex(esig,512) or esig>=author.key then return nil end
+    if author.key=="-" then return nil end
+    local signed=doc
+    local pub=author.key
+    if author.v2 then
+      -- The signed role prefix binds the approver to this exact edition.
+      local role,actual=doc:match("^DEEDS-APPROVAL2|([a-z0-9]+)\n(.+)$")
+      local id=role and author.roles and author.roles[role]
+      pub=id and BT.Trust.LoreApproverKey(role,id,author.policy)
+      if not pub then return nil end
+      state.role,state.delegate,state.approverKey=role,id,pub
+      doc=actual
+    end
+    if not hex(esig,512) or esig>=pub then return nil end
     local parsed=L.Parse(doc,domain,epoch,author.serial)
-    if not parsed or not BT.Security.Verify(doc,esig,author.key,"010001") then return nil end
+    if not parsed or not BT.Security.Verify(signed,esig,pub,"010001") then return nil end
     state.revision,state.entries=parsed.revision,parsed.entries
   end
   state.sequence=author.serial*1000000+state.revision
@@ -106,7 +130,11 @@ local function read(domain,epoch,key)
   if type(old)~="table" or old.conflict then return nil,"conflict" end
   if cached and cached.domain==domain and cached.epoch==epoch and cached.key==key and cached.raw==old.raw then
     -- Current BST delegates can change; verify eligibility on policy renewal.
-    if cached.policy==BT.Trust.Status().version then return cached.state end
+    if cached.policy==BT.Trust.Status().version then
+      local v=cached.state
+      if not v.grant.v2 or not v.role or BT.Trust.LoreApproverKey(v.role,v.delegate,v.grant.policy)==v.approverKey then return v end
+      return nil,"invalid"
+    end
   end
   local v=verify(old.raw,domain,epoch)
   if not v then return nil,"invalid" end

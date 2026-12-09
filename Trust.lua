@@ -303,6 +303,17 @@ function T.VerifyLoreGrant(raw,sig,editorialKey,historical)
   return verify(raw,sig,root("gm",domain))==true
 end
 
+-- Version 2 grants are GM-signed, policy-bound role assignments. They do not
+-- change the delegate's existing BST scope or enable any other operation.
+function T.VerifyLoreGrant2(raw,sig,policy,historical)
+  local domain,generation,key=T.RaidPointsContext()
+  if not domain or type(raw)~="string" or #raw>2048 then return false end
+  local d,e,p=raw:match("^LOREGRANT2|([^|]+)|(%d+)|(%d+)|")
+  if d~=domain or tonumber(e)~=generation or tonumber(p)~=policy then return false end
+  if not historical and T.Status().version~=policy then return false end
+  return verify(raw,sig,key)
+end
+
 -- Verify authenticity and authorization of a delegated record. Application
 -- modules must still validate payload schema, sequence/replay and provenance
 -- before using one. This is not a network receiver or an action dispatcher.
@@ -424,6 +435,27 @@ function T.RosterNames(guild)
   if type(old) ~= "table" or type(old.record) ~= "table" or old.record.guild ~= c.key then return nil end
   if not checkRecord(old.record,old.sig,false,cachedRoster(domain,c.key)) then return nil end
   return rosterPayload(old.record)
+end
+
+-- Resolve a grant's role against the CURRENT authenticated primary roster and
+-- policy. A grant cannot turn a sister-guild or rank-3 delegate into an editor.
+function T.LoreApproverKey(role,id,policy)
+  local domain,generation,gm=T.RaidPointsContext()
+  if not domain or T.Status().version~=policy then return nil end
+  if role=="gm" and id=="root" then return gm end
+  if role~="rank1" and role~="historian" then return nil end
+  local doc=current(domain)
+  local d=doc and doc.delegates[id]
+  local now=BT.Now()
+  if not d or d.guild~="blacktide" or d.scope~="officer-roster" or d.issued>now or d.expires<=now or forbiddenDelegate(d.n,domain) then return nil end
+  local store=rosterStore(domain)
+  local old=store and store.blacktide
+  if type(old)~="table" or type(old.record)~="table" or old.record.guild~="blacktide" or not rosterPayload(old.record)
+    or not checkRecord(old.record,old.sig,false,cachedRoster(domain,"blacktide")) then return nil end
+  for line in old.record.payload:sub(9):gmatch("[^\n]+") do
+    local rank,name=line:match("^(%d)|(.+)$")
+    if name==d.subject and tonumber(rank)==(role=="rank1" and 1 or 2) then return d.n end
+  end
 end
 
 -- Public signed documents only. The transport never touches private keys.

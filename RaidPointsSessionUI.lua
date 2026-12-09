@@ -72,6 +72,7 @@ local function member(p)
   UI.Menu(p.name,items)
 end
 function P.Open()
+  if not BT.RealOfficerSelf() then return end
   if not win then
     win=UI.Window(ADDON.."RaidPointsSession",730,560,"raid_session_title")
     local status=UI.Text(win.content,BT.Font("GameFontHighlight"))
@@ -166,7 +167,7 @@ function P.Open()
     win.hintFn=function() return L.raid_session_hint end
     win:HookScript("OnHide",function() entry:SetText("");entry:ClearFocus();item:ClearFocus() end)
     local elapsed=0
-    win:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt;if elapsed>=1 then elapsed=0;refresh() end end)
+    win:SetScript("OnUpdate",function(_,dt) if not BT.RealOfficerSelf() then win:Hide();return end;elapsed=elapsed+dt;if elapsed>=1 then elapsed=0;refresh() end end)
   end
   refresh();win:Show()
 end

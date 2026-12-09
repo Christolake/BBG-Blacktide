@@ -25,7 +25,7 @@ local function build(panel, content)
   local showingHistory=false
   local lastView
   local refresh=function(force)
-    local view=R.View()
+    local view=BT.ExperimentalVisible("spoils") and R.View() or nil
     status:SetText(view and BT.Lf("raid_points_verified",view.phase,view.sequence) or L.raid_points_unverified)
     local key=view and tostring(view.sequence)..":"..tostring(showingHistory)..":"..tostring(BT.GuildName and BT.GuildName() or "") or "inactive"
     if not force and lastView==key then return end
@@ -44,6 +44,7 @@ local function build(panel, content)
     list:SetData(rows,true)
   end
   local import=UI.Button(content,180,26,"raid_points_import",function()
+    if not BT.RealOfficerSelf() then return end
     local raw=entry:GetText()
     entry:SetText("");entry:ClearFocus()
     local ok=R.ImportPasted(raw)
@@ -84,6 +85,7 @@ function R.Build()
 end
 
 function R.Open()
+  if not BT.ExperimentalVisible("spoils") then return end
   if BT.Main and BT.Main.OpenTab then return BT.Main.OpenTab("spoils") end
   if not win then
     win=UI.Window(ADDON.."RaidPoints",680,500,"raid_points_title")

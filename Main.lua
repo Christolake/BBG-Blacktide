@@ -25,7 +25,7 @@ local TAB_DEFS = {
   { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\campfire" },
   { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
   { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\settings" },
-  { key = "spoils",      build = function() return BT.RaidPoints.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\spoilsOfWar", topIcon = true },
+  { key = "spoils",      build = function() return BT.RaidPoints.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\spoilsOfWar", topIcon = true, locked = function() return not BT.ExperimentalVisible("spoils") end },
 }
 
 -- ---------------------------------------------------------------------------
@@ -413,9 +413,14 @@ local function build()
   local lastOfficer
   layoutTabs = function()
     local officer = not isLocked(1)
-    if lastOfficer == officer then return end
-    lastOfficer = officer
-    local count = #TAB_DEFS - (officer and 0 or 1)
+    local count, mask = 0, ""
+    for i = 1, #TAB_DEFS do
+      local show = not isLocked(i)
+      mask = mask .. (show and "1" or "0")
+      if show then count = count + 1 end
+    end
+    if lastOfficer == mask then return end
+    lastOfficer = mask
     local normalWidth = math.floor((available - (officer and 186 or 0)) / (count - (officer and 1 or 0)))
     local position, left = 0, 26
     for i, t in ipairs(tabs) do
@@ -501,7 +506,7 @@ local function build()
   win:HookScript("OnHide", function() closeChildren(nil) end)   -- (closing the main window closes its children)
   -- rank changes (promoted / demoted): hide/reveal and reflow immediately
   local function refreshLocks()
-    if win:IsShown() and isLocked(current) then selectTab(current + 1) end
+    if win:IsShown() and isLocked(current) then selectTab(2) end
     layoutTabs()
     updatePadTabs()
   end
@@ -525,6 +530,7 @@ end
 function M.Open(tabIndex)
   if not BT.db or not gate() then return end
   if not win then build() end
+  if tabIndex and isLocked(tabIndex) then return end
   if tabIndex then current = tabIndex; M.explicitOpen = true end
   if win:IsShown() then
     selectTab(current)

@@ -344,7 +344,7 @@ local function hubItems()
     -- Names and totals published by officers; visible to every member.
     hubCard("donors", "topDonors", L.bank_board_card, L.bank_board_card_sub, ""),
   }
-  if BT.LoreUI then
+  if BT.LoreUI and BT.ExperimentalVisible("deeds") then
     items[#items+1]=hubCard("deeds","companyChronicles",L.lore_title,L.lore_card,"")
   end
   return items
@@ -374,7 +374,7 @@ local function buildHub()
     if it.key == "bounty" then setView("board")
     elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages")
     elseif it.key == "donors" then BT.Bank.OpenBoard()
-    elseif it.key=="deeds" and BT.LoreUI then BT.LoreUI.Open() end
+    elseif it.key=="deeds" and BT.LoreUI and BT.ExperimentalVisible("deeds") then BT.LoreUI.Open() end
   end
 end
 

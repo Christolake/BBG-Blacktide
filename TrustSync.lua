@@ -57,9 +57,13 @@ local function count(t) local n=0;for _ in pairs(t) do n=n+1 end;return n end
 local function key(sender,r,raid,kind) return (raid and "D:" or "T:")..(raid and kind..":" or "")..r..":"..sender end
 
 local function auxiliary(kind) return kind=="D" or kind=="J" end
+local function auxiliaryEnabled()
+  return BT.Config and BT.Config.experimental and BT.Config.experimental.sync == true
+end
 local function module(kind) return kind=="D" and BT.RaidPoints or kind=="J" and BT.Lore or nil end
 local function documents()
   local docs=T.SyncDocuments()
+  if not auxiliaryEnabled() then return docs end
   local d=BT.RaidPoints and BT.RaidPoints.SyncDocument()
   if d then docs[#docs+1]=d end
   local j=BT.Lore and BT.Lore.SyncDocument()
@@ -67,7 +71,7 @@ local function documents()
   return docs
 end
 local function wants(kind,guild,p,s,r,hash)
-  if auxiliary(kind) then local m=module(kind);return r~="RECOVERY" and m and m.WantsDocument(guild,p,s,hash) end
+  if auxiliary(kind) then local m=module(kind);return auxiliaryEnabled() and r~="RECOVERY" and m and m.WantsDocument(guild,p,s,hash) end
   return T.WantsDocument(kind,guild,p,s)
 end
 
@@ -98,7 +102,7 @@ function S.AnnounceSoon()
 end
 
 local function offer(raid,sender,dist,gk,kind,guild,policy,seq,hash,size,...)
-  if raid~=auxiliary(kind) then return end
+  if raid~=auxiliary(kind) or (raid and not auxiliaryEnabled()) then return end
   if not ready() or select("#",...)~=0 then return end
   local r=route(dist)
   if not r or (inbound and (raid or not auxiliary(inbound.kind))) or not digest(hash) then return end
@@ -126,6 +130,7 @@ C.On("RPA",function(...) offer(true,...) end)
 local function step(job)
   if not ready() or outbound[job.route]~=job then return end
   if auxiliary(job.kind) then
+    if not auxiliaryEnabled() then outbound[job.route]=nil;return end
     local m=module(job.kind)
     local d=m and m.SyncDocument()
     if not d or d.raw~=job.raw or d.policy~=job.policy then outbound[job.route]=nil;return end
@@ -141,6 +146,7 @@ end
 
 local served={}
 local function request(raid,sender,dist,gk,target,hash,...)
+  if raid and not auxiliaryEnabled() then return end
   if not ready() or select("#",...)~=0 then return end
   local r=route(dist)
   if not r or (outbound[r] and (raid or not auxiliary(outbound[r].kind))) or type(target)~="string" or not BT.IsMe(target) or not digest(hash) then return end
@@ -166,6 +172,7 @@ C.On("BTR",function(...) request(false,...) end)
 C.On("RPR",function(...) request(true,...) end)
 
 local function chunk(raid,sender,dist,gk,id,i,total,part,...)
+  if raid and not auxiliaryEnabled() then return end
   if not ready() or select("#",...)~=0 then return end
   local a,r=inbound,route(dist)
   if not a or raid~=auxiliary(a.kind) or not r or r~=a.route or sender~=a.sender or id~=a.hash:sub(1,16) then return end

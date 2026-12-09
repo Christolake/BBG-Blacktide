@@ -27,6 +27,7 @@ local function dateText(r)
   return BT.Lf("lore_full_date",r.day,month,r.year)
 end
 function P.Open(showSamples)
+  if not BT.ExperimentalVisible("deeds") then return end
   samples = showSamples == true and BT.DeedsSamples ~= nil
   if not win then
     win=UI.Window(ADDON.."Deeds",820,620,"lore_title")
@@ -151,7 +152,7 @@ function P.Open(showSamples)
     UI.Placeholder(paste,"lore_paste")
     local refresh
     local import=UI.Button(win.content,180,26,"lore_import",function()
-      if samples then return end
+      if samples or not BT.ExperimentalVisible("deeds") or not BT.RealOfficerSelf() then return end
       local raw=paste:GetText();paste:SetText("");paste:ClearFocus()
       local ok=D.ImportPasted(raw)
       BT.Print(ok and L.lore_accepted or L.lore_refused)
@@ -203,6 +204,7 @@ function P.Open(showSamples)
     win:HookScript("OnHide",function() paste:SetText("");paste:ClearFocus();story:ClearFocus();art:Clear();stopSweep() end)
     local elapsed=0
     win:SetScript("OnUpdate",function(_,dt)
+      if not BT.ExperimentalVisible("deeds") then win:Hide();return end
       if sweepTime then
         sweepTime=sweepTime+dt
         local t=math.min(1,sweepTime/.28)

@@ -1,5 +1,8 @@
 # Changelog
 
+- BST transport: versioned compact signed-document transfers, bounded private LibDeflate, selective fragment repair, legacy fallback, and send diagnostics. No changes to signature authority.
+- Development: isolate Network factory locals from the Lua 5.1 local-variable limit.
+
 ## 1.3.11 (development)
 
 - Add local BST live diagnostics, all four Chat settings enabled during development, /bt bst live toggle, and bounded guild-local installation acknowledgments.

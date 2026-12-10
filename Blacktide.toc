@@ -28,6 +28,8 @@ Core.lua
 Skins.lua
 Fonts.lua
 Security.lua
+LibDeflate.lua
+Compression.lua
 Trust.lua
 Comms.lua
 Registry.lua

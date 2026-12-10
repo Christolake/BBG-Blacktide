@@ -6,12 +6,15 @@ BT.TrustSync = S
 -- the restricted existing Company officer-discovery channel, never the lobby.
 local CHUNK, MAX_BYTES = 120, 25024
 local MAX_PARTS = math.ceil(MAX_BYTES*2/CHUNK)
+local PACK_CHUNK, PACK_MAX = 176, math.ceil(MAX_BYTES*4/3)+1
+local PACK_PARTS = math.ceil(PACK_MAX/PACK_CHUNK)
 local inbound, outbound = nil, {}
 local offers, attempts = {}, {}
 local lastAnnounce, verificationWindow, verifications = -1e9, -1e9, 0
 local raidWindow,raidVerifications=-1e9,0
 local stats={offers=0,requests=0,served=0,parts=0,accepted=0,rejected=0,timeouts=0}
 local lastPull, lastAnswer = -1e9, -1e9
+local packedServed = {}
 local pendingAnswer
 local monitor={rows={},last=-1e9}
 local function bump(k) stats[k]=stats[k]+1 end
@@ -62,23 +65,41 @@ local function reset()
   offers,attempts={},{}
   lastAnnounce,lastPull,lastAnswer=-1e9,-1e9,-1e9
   pendingAnswer=nil
+  packedServed={}
   monitor={rows={},last=-1e9}
 end
 local function context()
   return active() and (T.Domain()..":"..BT.GuildName()) or nil
 end
 local previous
+local function missingMask(a)
+  local t={}
+  for i=1,a.total,4 do
+    local n=0
+    for b=0,3 do if i+b<=a.total and not a.parts[i+b] then n=n+2^b end end
+    t[#t+1]=string.format("%x",n)
+  end
+  return table.concat(t)
+end
 local function ready()
   local c=context()
   if c~=previous then reset();previous=c end
   if not c then return false end
   if inbound and (now()-inbound.last>20 or now()-inbound.started>240) then
-    bump("timeouts")
     local a=inbound
-    live("bstLiveErrors",label(a.kind,a.guild).." incomplete ("..a.got.."/"..a.total.."); retrying.")
-    local prefix=(a.kind=="D" or a.kind=="J") and "D:" or "T:"
-    attempts[prefix..a.kind..":"..a.route..":"..a.sender]=nil
-    inbound=nil
+    if a.packed and now()-a.started<240 and (a.retries or 0)<4 then
+      a.retries=(a.retries or 0)+1
+      a.last=now()
+      stats.retries=(stats.retries or 0)+1
+      live("bstLiveErrors",label(a.kind,a.guild)..": requesting "..(a.total-a.got).." missing fragments (retry "..a.retries..").")
+      send(a.route,"BTR2",a.sender,a.hash,missingMask(a))
+    else
+      bump("timeouts")
+      live("bstLiveErrors",label(a.kind,a.guild).." incomplete ("..a.got.."/"..a.total.."); restarting.")
+      local prefix=(a.kind=="D" or a.kind=="J") and "D:" or "T:"
+      attempts[prefix..a.kind..":"..a.route..":"..a.sender]=nil
+      inbound=nil
+    end
   end
   for k,v in pairs(offers) do if now()-v.at>120 then offers[k]=nil end end
   for k,v in pairs(attempts) do if now()-v>120 then attempts[k]=nil end end
@@ -109,7 +130,16 @@ end
 local function advertise(d,r)
   if #d.raw>MAX_BYTES then return end
   local hash=BT.Security.SHA256(d.raw)
-  offers[hash]={at=now(),doc=d}
+  local offer=offers[hash]
+  if not offer or offer.doc.raw~=d.raw then
+    offer={doc=d,wire=BT.Compression and not auxiliary(d.kind) and BT.Compression.Pack(d.raw)}
+    offers[hash]=offer
+  end
+  offer.at=now()
+  if offer.wire and #offer.wire<=PACK_MAX then
+    send(r,"BTA2",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw,#offer.wire)
+  end
+  -- Old receivers still see the original protocol.
   send(r,auxiliary(d.kind) and "RPA" or "BTA",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw)
 end
 
@@ -142,11 +172,22 @@ function S.Pull()
   if not kind then return false end
   lastPull=now()
   live("bstLiveProgress","Searching for "..label(kind,guild).."...")
-  send("GUILD","BTQ",kind,guild)
+  if BT.Compression then
+    local ctx=context()
+    send("GUILD","BTQ2",kind,guild)
+    BT.After(8,function()
+      if ready() and context()==ctx and not inbound then
+        local st=T.Status()
+        if (kind=="P" and not st.active) or (kind=="R" and not T.RosterStatus(BT.Config.guilds[guild].displayName).active) then
+          send("GUILD","BTQ",kind,guild)
+        end
+      end
+    end)
+  else send("GUILD","BTQ",kind,guild) end
   return true
 end
 
-C.On("BTQ",function(sender,dist,gk,kind,guild,...)
+local function pullRequest(sender,dist,gk,kind,guild,...)
   if not ready() or dist~="GUILD" or select("#",...)~=0
     or not BT.roster[sender] or (kind~="P" and kind~="R")
     or (kind=="P" and guild~="-") or (kind=="R" and not BT.Config.guilds[guild])
@@ -166,7 +207,9 @@ C.On("BTQ",function(sender,dist,gk,kind,guild,...)
       end
     end
   end)
-end)
+end
+C.On("BTQ",pullRequest)
+C.On("BTQ2",pullRequest)
 
 -- Locally committed updates get an early offer, still subject to the
 -- existing pacing and bounded transfer rules.
@@ -179,9 +222,9 @@ function S.AnnounceSoon()
   BT.After(delay+0.1,function() announceDue=false;S.Announce() end)
 end
 
-local function offer(raid,sender,dist,gk,kind,guild,policy,seq,hash,size,...)
-  if raid~=auxiliary(kind) or (raid and not auxiliaryEnabled()) then return end
-  if not ready() or select("#",...)~=0 then return end
+local function offer(raid,packed,sender,dist,gk,kind,guild,policy,seq,hash,size,wireSize,...)
+  if raid~=auxiliary(kind) or (raid and not auxiliaryEnabled()) or (packed and (raid or not BT.Compression)) then return end
+  if not ready() or select("#",...)~=0 or (not packed and wireSize~=nil) then return end
   local r=route(dist)
   if not r or not digest(hash) then return end
   bump("offers")
@@ -195,6 +238,8 @@ local function offer(raid,sender,dist,gk,kind,guild,policy,seq,hash,size,...)
   local p,s,n=num(policy,999999999999),num(seq,999999999999),num(size,MAX_BYTES)
   if not p or not s or not n or n==0 or (kind=="R" and n>5120)
     or not wants(kind,guild,p,s,r,hash) then return end
+  local wn=packed and num(wireSize,PACK_MAX) or nil
+  if packed and (not wn or wn<2 or wn>math.ceil(n*4/3)+1) then return end
   local k=key(sender,r,raid,kind)
   if attempts[k] then return end
   local attemptsOfKind=0
@@ -207,13 +252,18 @@ local function offer(raid,sender,dist,gk,kind,guild,policy,seq,hash,size,...)
   local at=now()
   attempts[k]=at
   inbound={sender=sender,route=r,kind=kind,guild=guild,policy=p,sequence=s,hash=hash,
-    size=n,total=math.ceil(n*2/CHUNK),parts={},got=0,started=at,last=at}
+    size=n,total=packed and math.ceil(wn/PACK_CHUNK) or math.ceil(n*2/CHUNK),wireSize=wn,packed=packed,
+    parts={},got=0,started=at,last=at}
   bump("requests")
-  live("bstLiveProgress","Requesting "..label(kind,guild).." ("..inbound.total.." fragments).")
-  if not send(r,raid and "RPR" or "BTR",sender,hash) then inbound=nil end
+  live("bstLiveProgress","Requesting "..label(kind,guild).." ("..inbound.total.." fragments"..(packed and ", compact" or "")..").")
+  local sent
+  if packed then sent=send(r,"BTR2",sender,hash,"-")
+  else sent=send(r,raid and "RPR" or "BTR",sender,hash) end
+  if not sent then inbound=nil end
 end
-C.On("BTA",function(...) offer(false,...) end)
-C.On("RPA",function(...) offer(true,...) end)
+C.On("BTA",function(...) offer(false,false,...) end)
+C.On("RPA",function(...) offer(true,false,...) end)
+C.On("BTA2",function(...) offer(false,true,...) end)
 
 local function step(job)
   if not ready() or outbound[job.route]~=job then return end
@@ -223,13 +273,18 @@ local function step(job)
     local d=m and m.SyncDocument()
     if not d or d.raw~=job.raw or d.policy~=job.policy then outbound[job.route]=nil;return end
   end
-  if job.index>job.total then outbound[job.route]=nil;return end
-  local i=job.index
-  local part=job.hex:sub((i-1)*CHUNK+1,i*CHUNK)
-  if not send(job.route,auxiliary(job.kind) and "RPD" or "BTD",job.hash:sub(1,16),i,job.total,part) then outbound[job.route]=nil;return end
-  job.index=i+1
-  -- Keep credential transfers below the ordinary chat rate and queue budget.
-  BT.After(0.5,function() step(job) end)
+  if job.index>(job.indices and #job.indices or job.total) then outbound[job.route]=nil;return end
+  local i=job.indices and job.indices[job.index] or job.index
+  local width=job.packed and PACK_CHUNK or CHUNK
+  local part=job.hex:sub((i-1)*width+1,i*width)
+  if not send(job.route,job.packed and "BTD2" or auxiliary(job.kind) and "RPD" or "BTD",job.hash:sub(1,16),i,job.total,part) then outbound[job.route]=nil;return end
+  job.index=job.index+1
+  stats.sentParts=(stats.sentParts or 0)+1
+  if job.index==2 or job.index>(job.indices and #job.indices or job.total) or (job.index-1)%10==0 then
+    live("bstLiveProgress","Queued "..(job.index-1).."/"..(job.indices and #job.indices or job.total).." fragments for "..label(job.kind,job.guild or "-")..".")
+  end
+  -- Pace v2 more conservatively; actual send failures are retried by Comms.
+  BT.After(job.packed and 1 or 0.5,function() step(job) end)
 end
 
 local served={}
@@ -272,16 +327,64 @@ end
 C.On("BTR",function(...) request(false,...) end)
 C.On("RPR",function(...) request(true,...) end)
 
-local function chunk(raid,sender,dist,gk,id,i,total,part,...)
+C.On("BTR2",function(sender,dist,gk,target,hash,mask,...)
+  if not BT.Compression or not ready() or select("#",...)~=0 or not BT.IsMe(target) or not digest(hash) then return end
+  local r=route(dist)
+  if not r or (r=="GUILD" and not BT.roster[sender]) or (outbound[r] and not auxiliary(outbound[r].kind)) then return end
+  local o=offers[hash]
+  if not o or not o.wire or auxiliary(o.doc.kind) then return end
+  local total=math.ceil(#o.wire/PACK_CHUNK)
+  local at=now()
+  for k,v in pairs(packedServed) do if at-v.start>240 then packedServed[k]=nil end end
+  local k=context()..":"..r..":"..sender..":"..hash
+  local previous=packedServed[k]
+  local indices
+  if mask=="-" then
+    if previous and at-previous.last<45 then return end
+  else
+    if not previous or previous.retries>=4 or at-previous.last<10 or type(mask)~="string"
+      or #mask~=math.ceil(total/4) or not mask:match("^[a-f0-9]+$") then return end
+    indices={}
+    for i=1,#mask do
+      local n=tonumber(mask:sub(i,i),16)
+      for b=0,3 do
+        local idx=(i-1)*4+b+1
+        if math.floor(n/2^b)%2==1 then
+          if idx>total then return end
+          indices[#indices+1]=idx
+        end
+      end
+    end
+    if #indices==0 then return end
+  end
+  if not previous and count(packedServed)>=32 then return end
+  local d
+  for _,candidate in ipairs(documents()) do if candidate.raw==o.doc.raw then d=candidate;break end end
+  if not d then return end
+  packedServed[k]={start=previous and previous.start or at,last=at,retries=indices and previous.retries+1 or 0}
+  -- Keep the offer alive for the bounded retransmission window.
+  o.at=at
+  served["T:"..context()..":"..r..":"..hash]=at
+  BT.Security.Cap(served,64)
+  bump("served")
+  live("bstLiveProgress",sender.." requested "..(indices and #indices or total).." fragments for "..label(d.kind,d.guild)..".")
+  outbound[r]={route=r,hash=hash,hex=o.wire,index=1,total=total,indices=indices,packed=true,kind=d.kind,guild=d.guild,raw=d.raw,policy=d.policy}
+  step(outbound[r])
+end)
+
+local function chunk(raid,packed,sender,dist,gk,id,i,total,part,...)
   if raid and not auxiliaryEnabled() then return end
   if not ready() or select("#",...)~=0 then return end
   local a,r=inbound,route(dist)
-  if not a or raid~=auxiliary(a.kind) or not r or r~=a.route or sender~=a.sender or id~=a.hash:sub(1,16) then return end
+  if not a or packed~=a.packed or raid~=auxiliary(a.kind) or not r or r~=a.route or sender~=a.sender or id~=a.hash:sub(1,16) then return end
   if raid and not wants(a.kind,a.guild,a.policy,a.sequence,r,a.hash) then inbound=nil;return end
-  local idx,n=num(i,MAX_PARTS),num(total,MAX_PARTS)
+  local max=packed and PACK_PARTS or MAX_PARTS
+  local width=packed and PACK_CHUNK or CHUNK
+  local wireSize=packed and a.wireSize or a.size*2
+  local idx,n=num(i,max),num(total,max)
   if not idx or not n or idx==0 or idx>n or n~=a.total or type(part)~="string"
-    or #part~=(idx<n and CHUNK or a.size*2-(n-1)*CHUNK)
-    or not part:match("^[a-f0-9]+$") or a.parts[idx] then return end
+    or #part~=(idx<n and width or wireSize-(n-1)*width)
+    or not part:match(packed and "^[a-zA-Z0-9()]+$" or "^[a-f0-9]+$") or a.parts[idx] then return end
   a.parts[idx],a.got,a.last=part,a.got+1,now()
   bump("parts")
   if a.got==1 or a.got==a.total or a.got%10==0 then
@@ -298,8 +401,10 @@ local function chunk(raid,sender,dist,gk,id,i,total,part,...)
     if verifications>=6 then return end
     verifications=verifications+1
   end
-  local raw=unhex(table.concat(a.parts))
-  if #raw~=a.size or BT.Security.SHA256(raw)~=a.hash then bump("rejected");live("bstLiveErrors",label(a.kind,a.guild).." failed integrity verification.");return end
+  local wire=table.concat(a.parts)
+  local raw
+  if packed then raw=BT.Compression.Unpack(wire,a.size) else raw=unhex(wire) end
+  if not raw or #raw~=a.size or BT.Security.SHA256(raw)~=a.hash then bump("rejected");live("bstLiveErrors",label(a.kind,a.guild).." failed integrity verification.");return end
   -- Only the trust layer may persist or authorize a credential.
   local accepted
   if auxiliary(a.kind) then
@@ -325,8 +430,9 @@ local function chunk(raid,sender,dist,gk,id,i,total,part,...)
     end
   else bump("rejected");live("bstLiveErrors",label(a.kind,a.guild).." rejected by signature or policy validation.") end
 end
-C.On("BTD",function(...) chunk(false,...) end)
-C.On("RPD",function(...) chunk(true,...) end)
+C.On("BTD",function(...) chunk(false,false,...) end)
+C.On("RPD",function(...) chunk(true,false,...) end)
+C.On("BTD2",function(...) chunk(false,true,...) end)
 
 -- Diagnostic self-reports only: no authority, credentials, or policy changes.
 -- Local guild transport also works before policy installation. Remote reports
@@ -403,6 +509,9 @@ function S.Debug()
   T.PrintStatus()
   BT.Print(string.format("BST sync: offers %d | requests %d | served %d | parts %d | accepted %d | rejected %d | timeouts %d",
     stats.offers,stats.requests,stats.served,stats.parts,stats.accepted,stats.rejected,stats.timeouts))
+  BT.Print("BST sync: queued fragments "..(stats.sentParts or 0).." | selective retries "..(stats.retries or 0))
+  local tx=C.BSTTransportStats
+  if tx then BT.Print("BST wire: submitted "..tx.submitted.." | API-confirmed "..tx.confirmed.." | errors "..tx.errors.." | retries "..tx.retries.." | dropped "..tx.dropped) end
   BT.Print("BST sync: confirmed remote installations (self-reports): "..(stats.confirmed or 0))
   if inbound then BT.Print("BST sync: "..inbound.kind.." "..inbound.got.."/"..inbound.total.." parts via "..inbound.route) end
   S.Pull()

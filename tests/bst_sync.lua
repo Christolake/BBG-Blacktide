@@ -5,6 +5,7 @@ local oldTime=GetTime
 GetTime=function() return clock end
 local peers,queue,wire={}, {}, {}
 local recoveryEnabled,fleetEnabled=false,true
+local dropPacked
 local function after(delay,fn) queue[#queue+1]={t=clock+delay,fn=fn} end
 local function advance(seconds)
   local untilAt=clock+seconds
@@ -45,7 +46,9 @@ local function new(name,guild)
     wire[#wire+1]={from=name,route=r,kind=k,fields=fields}
     for _,to in ipairs(peers) do
       if to~=BT and (r=="FLEET" or r=="RECOVERY" or to.GuildName()==guild) then
-        after(0.01,function() deliver(to,name,r,k,unpack(fields)) end)
+        if not (dropPacked and dropPacked(to,name,r,k,fields)) then
+          after(0.01,function() deliver(to,name,r,k,unpack(fields)) end)
+        end
       end
     end
     return true
@@ -140,6 +143,38 @@ advance(120);a.TrustSync.Announce();advance(60)
 check(e.Trust.Status().version==2,"signed policy recovers even when Company chat is disconnected")
 -- Local-only Security Test Center exercises core BST; auxiliary tests run in CI.
 if BT_CORE_SYNC_ONLY then GetTime=oldTime;return end
+-- v2: real signed fixtures, actual private codec, simulated lossy wire.
+peers,queue,wire={}, {}, {}
+wall=F.now;clock=0;fleetEnabled=false;recoveryEnabled=false
+do
+  local source,receiver=new("PackedOfficer","The Tide Rises"),new("PackedMember","The Tide Rises")
+  for _,p in ipairs({source,receiver}) do
+    bootstrap(p)
+    assert(loadfile("LibDeflate.lua"))("Blacktide",p)
+    assert(loadfile("Compression.lua"))("Blacktide",p)
+  end
+  source.roster.PackedMember={rankIndex=7}
+  check(policy(source,"v1"),"compact signed source installed")
+  local raw=source.Trust.SyncDocuments()[1].raw
+  local wireData=source.Compression.Pack(raw)
+  check(wireData and #wireData<#raw*2 and source.Compression.Unpack(wireData,#raw)==raw,"compact codec saves wire bytes and preserves exact signed bytes")
+  check(not source.Compression.Unpack(wireData,#raw-1),"wrong declared size rejected")
+  local huge=source.PrivateDeflate:EncodeForPrint(source.PrivateDeflate:CompressDeflate(string.rep("a",25025)))
+  check(not source.Compression.Unpack("D"..huge,25024),"inflation above hard cap rejected")
+  local lost=false
+  dropPacked=function(to,from,r,k,fields)
+    if to==receiver and k=="BTD2" and fields[2]=="2" and not lost then lost=true;return true end
+    return false
+  end
+  source.TrustSync.Announce();advance(30)
+  check(lost and not receiver.Trust.Status().active,"missing compact fragment never authorizes")
+  receiver.TrustSync.Pull();advance(40)
+  check(receiver.Trust.Status().active,"selective retransmission completes signed policy")
+  local retries=0
+  for _,m in ipairs(wire) do if m.kind=="BTR2" and m.fields[3]~="-" then retries=retries+1 end end
+  check(retries==1,"one selective repair request")
+  dropPacked=nil
+end
 -- Raid journal synchronization uses the real parser and GM signatures.
 peers,queue,wire={}, {}, {}
 wall=1800000000;clock=0;fleetEnabled=true;recoveryEnabled=true

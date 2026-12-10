@@ -38,9 +38,19 @@ end
 
 local function rawSend(dist, target, msg)
   local send = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
-  if not send then return end
-  pcall(send, PREFIX, msg, dist, target)
+  if not send then return false end
+  local ok, result = pcall(send, PREFIX, msg, dist, target)
+  if not ok or result==false then return false end
+  local enum=Enum and Enum.SendAddonMessageResult
+  if type(result)=="number" and enum and enum.Success~=nil then
+    return result==enum.Success, true
+  end
+  -- Older clients return nil: submitted, not a delivery confirmation.
+  return true, result==true
 end
+local bstPriority={BTQ=true,BTQ2=true,BTA=true,BTA2=true,BTR=true,BTR2=true,BTD=true,BTD2=true,BTK=true}
+Comms.BSTTransportStats={submitted=0,confirmed=0,errors=0,retries=0,dropped=0}
+local bstBackoff=0
 
 -- Whispers to someone who went offline: the game answers each one with "No
 -- player named X is currently playing" (an officers' sync can have hundreds
@@ -123,7 +133,7 @@ local function guardFor(dist,target,msg)
   local guild=BT.GuildName()
   local state=BT.Trust.Status()
   local channel=dist=="CHANNEL" and BT.Fleet and BT.Fleet.Id()==target
-  local credential=kind=="BTA" or kind=="BTR" or kind=="BTD" or kind=="BTQ"
+  local credential=bstPriority[kind]
   local officer=officerWire[kind] and (dist=="WHISPER" or kind=="FC2" or kind=="AP" or kind=="XB" or kind=="LH")
   local needStamp=(channel and not credential) or kind=="FC2"
   local stamp=needStamp and BT.Fleet.TrustStamp()
@@ -143,7 +153,13 @@ end
 local function pump()
   local n = 0
   while #queue > 0 and n < 2 do
-    local item = table.remove(queue, 1)
+    local index
+    for i,m in ipairs(queue) do
+      if m.bst and GetTime()>=bstBackoff then index=i;break end
+      if not m.bst and not index then index=i end
+    end
+    if not index then break end
+    local item = table.remove(queue, index)
     if item.guard and not item.guard() then
       -- expired queued traffic is discarded
     elseif item.dist == "WHISPER" then
@@ -151,6 +167,23 @@ local function pump()
         whisperedAt[lname(item.target)] = GetTime()
         rawSend(item.dist, item.target, item.msg)
       end
+    elseif item.bst then
+      local stats=Comms.BSTTransportStats
+      local ok, known=rawSend(item.dist,item.target,item.msg)
+      if ok then
+        stats.submitted=stats.submitted+1
+        if known then stats.confirmed=stats.confirmed+1 end
+      else
+        stats.errors=stats.errors+1
+        item.retries=(item.retries or 0)+1
+        bstBackoff=GetTime()+math.min(8,2^item.retries)
+        if item.retries<=4 then
+          stats.retries=stats.retries+1
+          table.insert(queue,1,item)
+        else stats.dropped=stats.dropped+1 end
+      end
+      -- At most one priority packet in this pump tick.
+      n=2
     else
       rawSend(item.dist, item.target, item.msg)
     end
@@ -201,9 +234,9 @@ local function enqueue(dist,target,msg,protected,guard)
   guard=guard or guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
   -- Signed/strict protocol fragments must be delivered intact or not at all.
-  if #msg>MAX_MSG and (kind=="LDF" or kind=="LS2" or kind=="LD2" or (bstEnabled() and (kind=="GP2" or kind=="BTA" or kind=="BTR" or kind=="BTD" or kind=="RPA" or kind=="RPR" or kind=="RPD" or kind=="FC2" or kind=="FH2"))) then return end
+  if #msg>MAX_MSG and (kind=="LDF" or kind=="LS2" or kind=="LD2" or (bstEnabled() and (kind=="GP2" or bstPriority[kind] or kind=="RPA" or kind=="RPR" or kind=="RPD" or kind=="FC2" or kind=="FH2"))) then return end
   msg=fit(msg,protected or 2)
-  queue[#queue+1]={dist=dist,target=target,msg=msg,guard=guard}
+  queue[#queue+1]={dist=dist,target=target,msg=msg,guard=guard,bst=bstPriority[kind]}
   if not ticker then
     ticker = C_Timer.NewTicker(0.25, pump)
   end
@@ -339,7 +372,7 @@ local LOBBY_KINDS = {
   JR = true,                   -- join request (player -> guild)
 }
 local COMMUNITY_KINDS = {
-  BTA = true, BTR = true, BTD = true, -- BST signed public documents for policy/channel recovery
+  BTA = true, BTR = true, BTD = true, BTA2=true,BTR2=true,BTD2=true, -- BST signed public documents for policy/channel recovery
   -- (GP, AP, LK - the Fleet's own traffic - travel on the Fleet channel since 1.3.0-beta3)
   -- Two exceptions, on purpose: how the Fleet gets started. LH carries no data
   -- (only "an officer is here"): it is how officers of the two ships meet
@@ -370,11 +403,11 @@ local WHISPER_KINDS = {
   FC2 = true, FH2 = true, -- BST policy-bound officer recovery
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
-local BST_KINDS = { CR2=true,BTK=true,BTM=true,BTQ=true,LDF=true,RPA=true,RPR=true,RPD=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true }
+local BST_KINDS = { CR2=true,BTK=true,BTM=true,BTQ=true,BTQ2=true,BTA2=true,BTR2=true,BTD2=true,LDF=true,RPA=true,RPR=true,RPD=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true }
 local FLEET_KINDS = {
   BTM = true, -- non-authoritative status reports
   RPA=true,RPR=true,RPD=true, -- Signed public raid and lore documents, never bootstrap routes
-  BTA = true, BTR = true, BTD = true, -- signed BST public credential synchronization
+  BTA = true, BTR = true, BTD = true, BTA2=true,BTR2=true,BTD2=true, -- signed BST public credential synchronization
   FIA = true, FIQ = true,      -- aggregate activity only; handler checks real officers
   GP2 = true,                  -- BST generation-bound chat framing
   GP = true,                   -- guild chat shared across the Fleet
@@ -414,7 +447,7 @@ local function sendOn(id, kind, relayGuard, ...)
 end
 
 -- private community channel (members of community guilds only)
-local function credentialKind(kind) return kind=="BTA" or kind=="BTR" or kind=="BTD" end
+local function credentialKind(kind) return kind=="BTA" or kind=="BTR" or kind=="BTD" or kind=="BTA2" or kind=="BTR2" or kind=="BTD2" end
 local function bootstrap(kind)
   return credentialKind(kind) and bstEnabled() and BT.Trust.Domain()~=nil
 end

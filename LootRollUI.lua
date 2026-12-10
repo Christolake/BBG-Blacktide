@@ -104,7 +104,7 @@ function W.RefreshOffer()
   local choose, rolling = o.phase == "choose", o.phase == "roll"
   f.need:SetShown(choose)
   f.greed:SetShown(choose)
-  f.pass:SetShown(choose or (rolling and not o.rolled and o.mine ~= "pass"))
+  f.pass:SetShown(choose or (rolling and not o.rolled and o.mine ~= "pass" and not o.tie))
   if rolling and f.pass:IsShown() then
     f.pass:ClearAllPoints(); f.pass:SetPoint("LEFT", f.roll, "RIGHT", 6, 0)
   else

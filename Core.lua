@@ -686,7 +686,7 @@ function BT.MasterLooterUnit()
   local function call(f, ...)
     if type(f) ~= "function" then return nil end
     local ok, a, b, c = pcall(f, ...)
-    if ok then return a, b, c end
+    if ok and not (issecretvalue and (issecretvalue(a) or issecretvalue(b) or issecretvalue(c))) then return a, b, c end
   end
   local method, partyIndex, raidIndex
   if C_PartyInfo and C_PartyInfo.GetLootMethod then

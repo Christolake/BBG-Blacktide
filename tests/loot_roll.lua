@@ -215,8 +215,13 @@ BT.RaidPointsSession.OpenRound = function() return false end
 ok, why = LR.Open(1)
 test(not ok and why == "session" and not LR.Round(), "no silent plain roll when the session refuses the item")
 BT.RaidPointsSession.OpenRound = function() sv.round = { state = "classify" } return true end
+sv.people = { { id = "ann", name = "Ann", present = true, attendance = "present" }, { id = "bob", name = "Bob", present = true } }
+local why3, absent
+ok, why3, absent = LR.Open(1)
+test(not ok and why3 == "session_attendance" and absent == "Bob" and not sv.round, "attendance before a Spoils of War roll")
+sv.people[2].attendance = "present"
 test(LR.Open(1) and LR.Round().session, "the round goes to Spoils of War")
-sv.people = { { id = "ann", name = "Ann", present = true, tier = "main" }, { id = "bob", name = "Bob", present = true } }
+sv.people[1].tier = "main"
 local why2, missing
 ok, why2, missing = LR.StartRolls()
 test(not ok and why2 == "unclassified" and missing == "Bob", "no silent pass: unclassified members are named")

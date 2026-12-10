@@ -368,6 +368,18 @@ function LR.Open(slot)
   -- settle it first, or this roll would silently skip the raid point rules
   local v, S = session()
   if v and v.round then return false, "session_round" end
+  if v then
+    -- Spoils of War records a delivery only for a winner marked present, and
+    -- attendance can't be set while a round is open: confirm it first
+    local missing = {}
+    for _, p in ipairs(v.people) do
+      if p.present and p.attendance ~= "present" then missing[#missing + 1] = p.name end
+    end
+    if #missing > 0 then
+      table.sort(missing)
+      return false, "session_attendance", table.concat(missing, ", ")
+    end
+  end
   seq = (seq + 1) % 4096
   local id = string.format("%x%03x", math.floor(BT.Now()) % 1048576, seq)
   round = { id = id, slot = slot, link = link, str = str, item = item, phase = "choose",
@@ -436,7 +448,7 @@ end)
 function LR.SetChoice(key, choice)
   local r = round
   if not r or r.session or (choice ~= "need" and choice ~= "greed") or not LR.IAmMasterLooter() then return false, "state" end
-  if type(key) ~= "string" or not r.manual[key] or (r.phase ~= "roll" and r.phase ~= "tie") then return false, "state" end
+  if type(key) ~= "string" or not r.manual[key] or r.phase ~= "roll" or r.restricted then return false, "state" end
   r.choices[key] = choice
   changed()
   return true
@@ -659,13 +671,15 @@ function LR.View()
   for _, u in ipairs(groupUnits()) do
     local k = keyOf(u)
     for _, name in ipairs(k and unitKeys(u) or {}) do
-      local b = points[name:lower()] or points[(name:match("^([^%-]+)") or name):lower()]
+      local b = points[name:lower()]
       if b and byKey[k] == nil then byKey[k] = b end
     end
   end
   local rows, seen = {}, {}
   for _, e in ipairs(LR.Ranking(r)) do
     e.points = byKey[e.key]
+    -- in a Spoils of War round its rules pick the winner, not this order
+    if r.session then e.lead = (r.winner and r.winner.key == e.key) or nil end
     rows[#rows + 1] = e
     seen[e.key] = true
   end

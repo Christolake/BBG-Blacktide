@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.11
+
+- Company cross-chat reliability: compressed authenticated BST transfers, missing-fragment recovery, prioritized chat and recent-message repair. Update all Company clients for full benefit; compact-only chat remains opt-in.
+- BST live diagnostics are off by default for new installations; existing personal preferences are preserved. Enable from Settings > Chat or `/bt bst live`.
+- Spoils of War and Deeds remain experimental; automatic signed experimental synchronization stays disabled. The isolated Spoils demo does not use real raid data.
+
 - Spoils of War: read-only GoW Teams/Wishlist adapter, local Crew Planner with signed-Crew fallback, manual roles and attendance intentions, 10/20/40 slots in groups of five, scoped Musters event selection and CSV export. No automatic membership, accounting or external writes.
 
 - Spoils of War: isolated local demo via /bt spoils demo or the Spoils panel, fake groups of 5/10/20/40, both phases, random or scripted rolls, dice preview, confirmed simulated loot and attendance settlement. No signed journal, game rolls, loot or network actions.
@@ -14,9 +20,7 @@
 - BST transport: versioned compact signed-document transfers, bounded private LibDeflate, selective fragment repair, legacy fallback, and send diagnostics. No changes to signature authority.
 - Development: isolate Network factory locals from the Lua 5.1 local-variable limit.
 
-## 1.3.11 (development)
-
-- Add local BST live diagnostics, all four Chat settings enabled during development, /bt bst live toggle, and bounded guild-local installation acknowledgments.
+- Add local BST live diagnostics, four optional Chat settings, /bt bst live toggle, and bounded guild-local installation acknowledgments.
 - Separate actual relay-policy readiness from channel readiness using CR2 heartbeats; elect only policy-ready peers on the updated protocol.
 
 - Default to a compact clickable [ bridged ] chat marker, with a personal Settings > Chat option to show [ bridged by NAME ]. Applies to the addon chat display and Whisper Messenger panel; native guild relay copies retain their existing deduplication format.

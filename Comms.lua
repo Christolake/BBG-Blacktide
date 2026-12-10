@@ -370,7 +370,7 @@ local WHISPER_KINDS = {
   FC2 = true, FH2 = true, -- BST policy-bound officer recovery
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
-local BST_KINDS = { BTM=true,BTQ=true,LDF=true,RPA=true,RPR=true,RPD=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true }
+local BST_KINDS = { CR2=true,BTK=true,BTM=true,BTQ=true,LDF=true,RPA=true,RPR=true,RPD=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true }
 local FLEET_KINDS = {
   BTM = true, -- non-authoritative status reports
   RPA=true,RPR=true,RPD=true, -- Signed public raid and lore documents, never bootstrap routes

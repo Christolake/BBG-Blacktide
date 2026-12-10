@@ -17,6 +17,23 @@ local monitor={rows={},last=-1e9}
 local function bump(k) stats[k]=stats[k]+1 end
 local function active() return T.Enabled() and T.Domain() ~= nil and BT.db ~= nil end
 local function now() return GetTime() end
+local function live(option,message)
+  if BT.db and BT.db[option]==true and BT.Print then BT.Print("[BST] "..message) end
+end
+local function label(kind,guild)
+  if kind=="P" then return "Company Policy" end
+  if kind=="R" then
+    local cfg=BT.Config.guilds[guild]
+    return (cfg and cfg.displayName or guild).." Officer Roster"
+  end
+  return "Signed document"
+end
+function S.ToggleLive()
+  if not BT.db then return end
+  local on=not (BT.db.bstLiveConfirm and BT.db.bstLiveProgress and BT.db.bstLiveErrors and BT.db.bstLiveRelay)
+  for _,k in ipairs({"bstLiveConfirm","bstLiveProgress","bstLiveErrors","bstLiveRelay"}) do BT.db[k]=on end
+  if BT.Print then BT.Print("[BST] Live diagnostics: "..(on and "ON" or "OFF")) end
+end
 local function num(s,max)
   if type(s) ~= "string" or not s:match("^%d+$") or #s > 12 then return nil end
   local n=tonumber(s)
@@ -58,6 +75,7 @@ local function ready()
   if inbound and (now()-inbound.last>20 or now()-inbound.started>240) then
     bump("timeouts")
     local a=inbound
+    live("bstLiveErrors",label(a.kind,a.guild).." incomplete ("..a.got.."/"..a.total.."); retrying.")
     local prefix=(a.kind=="D" or a.kind=="J") and "D:" or "T:"
     attempts[prefix..a.kind..":"..a.route..":"..a.sender]=nil
     inbound=nil
@@ -123,6 +141,7 @@ function S.Pull()
   end
   if not kind then return false end
   lastPull=now()
+  live("bstLiveProgress","Searching for "..label(kind,guild).."...")
   send("GUILD","BTQ",kind,guild)
   return true
 end
@@ -190,6 +209,7 @@ local function offer(raid,sender,dist,gk,kind,guild,policy,seq,hash,size,...)
   inbound={sender=sender,route=r,kind=kind,guild=guild,policy=p,sequence=s,hash=hash,
     size=n,total=math.ceil(n*2/CHUNK),parts={},got=0,started=at,last=at}
   bump("requests")
+  live("bstLiveProgress","Requesting "..label(kind,guild).." ("..inbound.total.." fragments).")
   if not send(r,raid and "RPR" or "BTR",sender,hash) then inbound=nil end
 end
 C.On("BTA",function(...) offer(false,...) end)
@@ -213,6 +233,18 @@ local function step(job)
 end
 
 local served={}
+local acknowledged={}
+C.On("BTK",function(sender,dist,gk,target,hash,...)
+  if not ready() or dist~="GUILD" or select("#",...)~=0 or not BT.roster[sender] or not BT.IsMe(target) or not digest(hash) then return end
+  local k="T:"..context()..":GUILD:"..hash
+  if not served[k] or now()-served[k]>120 then return end
+  local id=context()..":"..sender..":"..hash
+  if acknowledged[id] then return end
+  acknowledged[id]={at=now()}
+  BT.Security.Cap(acknowledged,1000,"at")
+  stats.confirmed=(stats.confirmed or 0)+1
+  live("bstLiveConfirm",sender.." reports verified installation of a signed document.")
+end)
 local function request(raid,sender,dist,gk,target,hash,...)
   if raid and not auxiliaryEnabled() then return end
   if not ready() or select("#",...)~=0 then return end
@@ -252,6 +284,9 @@ local function chunk(raid,sender,dist,gk,id,i,total,part,...)
     or not part:match("^[a-f0-9]+$") or a.parts[idx] then return end
   a.parts[idx],a.got,a.last=part,a.got+1,now()
   bump("parts")
+  if a.got==1 or a.got==a.total or a.got%10==0 then
+    live("bstLiveProgress","Receiving "..label(a.kind,a.guild).." ("..a.got.."/"..a.total..").")
+  end
   if a.got~=a.total then return end
   inbound=nil
   if raid then
@@ -264,7 +299,7 @@ local function chunk(raid,sender,dist,gk,id,i,total,part,...)
     verifications=verifications+1
   end
   local raw=unhex(table.concat(a.parts))
-  if #raw~=a.size or BT.Security.SHA256(raw)~=a.hash then bump("rejected");return end
+  if #raw~=a.size or BT.Security.SHA256(raw)~=a.hash then bump("rejected");live("bstLiveErrors",label(a.kind,a.guild).." failed integrity verification.");return end
   -- Only the trust layer may persist or authorize a credential.
   local accepted
   if auxiliary(a.kind) then
@@ -275,7 +310,9 @@ local function chunk(raid,sender,dist,gk,id,i,total,part,...)
     -- Allow the next document from this peer immediately after success.
     attempts[key(sender,r,raid,a.kind)]=nil
     bump("accepted")
+    live("bstLiveConfirm",label(a.kind,a.guild).." received and verified.")
     if not raid then
+      if a.route=="GUILD" then send("GUILD","BTK",a.sender,a.hash) end
       -- Let the current transfer finish before requesting the next document.
       BT.After(3,function()
         S.Pull()
@@ -286,7 +323,7 @@ local function chunk(raid,sender,dist,gk,id,i,total,part,...)
         end
       end)
     end
-  else bump("rejected") end
+  else bump("rejected");live("bstLiveErrors",label(a.kind,a.guild).." rejected by signature or policy validation.") end
 end
 C.On("BTD",function(...) chunk(false,...) end)
 C.On("RPD",function(...) chunk(true,...) end)
@@ -366,9 +403,35 @@ function S.Debug()
   T.PrintStatus()
   BT.Print(string.format("BST sync: offers %d | requests %d | served %d | parts %d | accepted %d | rejected %d | timeouts %d",
     stats.offers,stats.requests,stats.served,stats.parts,stats.accepted,stats.rejected,stats.timeouts))
+  BT.Print("BST sync: confirmed remote installations (self-reports): "..(stats.confirmed or 0))
   if inbound then BT.Print("BST sync: "..inbound.kind.." "..inbound.got.."/"..inbound.total.." parts via "..inbound.route) end
   S.Pull()
   S.AnnounceSoon()
+end
+
+function S.LiveState()
+  if not ready() then return end
+  local p,b,t,j,r=snapshot()
+  local mode=BT.ChatRelay and BT.ChatRelay.Mode and BT.ChatRelay.Mode()
+  local state=BT.ChatRelay and BT.ChatRelay.State()
+  local relay=BT.Network and BT.Network.RelayCandidateName and BT.Network.RelayCandidateName()
+  local old=monitor.live or {}
+  if p==1 and old.p~=1 then live("bstLiveConfirm","Company Policy active; membership authorization available.") end
+  if b==1 and old.b~=1 then live("bstLiveConfirm","Blacktide Officer Roster active.") end
+  if t==1 and old.t~=1 then live("bstLiveConfirm","The Tide Rises Officer Roster active.") end
+  if p==1 and j==0 and old.j~=0 then live("bstLiveProgress","Waiting for authenticated Company channel.") end
+  if j==1 and old.j~=1 then live("bstLiveConfirm","Company channel joined.") end
+  if old.j==1 and j==0 then live("bstLiveErrors","Company channel disconnected; recovery pending.") end
+  if state~=old.state or mode~=old.mode then
+    if mode then live("bstLiveConfirm","Relay policy: "..mode.." ("..tostring(state)..").") end
+  end
+  if relay~=old.relay then
+    if old.relay then live("bstLiveRelay","Previous relay no longer selected: "..old.relay) end
+    if relay then live("bstLiveRelay","Local relay elected: "..relay) end
+  end
+  local complete=p==1 and b==1 and t==1 and j==1 and mode~=nil and state~="policy_wait" and state~="unavailable"
+  if complete and not old.complete then live("bstLiveConfirm","Company synchronization complete.") end
+  monitor.live={p=p,b=b,t=t,j=j,state=state,mode=mode,relay=relay,complete=complete}
 end
 
 BT.On("PLAYER_LOGIN",function()
@@ -379,6 +442,7 @@ BT.On("PLAYER_LOGIN",function()
   C_Timer.NewTicker(90,function() S.Announce() end)
   C_Timer.NewTicker(30,function() S.Pull() end)
   C_Timer.NewTicker(45,function() S.ReportPresence() end)
+  C_Timer.NewTicker(5,function() S.LiveState() end)
   C_Timer.NewTicker(1800,T.CheckRenewal)
 end)
 BT.On("PLAYER_GUILD_UPDATE",function() ready() end)

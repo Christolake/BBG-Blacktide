@@ -2,6 +2,9 @@
 
 ## 1.3.11 (development)
 
+- Add local BST live diagnostics, all four Chat settings enabled during development, /bt bst live toggle, and bounded guild-local installation acknowledgments.
+- Separate actual relay-policy readiness from channel readiness using CR2 heartbeats; elect only policy-ready peers on the updated protocol.
+
 - Default to a compact clickable [ bridged ] chat marker, with a personal Settings > Chat option to show [ bridged by NAME ]. Applies to the addon chat display and Whisper Messenger panel; native guild relay copies retain their existing deduplication format.
 
 - Add /bt bst distribution for all members: recent diagnostic self-reports of policy, both signed rosters, channel and relay policy; distinguish unknown clients from missing credentials. No reports grant authority.

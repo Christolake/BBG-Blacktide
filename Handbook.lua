@@ -21,7 +21,7 @@ local function quarterdeck(view) return function() if BT.Quarterdeck then BT.Qua
 local function tab(key) return function() if BT.Main then BT.Main.OpenTab(key) end end end
 
 local ACTIONS = {
-  bst_setup = { "hb_a_bst_setup", function() if BT.TrustSetup then BT.TrustSetup.Open() end end },
+  bst_setup = { "hb_a_bst_setup", function() if type(BT.TrustSetup)=="table" and type(BT.TrustSetup.Open)=="function" then BT.TrustSetup.Open() end end },
   officers_status  = { "hb_a_officers_status", function() BT.Officers.Status() end },
   officers_publish = { "hb_a_officers_publish", function() BT.Officers.Publish() end },
   authority        = { "hb_a_authority", function() BT.Security.OpenKeyWindow() end },
@@ -88,7 +88,7 @@ local function bst() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
 function H.Pending(officer)
   local out = {}
   local O = BT.Officers
-  if officer and BT.TrustSetup and BT.TrustSetup.Role() and bst() and not BT.TrustSetup.State().ready then
+  if officer and bst() and type(BT.TrustSetup)=="table" and type(BT.TrustSetup.Role)=="function" and type(BT.TrustSetup.State)=="function" and BT.TrustSetup.Role() and not BT.TrustSetup.State().ready then
     out[#out+1]={text=L.hb_p_bst_setup,entry="bst_setup"}
   end
   if officer and BT.HasSisterGuild() and not bst() then
@@ -156,7 +156,7 @@ local mode = "member"
 
 -- officers see everything; members their own topics
 local function visible(e)
-  if e.id=="bst_setup" then return mode=="officer" and BT.TrustSetup and BT.TrustSetup.Role()~=nil end
+  if e.id=="bst_setup" then return mode=="officer" and type(BT.TrustSetup)=="table" and type(BT.TrustSetup.Role)=="function" and BT.TrustSetup.Role()~=nil end
   if bst() and (e.id=="sign" or e.id=="renew" or e.id=="resign" or e.id=="key") then return false end
   if mode == "officer" or e.who == "both" then return true end
   return e.who == "member"

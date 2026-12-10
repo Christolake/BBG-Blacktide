@@ -300,7 +300,7 @@ function Q.Build()
   local status, refreshStatus = Q.BuildChatStatus(panel)
   local statusHeight = status:GetHeight()
   local actionY=-statusHeight
-  if BT.TrustSetup then
+  if type(BT.TrustSetup)=="table" and type(BT.TrustSetup.Role)=="function" and type(BT.TrustSetup.Open)=="function" then
     local setup=UI.Button(panel,180,24,"hb_a_bst_setup",function() BT.TrustSetup.Open() end)
     setup:SetPoint("TOPLEFT",0,actionY)
     panel.bstSetupButton=setup

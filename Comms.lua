@@ -719,7 +719,7 @@ BT.On("PLAYER_LOGIN",function()
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(90,announceCodec) end
 end)
 
-local warned = false
+local warned,exactWarned = false,false
 local heardThisSession, answerPending, lastAnswer = {}, false, 0
 Comms.On("H", function(sender, dist, gk, version)
   if dist ~= "GUILD" or not BT.roster[sender] then return end
@@ -742,14 +742,23 @@ Comms.On("H", function(sender, dist, gk, version)
       end)
     end
   end
-  if not warned and version and versionNewer(version, BT.Config.version) then
-    warned = true
-    BT.Print(BT.L.update_available) -- do not display a peer's claimed version
+  -- Peer hints are not signed releases. Ordinary members can trigger only
+  -- a generic notice. Only a roster-confirmed officer supplies the reported
+  -- stable version, and the template asks users to verify the official release.
+  if version:match("^%d+%.%d+%.%d+$") and versionNewer(version, BT.Config.version) then
+    local officer=BT.IsOfficerName and BT.IsOfficerName(sender)==true
+    if officer and not exactWarned and BT.Alerts and BT.Alerts.UpdateNotice then
+      warned,exactWarned=true,true
+      BT.Alerts.UpdateNotice(version)
+    elseif not warned then
+      warned=true
+      if BT.Alerts and BT.Alerts.UpdateNotice then BT.Alerts.UpdateNotice() else BT.Print(BT.L.update_available) end
+    end
   end
 end)
 
 BT.On("PLAYER_LOGIN", function()
-  BT.After(12, function()
+  BT.After(6, function()
     lastAnswer = GetTime()
     Comms.Broadcast("H", BT.Config.version)
   end)

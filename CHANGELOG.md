@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.12 (development)
+
+- Priority maintenance banner: dark backing, red ATTENTION heading, yellow localized update text, login priority and Settings preview. Stable peer versions are hints; ordinary guildmates trigger generic notices, and only roster-confirmed officers may supply the explicitly reported version. No remote link or arbitrary text.
+
 ## 1.3.11
 
 - Company cross-chat reliability: compressed authenticated BST transfers, missing-fragment recovery, prioritized chat and recent-message repair. Update all Company clients for full benefit; compact-only chat remains opt-in.

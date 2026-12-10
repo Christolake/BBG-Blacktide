@@ -161,6 +161,7 @@ local function buildOptions()
   local rest = {
     header("opt_sec_alertdisp"),
     toggle("alerts", "opt_alerts"),
+    action("opt_preview_update", function() BT.Alerts.UpdateNotice("1.3.99",true) end),
     toggle("alertChat", "opt_alert_chat"),
     toggle("alertSound", "opt_alert_sound"),
     toggle("alertSilent", "opt_alert_silent"),

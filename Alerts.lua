@@ -32,6 +32,7 @@ local function snd(name, fallback)
 end
 
 local THEMES = {
+  UPDATE = { color = {216/255,66/255,63/255}, sparks = 6, big = true },
   GUILD      = { color = nil,                  sparks = 10, bone = true },
   LEVEL      = { color = { 1.00, 0.82, 0.20 }, sparks = 12 },
   MAX        = { color = { 1.00, 0.62, 0.10 }, sparks = 22, big = true },
@@ -133,6 +134,10 @@ local function build()
   bgR:SetPoint("BOTTOMRIGHT")
   gradient(bgR, "HORIZONTAL", 0, 0, 0, 0.85, 0)
 
+  f.updateBg = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+  f.updateBg:SetAllPoints()
+  f.updateBg:SetColorTexture(0.025,0.018,0.022,0.97)
+  f.updateBg:Hide()
   -- lines grow from the middle outwards
   f.lines = {}
   for _, edge in ipairs({ "TOP", "BOTTOM" }) do
@@ -485,6 +490,13 @@ local function layout(a)
   f:SetHeight(math.max(H, 20 + 34 + 14 + bh + 26))
   f.textFrame:SetHeight(f:GetHeight())
   applyTheme(theme)
+  f.updateBg:SetShown(a.update == true)
+  if a.update then
+    f.title:SetTextColor(216/255,66/255,63/255)
+    f.text:SetTextColor(1,1,0)
+  else
+    f.text:SetTextColor(unpack(BT.UI.colors.text))
+  end
   return theme
 end
 
@@ -498,13 +510,13 @@ function A.Next()
   local a
   repeat
     a = table.remove(queue, 1)
-  until not a or not a.at or GetTime() - a.at <= MAX_AGE
+  until not a or a.update or not a.at or GetTime() - a.at <= MAX_AGE
   if not a then return end
   if not f then build() end
   place()
   local theme = layout(a)
   local len = #(a.text or "")
-  current = { t = 0, test = a.test, big = theme.big, dur = (BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0) }
+  current = { t = 0, test = a.test, update = a.update, big = theme.big, dur = (a.update and 9 or BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0) }
   f:SetAlpha(0)
   f:Show()
   if BT.db.alertSound then BT.PlaySound(a.sound) end
@@ -558,6 +570,32 @@ function A.Push(a)
   if #queue >= 6 then table.remove(queue, 1) end
   a.at = GetTime()
   queue[#queue + 1] = a
+  A.Next()
+end
+
+-- Maintenance notices use a fixed local template, not arbitrary remote text.
+local updateShown,exactShown=false,false
+function A.UpdateNotice(version,preview)
+  if not BT.db then return end
+  if version~=nil and (type(version)~="string" or #version>16 or not version:match("^%d+%.%d+%.%d+$")) then return end
+  if not preview then
+    if exactShown or (updateShown and not version) then return end
+    updateShown=true
+    if version then exactShown=true end
+  end
+  local a={title=BT.L.alert_update_title,text=version and BT.Lf("alert_update_version",version) or BT.L.alert_update_generic,
+    theme="UPDATE",sound="officer",update=true,test=preview==true,at=GetTime()}
+  if not preview and DEFAULT_CHAT_FRAME then
+    DEFAULT_CHAT_FRAME:AddMessage("|cffd8423f"..a.title.."|r |cffffff00"..a.text.."|r")
+  end
+  if not BT.db.alerts then return end
+  if preview and BT.db.alertHideCombat and InCombatLockdown() then return end
+  for i=#queue,1,-1 do if queue[i].update then table.remove(queue,i) end end
+  if #queue>=6 then table.remove(queue,#queue) end
+  table.insert(queue,1,a)
+  if current and not current.update and not A.unlocked and not (BT.db.alertHideCombat and InCombatLockdown()) then
+    f:Hide();current=nil
+  end
   A.Next()
 end
 
@@ -659,12 +697,13 @@ local function tryWelcome(final)
 end
 
 BT.On("PLAYER_LOGIN", function()
-  BT.After(4, function() tryWelcome(false) end)
-  BT.After(9, function() tryWelcome(true) end)
+  -- Allow the version hello exchange to precede the welcome banner.
+  BT.After(18, function() tryWelcome(false) end)
+  BT.After(24, function() tryWelcome(true) end)
 end)
 
 BT.On("GUILD_MOTD", function()
-  if not welcomed and BT.me then BT.After(1, function() tryWelcome(false) end) end
+  if not welcomed and BT.me then BT.After(18, function() tryWelcome(false) end) end
 end)
 
 -- ============================================================================

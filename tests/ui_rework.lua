@@ -987,6 +987,13 @@ assert(not rawget(seal.tex,"vertexColor"),"fixed gold not tinted")
 A.OnUpdate(banner,9)
 A.Push({title="Allied player",text="Unverified announcement",sound="officer",verified=false,color={.55,.55,.55}})
 assert(not seal:IsShown())
+BT.L.alert_update_title="ATTENTION"
+BT.L.alert_update_version="Update to %s"
+A.UpdateNotice("1.3.99",true)
+assert(banner.updateBg:IsShown() and banner.title.textColor[1]==216/255 and banner.text.textColor[1]==1 and banner.text.textColor[2]==1 and banner.text.textColor[3]==0,"priority maintenance banner has red title and yellow text")
+A.OnUpdate(banner,30)
+A.Push({title="Normal",text="Ordinary alert",sound="officer"})
+assert(not banner.updateBg:IsShown(),"ordinary banner restores background")
 for _,name in ipairs({"VerifiedSeal","VerifiedSealFill"}) do
   local file=assert(io.open("Media/"..name..".tga","rb"))
   local hdr=file:read(18)

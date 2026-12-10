@@ -137,4 +137,13 @@ hello("Alice", "9.9.9")
 check(BT.db.versions.Alice=="9.9.9" and #notices==1 and notices[1]==BT.L.update_available, "version: known guildmate, generic notice only")
 hello("Alice", "9.9.9|Tbad")
 check(BT.db.versions.Alice=="9.9.9" and #notices==1, "version: malformed payload ignored")
+local updateVersions={}
+BT.Alerts={UpdateNotice=function(v) updateVersions[#updateVersions+1]=v or "generic" end}
+BT.IsOfficerName=function(n) return n=="Alice" end
+hello("Alice","9.9.10-beta1")
+check(#updateVersions==0,"version: prerelease does not trigger maintenance banner")
+hello("Alice","1.3.1")
+check(#updateVersions==1 and updateVersions[1]=="1.3.1","version: officer stable version reported")
+hello("Alice","9.9.10")
+check(#updateVersions==1,"version: exact banner deduped")
 BT = nil

@@ -80,5 +80,7 @@ DiceRolls.lua
 RaidPointsSessionUI.lua
 RaidPointsUI.lua
 RaidPointsAdministration.lua
+LootRoll.lua
+LootRollUI.lua
 Main.lua
 WhisperLink.lua

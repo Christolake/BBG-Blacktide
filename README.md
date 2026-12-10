@@ -4,7 +4,7 @@
 
 **EN** · [ES](#español)
 
-> **Development branch — Company Security:** This branch plans the Blacktide Security Trust restructuring. See the [bilingual project overview](docs/COMPANY-SECURITY-PLAN.md). The security framework is under development; it is not activated for production.
+> **Company Security:** BST is enabled by default. Officers must provision the signed Company policy and both rosters before the shared channel is available. See the [bilingual project overview](docs/COMPANY-SECURITY-PLAN.md).
 
 Official addon of the **Blacktide** guild (Big Billy Games community) for WoW *Forever* (RPPVP).
 
@@ -39,7 +39,7 @@ Change `## Version` in `Blacktide.toc` and merge the reviewed pull request into 
 
 **¿Por qué Compañía?** Elegí Company en lugar de Guild para nuestra organización compartida porque mantiene nuestra identidad de roleplay y respeta el lenguaje de nuestra [web oficial](https://bbgblacktide.com/), que presenta a Blacktide como una compañía de vivos y muertos. Cada hermandad es una entidad del juego; la Compañía une a las hermandades vinculadas. Reservamos Clanes para futuras agrupaciones internas de rol, no para alianzas externas.
 
-> **Rama de desarrollo — Company Security:** consultá el [resumen bilingüe del proyecto](docs/COMPANY-SECURITY-PLAN.md). El marco de seguridad está en desarrollo; no está activado en producción.
+> **Company Security:** BST está activado por defecto. Los oficiales deben importar la política firmada y ambos rosters antes de habilitar el canal compartido. Consultá el [resumen bilingüe del proyecto](docs/COMPANY-SECURITY-PLAN.md).
 Addon oficial de la hermandad **Blacktide** (comunidad Big Billy Games) para WoW *Forever* (RPPVP).
 
 **Funciones:** logo en chat y globos al escribir `Blacktide` / `Black Tide` o `Tide` + `Rise/Rises/Rising/Risen` en la misma oración; banner de inicio "THE TIDE IS RISING" con "Welcome back, Nombre" y el mensaje del día; pestaña Lista (roles Tank/Healer/DPS/Híbrido, clases, nivel); pestaña Profesiones; pestaña La Fogata con el Tablón de recompensas (carteles de SE BUSCA, detección de muertes y banner de recompensa cobrada); Consejo de Guerra (avisos, miembros, rangos y banco; chat compartido entre Blacktide y The Tide Rises); ventanas con el aspecto de la web de la hermandad (fondo casi negro, títulos en hueso y rojo sangre como acento; fuentes Cinzel y EB Garamond, o las del juego); inglés/español y soporte completo de mando.

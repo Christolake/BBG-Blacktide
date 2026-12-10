@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Company security trust enabled by default, with offline BST policy signing, separately scoped GM update keys, optional officer delegates, protected leadership identities, and in-game setup and renewal.
+- Deeds and Spoils of War remain experimental officer features; automatic experimental synchronization remains disabled.
+- Includes the release candidate and beta changes below.
+
 ## 1.3.0-rc2 (release candidate)
 
 - Added a Company chat status strip and a guild-master-controlled relay policy. Forever requires explicit confirmation. Older clients can still use their previous relay behavior.
@@ -136,6 +142,9 @@
 
 ### Known issues
 - Needs UI improvements.
+
+## 1.2.3
+- Security: accept community channel changes only from roster-confirmed officers on the guild channel; reject impossible revisions and discard poisoned stored revisions; scope delayed replies and queued credentials to the originating guild and current officer authority.
 
 ## 1.2.2
 - Officer's Muster: **the queue** in its own window (R3 menu > "See the queue", or click the "Next:" line): who is waiting, their rank now and the new one, why. Remove one (A), clear them all (Y), or apply the next from there (X).

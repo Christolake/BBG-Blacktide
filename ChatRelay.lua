@@ -25,7 +25,7 @@ end
 local function canManageRank(name, rank)
   if type(name) ~= "string" or type(rank) ~= "number" or rank < 0 or rank ~= math.floor(rank) then return false end
   local key = name:lower()
-  local ceiling = key == "blacktide" and 2 or key == "the tide rises" and 1 or nil
+  local ceiling = key == "blacktide" and 3 or key == "the tide rises" and 2 or nil
   return ceiling ~= nil and rank <= ceiling
 end
 

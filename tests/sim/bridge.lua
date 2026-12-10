@@ -314,22 +314,26 @@ check(relay.State() == "policy_wait" and not relay.Guard(), "relay stays off bef
 local now = BT.Now()
 BT.roster.Third = {rankIndex = 3, online = false}
 BT.roster.First = {rankIndex = 1, online = false}
-handlers.RLP("Third", "GUILD", "x", localGuild, now, "forever", now)
+BT.roster.Fourth = {rankIndex = 4, online = false}
+handlers.RLP("Fourth", "GUILD", "x", localGuild, now, "forever", now)
 handlers.RLP("Officer", "WHISPER", "x", localGuild, now, "forever", now)
-check(not relay.Mode(), "Blacktide rank 3 and cross-transport relay policies are refused")
+check(not relay.Mode(), "Blacktide rank 4 and cross-transport relay policies are refused")
+handlers.RLP("Third", "GUILD", "x", localGuild, now, "hour", now)
+check(relay.Mode()=="hour","Blacktide rank 3 can publish relay policy")
+BT.db.companyChatRelay[localGuild]=nil
 for _, g in ipairs({"Blacktide", "The Tide Rises"}) do
   localGuild = g
   for r = 0, 7 do
     rank = r
-    check(relay.CanSet() == (r <= (g == "Blacktide" and 2 or 1)), "relay local authorization: " .. g .. " rank " .. r)
+    check(relay.CanSet() == (r <= (g == "Blacktide" and 3 or 2)), "relay local authorization: " .. g .. " rank " .. r)
   end
 end
 localGuild = "The Tide Rises"
 events.GUILD_ROSTER_UPDATE()
-handlers.RLP("Officer", "GUILD", "x", localGuild, now, "forever", now)
-check(not relay.Mode(), "TTR rank 2 cannot publish relay policy")
-handlers.RLP("First", "GUILD", "x", localGuild, now, "hour", now)
-check(relay.Mode() == "hour", "TTR rank 1 can publish relay policy")
+handlers.RLP("Third", "GUILD", "x", localGuild, now, "forever", now)
+check(not relay.Mode(), "TTR rank 3 cannot publish relay policy")
+handlers.RLP("Officer", "GUILD", "x", localGuild, now, "hour", now)
+check(relay.Mode() == "hour", "TTR rank 2 can publish relay policy")
 BT.db.companyChatRelay[localGuild] = nil
 localGuild = "Blacktide"
 rank = 7

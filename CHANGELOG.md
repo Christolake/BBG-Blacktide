@@ -2,6 +2,9 @@
 
 ## 1.3.11 (development)
 
+- Allow every configured Company officer rank to manage local relay policy: Blacktide 0–3 and The Tide Rises 0–2; update all locales and authorization tests.
+- Update isolated Security Test Center expected scenario totals for the additional bootstrap regression test.
+
 - Request missing public BST documents directly on the guild channel, report transfer counters with /bt bst sync, and recheck Fleet connectivity after verified imports.
 - Request missing relay policy from authorized local officers; automatically restore chat-window channel subscriptions and avoid resetting relay peer state on unchanged guild updates.
 

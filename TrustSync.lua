@@ -336,7 +336,7 @@ local function snapshot()
   local b=T.RosterStatus("Blacktide")
   local t=T.RosterStatus("The Tide Rises")
   local joined=BT.Fleet and BT.Fleet.Id() and true or false
-  local relay=BT.ChatRelay and BT.ChatRelay.State() or "unavailable"
+  local relay=type(BT.ChatRelay)=="table" and BT.ChatRelay.State() or "unavailable"
   return state.active and 1 or 0,b.active and 1 or 0,t.active and 1 or 0,joined and 1 or 0,
     (relay=="active" or relay=="forever") and 1 or 0
 end
@@ -412,8 +412,8 @@ end
 function S.LiveState()
   if not ready() then return end
   local p,b,t,j,r=snapshot()
-  local mode=BT.ChatRelay and BT.ChatRelay.Mode and BT.ChatRelay.Mode()
-  local state=BT.ChatRelay and BT.ChatRelay.State()
+  local mode=type(BT.ChatRelay)=="table" and BT.ChatRelay.Mode and BT.ChatRelay.Mode()
+  local state=type(BT.ChatRelay)=="table" and BT.ChatRelay.State()
   local relay=BT.Network and BT.Network.RelayCandidateName and BT.Network.RelayCandidateName()
   local old=monitor.live or {}
   if p==1 and old.p~=1 then live("bstLiveConfirm","Company Policy active; membership authorization available.") end

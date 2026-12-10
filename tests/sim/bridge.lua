@@ -256,6 +256,8 @@ BT.roster.NoAddon.online = true
 
 -- BST considers only a guild-local heartbeat in the current generation.
 BT.Trust={Enabled=function() return true end}
+BT.ChatRelay={State=function() return "forever" end,Guard=function() return function() return true end end}
+BT.Comms.FleetRelayed=BT.Comms.Fleet
 local stamp="generation"
 BT.Fleet.TrustStamp=function() return stamp end
 BT.Fleet.Id=function() return stamp and 7 end
@@ -270,7 +272,9 @@ check(N.CompanyCapable("Aaron") and N.IBridge(),"BST capable but disconnected pe
 handlers.CG2("Aaron","GUILD","x",BT.Security.SHA256(stamp))
 before=#fleetSent
 events.CHAT_MSG_GUILD(nil,"ready member sends directly","Aaron")
-check(#fleetSent==before and not N.IBridge(),"BST ready peer participates in election")
+check(#fleetSent==before and N.IBridge(),"BST channel-ready peer without relay policy cannot take over")
+handlers.CR2("Aaron","GUILD","x",BT.Security.SHA256(stamp))
+check(not N.IBridge(),"BST policy-ready peer participates in election")
 run(46)
 events.CHAT_MSG_GUILD(nil,"stale member is relayed","Aaron")
 check(#fleetSent>before and N.IBridge(),"BST expired readiness fails over")

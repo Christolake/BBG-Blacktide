@@ -1073,7 +1073,7 @@ end)
 local function relayReady(name)
   if not readyPeer(name) then return false end
   if BT.IsMe(name) then
-    local state=BT.ChatRelay and BT.ChatRelay.State()
+    local state=type(BT.ChatRelay)=="table" and BT.ChatRelay.State()
     return state=="active" or state=="forever"
   end
   local p=readiness.relayPeers[name]

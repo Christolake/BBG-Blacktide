@@ -811,6 +811,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else BT.Print(L.help_channel) end
   elseif cmd == "bst" then
     if rest:lower():match("^%s*status%s*$") then BT.Trust.PrintStatus()
+    elseif rest:lower():match("^%s*sync%s*$") then BT.TrustSync.Debug()
     elseif rest:lower():match("^%s*setup%s*$") then BT.TrustSetup.Open()
     elseif rest:lower():match("^%s*renew%s*$") then BT.TrustRenewal.Open()
     else BT.Trust.OpenImport() end

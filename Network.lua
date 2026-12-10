@@ -735,11 +735,15 @@ local function hideChannel()
   local main = DEFAULT_CHAT_FRAME or _G.ChatFrame1
   for _, name in ipairs(ourChannels()) do
     if GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then
-      for i = 1, (NUM_CHAT_WINDOWS or 10) do
-        local f = _G["ChatFrame" .. i]
-        if f and f ~= main and inWindow(f, name) == true and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
-      end
       if main and inWindow(main, name) ~= true and ChatFrame_AddChannel then pcall(ChatFrame_AddChannel, main, name) end
+      -- Never remove the last working chat assignment while the main window
+      -- has not yet confirmed its subscription.
+      if inWindow(main,name)==true then
+        for i = 1, (NUM_CHAT_WINDOWS or 10) do
+          local f = _G["ChatFrame" .. i]
+          if f and f ~= main and inWindow(f, name) == true and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
+        end
+      end
     end
   end
 end
@@ -880,7 +884,7 @@ BT.On("PLAYER_LOGIN", function()
     end
   end
   -- (someone may untick our channels in the chat settings: put them back, quietly)
-  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(300, hideChannel) end
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(15, hideChannel) end
   BT.After(8, N.Join)
   askGuildAfter(20, lastGuild)
   BT.After(30, function()
@@ -1038,10 +1042,13 @@ local COMPANY_MIN = "1.3.0-beta3"           -- the first version that sends its 
 -- A version number is not evidence of a working BST channel. Heartbeats
 -- are guild-local, short-lived and bound to the current channel generation.
 local readyPeers={}
+local lastReadyGuild, cachedStamp, cachedDigest
 local function readyStamp()
   if not BT.Fleet or not BT.Fleet.TrustStamp or not BT.Fleet.Id or not BT.Fleet.Id() then return nil end
   local stamp=BT.Fleet.TrustStamp()
-  return stamp and BT.Security.SHA256(stamp)
+  if not stamp then return nil end
+  if stamp~=cachedStamp then cachedStamp,cachedDigest=stamp,BT.Security.SHA256(stamp) end
+  return cachedDigest
 end
 function N.CompanyCapable(name)
   if BT.IsMe(name) then return true end
@@ -1066,10 +1073,18 @@ local function announceReady()
   if bstChat() and BT.InGuild() then BT.Comms.Broadcast("CG2",readyStamp() or "-") end
 end
 BT.On("PLAYER_LOGIN",function()
+  lastReadyGuild=BT.GuildName()
   BT.After(15,announceReady)
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(15,announceReady) end
 end)
-BT.On("PLAYER_GUILD_UPDATE",function() readyPeers={};BT.After(2,announceReady) end)
+BT.On("PLAYER_GUILD_UPDATE",function()
+  local guild=BT.GuildName()
+  if guild~=lastReadyGuild then
+    readyPeers={}
+    lastReadyGuild=guild
+    BT.After(2,announceReady)
+  end
+end)
 
 local function sendsOwnGP(name)
   if bstChat() then return readyPeer(name) end
@@ -1566,7 +1581,7 @@ function N.BridgeStatus()
     for _, n in ipairs(main.channelList) do if type(n) == "string" and n:lower() == fname:lower() then inWindow = true end end
   end
   if fname and main and type(main.channelList) == "table" then
-    P("  Company channel in the main chat window (needed to hear it, its lines stay hidden): " .. (inWindow and (green .. "yes|r") or (red .. "NO|r - /reload puts it back")))
+    P("  Company channel in the main chat window (needed to hear it, its lines stay hidden): " .. (inWindow and (green .. "yes|r") or (red .. "NO|r - automatic repair pending")))
   end
   local O = BT.Officers
   P("  signed officer list: " .. ((O and O.HasList and O.HasList()) and (green .. "yes|r") or (red .. "none|r - lines of the other guild can't be verified")))

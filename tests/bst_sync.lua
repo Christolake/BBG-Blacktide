@@ -18,6 +18,7 @@ local function advance(seconds)
 end
 local function deliver(to,from,route,kind,...)
   local c=to.Comms
+  if not c.handlers[kind] then return end
   c.fromChannel=route=="FLEET" and "fleet" or route=="LOBBY" and "lobby" or route=="COMMUNITY" and "community" or route=="RECOVERY" and "community" or nil
   if route=="RECOVERY" then
     for _,p in ipairs(peers) do if p._name==from then c.fromGuild=p.GuildName() end end
@@ -75,9 +76,10 @@ check(b.Trust.Status().active and b.Trust.Status().version==1,"root policy trans
 advance(90);a.TrustSync.Announce();advance(45)
 check(b.Trust.RosterNames("The Tide Rises") and b.Trust.RosterNames("The Tide Rises")[2]=="Officer","signed roster transferred after policy")
 local c=new("Member","The Tide Rises");bootstrap(c)
-advance(90);b.TrustSync.Announce();advance(45)
+b.roster.Member={rankIndex=7}
+advance(90);check(c.TrustSync.Pull(),"member without policy actively requests public documents");advance(45)
 check(c.Trust.Status().active,"ordinary member can receive signed policy from guildmate")
-advance(90);b.TrustSync.Announce();advance(45)
+advance(90);c.TrustSync.Pull();b.TrustSync.Announce();advance(45)
 check(c.Trust.RosterNames("The Tide Rises")~=nil,"guildmate relays independently verified roster")
 -- Valid document bound to exact advertised metadata; tampering and wrong version denied.
 local docs=a.Trust.SyncDocuments()

@@ -123,7 +123,7 @@ local function guardFor(dist,target,msg)
   local guild=BT.GuildName()
   local state=BT.Trust.Status()
   local channel=dist=="CHANNEL" and BT.Fleet and BT.Fleet.Id()==target
-  local credential=kind=="BTA" or kind=="BTR" or kind=="BTD"
+  local credential=kind=="BTA" or kind=="BTR" or kind=="BTD" or kind=="BTQ"
   local officer=officerWire[kind] and (dist=="WHISPER" or kind=="FC2" or kind=="AP" or kind=="XB" or kind=="LH")
   local needStamp=(channel and not credential) or kind=="FC2"
   local stamp=needStamp and BT.Fleet.TrustStamp()
@@ -370,7 +370,7 @@ local WHISPER_KINDS = {
   FC2 = true, FH2 = true, -- BST policy-bound officer recovery
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
-local BST_KINDS = { LDF=true,RPA=true,RPR=true,RPD=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true }
+local BST_KINDS = { BTQ=true,LDF=true,RPA=true,RPR=true,RPD=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true }
 local FLEET_KINDS = {
   RPA=true,RPR=true,RPD=true, -- Signed public raid and lore documents, never bootstrap routes
   BTA = true, BTR = true, BTD = true, -- signed BST public credential synchronization

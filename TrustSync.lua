@@ -10,6 +10,10 @@ local inbound, outbound = nil, {}
 local offers, attempts = {}, {}
 local lastAnnounce, verificationWindow, verifications = -1e9, -1e9, 0
 local raidWindow,raidVerifications=-1e9,0
+local stats={offers=0,requests=0,served=0,parts=0,accepted=0,rejected=0,timeouts=0}
+local lastPull, lastAnswer = -1e9, -1e9
+local pendingAnswer
+local function bump(k) stats[k]=stats[k]+1 end
 local function active() return T.Enabled() and T.Domain() ~= nil and BT.db ~= nil end
 local function now() return GetTime() end
 local function num(s,max)
@@ -38,7 +42,8 @@ end
 local function reset()
   inbound,outbound=nil,{}
   offers,attempts={},{}
-  lastAnnounce=-1e9
+  lastAnnounce,lastPull,lastAnswer=-1e9,-1e9,-1e9
+  pendingAnswer=nil
 end
 local function context()
   return active() and (T.Domain()..":"..BT.GuildName()) or nil
@@ -48,13 +53,16 @@ local function ready()
   local c=context()
   if c~=previous then reset();previous=c end
   if not c then return false end
-  if inbound and (now()-inbound.last>20 or now()-inbound.started>240) then inbound=nil end
+  if inbound and (now()-inbound.last>20 or now()-inbound.started>240) then
+    bump("timeouts")
+    inbound=nil
+  end
   for k,v in pairs(offers) do if now()-v.at>120 then offers[k]=nil end end
   for k,v in pairs(attempts) do if now()-v>120 then attempts[k]=nil end end
   return true
 end
 local function count(t) local n=0;for _ in pairs(t) do n=n+1 end;return n end
-local function key(sender,r,raid,kind) return (raid and "D:" or "T:")..(raid and kind..":" or "")..r..":"..sender end
+local function key(sender,r,raid,kind) return (raid and "D:" or "T:")..kind..":"..r..":"..sender end
 
 local function auxiliary(kind) return kind=="D" or kind=="J" end
 local function auxiliaryEnabled()
@@ -75,20 +83,66 @@ local function wants(kind,guild,p,s,r,hash)
   return T.WantsDocument(kind,guild,p,s)
 end
 
+local function advertise(d,r)
+  if #d.raw>MAX_BYTES then return end
+  local hash=BT.Security.SHA256(d.raw)
+  offers[hash]={at=now(),doc=d}
+  send(r,auxiliary(d.kind) and "RPA" or "BTA",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw)
+end
+
 function S.Announce()
   if not ready() or now()-lastAnnounce<45 then return end
   lastAnnounce=now()
-  offers={}
   for _,d in ipairs(documents()) do
-    if #d.raw<=MAX_BYTES then
-      local hash=BT.Security.SHA256(d.raw)
-      offers[hash]={at=now(),doc=d}
-      send("GUILD",auxiliary(d.kind) and "RPA" or "BTA",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw)
-      send("FLEET",auxiliary(d.kind) and "RPA" or "BTA",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw)
-      if not auxiliary(d.kind) then send("RECOVERY","BTA",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw) end
-    end
+    advertise(d,"GUILD")
+    advertise(d,"FLEET")
+    if not auxiliary(d.kind) then advertise(d,"RECOVERY") end
   end
 end
+
+-- Request only public credentials, even before the receiver has a policy.
+-- Prefer the policy first, then one missing roster at a time. No unsigned
+-- response can install authority; the normal BTA/BTR/BTD verifier still decides.
+function S.Pull()
+  if not ready() or inbound or now()-lastPull<30 then return false end
+  local state=T.Status()
+  local kind,guild="P","-"
+  if state.active then
+    kind=nil
+    for _,c in pairs(BT.Config.guilds) do
+      if T.IsAdmitted(c.displayName) and not T.RosterStatus(c.displayName).active then
+        kind,guild="R",c.key
+        break
+      end
+    end
+  end
+  if not kind then return false end
+  lastPull=now()
+  send("GUILD","BTQ",kind,guild)
+  return true
+end
+
+C.On("BTQ",function(sender,dist,gk,kind,guild,...)
+  if not ready() or dist~="GUILD" or select("#",...)~=0
+    or not BT.roster[sender] or (kind~="P" and kind~="R")
+    or (kind=="P" and guild~="-") or (kind=="R" and not BT.Config.guilds[guild])
+    or pendingAnswer or now()-lastAnswer<30 then return end
+  local ctx=context()
+  local job={kind=kind,guild=guild,ctx=ctx}
+  pendingAnswer=job
+  BT.After(1+math.random()*4,function()
+    if pendingAnswer~=job then return end
+    pendingAnswer=nil
+    if not ready() or context()~=ctx or now()-lastAnswer<30 then return end
+    for _,d in ipairs(documents()) do
+      if d.kind==kind and d.guild==guild then
+        lastAnswer=now()
+        advertise(d,"GUILD")
+        return
+      end
+    end
+  end)
+end)
 
 -- Locally committed updates get an early offer, still subject to the
 -- existing pacing and bounded transfer rules.
@@ -105,7 +159,15 @@ local function offer(raid,sender,dist,gk,kind,guild,policy,seq,hash,size,...)
   if raid~=auxiliary(kind) or (raid and not auxiliaryEnabled()) then return end
   if not ready() or select("#",...)~=0 then return end
   local r=route(dist)
-  if not r or (inbound and (raid or not auxiliary(inbound.kind))) or not digest(hash) then return end
+  if not r or not digest(hash) then return end
+  bump("offers")
+  if pendingAnswer and r=="GUILD" and pendingAnswer.kind==kind and pendingAnswer.guild==guild then
+    -- An offer from another source is sufficient for the current request.
+    -- Do not cancel on a merely advertised document we know is newer.
+    local state=T.Status()
+    if kind=="P" and state.active and tonumber(policy)==state.version then pendingAnswer=nil end
+  end
+  if inbound and (raid or not auxiliary(inbound.kind)) then return end
   local p,s,n=num(policy,999999999999),num(seq,999999999999),num(size,MAX_BYTES)
   if not p or not s or not n or n==0 or (kind=="R" and n>5120)
     or not wants(kind,guild,p,s,r,hash) then return end
@@ -122,6 +184,7 @@ local function offer(raid,sender,dist,gk,kind,guild,policy,seq,hash,size,...)
   attempts[k]=at
   inbound={sender=sender,route=r,kind=kind,guild=guild,policy=p,sequence=s,hash=hash,
     size=n,total=math.ceil(n*2/CHUNK),parts={},got=0,started=at,last=at}
+  bump("requests")
   if not send(r,raid and "RPR" or "BTR",sender,hash) then inbound=nil end
 end
 C.On("BTA",function(...) offer(false,...) end)
@@ -164,6 +227,7 @@ local function request(raid,sender,dist,gk,target,hash,...)
   end
   if not d then return end
   served[k]=now()
+  bump("served")
   local encoded=hex(d.raw)
   outbound[r]={route=r,hash=hash,hex=encoded,index=1,total=math.ceil(#encoded/CHUNK),kind=d.kind,raw=d.raw,policy=d.policy}
   step(outbound[r])
@@ -182,6 +246,7 @@ local function chunk(raid,sender,dist,gk,id,i,total,part,...)
     or #part~=(idx<n and CHUNK or a.size*2-(n-1)*CHUNK)
     or not part:match("^[a-f0-9]+$") or a.parts[idx] then return end
   a.parts[idx],a.got,a.last=part,a.got+1,now()
+  bump("parts")
   if a.got~=a.total then return end
   inbound=nil
   if raid then
@@ -194,7 +259,7 @@ local function chunk(raid,sender,dist,gk,id,i,total,part,...)
     verifications=verifications+1
   end
   local raw=unhex(table.concat(a.parts))
-  if #raw~=a.size or BT.Security.SHA256(raw)~=a.hash then return end
+  if #raw~=a.size or BT.Security.SHA256(raw)~=a.hash then bump("rejected");return end
   -- Only the trust layer may persist or authorize a credential.
   local accepted
   if auxiliary(a.kind) then
@@ -204,15 +269,38 @@ local function chunk(raid,sender,dist,gk,id,i,total,part,...)
   if accepted then
     -- Allow the next document from this peer immediately after success.
     attempts[key(sender,r,raid,a.kind)]=nil
-  end
+    bump("accepted")
+    if not raid then
+      -- Let the current transfer finish before requesting the next document.
+      BT.After(3,function()
+        S.Pull()
+        if BT.Fleet then
+          BT.Fleet.Join()
+          BT.Fleet.Ask()
+          BT.Fleet.Discover()
+        end
+      end)
+    end
+  else bump("rejected") end
 end
 C.On("BTD",function(...) chunk(false,...) end)
 C.On("RPD",function(...) chunk(true,...) end)
 
+function S.Debug()
+  T.PrintStatus()
+  BT.Print(string.format("BST sync: offers %d | requests %d | served %d | parts %d | accepted %d | rejected %d | timeouts %d",
+    stats.offers,stats.requests,stats.served,stats.parts,stats.accepted,stats.rejected,stats.timeouts))
+  if inbound then BT.Print("BST sync: "..inbound.kind.." "..inbound.got.."/"..inbound.total.." parts via "..inbound.route) end
+  S.Pull()
+  S.AnnounceSoon()
+end
+
 BT.On("PLAYER_LOGIN",function()
+  BT.After(12+math.random()*5,S.Pull)
   BT.After(30+math.random()*10,S.Announce)
   BT.After(90,T.CheckRenewal)
   C_Timer.NewTicker(90,function() S.Announce() end)
+  C_Timer.NewTicker(30,function() S.Pull() end)
   C_Timer.NewTicker(1800,T.CheckRenewal)
 end)
 BT.On("PLAYER_GUILD_UPDATE",function() ready() end)

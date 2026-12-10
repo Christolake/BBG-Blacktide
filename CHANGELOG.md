@@ -2,6 +2,9 @@
 
 ## 1.3.11 (development)
 
+- Request missing public BST documents directly on the guild channel, report transfer counters with /bt bst sync, and recheck Fleet connectivity after verified imports.
+- Request missing relay policy from authorized local officers; automatically restore chat-window channel subscriptions and avoid resetting relay peer state on unchanged guild updates.
+
 - Avoid repeated SHA-256 and parsing of identical verified BST roster documents while retaining live scope, expiry, revision and key checks.
 - Index local guild roster names and signed officer membership; preserve immediate rank checks and deny ambiguous identities.
 - Coalesce redundant Fleet and officer-capture timers on guild roster updates.

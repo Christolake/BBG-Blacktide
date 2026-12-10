@@ -505,6 +505,51 @@ local function gowLoaded()
 end
 function V.HasGoW() return type(rawget(_G, "GuildsOfWow")) == "table" and gowLoaded() end
 
+-- Accounting events are a separate read-only feed: never derive credit
+-- identity from the display ID, title substring, calendar RSVP or relay.
+local function gowField(v,max)
+  return not (issecretvalue and issecretvalue(v)) and type(v)=="string" and #v>0 and #v<=max and not v:find("[%c|]") and v or nil
+end
+function V.RaidScope()
+  if not V.HasGoW() or not GetGuildInfo or not GetCurrentRegion or not GetNormalizedRealmName then return nil end
+  local guild,_,_,realm=GetGuildInfo("player")
+  realm=realm or GetNormalizedRealmName()
+  local region=GetCurrentRegion()
+  if not gowField(guild,80) or not gowField(realm,80) or (issecretvalue and issecretvalue(region)) or type(region)~="number" or region<1 then return nil end
+  return guild,realm,region
+end
+function V.RaidEvents()
+  local guild,realm,region=V.RaidScope()
+  if not guild then return {} end
+  local offset=BT.Now()-((C_DateAndTime and C_DateAndTime.GetServerTimeLocal and C_DateAndTime.GetServerTimeLocal()) or BT.Now())
+  local out,seen,duplicates={}, {}, {}
+  for i,g in ipairs(gowEvents() or {}) do
+    if i>200 then break end
+    if type(g)=="table" and gowField(g.guild,80)==guild and gowField(g.guildRealmNormalized,80)==realm and not (issecretvalue and issecretvalue(g.guildRegionId)) and g.guildRegionId==region then
+      local id=g.id
+      if issecretvalue and issecretvalue(id) then id=nil end
+      if type(id)=="number" and id>=1 and id<=9007199254740991 and id==math.floor(id) then id=string.format("%.0f",id) end
+      if gowField(id,128) and id:match("^[%w_-]+$") and gowField(g.title,180)
+        and not (issecretvalue and issecretvalue(g.eventDate)) and type(g.eventDate)=="number" and g.eventDate==math.floor(g.eventDate) then
+        local t=g.eventDate+offset
+        if t>=BT.Now()-KEEP_PAST and t<=BT.Now()+MAX_AHEAD then
+          local scope=table.concat({"gow",guild,realm,tostring(region),id},"|")
+          local key=BT.Security.SHA256(scope)
+          if seen[key] then duplicates[key]=true
+          else
+            seen[key]=true
+            out[#out+1]={id=key,sourceId=id,guild=guild,realm=realm,region=region,title=g.title,t=t,scheduled=g.eventDate}
+          end
+        end
+      end
+    end
+  end
+  local filtered={}
+  for _,e in ipairs(out) do if not duplicates[e.id] then filtered[#filtered+1]=e end end
+  table.sort(filtered,function(a,b) return a.t==b.t and a.id<b.id or a.t<b.t end)
+  return filtered
+end
+
 -- the GoW event a calendar title belongs to (its key is in the title)
 local function gowFor(title)
   local ev = gowEvents()
@@ -897,6 +942,9 @@ local function respondMenu()
     items[#items + 1] = { text = "|cff6fae8f" .. L.voy_check .. "|r", onClick = function() V.Save(e.id, e.t, e.kind, e.title, e.desc, "gow") end }
     items[#items + 1] = { text = L.voy_remove_unchecked, onClick = function() V.Delete(e.id) end }
   end
+  if BT.RealOfficerSelf() and BT.RaidPointsSessionUI then
+    items[#items+1]={text=L.raid_session_title,onClick=function() BT.RaidPointsSessionUI.Open() end}
+  end
   officerItems(items)
   gowItem(items)
   items[#items + 1] = { text = L.cancel }
@@ -1003,7 +1051,12 @@ function V.Build(parent)
   local icon = box:CreateTexture(nil, "ARTWORK")
   icon:SetSize(54, 54)
   icon:SetPoint("TOPLEFT", 0, -2)
-  icon:SetTexture("Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages")
+  icon:SetTexture("Interface\\AddOns\\Blacktide\\Media\\campfire\\musters")
+  local fill=box:CreateTexture(nil,"ARTWORK",nil,1)
+  fill:SetAllPoints(icon)
+  fill:SetTexture("Interface\\AddOns\\Blacktide\\Media\\campfire\\mustersFill")
+  fill:SetVertexColor(UI.ArtAccent())
+  UI.OnRefresh(function()fill:SetVertexColor(UI.ArtAccent())end)
 
   D.title = UI.Text(box, BT.Font("GameFontNormalLarge"))
   D.title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, -2)

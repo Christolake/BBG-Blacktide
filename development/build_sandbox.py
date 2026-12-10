@@ -122,3 +122,5 @@ print("Open /btdev security after authenticating locally.")
 print("For two-client tests copy this SAME generated build to both clients; use /btdev net, then /btdev sim or /btdev mvp. For the native pilot use /btdev pilot status.")
 
 print("Open /btdev forge for the local Warcrest Forge preview (aliases: heraldry, warcrest, heraldryforge; no authentication needed).")
+
+print("Open /btdev deeds for the read-only website chronicle and suggested art preview.")

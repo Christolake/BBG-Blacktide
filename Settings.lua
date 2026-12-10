@@ -181,6 +181,13 @@ local function buildOptions()
     toggle("wmNotify", "opt_wm_notify", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
     toggle("wmHistory", "opt_wm_history", function() if BT.WhisperLink then BT.WhisperLink.UpdateHistory() end end),
 
+    header("opt_sec_dice"),
+    toggle("diceColor", "opt_dice_color"),
+    toggle("diceIcons", "opt_dice_icons"),
+    toggle("diceBonus", "opt_dice_bonus"),
+    toggle("diceAnimate", "opt_dice_animate"),
+    toggle("diceSound", "opt_dice_sound"),
+    toggle("diceOthers", "opt_dice_others"),
 
     header("opt_sec_map"),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),

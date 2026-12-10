@@ -2,6 +2,9 @@
 
 ## 1.3.11 (development)
 
+- Add /bt bst distribution for all members: recent diagnostic self-reports of policy, both signed rosters, channel and relay policy; distinguish unknown clients from missing credentials. No reports grant authority.
+- Align clickable relay marker regression expectation with the visible sender name.
+
 - Strip the trailing native chat markup `|0` before serialization and display (preserve literal `/0` typed by a player); display the relay name in the clickable provenance marker.
 - Permit bounded retries of interrupted public BST transfers and synchronize the MVP QA scenario count.
 

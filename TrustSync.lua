@@ -13,6 +13,7 @@ local raidWindow,raidVerifications=-1e9,0
 local stats={offers=0,requests=0,served=0,parts=0,accepted=0,rejected=0,timeouts=0}
 local lastPull, lastAnswer = -1e9, -1e9
 local pendingAnswer
+local monitor={rows={},last=-1e9}
 local function bump(k) stats[k]=stats[k]+1 end
 local function active() return T.Enabled() and T.Domain() ~= nil and BT.db ~= nil end
 local function now() return GetTime() end
@@ -44,6 +45,7 @@ local function reset()
   offers,attempts={},{}
   lastAnnounce,lastPull,lastAnswer=-1e9,-1e9,-1e9
   pendingAnswer=nil
+  monitor={rows={},last=-1e9}
 end
 local function context()
   return active() and (T.Domain()..":"..BT.GuildName()) or nil
@@ -289,6 +291,77 @@ end
 C.On("BTD",function(...) chunk(false,...) end)
 C.On("RPD",function(...) chunk(true,...) end)
 
+-- Diagnostic self-reports only: no authority, credentials, or policy changes.
+-- Local guild transport also works before policy installation. Remote reports
+-- are visible only from the authenticated, already connected Fleet route.
+local function snapshot()
+  local state=T.Status()
+  local b=T.RosterStatus("Blacktide")
+  local t=T.RosterStatus("The Tide Rises")
+  local joined=BT.Fleet and BT.Fleet.Id() and true or false
+  local relay=BT.ChatRelay and BT.ChatRelay.State() or "unavailable"
+  return state.active and 1 or 0,b.active and 1 or 0,t.active and 1 or 0,joined and 1 or 0,
+    (relay=="active" or relay=="forever") and 1 or 0
+end
+
+function S.ReportPresence()
+  if not ready() or now()-monitor.last<30 then return end
+  monitor.last=now()
+  local p,b,t,j,r=snapshot()
+  send("GUILD","BTM",p,b,t,j,r)
+  if j==1 then send("FLEET","BTM",p,b,t,j,r) end
+end
+
+C.On("BTM",function(sender,dist,gk,p,b,t,j,r,...)
+  if not ready() or select("#",...)~=0 then return end
+  local guild
+  if dist=="GUILD" and BT.roster[sender] then guild=BT.GuildName()
+  elseif dist=="CHANNEL" and C.fromChannel=="fleet" and C.fromVerified==true
+    and C.fromGuild and BT.IsSisterGuild(C.fromGuild) then guild=C.fromGuild end
+  if not guild or BT.IsMe(sender) then return end
+  for _,v in ipairs({p,b,t,j,r}) do if v~="0" and v~="1" then return end end
+  if r==nil then return end
+  monitor.rows[guild.."|"..sender]={guild=guild,name=sender,p=p=="1",b=b=="1",t=t=="1",j=j=="1",r=r=="1",at=now()}
+  BT.Security.Cap(monitor.rows,2000,"at")
+end)
+
+function S.Distribution()
+  if not ready() then BT.Print("BST distribution: identity unavailable");return end
+  local p,b,t,j,r=snapshot()
+  local mine=BT.GuildName()
+  local rows={}
+  for _,v in pairs(monitor.rows) do
+    if now()-v.at<=100 then rows[#rows+1]=v end
+  end
+  rows[#rows+1]={guild=mine,name=BT.me or "You",p=p==1,b=b==1,t=t==1,j=j==1,r=r==1}
+  table.sort(rows,function(a,b) if a.guild~=b.guild then return a.guild<b.guild end return a.name<b.name end)
+  BT.Print("BST distribution | recent self-reports only (100s); unknown is not missing")
+  for _,guild in ipairs({"Blacktide","The Tide Rises"}) do
+    local n,complete,joined,relay=0,0,0,0
+    for _,v in ipairs(rows) do if BT.SameGuild(v.guild,guild) then
+      n=n+1
+      if v.p and v.b and v.t then complete=complete+1 end
+      if v.j then joined=joined+1 end
+      if v.r then relay=relay+1 end
+    end end
+    BT.Print(string.format("%s | reporting %d | BST complete %d | joined %d | relay policy active %d",guild,n,complete,joined,relay))
+    if BT.SameGuild(mine,guild) then
+      local unknown=0
+      for name,m in pairs(BT.roster or {}) do
+        local v=monitor.rows[mine.."|"..name]
+        if m.online and not BT.IsMe(name) and (not v or now()-v.at>100) then unknown=unknown+1 end
+      end
+      BT.Print("Online local guildmates without a recent report: "..unknown)
+    end
+  end
+  local function flag(v) return v and "+" or "-" end
+  for i,v in ipairs(rows) do
+    if i>60 then BT.Print("Additional reports omitted; totals include all.");break end
+    BT.Print(v.guild.." / "..v.name.." | P "..flag(v.p).." BT "..flag(v.b).." TTR "..flag(v.t).." C "..flag(v.j).." R "..flag(v.r))
+  end
+  S.ReportPresence()
+end
+
 function S.Debug()
   T.PrintStatus()
   BT.Print(string.format("BST sync: offers %d | requests %d | served %d | parts %d | accepted %d | rejected %d | timeouts %d",
@@ -300,10 +373,12 @@ end
 
 BT.On("PLAYER_LOGIN",function()
   BT.After(12+math.random()*5,S.Pull)
+  BT.After(18+math.random()*5,S.ReportPresence)
   BT.After(30+math.random()*10,S.Announce)
   BT.After(90,T.CheckRenewal)
   C_Timer.NewTicker(90,function() S.Announce() end)
   C_Timer.NewTicker(30,function() S.Pull() end)
+  C_Timer.NewTicker(45,function() S.ReportPresence() end)
   C_Timer.NewTicker(1800,T.CheckRenewal)
 end)
 BT.On("PLAYER_GUILD_UPDATE",function() ready() end)

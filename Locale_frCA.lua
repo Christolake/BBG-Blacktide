@@ -6,6 +6,10 @@ local ADDON, BT = ...
 -- Machine-assisted translation: native speakers, please report anything that sounds off.
 
 BT.strings.fr = {
+  hb_a_bst_setup = "Configurer BST",
+  hb_bst_setup_t = "Comment configurer BST?",
+  hb_bst_setup_b = "Ouvre le guide en cinq étapes pour exporter les listes, obtenir les documents publics signés, les importer et vérifier le clavardage de la Compagnie. Ne partage jamais tes clés privées.",
+  hb_p_bst_setup = "La configuration de BST nécessite ton attention.",
   opt_sec_dice = "Dés et jets",
   opt_dice_color = "Colorer les jets dans le clavardage",
   opt_dice_icons = "Afficher les dés dans le clavardage",

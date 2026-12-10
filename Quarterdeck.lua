@@ -299,6 +299,17 @@ function Q.Build()
   split=BT.Skins.Current().councilLayout=="list"
   local status, refreshStatus = Q.BuildChatStatus(panel)
   local statusHeight = status:GetHeight()
+  local actionY=-statusHeight
+  if BT.TrustSetup then
+    local setup=UI.Button(panel,180,24,"hb_a_bst_setup",function() BT.TrustSetup.Open() end)
+    setup:SetPoint("TOPLEFT",0,actionY)
+    panel.bstSetupButton=setup
+    local function refreshSetup() setup:SetShown(BT.TrustSetup.Role()~=nil) end
+    refreshSetup()
+    BT.On("GUILD_ROSTER_UPDATE",refreshSetup)
+    BT.On("PLAYER_GUILD_UPDATE",refreshSetup)
+    if not BT.RaidPointsAdministration then statusHeight=statusHeight+28 end
+  end
   if BT.RaidPointsAdministration then
     local admin=UI.Button(panel,220,24,"raid_admin_title",function() BT.RaidPointsAdministration.Open() end)
     admin:SetPoint("TOPRIGHT",0,-statusHeight)

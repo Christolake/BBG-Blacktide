@@ -6,6 +6,10 @@ local ADDON, BT = ...
 -- Machine-assisted translation: native speakers, please report anything that sounds off.
 
 BT.strings.pt = {
+  hb_a_bst_setup = "Configurar BST",
+  hb_bst_setup_t = "Como configuro o BST?",
+  hb_bst_setup_b = "Abra o guia de cinco etapas para exportar as listas, obter os documentos públicos assinados, importá-los e verificar o chat da Companhia. Nunca compartilhe chaves privadas.",
+  hb_p_bst_setup = "A configuração do BST precisa de atenção.",
   opt_sec_dice = "Dados e rolagens",
   opt_dice_color = "Colorir rolagens no bate-papo",
   opt_dice_icons = "Mostrar dados no bate-papo",

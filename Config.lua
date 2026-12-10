@@ -84,9 +84,9 @@ BT.Config = {
   },
 
   -- BST anchors below reuse the existing public keys, with separate roles.
-  -- Keep disabled until leadership has provisioned the signed documents.
+  -- Enabled for the 1.3.0 controlled live test. No policy means no BST authority.
   trust = {
-    enabled = false,
+    enabled = true,
     rootKeys = {},
     recoveryKey = nil,
     recoveryMinEpoch = {}, -- explicitly provision the current epoch before activation

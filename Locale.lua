@@ -8,6 +8,10 @@ BT.strings = strings   -- Locale_frCA.lua / Locale_ptBR.lua add their tables her
 --  ENGLISH
 -- ============================================================================
 strings.en = {
+  hb_a_bst_setup = "BST Setup",
+  hb_bst_setup_t = "How do I set up BST?",
+  hb_bst_setup_b = "Open the five-step guide to export officer rosters, obtain signed public documents, import them and verify Company Chat. Never share private keys.",
+  hb_p_bst_setup = "BST setup needs attention.",
   lore_inbox_title = "Deeds · Pending Approval",
   lore_inbox_export = "Copy for offline approval",
   lore_draft_queued = "Draft queued for delivery to authorized reviewers; receipt not confirmed.",
@@ -1462,6 +1466,10 @@ strings.en = {
 --  ESPAÑOL
 -- ============================================================================
 strings.es = {
+  hb_a_bst_setup = "Configurar BST",
+  hb_bst_setup_t = "¿Cómo configuro BST?",
+  hb_bst_setup_b = "Abrí la guía de cinco pasos para exportar las listas, obtener los documentos públicos firmados, importarlos y comprobar el chat de la Compañía. Nunca compartas claves privadas.",
+  hb_p_bst_setup = "Hay pasos pendientes en la configuración de BST.",
   lore_inbox_title = "Deeds · Pendientes de aprobación",
   lore_inbox_export = "Copiar para aprobación offline",
   lore_draft_queued = "Borrador en cola para revisores autorizados; recepción no confirmada.",

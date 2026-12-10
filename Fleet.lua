@@ -613,7 +613,17 @@ function F.CheckCrew()
   end
 end
 
-BT.On("GUILD_ROSTER_UPDATE", function() BT.After(4, F.CheckCrew); BT.After(5, F.RosterChanged) end)
+local crewCheckPending, rosterCheckPending = false, false
+BT.On("GUILD_ROSTER_UPDATE", function()
+  if not crewCheckPending then
+    crewCheckPending = true
+    BT.After(4, function() crewCheckPending=false; F.CheckCrew() end)
+  end
+  if not rosterCheckPending then
+    rosterCheckPending = true
+    BT.After(5, function() rosterCheckPending=false; F.RosterChanged() end)
+  end
+end)
 
 -- ---------------------------------------------------------------------------
 --  A member whose officers are offline. Only an officer of my guild hands the

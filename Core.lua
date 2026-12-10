@@ -757,6 +757,11 @@ function BT.RebuildRoster()
   end
   BT.roster = r
   BT.rosterFull = full
+  if BT.Officers and BT.Officers.IndexLocalRoster then
+    BT.rosterOfficerIndex = BT.Officers.IndexLocalRoster(r)
+    BT.rosterOfficerRealm = BT.Officers.CanonicalRealm()
+    BT.rosterOfficerSource = r
+  end
   BT.rosterCount = n
   BT.rosterGuild = BT.GuildName()
   trackFirstSeen(r)

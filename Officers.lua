@@ -49,6 +49,11 @@ local function myRealm()
   return nil
 end
 
+function O.CanonicalRealm()
+  local r = myRealm()
+  return r and (r:gsub("[%s%-]", "")):lower() or ""
+end
+
 -- the characters a name or guild of the document may never hold
 local function clean(s, max)
   return type(s) == "string" and s ~= "" and #s <= max and not s:find("[%c;,=|%^]") and s == BT.Trim(s)
@@ -66,8 +71,7 @@ function O.Full(name)
   n = BT.Trim(n or name)
   if n == "" then return nil end
   r = r and (r:gsub("[%s%-]", "")) or ""
-  local mine = myRealm()
-  mine = mine and (mine:gsub("[%s%-]", "")):lower()
+  local mine = O.CanonicalRealm()
   local out = (r == "" or (mine and r:lower() == mine)) and n or (n .. "-" .. r)
   return clean(out, 60) and out or nil
 end
@@ -247,14 +251,66 @@ function O.Expected(name)
   return true
 end
 
+-- Build a canonical index once per complete server roster. Rank is always
+-- read from the live row, not from the index.
+function O.IndexLocalRoster(roster)
+  local out = {}
+  for name in pairs(roster or {}) do
+    local k = key(name)
+    if k then
+      if out[k] ~= nil then out[k] = false else out[k] = name end
+    end
+  end
+  return out
+end
+
+local function localMatch(k)
+  local roster = BT.roster or {}
+  local idx = BT.rosterOfficerIndex
+  if BT.rosterOfficerSource == roster and idx and BT.rosterOfficerRealm == O.CanonicalRealm() then
+    local name = idx[k]
+    if name == false then return true,nil end
+    if name and roster[name] and key(name) == k then return true,name end
+    return false
+  end
+  -- Non-production/test callers can supply a roster without an index.
+  local found
+  for name in pairs(roster) do
+    if key(name) == k then
+      if found then return true,nil end
+      found = name
+    end
+  end
+  return found ~= nil,found
+end
+
 -- the signed officers of a guild (names as the list writes them)
 function O.NamesOf(guild)
   if not linkedConfig(guild) then return {} end
   if bst() then
     local out = {}
-    for _,name in ipairs(BT.Trust.RosterNames(guild) or {}) do
-      local g = O.GuildOf(name)
-      if g and BT.SameGuild(g,guild) then out[#out+1] = name end
+    local names = BT.Trust.RosterNames(guild) or {}
+    local localGuild = BT.GuildName()
+    -- Load each other signed roster once; ambiguity remains fail-closed.
+    local conflicts = {}
+    if not BT.SameGuild(guild,localGuild) then
+      for _,c in pairs(BT.Config.guilds) do
+        if linkedConfig(c.displayName) and not BT.SameGuild(c.displayName,localGuild)
+          and not BT.SameGuild(c.displayName,guild) then
+          for _,name in ipairs(BT.Trust.RosterNames(c.displayName) or {}) do
+            conflicts[name:lower()] = true
+          end
+        end
+      end
+    end
+    for _,name in ipairs(names) do
+      local k = name:lower()
+      local exists,localName = localMatch(k)
+      if exists then
+        if localName and BT.SameGuild(guild,localGuild) and BT.IsOfficerName(localName) then out[#out+1] = name end
+      elseif not BT.SameGuild(guild,localGuild) and not conflicts[k] then
+        out[#out+1] = name
+      end
     end
     return out
   end
@@ -272,18 +328,14 @@ function O.GuildOf(sender)
     local k = key(sender)
     if not k or not BT.Trust.Domain() then return nil end
     -- A member of the local guild is known to the game roster, not a remote snapshot.
-    for name in pairs(BT.roster or {}) do
-      if key(name) == k then return BT.IsOfficerName(name) and BT.GuildName() or nil end
-    end
+    local exists,name = localMatch(k)
+    if exists then return name and BT.IsOfficerName(name) and BT.GuildName() or nil end
     local found
     for _,c in pairs(BT.Config.guilds) do
-      if linkedConfig(c.displayName) and not BT.SameGuild(c.displayName,BT.GuildName()) then
-        for _,name in ipairs(BT.Trust.RosterNames(c.displayName) or {}) do
-          if key(name) == k then
-            if found and not BT.SameGuild(found,c.displayName) then return nil end
-            found = c.displayName
-          end
-        end
+      if linkedConfig(c.displayName) and not BT.SameGuild(c.displayName,BT.GuildName())
+        and BT.Trust.RosterContains(c.displayName,k) then
+        if found and not BT.SameGuild(found,c.displayName) then return nil end
+        found = c.displayName
       end
     end
     return found
@@ -334,8 +386,14 @@ local function capture()
 end
 O.Capture = capture
 
+local capturePending = false
 BT.On("GUILD_ROSTER_UPDATE", function()
-  BT.After(2, capture)       -- (after the roster cache is rebuilt)
+  if capturePending then return end
+  capturePending = true
+  BT.After(2, function()
+    capturePending = false
+    capture()
+  end)
 end)
 
 -- the guilds of my company, in Config.lua

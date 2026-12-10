@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.11 (development)
+
+- Avoid repeated SHA-256 and parsing of identical verified BST roster documents while retaining live scope, expiry, revision and key checks.
+- Index local guild roster names and signed officer membership; preserve immediate rank checks and deny ambiguous identities.
+- Coalesce redundant Fleet and officer-capture timers on guild roster updates.
+
 ## 1.3.1
 
 - Chat relay policy administration now permits Blacktide ranks 0-2 and The Tide Rises ranks 0-1. Both publishing and receiving enforce the same local guild roster permissions. Update all clients before using the expanded permissions.

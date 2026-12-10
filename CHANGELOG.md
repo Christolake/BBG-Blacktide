@@ -2,6 +2,8 @@
 
 ## 1.3.11 (development)
 
+- Default to a compact clickable [ bridged ] chat marker, with a personal Settings > Chat option to show [ bridged by NAME ]. Applies to the addon chat display and Whisper Messenger panel; native guild relay copies retain their existing deduplication format.
+
 - Add /bt bst distribution for all members: recent diagnostic self-reports of policy, both signed rosters, channel and relay policy; distinguish unknown clients from missing credentials. No reports grant authority.
 - Align clickable relay marker regression expectation with the visible sender name.
 

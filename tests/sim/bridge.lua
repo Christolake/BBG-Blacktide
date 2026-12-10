@@ -68,7 +68,10 @@ assert(loadfile("Security.lua"))("Blacktide", BT)
 BT.Registry = stub()
 assert(loadfile("Network.lua"))("Blacktide", BT)
 local N = BT.Network
-check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[via Relay-Realm]|h",1,true) ~= nil,"relay marker preserves identifiable sender")
+check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[ bridged ]|h",1,true) ~= nil,"relay marker defaults to compact clickable provenance")
+BT.db.chatBridgeFullName=true
+check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[ bridged by Relay-Realm ]|h",1,true) ~= nil,"relay marker optionally displays full sender")
+BT.db.chatBridgeFullName=false
 check(not N.RelayMarker("bad|Hitem:1"):find("|H",1,true),"relay marker rejects injected link syntax")
 BT.Links = false                                       -- (no alt tags here)
 local joined = true

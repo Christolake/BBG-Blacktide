@@ -102,6 +102,7 @@ BT.defaults = {
   councilBookNotices = true,  -- personal: Officer Handbook badges
   councilDismissed = {},      -- local acknowledgement snapshots by character/guild
   bountySay = true,
+  chatBridgeFullName = false, -- personal display preference for relay provenance
   wmNotify = false,           -- Company messages are quiet by default
   wmHistory = false,          -- local Company chat retention is opt-in
   wmPanel = true,             -- a "Fleet" panel in Whisper Messenger, when it is installed (WhisperLink.lua)           -- new bounties in guild chat for members without the addon (Network.lua)

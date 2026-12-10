@@ -960,8 +960,9 @@ function N.RelayMarker(via)
   if type(via) ~= "string" or via == "" then return "" end
   -- The transport sender is normally a game-provided name. Never build
   -- hyperlink markup from a value with separators or control characters.
-  if #via > 80 or via:find("[|%c:]") then return " |cff978f9a[via]|r" end
-  return " |cff978f9a|Hplayer:" .. via .. "|h[via " .. via .. "]|h|r"
+  if #via > 80 or via:find("[|%c:%[%]]") then return " |cff978f9a[ bridged ]|r" end
+  local label = BT.db and BT.db.chatBridgeFullName == true and ("[ bridged by " .. via .. " ]") or "[ bridged ]"
+  return " |cff978f9a|Hplayer:" .. via .. "|h" .. label .. "|h|r"
 end
 
 function N.ShowChat(gname, sender, class, full, text, via, unverified)

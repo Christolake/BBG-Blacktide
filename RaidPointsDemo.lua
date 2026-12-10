@@ -99,7 +99,7 @@ function D.Open()
     local list=UI.VList(win.content,{rows=10,rowH=24,width=670,cols={{x=8,w=170},{x=180,w=100},{x=283,w=100},{x=386,w=125},{x=514,w=145}}})
     list.frame:SetPoint("TOPLEFT",0,-78)
     list.render=function(row,p)
-      row.cols[1]:SetText((p.winner and "|cffffd36b* |r" or "")..p.name)
+      row.cols[1]:SetText((p.winner and "|cffb89a62* |r" or "")..p.name)
       row.cols[2]:SetText(L["raid_session_"..p.spec])
       row.cols[3]:SetText(tostring(p.balance)..(p.active and " (+)" or ""))
       row.cols[4]:SetText(p.roll and (p.roll.." + "..p.bonus.." =") or "-")
@@ -141,7 +141,7 @@ function D.Open()
     refresh=function()
       local v=D.View()
       if not v then list:SetData({},true);return end
-      local line="|cffffb84d"..L.raid_demo_title.."|r / Dad KP "..v.phase..".0 / "..#v.people.." / #"..v.round
+      local line="|cffd8423f"..L.raid_demo_title.."|r / Dad KP "..v.phase..".0 / "..#v.people.." / #"..v.round
       line=line.."\n"..L["raid_demo_"..v.stage]..(v.item and (" / #"..v.item) or "")
       if v.example and v.item then line=line.." / "..L.raid_demo_scripted end
       if v.score then

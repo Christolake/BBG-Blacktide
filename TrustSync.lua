@@ -255,13 +255,22 @@ local function offer(raid,packed,sender,dist,gk,kind,guild,policy,seq,hash,size,
     size=n,total=packed and math.ceil(wn/PACK_CHUNK) or math.ceil(n*2/CHUNK),wireSize=wn,packed=packed,
     parts={},got=0,started=at,last=at}
   bump("requests")
-  live("bstLiveProgress","Requesting "..label(kind,guild).." ("..inbound.total.." fragments"..(packed and ", compact" or "")..").")
+  live("bstLiveProgress","Requesting "..label(kind,guild).." ("..inbound.total.." fragments, "..(packed and "compact" or "legacy hex")..").")
   local sent
   if packed then sent=send(r,"BTR2",sender,hash,"-")
   else sent=send(r,raid and "RPR" or "BTR",sender,hash) end
   if not sent then inbound=nil end
 end
-C.On("BTA",function(...) offer(false,false,...) end)
+C.On("BTA",function(...)
+  if type(BT.Compression)~="table" then return offer(false,false,...) end
+  -- Prefer compact advertisements even when the legacy offer arrives first.
+  -- Save route context before the Comms dispatcher clears it.
+  local args={...}
+  local dist=args[2]
+  if dist~="GUILD" then return offer(false,false,...) end
+  local ctx=context()
+  BT.After(2,function() if context()==ctx then offer(false,false,unpack(args)) end end)
+end)
 C.On("RPA",function(...) offer(true,false,...) end)
 C.On("BTA2",function(...) offer(false,true,...) end)
 

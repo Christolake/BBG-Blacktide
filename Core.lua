@@ -106,6 +106,7 @@ BT.defaults = {
   bstLiveProgress = true,
   bstLiveErrors = true,
   bstLiveRelay = true,
+  chatCompactOnly = false, -- enable only after all Company clients update
   chatBridgeFullName = false, -- personal display preference for relay provenance
   wmNotify = false,           -- Company messages are quiet by default
   wmHistory = false,          -- local Company chat retention is opt-in

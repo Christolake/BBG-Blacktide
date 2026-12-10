@@ -1147,6 +1147,7 @@ local function sendCompany(text, author, class, full, relayed)
     if #parts>6 then return end
     msgSeq=msgSeq+1
     local id=tostring(BT.Now()).."-"..tostring(math.random(100000,999999)).."-"..tostring(msgSeq)
+    if type(BT.ChatTransport)=="table" and BT.ChatTransport.Send(id,parts,relayed,author) then return end
     for i,p in ipairs(parts) do send("GP2",id,i,#parts,p) end
     return
   end
@@ -1244,7 +1245,7 @@ end)
 -- from different messages and never turn a relay claim into direct identity.
 local bstBuf,bstSeen,bstRelaySeen={},{},{}
 local bstStamp
-BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
+function N.ReceiveCompanyFrame(sender,dist,gk,id,part,total,payload,...)
   if not bstChat() or dist~="CHANNEL" or BT.Comms.fromChannel~="fleet" or BT.Comms.fromOwn
     or select("#",...)>0 then return end
   local stamp=BT.Fleet.TrustStamp()
@@ -1259,10 +1260,14 @@ BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
   part,total=tonumber(part),tonumber(total)
   if part>total or type(payload)~="string" or #payload==0 or #payload>120 then return end
   local now=GetTime()
-  for k,b in pairs(bstBuf) do if now-b.t>15 then bstBuf[k]=nil end end
+  for k,b in pairs(bstBuf) do if now-b.t>95 then bstBuf[k]=nil end end
   for k,t in pairs(bstSeen) do if now-t>250 then bstSeen[k]=nil end end
   local key=sender.."|"..id
-  if bstSeen[key] then return end
+  if bstSeen[key] then
+    if type(BT.ChatTransport)=="table" then BT.ChatTransport.Complete(sender,id) end
+    return
+  end
+  if type(BT.ChatTransport)=="table" then BT.ChatTransport.Observe(sender,id,"L",part,total) end
   local b=bstBuf[key]
   local verified=BT.Comms.fromVerified==true
   if not b then
@@ -1274,9 +1279,13 @@ BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
   b.parts[part],b.n=payload,b.n+1
   if b.n~=total then return end
   bstBuf[key]=nil
+  if type(BT.ChatTransport)=="table" then BT.ChatTransport.Complete(sender,id) end
   -- hard bound: refuse excess distinct messages rather than evict replay marks
   local n=0;for _ in pairs(bstSeen) do n=n+1 end
-  if n>=1024 or not BT.Security.Budget("bst_gp:"..sender,40,60) then return end
+  if n>=1024 or not BT.Security.Budget("bst_gp:"..sender,40,60) then
+    if type(BT.ChatTransport)=="table" then BT.ChatTransport.Drop("rate") end
+    return
+  end
   bstSeen[key]=now
   local author,class,full,relayed,text=table.concat(b.parts):match("^([^|]+)|([^|]*)|([^|]*)|([01])|(.+)$")
   if not author or #author>60 or BT.Officers.Full(author)~=author
@@ -1284,9 +1293,15 @@ BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
     or #full>40 or full:find("[%c|%^]") or #text>450 then return end
   local via
   if relayed=="1" then
-    if not b.verified then return end
+    if not b.verified then
+      if type(BT.ChatTransport)=="table" then BT.ChatTransport.Drop("relay_unverified") end
+      return
+    end
     local m=BT.Fleet.Member(g,author)
-    if m==false then return end
+    if m==false then
+      if type(BT.ChatTransport)=="table" then BT.ChatTransport.Drop("author_not_member") end
+      return
+    end
     b.verified=m==true
     via=sender;full=""
   else
@@ -1312,7 +1327,8 @@ BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
     N.ShowChat(g,author,class,full,text,via,not b.verified)
     if b.verified then N.Bridge(g,author,text,nil,via,id) end
   end
-end)
+end
+BT.Comms.On("GP2",N.ReceiveCompanyFrame)
 
 -- ---------------------------------------------------------------------------
 --  Members WITHOUT the addon read the other ship too. One member with the

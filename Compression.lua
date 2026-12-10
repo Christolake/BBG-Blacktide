@@ -5,9 +5,10 @@ local L, M = BT.PrivateDeflate, {}
 BT.Compression = M
 M.MAX_RAW = 25024
 M.MAX_WIRE = math.ceil(M.MAX_RAW * 4 / 3) + 1
-function M.Pack(raw)
+function M.Pack(raw, fast)
   if not L or type(raw) ~= "string" or #raw == 0 or #raw > M.MAX_RAW then return nil end
-  local ok, packed = pcall(L.CompressDeflate, L, raw, {level=5})
+  local level = fast and 3 or (#raw >= 1024 and 9 or 5)
+  local ok, packed = pcall(L.CompressDeflate, L, raw, {level=level})
   if not ok or type(packed) ~= "string" then return nil end
   local mode = #packed < #raw and "D" or "U"
   return mode .. L:EncodeForPrint(mode == "D" and packed or raw)

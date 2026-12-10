@@ -1,5 +1,8 @@
 # Changelog
 
+- Company chat: prioritize live traffic, repair missing recent messages, add compact chat frames with mixed-version default and explicit updated-client mode, and provide `/bt network` diagnostics.
+- Shared communications: retry explicit API failures, negotiate compact whispers and prefer compact BST offers.
+
 - BST transport: versioned compact signed-document transfers, bounded private LibDeflate, selective fragment repair, legacy fallback, and send diagnostics. No changes to signature authority.
 - Development: isolate Network factory locals from the Lua 5.1 local-variable limit.
 

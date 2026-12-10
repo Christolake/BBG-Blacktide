@@ -46,6 +46,7 @@ Alerts.lua
 Players.lua
 Professions.lua
 Network.lua
+ChatTransport.lua
 Nameplates.lua
 Bounty.lua
 BountyPay.lua

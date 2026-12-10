@@ -826,6 +826,13 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Handbook.Open(true)                      -- officers: the Officer's Handbook; everyone else: the Crew Guide
   elseif cmd == "grudges" or cmd == "grudgekeeper" then
     BT.GrudgeLink.Show()                        -- Grudgekeeper's kill orders, read only
+  elseif cmd == "network" then
+    if rest:lower():match("^%s*compact%s*$") then
+      BT.db.chatCompactOnly=not BT.db.chatCompactOnly
+      BT.Print("Compact Company chat: "..(BT.db.chatCompactOnly and "ON - older clients cannot read compact messages." or "OFF - mixed-version compatibility."))
+    end
+    BT.Comms.TransportStatus()
+    BT.ChatTransport.Status()
   elseif cmd == "bridge" then
     BT.Network.BridgeStatus()                   -- why the other ship's chat does (not) reach guildmates without the addon
   elseif cmd == "hunters" or cmd == "slayers" or cmd == "leaderboard" then

@@ -51,6 +51,20 @@ end
 local bstPriority={BTQ=true,BTQ2=true,BTA=true,BTA2=true,BTR=true,BTR2=true,BTD=true,BTD2=true,BTK=true}
 Comms.BSTTransportStats={submitted=0,confirmed=0,errors=0,retries=0,dropped=0}
 local bstBackoff=0
+local chatPriority={GP=true,GP2=true,GP3=true,GH3=true,GR3=true,CG2=true,CR2=true,FC2=true,FH2=true,FQ2=true,FS2=true}
+local wireStats={submitted=0,confirmed=0,errors=0,retries=0,dropped=0,compressed=0,saved=0,decoded=0}
+Comms.TransportStats=wireStats
+local codecPeers={}
+local urgentRun=0
+local function codecPeer(target)
+  local peer=codecPeers[BT.Officers and BT.Officers.Full and BT.Officers.Full(target) or target]
+  return peer and peer.guild==BT.GuildName() and GetTime()-peer.at<240
+end
+function Comms.TransportStatus()
+  BT.Print(string.format("Network | queued %d | submitted %d | API accepted %d | errors %d | retries %d | dropped %d",
+    #queue,wireStats.submitted,wireStats.confirmed,wireStats.errors,wireStats.retries,wireStats.dropped))
+  BT.Print(string.format("Network | compact whispers %d | bytes saved %d | decoded %d",wireStats.compressed,wireStats.saved,wireStats.decoded))
+end
 
 -- Whispers to someone who went offline: the game answers each one with "No
 -- player named X is currently playing" (an officers' sync can have hundreds
@@ -151,49 +165,43 @@ local function guardFor(dist,target,msg)
 end
 
 local function pump()
-  local n = 0
-  while #queue > 0 and n < 2 do
-    local index
+  local n=0
+  while #queue>0 and n<2 do
+    if GetTime()<bstBackoff then break end
+    local index,best,normal
     for i,m in ipairs(queue) do
-      if m.bst and GetTime()>=bstBackoff then index=i;break end
-      if not m.bst and not index then index=i end
+      if m.priority==2 and not normal then normal=i end
+      if not index or m.priority<best then index,best=i,m.priority end
     end
-    if not index then break end
-    local item = table.remove(queue, index)
-    if item.guard and not item.guard() then
-      -- expired queued traffic is discarded
-      if item.bst then Comms.BSTTransportStats.dropped=Comms.BSTTransportStats.dropped+1 end
-    elseif item.dist == "WHISPER" then
-      if not isGone(item.target) then
-        whisperedAt[lname(item.target)] = GetTime()
-        rawSend(item.dist, item.target, item.msg)
-      end
-    elseif item.bst then
-      local stats=Comms.BSTTransportStats
-      local ok, known=rawSend(item.dist,item.target,item.msg)
+    if urgentRun>=8 and normal then index=normal end
+    local item=table.remove(queue,index)
+    if item.priority<2 then urgentRun=urgentRun+1 else urgentRun=0 end
+    local stats=Comms.BSTTransportStats
+    local function bump(k)
+      wireStats[k]=wireStats[k]+1
+      if item.bst then stats[k]=stats[k]+1 end
+    end
+    if GetTime()-item.at>(item.chat and 115 or 300) or (item.guard and not item.guard())
+      or (item.dist=="WHISPER" and isGone(item.target)) then
+      bump("dropped")
+    else
+      if item.dist=="WHISPER" then whisperedAt[lname(item.target)]=GetTime() end
+      local ok,known=rawSend(item.dist,item.target,item.msg)
       if ok then
-        stats.submitted=stats.submitted+1
-        if known then stats.confirmed=stats.confirmed+1 end
+        bump("submitted")
+        if known then bump("confirmed") end
       else
-        stats.errors=stats.errors+1
+        bump("errors")
         item.retries=(item.retries or 0)+1
         bstBackoff=GetTime()+math.min(8,2^item.retries)
-        if item.retries<=4 then
-          stats.retries=stats.retries+1
-          table.insert(queue,1,item)
-        else stats.dropped=stats.dropped+1 end
+        if item.retries<=4 then bump("retries");table.insert(queue,1,item)
+        else bump("dropped") end
       end
-      -- At most one priority packet in this pump tick.
-      n=2
-    else
-      rawSend(item.dist, item.target, item.msg)
+      if item.priority<2 then n=2 end
     end
-    n = n + 1
+    n=n+1
   end
-  if #queue == 0 and ticker then
-    ticker:Cancel()
-    ticker = nil
-  end
+  if #queue==0 and ticker then ticker:Cancel();ticker=nil end
 end
 
 -- The game accepts at most 250 bytes here. Never cut blindly (that lost the last
@@ -235,9 +243,23 @@ local function enqueue(dist,target,msg,protected,guard)
   guard=guard or guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
   -- Signed/strict protocol fragments must be delivered intact or not at all.
-  if #msg>MAX_MSG and (kind=="LDF" or kind=="LS2" or kind=="LD2" or (bstEnabled() and (kind=="GP2" or bstPriority[kind] or kind=="RPA" or kind=="RPR" or kind=="RPD" or kind=="FC2" or kind=="FH2"))) then return end
+  if #msg>MAX_MSG and (kind=="LDF" or kind=="LS2" or kind=="LD2" or (bstEnabled() and (chatPriority[kind] or bstPriority[kind] or kind=="RPA" or kind=="RPR" or kind=="RPD" or kind=="FC2" or kind=="FH2"))) then return end
   msg=fit(msg,protected or 2)
-  queue[#queue+1]={dist=dist,target=target,msg=msg,guard=guard,bst=bstPriority[kind]}
+  if dist=="WHISPER" and #msg>=70 and type(BT.Compression)=="table" and codecPeer(target) then
+    local packed=BT.Compression.Pack(msg,true)
+    local gk=msg:match("^[^^]+%^([^%^]+)")
+    if packed and gk then
+      local candidate="Z1^"..gk.."^"..#msg.."^"..packed
+      if #candidate<#msg then
+        wireStats.compressed=wireStats.compressed+1
+        wireStats.saved=wireStats.saved+#msg-#candidate
+        msg=candidate
+      end
+    end
+  end
+  if #queue>=6000 then wireStats.dropped=wireStats.dropped+1;return end
+  queue[#queue+1]={dist=dist,target=target,msg=msg,guard=guard,bst=bstPriority[kind],chat=chatPriority[kind],
+    priority=chatPriority[kind] and 0 or bstPriority[kind] and 1 or 2,at=GetTime()}
   if not ticker then
     ticker = C_Timer.NewTicker(0.25, pump)
   end
@@ -404,13 +426,13 @@ local WHISPER_KINDS = {
   FC2 = true, FH2 = true, -- BST policy-bound officer recovery
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
-local BST_KINDS = { CR2=true,BTK=true,BTM=true,BTQ=true,BTQ2=true,BTA2=true,BTR2=true,BTD2=true,LDF=true,RPA=true,RPR=true,RPD=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true }
+local BST_KINDS = { CR2=true,BTK=true,BTM=true,BTQ=true,BTQ2=true,BTA2=true,BTR2=true,BTD2=true,LDF=true,RPA=true,RPR=true,RPD=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true,GP3=true,GH3=true,GR3=true }
 local FLEET_KINDS = {
   BTM = true, -- non-authoritative status reports
   RPA=true,RPR=true,RPD=true, -- Signed public raid and lore documents, never bootstrap routes
   BTA = true, BTR = true, BTD = true, BTA2=true,BTR2=true,BTD2=true, -- signed BST public credential synchronization
   FIA = true, FIQ = true,      -- aggregate activity only; handler checks real officers
-  GP2 = true,                  -- BST generation-bound chat framing
+  GP2 = true, GP3=true,GH3=true,GR3=true,CZ1=true, -- BST chat and compact capability
   GP = true,                   -- guild chat shared across the Fleet
   AP = true,                   -- officer announcement to the rest of the Fleet
   LK = true,                   -- a character's main / alt claim (Links.lua)
@@ -563,6 +585,21 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   end
   local kind, gk, rest = text:match("^([^%^]*)%^([^%^]*)%^?(.*)$")
   if not kind or kind == "" then return end
+  -- Compact whispers unwrap to the original packet BEFORE ordinary routing,
+  -- rate limits and handler authorization. No nested envelopes or cross-route data.
+  if kind=="Z1" then
+    if dist~="WHISPER" or #text>250 or type(BT.Compression)~="table"
+      or not BT.Security.Budget("zip:"..who,200,60) then return end
+    local size,packed=rest:match("^(%d+)%^([DU][a-zA-Z0-9()]+)$")
+    size=tonumber(size)
+    if not size or size<1 or size>250 then return end
+    local original=BT.Compression.Unpack(packed,size)
+    if not original then return end
+    local k,g,v=original:match("^([^%^]*)%^([^%^]*)%^?(.*)$")
+    if not k or k=="Z1" or g~=gk or not WHISPER_KINDS[k] then return end
+    kind,gk,rest=k,g,v
+    wireStats.decoded=wireStats.decoded+1
+  end
   local fn = handlers[kind]
   if not fn then return end
   if BST_KINDS[kind] and (not bstEnabled() or not BT.Trust.Domain()) then return end
@@ -664,6 +701,23 @@ function versionNewer(a, b)
   if betaA and betaB then return nA > nB end       -- "1.3.0-beta5" is newer than "1.3.0-beta4"
   return betaB and not betaA
 end
+
+Comms.On("CZ1",function(sender,dist,gk,version,...)
+  if version~="1" or select("#",...)~=0 then return end
+  if (dist=="GUILD" and BT.roster[sender]) or (dist=="CHANNEL" and Comms.fromChannel=="fleet" and Comms.fromVerified==true) then
+    codecPeers[sender]={at=GetTime(),guild=BT.GuildName()}
+    BT.Security.Cap(codecPeers,1000,"at")
+  end
+end)
+local function announceCodec()
+  if type(BT.Compression)~="table" or not BT.InGuild() then return end
+  Comms.Broadcast("CZ1","1")
+  if BT.HasSisterGuild() then Comms.Fleet("CZ1","1") end
+end
+BT.On("PLAYER_LOGIN",function()
+  BT.After(18,announceCodec)
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(90,announceCodec) end
+end)
 
 local warned = false
 local heardThisSession, answerPending, lastAnswer = {}, false, 0

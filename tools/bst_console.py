@@ -500,14 +500,26 @@ def load_practice_keys(path):
     return keys
 
 
-def main():
-    if sys.argv[1:] == ["--check-build"]:
+def launch_mode(args, frozen, allow_frozen_real=False):
+    """QA builds cannot enter real-key mode, even via command-line switches."""
+    if args == ["--check-build"]:
+        return "check"
+    if args == ["--practice"] or (frozen and not allow_frozen_real and not args):
+        return "practice"
+    if not args:
+        return "real"
+    return "invalid"
+
+
+def main(*, allow_frozen_real=False):
+    mode = launch_mode(sys.argv[1:], getattr(sys, "frozen", False), allow_frozen_real)
+    if mode == "check":
         check_build()
         return
     root = tk.Tk()
     root.withdraw()
     practice_keys = None
-    if sys.argv[1:] == ["--practice"] or (getattr(sys, "frozen", False) and not sys.argv[1:]):
+    if mode == "practice":
         path = filedialog.askopenfilename(parent=root, title="Choose QA-public-anchors.json",
                                            filetypes=[("QA public anchors", "*.json")])
         if not path:
@@ -519,7 +531,7 @@ def main():
             messagebox.showerror("Practice not started", "Choose the fictional QA public anchors from your test kit.", parent=root)
             root.destroy()
             return
-    elif sys.argv[1:]:
+    elif mode != "real":
         root.destroy()
         return
     if not practice_keys and not messagebox.askyesno("Blacktide Security Console",

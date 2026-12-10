@@ -9,7 +9,11 @@ from console_icon import make_icon
 root = Path(__file__).resolve().parents[1]
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("output", type=Path, help="New output directory outside the addon checkout")
+p.add_argument("--windows-real-key-candidate", action="store_true", help="Build a separate Windows real-key candidate for independent review")
 a = p.parse_args()
+if a.windows_real_key_candidate and sys.platform != "win32":
+    p.error("real-key candidate must be built on Windows")
+entry = "bst_console_windows.py" if a.windows_real_key_candidate else "bst_console.py"
 out = a.output.resolve()
 if out == root or root in out.parents or out.exists():
     p.error("choose a new output directory outside the addon checkout")
@@ -27,5 +31,5 @@ subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
                 "--specpath", str(out), "--add-data", f"{root / 'Config.lua'}:.",
                 "--add-data", f"{icon_dir / 'blacktide-console.png'}:.",
                 "--add-data", f"{root / 'Media' / 'fonts'}:fonts", *native_icon,
-                str(root / "tools" / "bst_console.py")], check=True)
+                str(root / "tools" / entry)], check=True)
 print("Local build prepared in", out / "dist")

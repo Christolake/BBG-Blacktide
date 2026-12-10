@@ -86,3 +86,7 @@ development/README.md. Open Start-Practice.cmd on Windows (or launch Console
 with --practice), select QA-public-anchors.json, and verify the title says
 PRACTICE ONLY. The selected public anchors cannot match the production keys.
 Never enter real keys into practice or unsigned QA packages.
+
+### Windows real-key candidate (separate from QA)
+
+The `Console Windows real-key candidate` workflow builds an unsigned portable Windows x64 candidate from `release/1.3.0`, runs disposable-key tests, checks native startup, and uploads a ZIP and SHA-256 checksum. No private keys enter the build. Unlike QA, this explicitly separate entry point can start real-key mode; `Start-Practice.cmd` still starts practice. QA builds stay practice-only. The candidate is not approved for real keys until leadership reviews the source, resolved dependencies, provenance and exact archive, tests it offline with disposable keys, and approves/signs the actual distribution. A checksum alone is not code signing. Do not bypass Windows security warnings. No CurseForge upload or release tag is created.

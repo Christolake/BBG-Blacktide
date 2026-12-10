@@ -65,7 +65,7 @@ local function client(name)
       if index=="2" then missing=true;return 0 end
     end
     for _,peer in ipairs(clients) do
-      if peer.name~=name and dist=="GUILD" then
+      if peer.name~=name and (dist=="GUILD" or (dist=="WHISPER" and target==peer.name)) then
         after(.01,function()
           for _,fn in ipairs(peer.events.CHAT_MSG_ADDON or {}) do fn(nil,prefix,msg,dist,name,target) end
         end)
@@ -99,4 +99,21 @@ check(stats.errors==2 and stats.retries==2 and stats.dropped==0 and stats.confir
 local repairs=0
 for _,v in ipairs(wire) do if v.kind=="BTR2" and not v.msg:match("%^%-$") then repairs=repairs+1 end end
 check(repairs==1,"real wire requested only missing data once")
+-- The compact envelope preserves the original handler and transport.
+local received={}
+receiver.Comms.On("P",function(sender,dist,gk,data)
+  received[#received+1]={sender=sender,dist=dist,data=data}
+end)
+local payload=string.rep("professions:alchemy;",9)
+source.Comms.Whisper("WireMember","P",payload);advance(2)
+check(received[1] and received[1].data==payload and wire[#wire].kind=="P","legacy whisper before capability stays unchanged")
+receiver.Comms.Broadcast("CZ1","1");advance(2)
+source.Comms.Whisper("WireMember","P",payload);advance(2)
+check(received[2] and received[2].data==payload and received[2].sender=="WireOfficer" and received[2].dist=="WHISPER","compact whisper retains original sender route and payload")
+check(wire[#wire].kind=="Z1" and source.Comms.TransportStats.saved>0 and receiver.Comms.TransportStats.decoded==1,"compact wire saves bytes after capability negotiation")
+local before=#wire
+source.Comms.Broadcast("TQ",0)
+source.Comms.Broadcast("CG2","-")
+advance(2)
+check(wire[before+1] and wire[before+1].kind=="CG2","live chat readiness overtakes normal queue")
 GetTime=oldTime

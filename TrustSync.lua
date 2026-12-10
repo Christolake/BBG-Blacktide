@@ -92,7 +92,7 @@ local function ready()
       a.last=now()
       stats.retries=(stats.retries or 0)+1
       live("bstLiveErrors",label(a.kind,a.guild)..": requesting "..(a.total-a.got).." missing fragments (retry "..a.retries..").")
-      send(a.route,"BTR2",a.sender,a.hash,missingMask(a))
+      send(a.route,(a.kind=="D" or a.kind=="J") and "RPR2" or "BTR2",a.sender,a.hash,missingMask(a))
     else
       bump("timeouts")
       live("bstLiveErrors",label(a.kind,a.guild).." incomplete ("..a.got.."/"..a.total.."); restarting.")
@@ -132,12 +132,12 @@ local function advertise(d,r)
   local hash=BT.Security.SHA256(d.raw)
   local offer=offers[hash]
   if not offer or offer.doc.raw~=d.raw then
-    offer={doc=d,wire=BT.Compression and not auxiliary(d.kind) and BT.Compression.Pack(d.raw)}
+    offer={doc=d,wire=BT.Compression and BT.Compression.Pack(d.raw)}
     offers[hash]=offer
   end
   offer.at=now()
   if offer.wire and #offer.wire<=PACK_MAX then
-    send(r,"BTA2",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw,#offer.wire)
+    send(r,auxiliary(d.kind) and "RPA2" or "BTA2",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw,#offer.wire)
   end
   -- Old receivers still see the original protocol.
   send(r,auxiliary(d.kind) and "RPA" or "BTA",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw)
@@ -223,7 +223,7 @@ function S.AnnounceSoon()
 end
 
 local function offer(raid,packed,sender,dist,gk,kind,guild,policy,seq,hash,size,wireSize,...)
-  if raid~=auxiliary(kind) or (raid and not auxiliaryEnabled()) or (packed and (raid or not BT.Compression)) then return end
+  if raid~=auxiliary(kind) or (raid and not auxiliaryEnabled()) or (packed and not BT.Compression) then return end
   if not ready() or select("#",...)~=0 or (not packed and wireSize~=nil) then return end
   local r=route(dist)
   if not r or not digest(hash) then return end
@@ -257,7 +257,7 @@ local function offer(raid,packed,sender,dist,gk,kind,guild,policy,seq,hash,size,
   bump("requests")
   live("bstLiveProgress","Requesting "..label(kind,guild).." ("..inbound.total.." fragments, "..(packed and "compact" or "legacy hex")..").")
   local sent
-  if packed then sent=send(r,"BTR2",sender,hash,"-")
+  if packed then sent=send(r,raid and "RPR2" or "BTR2",sender,hash,"-")
   else sent=send(r,raid and "RPR" or "BTR",sender,hash) end
   if not sent then inbound=nil end
 end
@@ -273,6 +273,7 @@ C.On("BTA",function(...)
 end)
 C.On("RPA",function(...) offer(true,false,...) end)
 C.On("BTA2",function(...) offer(false,true,...) end)
+C.On("RPA2",function(...) offer(true,true,...) end)
 
 local function step(job)
   if not ready() or outbound[job.route]~=job then return end
@@ -286,7 +287,7 @@ local function step(job)
   local i=job.indices and job.indices[job.index] or job.index
   local width=job.packed and PACK_CHUNK or CHUNK
   local part=job.hex:sub((i-1)*width+1,i*width)
-  if not send(job.route,job.packed and "BTD2" or auxiliary(job.kind) and "RPD" or "BTD",job.hash:sub(1,16),i,job.total,part) then outbound[job.route]=nil;return end
+  if not send(job.route,job.packed and (auxiliary(job.kind) and "RPD2" or "BTD2") or auxiliary(job.kind) and "RPD" or "BTD",job.hash:sub(1,16),i,job.total,part) then outbound[job.route]=nil;return end
   job.index=job.index+1
   stats.sentParts=(stats.sentParts or 0)+1
   if job.index==2 or job.index>(job.indices and #job.indices or job.total) or (job.index-1)%10==0 then
@@ -336,12 +337,13 @@ end
 C.On("BTR",function(...) request(false,...) end)
 C.On("RPR",function(...) request(true,...) end)
 
-C.On("BTR2",function(sender,dist,gk,target,hash,mask,...)
-  if not BT.Compression or not ready() or select("#",...)~=0 or not BT.IsMe(target) or not digest(hash) then return end
+local function packedRequest(raid,sender,dist,gk,target,hash,mask,...)
+  if (raid and not auxiliaryEnabled()) or not BT.Compression or not ready() or select("#",...)~=0 or not BT.IsMe(target) or not digest(hash) then return end
   local r=route(dist)
-  if not r or (r=="GUILD" and not BT.roster[sender]) or (outbound[r] and not auxiliary(outbound[r].kind)) then return end
+  if not r or (raid and r=="RECOVERY") or (r=="GUILD" and not BT.roster[sender])
+    or (outbound[r] and (raid or not auxiliary(outbound[r].kind))) then return end
   local o=offers[hash]
-  if not o or not o.wire or auxiliary(o.doc.kind) then return end
+  if not o or not o.wire or raid~=auxiliary(o.doc.kind) then return end
   local total=math.ceil(#o.wire/PACK_CHUNK)
   local at=now()
   for k,v in pairs(packedServed) do if at-v.start>300 then packedServed[k]=nil end end
@@ -374,12 +376,14 @@ C.On("BTR2",function(sender,dist,gk,target,hash,mask,...)
   -- Keep the offer alive for the bounded retransmission window.
   o.at=at
   for id,when in pairs(served) do if at-when>120 then served[id]=nil end end
-  served["T:"..context()..":"..r..":"..hash]=at
+  served[(raid and "D:" or "T:")..context()..":"..r..":"..hash]=at
   bump("served")
   live("bstLiveProgress",sender.." requested "..(indices and #indices or total).." fragments for "..label(d.kind,d.guild)..".")
   outbound[r]={route=r,hash=hash,hex=o.wire,index=1,total=total,indices=indices,packed=true,kind=d.kind,guild=d.guild,raw=d.raw,policy=d.policy}
   step(outbound[r])
-end)
+end
+C.On("BTR2",function(...) packedRequest(false,...) end)
+C.On("RPR2",function(...) packedRequest(true,...) end)
 
 local function chunk(raid,packed,sender,dist,gk,id,i,total,part,...)
   if raid and not auxiliaryEnabled() then return end
@@ -442,6 +446,7 @@ end
 C.On("BTD",function(...) chunk(false,false,...) end)
 C.On("RPD",function(...) chunk(true,false,...) end)
 C.On("BTD2",function(...) chunk(false,true,...) end)
+C.On("RPD2",function(...) chunk(true,true,...) end)
 
 -- Diagnostic self-reports only: no authority, credentials, or policy changes.
 -- Local guild transport also works before policy installation. Remote reports

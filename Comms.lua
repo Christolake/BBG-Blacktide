@@ -96,7 +96,7 @@ local function guardFor(dist,target,msg)
         and BT.LoreInbox and BT.LoreInbox.CanSend(target)
     end
   end
-  if kind=="RPA" or kind=="RPR" or kind=="RPD" then
+  if kind=="RPA" or kind=="RPR" or kind=="RPD" or kind=="RPA2" or kind=="RPR2" or kind=="RPD2" then
     local domain,epoch,key=BT.Trust.RaidPointsContext()
     local guild=BT.GuildName()
     local version=BT.Trust.Status().version
@@ -243,7 +243,7 @@ local function enqueue(dist,target,msg,protected,guard)
   guard=guard or guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
   -- Signed/strict protocol fragments must be delivered intact or not at all.
-  if #msg>MAX_MSG and (kind=="LDF" or kind=="LS2" or kind=="LD2" or (bstEnabled() and (chatPriority[kind] or bstPriority[kind] or kind=="RPA" or kind=="RPR" or kind=="RPD" or kind=="FC2" or kind=="FH2"))) then return end
+  if #msg>MAX_MSG and (kind=="LDF" or kind=="LS2" or kind=="LD2" or (bstEnabled() and (chatPriority[kind] or bstPriority[kind] or kind=="RPA" or kind=="RPR" or kind=="RPD" or kind=="RPA2" or kind=="RPR2" or kind=="RPD2" or kind=="FC2" or kind=="FH2"))) then return end
   msg=fit(msg,protected or 2)
   if dist=="WHISPER" and #msg>=70 and type(BT.Compression)=="table" and codecPeer(target) then
     local packed=BT.Compression.Pack(msg,true)
@@ -426,10 +426,10 @@ local WHISPER_KINDS = {
   FC2 = true, FH2 = true, -- BST policy-bound officer recovery
 }
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
-local BST_KINDS = { CR2=true,BTK=true,BTM=true,BTQ=true,BTQ2=true,BTA2=true,BTR2=true,BTD2=true,LDF=true,RPA=true,RPR=true,RPD=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true,GP3=true,GH3=true,GR3=true }
+local BST_KINDS = { CR2=true,BTK=true,BTM=true,BTQ=true,BTQ2=true,BTA2=true,BTR2=true,BTD2=true,LDF=true,RPA=true,RPR=true,RPD=true,RPA2=true,RPR2=true,RPD2=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true,GP3=true,GH3=true,GR3=true }
 local FLEET_KINDS = {
   BTM = true, -- non-authoritative status reports
-  RPA=true,RPR=true,RPD=true, -- Signed public raid and lore documents, never bootstrap routes
+  RPA=true,RPR=true,RPD=true,RPA2=true,RPR2=true,RPD2=true, -- Signed public raid and lore documents, never bootstrap routes
   BTA = true, BTR = true, BTD = true, BTA2=true,BTR2=true,BTD2=true, -- signed BST public credential synchronization
   FIA = true, FIQ = true,      -- aggregate activity only; handler checks real officers
   GP2 = true, GP3=true,GH3=true,GR3=true,CZ1=true, -- BST chat and compact capability

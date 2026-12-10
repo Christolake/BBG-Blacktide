@@ -182,6 +182,8 @@ local RF=dofile("tests/raid_points_fixture.lua")
 local source,receiver=new("Raid Source","Blacktide"),new("Raid Reader","The Tide Rises")
 for _,p in ipairs({source,receiver}) do
   bootstrap(p)
+  assert(loadfile("LibDeflate.lua"))("Blacktide",p)
+  assert(loadfile("Compression.lua"))("Blacktide",p)
   p.Config.trust.rootKeys.gm=RF.n
   assert(loadfile("RaidPoints.lua"))("Blacktide",p)
   check(p.Trust.InstallPolicy(RF.policy.raw,RF.policy.sig,"gm"),"raid sync policy accepted")
@@ -192,12 +194,15 @@ check(not receiver.RaidPoints.View(),"default preview must not distribute raid d
 source.Config.experimental.sync=true;receiver.Config.experimental.sync=true
 advance(90);source.TrustSync.Announce();advance(30)
 check(receiver.RaidPoints.View() and receiver.RaidPoints.View().sequence==1,"raid sync signed journal crosses Company channel")
+local packedRaid=false
+for _,m in ipairs(wire) do if m.kind=="RPD2" then packedRaid=true end end
+check(packedRaid,"raid journal uses compact protocol")
 check(source.RaidPoints.Import(RF.two.raw,RF.two.sig),"raid sync append source")
 advance(90);source.TrustSync.Announce();advance(45)
 check(receiver.RaidPoints.View() and receiver.RaidPoints.View().sequence==2,"raid sync new signed revision")
 local leaked=false
 for _,m in ipairs(wire) do
-  if m.route=="RECOVERY" and (m.kind=="RPA" or m.kind=="RPR" or m.kind=="RPD") then leaked=true end
+  if m.route=="RECOVERY" and (m.kind=="RPA" or m.kind=="RPR" or m.kind=="RPD" or m.kind=="RPA2" or m.kind=="RPR2" or m.kind=="RPD2") then leaked=true end
 end
 check(not leaked,"raid sync never enters recovery route")
 local doc=source.RaidPoints.SyncDocument()
@@ -218,6 +223,8 @@ local LF=dofile("tests/lore_fixture.lua")
 local loreSource,loreReader=new("Lore Source","Blacktide"),new("Lore Reader","The Tide Rises")
 for _,p in ipairs({loreSource,loreReader}) do
   bootstrap(p);p.Config.trust.rootKeys.gm=LF.root
+  assert(loadfile("LibDeflate.lua"))("Blacktide",p)
+  assert(loadfile("Compression.lua"))("Blacktide",p)
   assert(loadfile("Lore.lua"))("Blacktide",p)
   check(p.Trust.InstallPolicy(LF.policy,LF.policySig,"gm"),"lore sync policy")
 end
@@ -227,6 +234,9 @@ check(not loreReader.Lore.View(),"default preview must not distribute lore")
 loreSource.Config.experimental.sync=true;loreReader.Config.experimental.sync=true
 advance(90);loreSource.TrustSync.Announce();advance(60)
 check(loreReader.Lore.View() and loreReader.Lore.View().revision==1,"lore crosses Company channel")
+local packedLore=false
+for _,m in ipairs(wire) do if m.kind=="RPD2" then packedLore=true end end
+check(packedLore,"lore uses compact protocol")
 check(loreSource.Lore.Import(LF.second),"lore updated edition")
 advance(90);loreSource.TrustSync.Announce();advance(60)
 check(loreReader.Lore.View() and loreReader.Lore.View().revision==2,"lore edition sync")
@@ -234,6 +244,6 @@ check(loreSource.Lore.Import(LF.revoke),"lore GM revocation")
 advance(90);loreSource.TrustSync.Announce();advance(60)
 check(not loreReader.Lore.View() and not loreReader.Lore.Import(LF.second),"lore revocation sync and replay barrier")
 local leaked=false
-for _,m in ipairs(wire) do if m.route=="RECOVERY" and (m.kind=="RPA" or m.kind=="RPR" or m.kind=="RPD") then leaked=true end end
+for _,m in ipairs(wire) do if m.route=="RECOVERY" and (m.kind=="RPA" or m.kind=="RPR" or m.kind=="RPD" or m.kind=="RPA2" or m.kind=="RPR2" or m.kind=="RPD2") then leaked=true end end
 check(not leaked,"lore never crosses recovery channel")
 GetTime=oldTime

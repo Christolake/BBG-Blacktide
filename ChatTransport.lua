@@ -103,24 +103,29 @@ function H.Tick()
   prune()
   local t=GetTime()
   local list={}
-  for id,x in pairs(cache) do if allowed(x) and t-x.at<=45 then list[#list+1]=x end end
-  table.sort(list,function(a,b) return a.at>b.at or (a.at==b.at and a.id>b.id) end)
-  local ids=""
-  for _,x in ipairs(list) do
-    local nextIds=ids=="" and x.id or ids..","..x.id
-    if #nextIds>170 then break end
-    ids=nextIds
+  for id,x in pairs(cache) do
+    if allowed(x) and t-x.at<=35 and (x.advertised or 0)<3 then list[#list+1]=x end
   end
-  if ids~="" and t-lastAdvert>=5 then C.Fleet("GH3",ids);lastAdvert=t end
+  table.sort(list,function(a,b) return a.at>b.at or (a.at==b.at and a.id>b.id) end)
+  if #list>0 and t-lastAdvert>=5 then
+    local ids=""
+    for _,x in ipairs(list) do
+      local nextIds=ids=="" and x.id or ids..","..x.id
+      if #nextIds>170 then break end
+      ids=nextIds
+      x.advertised=(x.advertised or 0)+1
+    end
+    if ids~="" then C.Fleet("GH3",ids);lastAdvert=t end
+  end
   local issued=0
   for _,p in pairs(pending) do
     if issued>=3 then break end
     if p.tries<3 and t>=p.next then
       local m=p.mode=="A" and 0 or mask(p)
       if p.mode=="A" or m>0 then
-        C.Fleet("GR3",p.sender,p.id,p.mode,m)
         p.tries=p.tries+1;p.next=t+9;issued=issued+1
         stats.requested=stats.requested+1
+        C.Fleet("GR3",p.sender,p.id,p.mode,m)
         live("Requesting missing Company chat from "..p.sender)
       end
     end

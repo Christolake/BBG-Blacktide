@@ -1,5 +1,7 @@
 # Changelog
 
+- Compact signed journals and lore use their own existing policy-bound routes. Chat manifests stop repeating after three advertisements.
+
 - Company chat: prioritize live traffic, repair missing recent messages, add compact chat frames with mixed-version default and explicit updated-client mode, and provide `/bt network` diagnostics.
 - Shared communications: retry explicit API failures, negotiate compact whispers and prefer compact BST offers.
 

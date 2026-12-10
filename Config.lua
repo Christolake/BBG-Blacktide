@@ -89,9 +89,9 @@ BT.Config = {
     enabled = true,
     rootKeys = {},
     recoveryKey = nil,
-    recoveryMinEpoch = {}, -- explicitly provision the current epoch before activation
+    recoveryMinEpoch = { ["US:RPPVP:Horde:blacktide"] = 0 }, -- verified initial GM authority
     requireMembership = true,
-    policyMinVersion = {}, -- provision the approved policy revision before activation
+    policyMinVersion = { ["US:RPPVP:Horde:blacktide"] = 1 }, -- verified GM-signed initial policy
   },
 
   -- Bounty board

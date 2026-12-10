@@ -162,6 +162,7 @@ local function pump()
     local item = table.remove(queue, index)
     if item.guard and not item.guard() then
       -- expired queued traffic is discarded
+      if item.bst then Comms.BSTTransportStats.dropped=Comms.BSTTransportStats.dropped+1 end
     elseif item.dist == "WHISPER" then
       if not isGone(item.target) then
         whisperedAt[lname(item.target)] = GetTime()

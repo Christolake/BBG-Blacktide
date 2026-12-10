@@ -85,9 +85,9 @@ local function ready()
   local c=context()
   if c~=previous then reset();previous=c end
   if not c then return false end
-  if inbound and (now()-inbound.last>20 or now()-inbound.started>240) then
+  if inbound and (now()-inbound.last>20 or now()-inbound.started>(inbound.packed and 300 or 240)) then
     local a=inbound
-    if a.packed and now()-a.started<240 and (a.retries or 0)<4 then
+    if a.packed and now()-a.started<300 and (a.retries or 0)<4 then
       a.retries=(a.retries or 0)+1
       a.last=now()
       stats.retries=(stats.retries or 0)+1
@@ -101,7 +101,7 @@ local function ready()
       inbound=nil
     end
   end
-  for k,v in pairs(offers) do if now()-v.at>120 then offers[k]=nil end end
+  for k,v in pairs(offers) do if now()-v.at>(v.wire and 300 or 120) then offers[k]=nil end end
   for k,v in pairs(attempts) do if now()-v>120 then attempts[k]=nil end end
   return true
 end
@@ -335,7 +335,7 @@ C.On("BTR2",function(sender,dist,gk,target,hash,mask,...)
   if not o or not o.wire or auxiliary(o.doc.kind) then return end
   local total=math.ceil(#o.wire/PACK_CHUNK)
   local at=now()
-  for k,v in pairs(packedServed) do if at-v.start>240 then packedServed[k]=nil end end
+  for k,v in pairs(packedServed) do if at-v.start>300 then packedServed[k]=nil end end
   local k=context()..":"..r..":"..sender..":"..hash
   local previous=packedServed[k]
   local indices
@@ -364,8 +364,8 @@ C.On("BTR2",function(sender,dist,gk,target,hash,mask,...)
   packedServed[k]={start=previous and previous.start or at,last=at,retries=indices and previous.retries+1 or 0}
   -- Keep the offer alive for the bounded retransmission window.
   o.at=at
+  for id,when in pairs(served) do if at-when>120 then served[id]=nil end end
   served["T:"..context()..":"..r..":"..hash]=at
-  BT.Security.Cap(served,64)
   bump("served")
   live("bstLiveProgress",sender.." requested "..(indices and #indices or total).." fragments for "..label(d.kind,d.guild)..".")
   outbound[r]={route=r,hash=hash,hex=o.wire,index=1,total=total,indices=indices,packed=true,kind=d.kind,guild=d.guild,raw=d.raw,policy=d.policy}

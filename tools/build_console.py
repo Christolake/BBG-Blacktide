@@ -26,7 +26,7 @@ if sys.platform == "win32":
 elif sys.platform == "darwin":
     native_icon = ["--icon", str(icon_dir / "blacktide-console.icns")]
 subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
-                "--windowed", "--onedir", "--name", "BST",
+                "--windowed", "--onefile" if a.windows_real_key_candidate else "--onedir", "--name", "BST",
                 "--distpath", str(out / "dist"), "--workpath", str(out / "build"),
                 "--specpath", str(out), "--add-data", f"{root / 'Config.lua'}:.",
                 "--add-data", f"{icon_dir / 'blacktide-console.png'}:.",

@@ -2,6 +2,9 @@
 
 ## 1.3.11 (development)
 
+- Strip the trailing native chat markup `|0` before serialization and display (preserve literal `/0` typed by a player); display the relay name in the clickable provenance marker.
+- Permit bounded retries of interrupted public BST transfers and synchronize the MVP QA scenario count.
+
 - Allow every configured Company officer rank to manage local relay policy: Blacktide 0–3 and The Tide Rises 0–2; update all locales and authorization tests.
 - Update isolated Security Test Center expected scenario totals for the additional bootstrap regression test.
 

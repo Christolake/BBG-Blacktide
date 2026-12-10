@@ -139,7 +139,7 @@ end
 
 function S.CleanChat(s)
   -- no control characters at all: a forged "\n" would start a fake line of its own
-  s = tostring(s or ""):gsub("%c", " ")
+  s = tostring(s or ""):gsub("%c", " "):gsub("|0$", "")
   local keep = {}
   -- Modern clients use named colors (|cnIQ1:) and item links may include
   -- a Player GUID. Neither the remote color nor the remote label is trusted.

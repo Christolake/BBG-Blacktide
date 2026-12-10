@@ -961,7 +961,7 @@ function N.RelayMarker(via)
   -- The transport sender is normally a game-provided name. Never build
   -- hyperlink markup from a value with separators or control characters.
   if #via > 80 or via:find("[|%c:]") then return " |cff978f9a[via]|r" end
-  return " |cff978f9a|Hplayer:" .. via .. "|h[via]|h|r"
+  return " |cff978f9a|Hplayer:" .. via .. "|h[via " .. via .. "]|h|r"
 end
 
 function N.ShowChat(gname, sender, class, full, text, via, unverified)
@@ -1136,6 +1136,7 @@ end
 
 BT.On("CHAT_MSG_GUILD", function(_, text, author)
   if type(text) ~= "string" or (issecretvalue and (issecretvalue(text) or issecretvalue(author))) then return end
+  text = text:gsub("|0$", "")
   local who = BT.Short(author)
   if BT.HasSisterGuild() and not (N.IsRelayCopy and N.IsRelayCopy(text, who)) then
     local m = BT.roster[who]

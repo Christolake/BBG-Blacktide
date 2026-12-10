@@ -55,6 +55,9 @@ local function ready()
   if not c then return false end
   if inbound and (now()-inbound.last>20 or now()-inbound.started>240) then
     bump("timeouts")
+    local a=inbound
+    local prefix=(a.kind=="D" or a.kind=="J") and "D:" or "T:"
+    attempts[prefix..a.kind..":"..a.route..":"..a.sender]=nil
     inbound=nil
   end
   for k,v in pairs(offers) do if now()-v.at>120 then offers[k]=nil end end
@@ -219,7 +222,7 @@ local function request(raid,sender,dist,gk,target,hash,...)
   local k=(raid and "D:" or "T:")..context()..":"..r..":"..hash
   local servedOfKind=0
   for a in pairs(served) do if a:sub(1,2)==k:sub(1,2) then servedOfKind=servedOfKind+1 end end
-  if served[k] or servedOfKind>=32 then return end
+  if (served[k] and now()-served[k]<45) or (not served[k] and servedOfKind>=32) then return end
   -- Re-export current verified documents: do not serve a superseded offer.
   local d
   for _,candidate in ipairs(documents()) do

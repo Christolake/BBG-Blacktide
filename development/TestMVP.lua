@@ -344,7 +344,7 @@ function M.RunBatch()
       say(string.format("BST %s: %d passed / %d failed",group,p,f))
     end,function(all)
       local _,p,f=engine.Report(all)
-      r[10]=p==78 and f==0
+      r[10]=p==79 and f==0
       x.batch.bstDone=true
       finish()
     end)

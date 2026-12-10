@@ -735,11 +735,15 @@ local function hideChannel()
   local main = DEFAULT_CHAT_FRAME or _G.ChatFrame1
   for _, name in ipairs(ourChannels()) do
     if GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then
-      for i = 1, (NUM_CHAT_WINDOWS or 10) do
-        local f = _G["ChatFrame" .. i]
-        if f and f ~= main and inWindow(f, name) == true and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
-      end
       if main and inWindow(main, name) ~= true and ChatFrame_AddChannel then pcall(ChatFrame_AddChannel, main, name) end
+      -- Never remove the last working chat assignment while the main window
+      -- has not yet confirmed its subscription.
+      if inWindow(main,name)==true then
+        for i = 1, (NUM_CHAT_WINDOWS or 10) do
+          local f = _G["ChatFrame" .. i]
+          if f and f ~= main and inWindow(f, name) == true and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
+        end
+      end
     end
   end
 end
@@ -880,7 +884,7 @@ BT.On("PLAYER_LOGIN", function()
     end
   end
   -- (someone may untick our channels in the chat settings: put them back, quietly)
-  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(300, hideChannel) end
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(15, hideChannel) end
   BT.After(8, N.Join)
   askGuildAfter(20, lastGuild)
   BT.After(30, function()
@@ -956,8 +960,9 @@ function N.RelayMarker(via)
   if type(via) ~= "string" or via == "" then return "" end
   -- The transport sender is normally a game-provided name. Never build
   -- hyperlink markup from a value with separators or control characters.
-  if #via > 80 or via:find("[|%c:]") then return " |cff978f9a[via]|r" end
-  return " |cff978f9a|Hplayer:" .. via .. "|h[via]|h|r"
+  if #via > 80 or via:find("[|%c:%[%]]") then return " |cff978f9a[ bridged ]|r" end
+  local label = BT.db and BT.db.chatBridgeFullName == true and ("[ bridged by " .. via .. " ]") or "[ bridged ]"
+  return " |cff978f9a|Hplayer:" .. via .. "|h" .. label .. "|h|r"
 end
 
 function N.ShowChat(gname, sender, class, full, text, via, unverified)
@@ -1038,10 +1043,13 @@ local COMPANY_MIN = "1.3.0-beta3"           -- the first version that sends its 
 -- A version number is not evidence of a working BST channel. Heartbeats
 -- are guild-local, short-lived and bound to the current channel generation.
 local readyPeers={}
+local readiness = {relayPeers={}}
 local function readyStamp()
   if not BT.Fleet or not BT.Fleet.TrustStamp or not BT.Fleet.Id or not BT.Fleet.Id() then return nil end
   local stamp=BT.Fleet.TrustStamp()
-  return stamp and BT.Security.SHA256(stamp)
+  if not stamp then return nil end
+  if stamp~=readiness.stamp then readiness.stamp,readiness.digest=stamp,BT.Security.SHA256(stamp) end
+  return readiness.digest
 end
 function N.CompanyCapable(name)
   if BT.IsMe(name) then return true end
@@ -1062,14 +1070,42 @@ BT.Comms.On("CG2",function(sender,dist,gk,stamp)
   readyPeers[sender]={stamp=stamp,at=GetTime(),guild=BT.GuildName()}
   BT.Security.Cap(readyPeers,1000,"at")
 end)
+local function relayReady(name)
+  if not readyPeer(name) then return false end
+  if BT.IsMe(name) then
+    local state=type(BT.ChatRelay)=="table" and BT.ChatRelay.State()
+    return state=="active" or state=="forever"
+  end
+  local p=readiness.relayPeers[name]
+  return p and p.stamp==readyStamp() and GetTime()-p.at<=45 or false
+end
+BT.Comms.On("CR2",function(sender,dist,gk,stamp)
+  if not bstChat() or dist~="GUILD" or not BT.roster[sender] or type(stamp)~="string" then return end
+  if stamp=="-" then readiness.relayPeers[sender]=nil;return end
+  if #stamp~=64 or not stamp:match("^[0-9a-f]+$") then return end
+  readiness.relayPeers[sender]={stamp=stamp,at=GetTime()}
+  BT.Security.Cap(readiness.relayPeers,1000,"at")
+end)
 local function announceReady()
-  if bstChat() and BT.InGuild() then BT.Comms.Broadcast("CG2",readyStamp() or "-") end
+  if bstChat() and BT.InGuild() then
+    BT.Comms.Broadcast("CG2",readyStamp() or "-")
+    BT.Comms.Broadcast("CR2",relayReady(BT.me) and readyStamp() or "-")
+  end
 end
 BT.On("PLAYER_LOGIN",function()
+  readiness.guild=BT.GuildName()
   BT.After(15,announceReady)
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(15,announceReady) end
 end)
-BT.On("PLAYER_GUILD_UPDATE",function() readyPeers={};BT.After(2,announceReady) end)
+BT.On("PLAYER_GUILD_UPDATE",function()
+  local guild=BT.GuildName()
+  if guild~=readiness.guild then
+    readyPeers={}
+    readiness.relayPeers={}
+    readiness.guild=guild
+    BT.After(2,announceReady)
+  end
+end)
 
 local function sendsOwnGP(name)
   if bstChat() then return readyPeer(name) end
@@ -1081,13 +1117,14 @@ end
 local function relayCandidate()
   local best
   for name, m in pairs(BT.roster) do
-    if m.online and sendsOwnGP(name) and (not best or name < best) then best = name end
+    if m.online and (bstChat() and relayReady(name) or not bstChat() and sendsOwnGP(name)) and (not best or name < best) then best = name end
   end
   return best
 end
 
+N.RelayCandidateName=relayCandidate
 local function iRelay()
-  if bstChat() and not readyPeer(BT.me) then return false end
+  if bstChat() and not relayReady(BT.me) then return false end
   local best = relayCandidate()
   return best == nil or BT.IsMe(best)
 end
@@ -1110,6 +1147,7 @@ local function sendCompany(text, author, class, full, relayed)
     if #parts>6 then return end
     msgSeq=msgSeq+1
     local id=tostring(BT.Now()).."-"..tostring(math.random(100000,999999)).."-"..tostring(msgSeq)
+    if type(BT.ChatTransport)=="table" and BT.ChatTransport.Send(id,parts,relayed,author) then return end
     for i,p in ipairs(parts) do send("GP2",id,i,#parts,p) end
     return
   end
@@ -1121,6 +1159,7 @@ end
 
 BT.On("CHAT_MSG_GUILD", function(_, text, author)
   if type(text) ~= "string" or (issecretvalue and (issecretvalue(text) or issecretvalue(author))) then return end
+  text = text:gsub("|0$", "")
   local who = BT.Short(author)
   if BT.HasSisterGuild() and not (N.IsRelayCopy and N.IsRelayCopy(text, who)) then
     local m = BT.roster[who]
@@ -1206,7 +1245,7 @@ end)
 -- from different messages and never turn a relay claim into direct identity.
 local bstBuf,bstSeen,bstRelaySeen={},{},{}
 local bstStamp
-BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
+function N.ReceiveCompanyFrame(sender,dist,gk,id,part,total,payload,...)
   if not bstChat() or dist~="CHANNEL" or BT.Comms.fromChannel~="fleet" or BT.Comms.fromOwn
     or select("#",...)>0 then return end
   local stamp=BT.Fleet.TrustStamp()
@@ -1221,10 +1260,14 @@ BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
   part,total=tonumber(part),tonumber(total)
   if part>total or type(payload)~="string" or #payload==0 or #payload>120 then return end
   local now=GetTime()
-  for k,b in pairs(bstBuf) do if now-b.t>15 then bstBuf[k]=nil end end
+  for k,b in pairs(bstBuf) do if now-b.t>95 then bstBuf[k]=nil end end
   for k,t in pairs(bstSeen) do if now-t>250 then bstSeen[k]=nil end end
   local key=sender.."|"..id
-  if bstSeen[key] then return end
+  if bstSeen[key] then
+    if type(BT.ChatTransport)=="table" then BT.ChatTransport.Complete(sender,id) end
+    return
+  end
+  if type(BT.ChatTransport)=="table" then BT.ChatTransport.Observe(sender,id,"L",part,total) end
   local b=bstBuf[key]
   local verified=BT.Comms.fromVerified==true
   if not b then
@@ -1236,9 +1279,13 @@ BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
   b.parts[part],b.n=payload,b.n+1
   if b.n~=total then return end
   bstBuf[key]=nil
+  if type(BT.ChatTransport)=="table" then BT.ChatTransport.Complete(sender,id) end
   -- hard bound: refuse excess distinct messages rather than evict replay marks
   local n=0;for _ in pairs(bstSeen) do n=n+1 end
-  if n>=1024 or not BT.Security.Budget("bst_gp:"..sender,40,60) then return end
+  if n>=1024 or not BT.Security.Budget("bst_gp:"..sender,40,60) then
+    if type(BT.ChatTransport)=="table" then BT.ChatTransport.Drop("rate") end
+    return
+  end
   bstSeen[key]=now
   local author,class,full,relayed,text=table.concat(b.parts):match("^([^|]+)|([^|]*)|([^|]*)|([01])|(.+)$")
   if not author or #author>60 or BT.Officers.Full(author)~=author
@@ -1246,9 +1293,15 @@ BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
     or #full>40 or full:find("[%c|%^]") or #text>450 then return end
   local via
   if relayed=="1" then
-    if not b.verified then return end
+    if not b.verified then
+      if type(BT.ChatTransport)=="table" then BT.ChatTransport.Drop("relay_unverified") end
+      return
+    end
     local m=BT.Fleet.Member(g,author)
-    if m==false then return end
+    if m==false then
+      if type(BT.ChatTransport)=="table" then BT.ChatTransport.Drop("author_not_member") end
+      return
+    end
     b.verified=m==true
     via=sender;full=""
   else
@@ -1274,7 +1327,8 @@ BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
     N.ShowChat(g,author,class,full,text,via,not b.verified)
     if b.verified then N.Bridge(g,author,text,nil,via,id) end
   end
-end)
+end
+BT.Comms.On("GP2",N.ReceiveCompanyFrame)
 
 -- ---------------------------------------------------------------------------
 --  Members WITHOUT the addon read the other ship too. One member with the
@@ -1305,7 +1359,7 @@ local function bridgeCandidate()
   local best, needed = nil, false
   for name, m in pairs(BT.roster or {}) do
     if m.online or BT.IsMe(name) then
-      if (bstChat() and readyPeer(name) or not bstChat() and bridges(name)) and (not best or name < best) then best = name end
+      if (bstChat() and relayReady(name) or not bstChat() and bridges(name)) and (not best or name < best) then best = name end
       if m.online and not BT.IsMe(name) and not sendsOwnGP(name) then needed = true end
     end
   end
@@ -1314,7 +1368,7 @@ end
 
 -- am I the bridge? (and is one needed: a guildmate online who can't read the Fleet)
 function N.IBridge()
-  if bstChat() and not readyPeer(BT.me) then return false end
+  if bstChat() and not relayReady(BT.me) then return false end
   if BT.Config.fleetChatBridge == false or not BT.HasSisterGuild() or not BT.InGuild() then return false end
   local best, needed = bridgeCandidate()
   return needed and best ~= nil and BT.IsMe(best)
@@ -1566,7 +1620,7 @@ function N.BridgeStatus()
     for _, n in ipairs(main.channelList) do if type(n) == "string" and n:lower() == fname:lower() then inWindow = true end end
   end
   if fname and main and type(main.channelList) == "table" then
-    P("  Company channel in the main chat window (needed to hear it, its lines stay hidden): " .. (inWindow and (green .. "yes|r") or (red .. "NO|r - /reload puts it back")))
+    P("  Company channel in the main chat window (needed to hear it, its lines stay hidden): " .. (inWindow and (green .. "yes|r") or (red .. "NO|r - automatic repair pending")))
   end
   local O = BT.Officers
   P("  signed officer list: " .. ((O and O.HasList and O.HasList()) and (green .. "yes|r") or (red .. "none|r - lines of the other guild can't be verified")))

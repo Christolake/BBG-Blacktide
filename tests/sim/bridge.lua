@@ -68,7 +68,10 @@ assert(loadfile("Security.lua"))("Blacktide", BT)
 BT.Registry = stub()
 assert(loadfile("Network.lua"))("Blacktide", BT)
 local N = BT.Network
-check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[via]|h",1,true) ~= nil,"relay marker preserves identifiable sender")
+check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[ bridged ]|h",1,true) ~= nil,"relay marker defaults to compact clickable provenance")
+BT.db.chatBridgeFullName=true
+check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[ bridged by Relay-Realm ]|h",1,true) ~= nil,"relay marker optionally displays full sender")
+BT.db.chatBridgeFullName=false
 check(not N.RelayMarker("bad|Hitem:1"):find("|H",1,true),"relay marker rejects injected link syntax")
 BT.Links = false                                       -- (no alt tags here)
 local joined = true
@@ -253,6 +256,8 @@ BT.roster.NoAddon.online = true
 
 -- BST considers only a guild-local heartbeat in the current generation.
 BT.Trust={Enabled=function() return true end}
+BT.ChatRelay={State=function() return "forever" end,Guard=function() return function() return true end end}
+BT.Comms.FleetRelayed=BT.Comms.Fleet
 local stamp="generation"
 BT.Fleet.TrustStamp=function() return stamp end
 BT.Fleet.Id=function() return stamp and 7 end
@@ -267,7 +272,9 @@ check(N.CompanyCapable("Aaron") and N.IBridge(),"BST capable but disconnected pe
 handlers.CG2("Aaron","GUILD","x",BT.Security.SHA256(stamp))
 before=#fleetSent
 events.CHAT_MSG_GUILD(nil,"ready member sends directly","Aaron")
-check(#fleetSent==before and not N.IBridge(),"BST ready peer participates in election")
+check(#fleetSent==before and N.IBridge(),"BST channel-ready peer without relay policy cannot take over")
+handlers.CR2("Aaron","GUILD","x",BT.Security.SHA256(stamp))
+check(not N.IBridge(),"BST policy-ready peer participates in election")
 run(46)
 events.CHAT_MSG_GUILD(nil,"stale member is relayed","Aaron")
 check(#fleetSent>before and N.IBridge(),"BST expired readiness fails over")
@@ -314,22 +321,26 @@ check(relay.State() == "policy_wait" and not relay.Guard(), "relay stays off bef
 local now = BT.Now()
 BT.roster.Third = {rankIndex = 3, online = false}
 BT.roster.First = {rankIndex = 1, online = false}
-handlers.RLP("Third", "GUILD", "x", localGuild, now, "forever", now)
+BT.roster.Fourth = {rankIndex = 4, online = false}
+handlers.RLP("Fourth", "GUILD", "x", localGuild, now, "forever", now)
 handlers.RLP("Officer", "WHISPER", "x", localGuild, now, "forever", now)
-check(not relay.Mode(), "Blacktide rank 3 and cross-transport relay policies are refused")
+check(not relay.Mode(), "Blacktide rank 4 and cross-transport relay policies are refused")
+handlers.RLP("Third", "GUILD", "x", localGuild, now, "hour", now)
+check(relay.Mode()=="hour","Blacktide rank 3 can publish relay policy")
+BT.db.companyChatRelay[localGuild]=nil
 for _, g in ipairs({"Blacktide", "The Tide Rises"}) do
   localGuild = g
   for r = 0, 7 do
     rank = r
-    check(relay.CanSet() == (r <= (g == "Blacktide" and 2 or 1)), "relay local authorization: " .. g .. " rank " .. r)
+    check(relay.CanSet() == (r <= (g == "Blacktide" and 3 or 2)), "relay local authorization: " .. g .. " rank " .. r)
   end
 end
 localGuild = "The Tide Rises"
 events.GUILD_ROSTER_UPDATE()
-handlers.RLP("Officer", "GUILD", "x", localGuild, now, "forever", now)
-check(not relay.Mode(), "TTR rank 2 cannot publish relay policy")
-handlers.RLP("First", "GUILD", "x", localGuild, now, "hour", now)
-check(relay.Mode() == "hour", "TTR rank 1 can publish relay policy")
+handlers.RLP("Third", "GUILD", "x", localGuild, now, "forever", now)
+check(not relay.Mode(), "TTR rank 3 cannot publish relay policy")
+handlers.RLP("Officer", "GUILD", "x", localGuild, now, "hour", now)
+check(relay.Mode() == "hour", "TTR rank 2 can publish relay policy")
 BT.db.companyChatRelay[localGuild] = nil
 localGuild = "Blacktide"
 rank = 7

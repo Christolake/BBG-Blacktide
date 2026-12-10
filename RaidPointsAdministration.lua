@@ -23,6 +23,10 @@ function A.Open()
       if BT.RealOfficerSelf() and BT.RaidPointsSessionUI then BT.RaidPointsSessionUI.Open() end
     end)
     session:SetPoint("LEFT",import,"RIGHT",10,0)
+    local planner=UI.Button(win.content,220,26,"raid_crew_title",function()
+      if BT.RaidCrewPlanner then BT.RaidCrewPlanner.Open() end
+    end)
+    planner:SetPoint("TOPLEFT",0,-200)
     win.ctx.onAction=function(action)
       if not BT.RealOfficerSelf() or action=="BACK" then win:Hide()
       elseif action=="ALT" then import:Click()

@@ -102,6 +102,12 @@ BT.defaults = {
   councilBookNotices = true,  -- personal: Officer Handbook badges
   councilDismissed = {},      -- local acknowledgement snapshots by character/guild
   bountySay = true,
+  bstLiveConfirm = false,
+  bstLiveProgress = false,
+  bstLiveErrors = false,
+  bstLiveRelay = false,
+  chatCompactOnly = false, -- enable only after all Company clients update
+  chatBridgeFullName = false, -- personal display preference for relay provenance
   wmNotify = false,           -- Company messages are quiet by default
   wmHistory = false,          -- local Company chat retention is opt-in
   wmPanel = true,             -- a "Fleet" panel in Whisper Messenger, when it is installed (WhisperLink.lua)           -- new bounties in guild chat for members without the addon (Network.lua)
@@ -757,6 +763,11 @@ function BT.RebuildRoster()
   end
   BT.roster = r
   BT.rosterFull = full
+  if BT.Officers and BT.Officers.IndexLocalRoster then
+    BT.rosterOfficerIndex = BT.Officers.IndexLocalRoster(r)
+    BT.rosterOfficerRealm = BT.Officers.CanonicalRealm()
+    BT.rosterOfficerSource = r
+  end
   BT.rosterCount = n
   BT.rosterGuild = BT.GuildName()
   trackFirstSeen(r)

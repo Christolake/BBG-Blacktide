@@ -5,6 +5,7 @@ local oldTime=GetTime
 GetTime=function() return clock end
 local peers,queue,wire={}, {}, {}
 local recoveryEnabled,fleetEnabled=false,true
+local dropPacked
 local function after(delay,fn) queue[#queue+1]={t=clock+delay,fn=fn} end
 local function advance(seconds)
   local untilAt=clock+seconds
@@ -18,6 +19,7 @@ local function advance(seconds)
 end
 local function deliver(to,from,route,kind,...)
   local c=to.Comms
+  if not c.handlers[kind] then return end
   c.fromChannel=route=="FLEET" and "fleet" or route=="LOBBY" and "lobby" or route=="COMMUNITY" and "community" or route=="RECOVERY" and "community" or nil
   if route=="RECOVERY" then
     for _,p in ipairs(peers) do if p._name==from then c.fromGuild=p.GuildName() end end
@@ -44,7 +46,9 @@ local function new(name,guild)
     wire[#wire+1]={from=name,route=r,kind=k,fields=fields}
     for _,to in ipairs(peers) do
       if to~=BT and (r=="FLEET" or r=="RECOVERY" or to.GuildName()==guild) then
-        after(0.01,function() deliver(to,name,r,k,unpack(fields)) end)
+        if not (dropPacked and dropPacked(to,name,r,k,fields)) then
+          after(0.01,function() deliver(to,name,r,k,unpack(fields)) end)
+        end
       end
     end
     return true
@@ -75,9 +79,10 @@ check(b.Trust.Status().active and b.Trust.Status().version==1,"root policy trans
 advance(90);a.TrustSync.Announce();advance(45)
 check(b.Trust.RosterNames("The Tide Rises") and b.Trust.RosterNames("The Tide Rises")[2]=="Officer","signed roster transferred after policy")
 local c=new("Member","The Tide Rises");bootstrap(c)
-advance(90);b.TrustSync.Announce();advance(45)
+b.roster.Member={rankIndex=7}
+advance(90);check(c.TrustSync.Pull(),"member without policy actively requests public documents");advance(45)
 check(c.Trust.Status().active,"ordinary member can receive signed policy from guildmate")
-advance(90);b.TrustSync.Announce();advance(45)
+advance(90);c.TrustSync.Pull();b.TrustSync.Announce();advance(45)
 check(c.Trust.RosterNames("The Tide Rises")~=nil,"guildmate relays independently verified roster")
 -- Valid document bound to exact advertised metadata; tampering and wrong version denied.
 local docs=a.Trust.SyncDocuments()
@@ -138,6 +143,38 @@ advance(120);a.TrustSync.Announce();advance(60)
 check(e.Trust.Status().version==2,"signed policy recovers even when Company chat is disconnected")
 -- Local-only Security Test Center exercises core BST; auxiliary tests run in CI.
 if BT_CORE_SYNC_ONLY then GetTime=oldTime;return end
+-- v2: real signed fixtures, actual private codec, simulated lossy wire.
+peers,queue,wire={}, {}, {}
+wall=F.now;clock=0;fleetEnabled=false;recoveryEnabled=false
+do
+  local source,receiver=new("PackedOfficer","The Tide Rises"),new("PackedMember","The Tide Rises")
+  for _,p in ipairs({source,receiver}) do
+    bootstrap(p)
+    assert(loadfile("LibDeflate.lua"))("Blacktide",p)
+    assert(loadfile("Compression.lua"))("Blacktide",p)
+  end
+  source.roster.PackedMember={rankIndex=7}
+  check(policy(source,"v1"),"compact signed source installed")
+  local raw=source.Trust.SyncDocuments()[1].raw
+  local wireData=source.Compression.Pack(raw)
+  check(wireData and #wireData<#raw*2 and source.Compression.Unpack(wireData,#raw)==raw,"compact codec saves wire bytes and preserves exact signed bytes")
+  check(not source.Compression.Unpack(wireData,#raw-1),"wrong declared size rejected")
+  local huge=source.PrivateDeflate:EncodeForPrint(source.PrivateDeflate:CompressDeflate(string.rep("a",25025)))
+  check(not source.Compression.Unpack("D"..huge,25024),"inflation above hard cap rejected")
+  local lost=false
+  dropPacked=function(to,from,r,k,fields)
+    if to==receiver and k=="BTD2" and fields[2]=="2" and not lost then lost=true;return true end
+    return false
+  end
+  source.TrustSync.Announce();advance(30)
+  check(lost and not receiver.Trust.Status().active,"missing compact fragment never authorizes")
+  receiver.TrustSync.Pull();advance(40)
+  check(receiver.Trust.Status().active,"selective retransmission completes signed policy")
+  local retries=0
+  for _,m in ipairs(wire) do if m.kind=="BTR2" and m.fields[3]~="-" then retries=retries+1 end end
+  check(retries==1,"one selective repair request")
+  dropPacked=nil
+end
 -- Raid journal synchronization uses the real parser and GM signatures.
 peers,queue,wire={}, {}, {}
 wall=1800000000;clock=0;fleetEnabled=true;recoveryEnabled=true
@@ -145,6 +182,8 @@ local RF=dofile("tests/raid_points_fixture.lua")
 local source,receiver=new("Raid Source","Blacktide"),new("Raid Reader","The Tide Rises")
 for _,p in ipairs({source,receiver}) do
   bootstrap(p)
+  assert(loadfile("LibDeflate.lua"))("Blacktide",p)
+  assert(loadfile("Compression.lua"))("Blacktide",p)
   p.Config.trust.rootKeys.gm=RF.n
   assert(loadfile("RaidPoints.lua"))("Blacktide",p)
   check(p.Trust.InstallPolicy(RF.policy.raw,RF.policy.sig,"gm"),"raid sync policy accepted")
@@ -155,12 +194,15 @@ check(not receiver.RaidPoints.View(),"default preview must not distribute raid d
 source.Config.experimental.sync=true;receiver.Config.experimental.sync=true
 advance(90);source.TrustSync.Announce();advance(30)
 check(receiver.RaidPoints.View() and receiver.RaidPoints.View().sequence==1,"raid sync signed journal crosses Company channel")
+local packedRaid=false
+for _,m in ipairs(wire) do if m.kind=="RPD2" then packedRaid=true end end
+check(packedRaid,"raid journal uses compact protocol")
 check(source.RaidPoints.Import(RF.two.raw,RF.two.sig),"raid sync append source")
 advance(90);source.TrustSync.Announce();advance(45)
 check(receiver.RaidPoints.View() and receiver.RaidPoints.View().sequence==2,"raid sync new signed revision")
 local leaked=false
 for _,m in ipairs(wire) do
-  if m.route=="RECOVERY" and (m.kind=="RPA" or m.kind=="RPR" or m.kind=="RPD") then leaked=true end
+  if m.route=="RECOVERY" and (m.kind=="RPA" or m.kind=="RPR" or m.kind=="RPD" or m.kind=="RPA2" or m.kind=="RPR2" or m.kind=="RPD2") then leaked=true end
 end
 check(not leaked,"raid sync never enters recovery route")
 local doc=source.RaidPoints.SyncDocument()
@@ -181,6 +223,8 @@ local LF=dofile("tests/lore_fixture.lua")
 local loreSource,loreReader=new("Lore Source","Blacktide"),new("Lore Reader","The Tide Rises")
 for _,p in ipairs({loreSource,loreReader}) do
   bootstrap(p);p.Config.trust.rootKeys.gm=LF.root
+  assert(loadfile("LibDeflate.lua"))("Blacktide",p)
+  assert(loadfile("Compression.lua"))("Blacktide",p)
   assert(loadfile("Lore.lua"))("Blacktide",p)
   check(p.Trust.InstallPolicy(LF.policy,LF.policySig,"gm"),"lore sync policy")
 end
@@ -190,6 +234,9 @@ check(not loreReader.Lore.View(),"default preview must not distribute lore")
 loreSource.Config.experimental.sync=true;loreReader.Config.experimental.sync=true
 advance(90);loreSource.TrustSync.Announce();advance(60)
 check(loreReader.Lore.View() and loreReader.Lore.View().revision==1,"lore crosses Company channel")
+local packedLore=false
+for _,m in ipairs(wire) do if m.kind=="RPD2" then packedLore=true end end
+check(packedLore,"lore uses compact protocol")
 check(loreSource.Lore.Import(LF.second),"lore updated edition")
 advance(90);loreSource.TrustSync.Announce();advance(60)
 check(loreReader.Lore.View() and loreReader.Lore.View().revision==2,"lore edition sync")
@@ -197,6 +244,6 @@ check(loreSource.Lore.Import(LF.revoke),"lore GM revocation")
 advance(90);loreSource.TrustSync.Announce();advance(60)
 check(not loreReader.Lore.View() and not loreReader.Lore.Import(LF.second),"lore revocation sync and replay barrier")
 local leaked=false
-for _,m in ipairs(wire) do if m.route=="RECOVERY" and (m.kind=="RPA" or m.kind=="RPR" or m.kind=="RPD") then leaked=true end end
+for _,m in ipairs(wire) do if m.route=="RECOVERY" and (m.kind=="RPA" or m.kind=="RPR" or m.kind=="RPD" or m.kind=="RPA2" or m.kind=="RPR2" or m.kind=="RPD2") then leaked=true end end
 check(not leaked,"lore never crosses recovery channel")
 GetTime=oldTime

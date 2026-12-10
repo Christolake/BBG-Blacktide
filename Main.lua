@@ -792,7 +792,9 @@ SlashCmdList["BLACKTIDE"] = function(input)
       BT.Roleplay.OpenBoard()
     end
   elseif cmd == "raidpoints" or cmd == "spoils" then
-    if rest:lower()=="admin" then
+    if rest:lower()=="demo" then BT.RaidPointsDemo.Open()
+    elseif rest:lower()=="crew" or rest:lower()=="planner" then BT.RaidCrewPlanner.Open()
+    elseif rest:lower()=="admin" then
       if BT.RealOfficerSelf() then BT.Main.OpenTab("announce");BT.RaidPointsAdministration.Open() end
     else M.OpenTab("spoils") end
   elseif cmd == "musters" or cmd == "muster" then
@@ -811,6 +813,9 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else BT.Print(L.help_channel) end
   elseif cmd == "bst" then
     if rest:lower():match("^%s*status%s*$") then BT.Trust.PrintStatus()
+    elseif rest:lower():match("^%s*sync%s*$") then BT.TrustSync.Debug()
+    elseif rest:lower():match("^%s*distribution%s*$") then BT.TrustSync.Distribution()
+    elseif rest:lower():match("^%s*live%s*$") then BT.TrustSync.ToggleLive()
     elseif rest:lower():match("^%s*setup%s*$") then BT.TrustSetup.Open()
     elseif rest:lower():match("^%s*renew%s*$") then BT.TrustRenewal.Open()
     else BT.Trust.OpenImport() end
@@ -823,6 +828,13 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Handbook.Open(true)                      -- officers: the Officer's Handbook; everyone else: the Crew Guide
   elseif cmd == "grudges" or cmd == "grudgekeeper" then
     BT.GrudgeLink.Show()                        -- Grudgekeeper's kill orders, read only
+  elseif cmd == "network" then
+    if rest:lower():match("^%s*compact%s*$") then
+      BT.db.chatCompactOnly=not BT.db.chatCompactOnly
+      BT.Print("Compact Company chat: "..(BT.db.chatCompactOnly and "ON - older clients cannot read compact messages." or "OFF - mixed-version compatibility."))
+    end
+    BT.Comms.TransportStatus()
+    BT.ChatTransport.Status()
   elseif cmd == "bridge" then
     BT.Network.BridgeStatus()                   -- why the other ship's chat does (not) reach guildmates without the addon
   elseif cmd == "hunters" or cmd == "slayers" or cmd == "leaderboard" then

@@ -357,12 +357,18 @@ local function checkRecord(record, sig, historical, cache)
     or (not historical and record.expires <= now) or record.expires > d.expires
     or record.expires <= record.issued or record.expires-record.issued > MAX_RECORD_AGE
     or type(record.payload) ~= "string" or #record.payload > MAX_PAYLOAD then return false,"freshness" end
-  local signed = table.concat({"BST-RECORD-1",domain,string.format("%.0f",doc.version),record.delegate,
+  local header = table.concat({"BST-RECORD-1",domain,string.format("%.0f",doc.version),record.delegate,
     d.scope,d.guild,d.subject,string.format("%.0f",record.issued),string.format("%.0f",record.expires),
-    string.format("%.0f",record.sequence),BT.Security.SHA256(record.payload)}, "|")
-  if cache and cache.signed == signed and cache.sig == sig and cache.n == d.n then return true end
+    string.format("%.0f",record.sequence)}, "|")
+  -- Exact immutable bytes, signature and current verification key. Never skip
+  -- the authorization/freshness checks above, even on a cache hit.
+  if cache and cache.header == header and cache.payload == record.payload and cache.sig == sig and cache.n == d.n then return true end
+  local signed = header .. "|" .. BT.Security.SHA256(record.payload)
   if not verify(signed,sig,d.n) then return false,"signature" end
-  if cache then cache.signed,cache.sig,cache.n = signed,sig,d.n end
+  if cache then
+    cache.header,cache.payload,cache.sig,cache.n = header,record.payload,sig,d.n
+    cache.parsed = nil
+  end
   return true
 end
 
@@ -452,12 +458,13 @@ local function installRoster(record,sig,historical)
     saved[field] = record[field]
   end
   byGuild[record.guild] = {record=saved,sig=sig}
+  rosterCache[domain] = nil
   return true
 end
 
 function T.InstallOfficerRoster(record,sig) return installRoster(record,sig,false) end
 
-function T.RosterNames(guild)
+local function rosterView(guild)
   if not T.Enabled() then return nil end
   local domain = T.Domain()
   local c = domain and BT.GuildCfgByName(guild)
@@ -465,8 +472,36 @@ function T.RosterNames(guild)
   local store = rosterStore(domain)
   local old = store and store[c.key]
   if type(old) ~= "table" or type(old.record) ~= "table" or old.record.guild ~= c.key then return nil end
-  if not checkRecord(old.record,old.sig,false,cachedRoster(domain,c.key)) then return nil end
-  return rosterPayload(old.record)
+  local cache = cachedRoster(domain,c.key)
+  if not checkRecord(old.record,old.sig,false,cache) then return nil end
+  local doc = current(domain)
+  local max = BT.CompanyOfficerMaxRank(BT.Config.guilds[c.key])
+  local realm = BT.Officers and BT.Officers.CanonicalRealm and BT.Officers.CanonicalRealm()
+  local parsed = cache.parsed
+  if parsed and parsed.doc == doc and parsed.max == max and parsed.realm == realm
+    and parsed.normalizer == BT.Officers.Full then return parsed end
+  local names = rosterPayload(old.record)
+  if not names then return nil end
+  local index = {}
+  for _,name in ipairs(names) do index[name:lower()] = true end
+  parsed = {doc=doc,max=max,realm=realm,normalizer=BT.Officers.Full,names=names,index=index}
+  cache.parsed = parsed
+  return parsed
+end
+
+function T.RosterNames(guild)
+  local p = rosterView(guild)
+  if not p then return nil end
+  local out = {}
+  for i,name in ipairs(p.names) do out[i] = name end
+  return out
+end
+
+-- Caller passes an already canonical lower-case name. Do not expose mutable
+-- cached names or the membership index.
+function T.RosterContains(guild, canonicalKey)
+  local p = rosterView(guild)
+  return p ~= nil and p.index[canonicalKey] == true
 end
 
 -- Resolve a grant's role against the CURRENT authenticated primary roster and

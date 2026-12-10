@@ -1446,7 +1446,14 @@ do
   assert(#list.data==1 and list.data[1].balance==5)
   window.ctx.onAction("ALT2")
   assert(#list.data==1 and list.data[1].crew:find("raid-a",1,true))
+  local signedWindow,signedList=window,list
+  assert(loadfile("RaidPointsDemo.lua"))("BlacktideDev",BT)
   window.ctx.onAction("ALT")
+  assert(window~=signedWindow and window:IsShown() and #list.data==5,"demo opens a separate fake raid")
+  assert(BT.RaidPointsDemo.View().people[1].balance==60 and view.members[1].balance==5,"demo never alters signed view")
+  window.ctx.onAction("BACK")
+  assert(not window:IsShown(),"demo window closes by controller")
+  window,list=signedWindow,signedList
   assert(pasted==nil and accepted==nil,"read-only view cannot import")
   view=nil
   window:GetScript("OnUpdate")(window,2)

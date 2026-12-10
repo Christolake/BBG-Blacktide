@@ -68,6 +68,31 @@ check(not install("first") and not install("conflict") and not install("backdate
 check(not O.IsOfficer("The Tide Rises","Officer"),"removed officer no longer authorized")
 local copy=T.RosterNames("The Tide Rises");copy[1]="Fake"
 check(T.RosterNames("The Tide Rises")[1]=="Dora","returned list cannot modify saved roster")
+local hash, calls = BT.Security.SHA256, 0
+BT.Security.SHA256 = function(s) calls=calls+1; return hash(s) end
+for i=1,20 do
+  check(T.RosterNames("The Tide Rises")[1]=="Dora","cached roster still returns verified names")
+  check(T.RosterContains("The Tide Rises","dora"),"cached roster index contains verified name")
+end
+check(calls==0,"identical verified roster does not repeat SHA256")
+local saved=BT.db.bstRosters[T.Domain()].tiderises.record
+local payload=saved.payload
+saved.payload=payload:gsub("Dora","Xora")
+check(#saved.payload==#payload and not T.RosterNames("The Tide Rises"),"same-length payload tampering cannot hit signature cache")
+saved.payload=payload
+check(T.RosterContains("The Tide Rises","dora"),"restoring exact verified bytes works")
+BT.Security.SHA256=hash
+BT.roster.Dora={rankIndex=4}
+BT.rosterOfficerIndex=O.IndexLocalRoster(BT.roster)
+BT.rosterOfficerSource=BT.roster
+BT.rosterOfficerRealm=O.CanonicalRealm()
+check(not O.GuildOf("Dora"),"indexed local member overrides remote authority")
+BT.roster.Dora.rankIndex=3
+check(O.GuildOf("Dora")=="Blacktide","indexed local rank promotion is immediately visible")
+BT.roster.Dora.rankIndex=4
+check(not O.GuildOf("Dora"),"indexed local rank demotion is immediately visible")
+BT.roster={}
+check(O.GuildOf("Dora")=="The Tide Rises","replaced local roster cannot reuse stale index")
 now=F.now+101
 check(not T.RosterNames("The Tide Rises") and not install("first"),"expired newest roster cannot roll back")
 assert(loadfile("Trust.lua"))("Blacktide",BT);T=BT.Trust

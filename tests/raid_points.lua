@@ -51,7 +51,17 @@ test(not replay(body..raid),"ninth phase I raid rejected")
 body=body.."\nP|2"
 for i=1,4 do body=body.."\nR|q"..i.."|crew-a\nA|one|present\nE" end
 test(replay(body).members.one.balance==60,"phase II cap")
-test(not replay(body.."\nR|r1|crew-a\nL|one|123|drop1\nL|one|124|drop2\nA|one|present\nE"),"second bonus win rejected")
+test(not replay(body.."\nR|r1|crew-a\nL|one|123|drop1\nL|one|124|drop2\nA|one|present\nE"),"historical second bonus win rejected")
+local repeatBody=body.."\nB|2\nR|r1|crew-a\nL|one|123|drop1\nL|one|124|drop2\nL|one|125|drop3\nW|one|126|drop4|zero\nA|one|present\nE"
+local repeatState=replay(repeatBody)
+test(repeatState and repeatState.members.one.balance==10 and repeatState.bonusRules==2,"three full debits, zero floor, attendance after awards")
+test(not replay(body.."\nB|2\nR|r1|crew-a\nL|one|123|drop1\nL|one|124|drop1\nA|one|present\nE"),"duplicate drop still rejected")
+test(not replay(body.."\nB|2\nB|2"),"duplicate rule transition rejected")
+test(not replay(member.."\nB|2"),"rule transition requires phase II")
+local noDebit=replay(body.."\nB|2\nR|r1|crew-a\nW|one|123|drop1|inactive\nA|one|present\nE")
+test(noDebit and noDebit.members.one.balance==60,"inactive winner keeps balance")
+local low=replay(member.."\nP|2\nR|q1|crew-a\nA|one|present\nE\nB|2\nR|q2|crew-a\nL|one|123|drop1\nA|one|present\nE")
+test(low and low.members.one.balance==10,"partial debit cannot go negative")
 test(not replay(body.."\nR|r1|crew-a\nL|one|123|drop1\nA|one|standby\nE"),"standby cannot win")
 test(replay(body.."\nR|r1|crew-a\nL|one|123|drop1\nA|one|present\nE").members.one.balance==50,"deduction then attendance")
 local function candidate(id,roll,balance,priority,activated,spent)

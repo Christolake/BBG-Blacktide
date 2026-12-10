@@ -32,7 +32,11 @@ def factories(root: Path) -> str:
                "local GetCurrentKeyBoardFocus, CreateColor, MAX_GUILDBANK_TABS, STANDARD_TEXT_FONT = nil,nil,nil,nil",
                "local C_Calendar, CalendarFrame, C_TradeSkillUI, C_Spell, Enum, UnitGUID, C_DateAndTime, GetGameTime, GetServerTime = nil,nil,nil,nil,nil,nil,nil,nil,nil",
                "local time = env.Time or function() return 1800000000 end"] if name in ("Network","Alerts","Bank","Ledger","Crew","Links","Voyages","Professions") else []),
+            # Keep the lexical sandbox in the outer closure: the production
+            # Network module is near Lua 5.1's 200-local limit on its own.
+            "return (function()" if name == "Network" else "",
             body,
+            "end)()" if name == "Network" else "",
         ]
         if name == "Config":
             lines += ["BT.Config.authority.keys = {}", "BT.Config.trust.rootKeys = {}",

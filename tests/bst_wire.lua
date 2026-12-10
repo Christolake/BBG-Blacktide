@@ -47,6 +47,8 @@ local function client(name)
   assert(loadfile("Config.lua"))("Blacktide",B)
   B.Config.trust.enabled=true
   B.Config.trust.requireMembership=false
+  -- v1 fixture includes a synthetic third guild; mirror the fixture config.
+  B.Config.guilds.future={key="future",displayName="Tides Still Rises",company="blacktide",officerMaxRank=2}
   B.Config.trust.rootKeys.gm=F.root
   function B.GuildCfgByName(g)
     for _,cfg in pairs(B.Config.guilds) do if cfg.displayName==g then return cfg end end

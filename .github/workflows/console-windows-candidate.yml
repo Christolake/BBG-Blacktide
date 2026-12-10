@@ -1,0 +1,49 @@
+name: Console Windows real-key candidate
+# Separate unsigned artifact, not a production release. Never provide private keys.
+on:
+  push:
+    branches: [release/1.3.0]
+    paths:
+      - '.github/workflows/console-windows-candidate.yml'
+      - 'tools/**'
+      - 'tests/test_bst_console*.py'
+      - 'Trust.lua'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/release/1.3.0'
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+          architecture: 'x64'
+      - name: Install pinned build dependencies
+        run: python -m pip install "cryptography==50.0.0" "pyinstaller==6.22.3" "Pillow==13.0.0"
+      - name: Record resolved dependencies
+        run: python -m pip freeze
+      - name: Console core and GUI tests with disposable keys
+        run: |
+          python tests/test_bst_console.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/test_bst_console_ui.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/test_console_launch_mode.py
+      - name: Build separate native candidate
+        run: python tools/build_console.py "${{ runner.temp }}/blacktide-console" --windows-real-key-candidate
+      - name: Smoke test frozen executable and archive
+        run: python tools/package_console_windows.py "${{ runner.temp }}/blacktide-console" "${{ runner.temp }}/console-candidate"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: BST-Windows-x64-Candidate
+          path: ${{ runner.temp }}/console-candidate/
+          if-no-files-found: error
+          retention-days: 7

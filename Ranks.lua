@@ -117,8 +117,50 @@ end
 -- ---------------------------------------------------------------------------
 local function lower(s) return (s or ""):lower() end
 
+-- RANK BY MAIN: the rank of this alt's main in the main guild (Blacktide), as
+-- MY characters last read Blacktide's roster (Links.MainStatus) - never a
+-- message. Only a CONFIRMED main that is still in Blacktide counts. Returns
+-- the rank of the same NAME in my guild (the two guilds number their ranks
+-- differently), and the main's rank name.
+function K.MainRankIndex(m)
+  if not m or not BT.Links then return nil end
+  local me = BT.Links.Full(m.full or m.name) or m.name
+  local main, status = BT.Links.MainOf(me)
+  if status ~= "confirmed" or not main then return nil end
+  local st = BT.Links.MainStatus(main)
+  if not st or not st.present or not st.rank or st.rank == "" then return nil end
+  for i = 0, K.NumRanks() - 1 do
+    if lower(K.RankName(i)) == lower(st.rank) then return i, st.rank, main end
+  end
+  return nil, st.rank
+end
+
+local function mainRankReview(member)
+  if not member or type(member.rankIndex) ~= "number" then return end
+  local rank, rankName, main = K.MainRankIndex(member)
+  if rank and rank ~= member.rankIndex then
+    return { name = member.name, main = main, current = K.RankName(member.rankIndex), expected = rankName }
+  end
+end
+
+function K.MainRankReviews()
+  local reviews = {}
+  if not BT.RealOfficerSelf() or not BT.Links.IsAltGuild(BT.GuildName()) then return reviews end
+  for _, member in pairs(BT.roster) do
+    local review = mainRankReview(member)
+    if review then reviews[#reviews + 1] = review end
+  end
+  table.sort(reviews, function(a, b) return a.name < b.name end)
+  return reviews
+end
+
+-- the highest rank a rule may give: never an officer rank (those are set by
+-- hand: a wrong or forged link must never make an officer)
+local function officerCap() return (BT.OfficerMaxRank and BT.OfficerMaxRank()) or 2 end
+
 function K.Matches(r, m)
   if not r or not r.on or r.rank == nil or not m then return false end
+  if r.byMain and not K.MainRankIndex(m) then return false end
   local lv = m.level or 0
   if r.min and lv < r.min then return false end
   if r.max and lv > r.max then return false end
@@ -154,6 +196,7 @@ function K.Conditions(r)
   if r.offDays and r.offDays > 0 then t[#t + 1] = BT.Lf("rk_c_off", r.offDays) end
   if r.note and r.note ~= "" then t[#t + 1] = BT.Lf("rk_c_note", r.note) end
   if r.onote and r.onote ~= "" then t[#t + 1] = BT.Lf("rk_c_onote", r.onote) end
+  if r.byMain then t[#t + 1] = L.rk_c_bymain end
   if r.addon == true then t[#t + 1] = L.rk_c_addon end
   if r.addon == false then t[#t + 1] = L.rk_c_noaddon end
   if #t == 0 then return L.rk_c_everyone end
@@ -164,7 +207,10 @@ function K.Target(m)
   local d = gdb()
   if not d then return nil end
   for _, r in ipairs(d.rules) do
-    if K.Matches(r, m) then return r.rank, r end
+    if K.Matches(r, m) then
+      if r.byMain then return (K.MainRankIndex(m)), r end      -- (the rank of the same name as the main's)
+      return r.rank, r
+    end
   end
 end
 
@@ -174,6 +220,7 @@ function K.Planned(m)
   if not d or not m or m.rankIndex == nil or d.protected[m.rankIndex] then return nil end
   local to, rule = K.Target(m)
   if to == nil or to == m.rankIndex or d.protected[to] then return nil end
+  if rule and rule.byMain and to <= officerCap() then return nil end     -- (never into an officer rank)
   if to > m.rankIndex and not d.allowDemote then return nil end
   if not K.CanSet(m, to) then return nil end
   return to, K.Conditions(rule)
@@ -335,16 +382,20 @@ local function preClick(self, _, down)
 end
 
 local function makeApply(parent, w, h, name)
-  local b = UI.Button(parent, w, h, nil, nil, name)
-  b:SetAttribute("type", "macro")
-  b:SetAttribute("macrotext", "")
-  b:RegisterForClicks("AnyUp", "AnyDown")
-  b:SetScript("PreClick", preClick)
-  b:HookScript("PostClick", function(self)
-    if not InCombatLockdown() then self:SetAttribute("macrotext", "") end
-    changed()
+  return UI.SecureButton(parent, w, h, name, function(b, proxy)
+    b:SetAttribute("type", "macro")
+    b:SetAttribute("macrotext", "")
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    b:SetScript("PreClick", function(self, button, down)
+      if InCombatLockdown() then return end
+      if not proxy:IsVisible() then self:SetAttribute("macrotext", ""); return end
+      preClick(self, button, down)
+    end)
+    b:HookScript("PostClick", function(self)
+      if not InCombatLockdown() then self:SetAttribute("macrotext", "") end
+      changed()
+    end)
   end)
-  return b
 end
 
 -- the key binding target (Key Bindings > AddOns > Blacktide)
@@ -368,18 +419,18 @@ end)
 --  Little helpers for the views
 -- ---------------------------------------------------------------------------
 local function agoText(m)
-  if m.online then return "|cff66ff66" .. L.rk_online .. "|r" end
+  if m.online then return "|cff6fae8f" .. L.rk_online .. "|r" end
   local h = m.offHours
   if not h then return "?" end
   if h < 24 then return BT.Lf("rk_hours", h) end
   local d = math.floor(h / 24)
-  local col = d >= 30 and "|cffff6666" or (d >= 14 and "|cffffaa33" or "")
+  local col = d >= 30 and "|cffd8423f" or (d >= 14 and "|cffb89a62" or "")
   return col .. BT.Lf("rk_days", d) .. (col ~= "" and "|r" or "")
 end
 
 local function sinceText(m)
   local d = BT.MemberDays(m.name)
-  return d and BT.Lf("rk_days", d) or "|cff777777-|r"
+  return d and BT.Lf("rk_days", d) or "|cff978f9a-|r"
 end
 
 local function band(lv)
@@ -392,7 +443,7 @@ local function bandName(i) local b = BANDS[i]; return b[1] == b[2] and tostring(
 --  View: Crew & ranks
 -- ============================================================================
 local crew = {}          -- widgets
-local F = { search = "", rank = -1, band = 0, online = false, change = false, class = nil }
+local F = { search = "", rank = -1, band = 0, online = false, change = false, class = nil, departed = false }
 local sel = {}           -- name -> true
 local target = nil       -- rank chosen for the selected members
 
@@ -406,6 +457,7 @@ local function crewData()
     if ok and F.online and not m.online then ok = false end
     if ok and F.class and m.class ~= F.class then ok = false end
     if ok and F.change and not K.Planned(m) then ok = false end
+    if ok and F.departed and not (BT.Links and BT.Links.Departed(BT.Links.Full(m.full or m.name) or m.name)) then ok = false end
     if ok and q ~= "" then
       ok = lower(m.name):find(q, 1, true) or lower(m.note):find(q, 1, true) or lower(m.onote):find(q, 1, true)
         or lower(m.classLoc):find(q, 1, true)
@@ -435,6 +487,7 @@ local function filterLabel()
   if F.class then parts[#parts + 1] = className(F.class) end
   if F.online then parts[#parts + 1] = L.rk_online end
   if F.change then parts[#parts + 1] = L.rk_to_change end
+  if F.departed then parts[#parts + 1] = L.rk_departed end
   return table.concat(parts, " - ")
 end
 
@@ -444,28 +497,27 @@ function K.RefreshCrew()
   crew.filters:SetText(filterLabel())
   local n = #selectedNames()
   local t = target and K.RankName(target) or L.rk_pick_rank
-  crew.rankBtn:SetLabel("< " .. t .. " >")
-  crew.queueBtn:SetLabel(BT.Lf("rk_queue_sel", n))
+  crew.rankBtn:SetLabel(t .. "  ...")
+  crew.queueBtn:SetLabel(BT.Lf("rk_queue_sel_short", n))
   local plan = #K.Plan()
-  crew.planBtn:SetLabel(BT.Lf("rk_queue_rules", plan))
+  crew.planBtn:SetLabel(BT.Lf("rk_queue_rules_short", plan))
   crew.apply:SetLabel(K.UsesHelper() and BT.Lf("rk_apply_helper", #K.queue) or BT.Lf("rk_apply_next", #K.queue))
   local nxt = K.queue[1]
   crew.status:SetText(nxt and BT.Lf("rk_next_is", nxt.name, K.RankName(nxt.to), nxt.why or "") or L.rk_queue_empty)
 end
 
-local function cycleTarget(dir)
-  local n = K.NumRanks()
-  if n == 0 then return end
-  local mine = myRank() or -1
-  local t = target or (dir > 0 and mine or n)
-  for _ = 1, n do
-    t = t + dir
-    if t >= n then t = mine + 1 end
-    if t <= mine then t = n - 1 end
-    if t > mine and t < n then break end
+local function pickTarget()
+  local items = {}
+  for rank = (myRank() or -1) + 1, K.NumRanks() - 1 do
+    items[#items + 1] = {
+      text = K.RankName(rank),
+      onClick = function()
+        target = rank
+        K.RefreshCrew()
+      end,
+    }
   end
-  target = t
-  K.RefreshCrew()
+  if #items > 0 then UI.Menu(L.rk_pick_rank, items) end
 end
 
 local function queueSelected()
@@ -494,6 +546,12 @@ local function memberTip(row, m)
   if BT.HasAddon(m.name) then GameTooltip:AddLine("Blacktide " .. ((BT.db.versions or {})[m.name] or ""), 0.4, 1, 0.4) end
   local to, why = K.Planned(m)
   if to then GameTooltip:AddLine(BT.Lf("rk_tip_rule", K.RankName(to), why), 1, 0.6, 0.2, true) end
+  local gone = BT.Links and BT.Links.Departed(BT.Links.Full(m.full or m.name) or m.name)
+  if gone then
+    GameTooltip:AddLine(BT.Lf("rk_tip_departed", BT.Short(gone.main), date("%d/%m/%Y", gone.lastSeen or 0)), 1, 0.33, 0.33, true)
+    if not gone.confirmed then GameTooltip:AddLine(L.rk_tip_departed_note, 0.7, 0.7, 0.7, true) end
+    GameTooltip:AddLine(BT.Lf("rk_tip_departed_read", date("%d/%m/%Y", gone.readAt or 0)), 0.6, 0.6, 0.6, true)
+  end
   GameTooltip:Show()
 end
 
@@ -501,9 +559,9 @@ end
 function K.CrewMenu()
   local items = {
     -- the queue first (Y queues the selected ones too)
-    { text = "|cffffd100" .. BT.Lf("rk_queue_sel", #selectedNames()) .. "|r", onClick = queueSelected },
-    { text = "|cffffd100" .. BT.Lf("rk_queue_rules", #K.Plan()) .. "|r", onClick = function() BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end },
-    { text = "|cffffd100" .. BT.Lf("rk_see_queue", #K.queue) .. "|r", onClick = function() K.OpenQueue() end },
+    { text = "|cffe3d8c4" .. BT.Lf("rk_queue_sel", #selectedNames()) .. "|r", onClick = queueSelected },
+    { text = "|cffe3d8c4" .. BT.Lf("rk_queue_rules", #K.Plan()) .. "|r", onClick = function() BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end },
+    { text = "|cffe3d8c4" .. BT.Lf("rk_see_queue", #K.queue) .. "|r", onClick = function() K.OpenQueue() end },
     { text = L.rk_m_search, onClick = function() crew.search:SetFocus() end },
     { text = BT.Lf("rk_m_rank", F.rank >= 0 and K.RankName(F.rank) or L.rk_all_ranks), keepOpen = false, onClick = function()
         local menu = { { text = L.rk_all_ranks, onClick = function() F.rank = -1; K.RefreshCrew() end } }
@@ -519,7 +577,9 @@ function K.CrewMenu()
       end },
     { text = (F.online and "[x] " or "[  ] ") .. L.rk_online, onClick = function() F.online = not F.online; K.RefreshCrew() end },
     { text = (F.change and "[x] " or "[  ] ") .. L.rk_to_change, onClick = function() F.change = not F.change; K.RefreshCrew() end },
-    { text = L.rk_m_clear_filters, onClick = function() F.search, F.rank, F.band, F.online, F.change, F.class = "", -1, 0, false, false, nil
+    -- DEPARTURES: alts whose main is no longer in Blacktide (a flag, never an action)
+    { text = (F.departed and "[x] " or "[  ] ") .. L.rk_departed, onClick = function() F.departed = not F.departed; K.RefreshCrew() end },
+    { text = L.rk_m_clear_filters, onClick = function() F.search, F.rank, F.band, F.online, F.change, F.class, F.departed = "", -1, 0, false, false, nil, false
         crew.search:SetText(""); K.RefreshCrew() end },
     { text = L.rk_select_shown, onClick = function() for _, m in ipairs(crewData()) do sel[m.name] = true end; K.RefreshCrew() end },
     { text = L.rk_select_none, onClick = function() sel = {}; K.RefreshCrew() end },
@@ -533,7 +593,7 @@ end
 
 function K.PrintLog()
   local d = gdb()
-  BT.Print("|cffffd100" .. L.rk_log_title .. "|r")
+  BT.Print("|cffe3d8c4" .. L.rk_log_title .. "|r")
   for i = 1, math.min(15, d and #d.log or 0) do
     BT.Print(date("%d/%m %H:%M", d.log[i].t) .. "  " .. d.log[i].text)
   end
@@ -552,7 +612,7 @@ function K.BuildCrew(parent)
   local filt = UI.Button(f, 120, 24, "rk_filters", function() K.CrewMenu() end)
   filt:SetPadKey("PADRSTICK")                            -- R3 (right stick click)
   filt:SetPoint("LEFT", crew.search, "RIGHT", 6, 0)
-  crew.filters = UI.Text(f, "GameFontHighlightSmall")
+  crew.filters = UI.Text(f, BT.Font("GameFontHighlightSmall"))
   crew.filters:SetPoint("LEFT", filt, "RIGHT", 8, 0)
   crew.filters:SetWidth(390)
   crew.filters:SetJustifyH("LEFT")
@@ -560,7 +620,7 @@ function K.BuildCrew(parent)
 
   local heads = { { "col_player", 30 }, { "col_rank", 210 }, { "col_level", 352 }, { "rk_col_last", 392 }, { "rk_col_since", 462 }, { "rk_col_note", 522 } }
   for _, h in ipairs(heads) do
-    local fs = UI.Text(f, "GameFontNormalSmall", h[1])
+    local fs = UI.Text(f, BT.Font("GameFontNormalSmall"), h[1])
     fs:SetPoint("TOPLEFT", h[2], -32)
     fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   end
@@ -574,30 +634,30 @@ function K.BuildCrew(parent)
       r.box:SetSize(14, 14)
       r.box:SetPoint("LEFT", 8, 0)
       r.mark = r:CreateTexture(nil, "OVERLAY")
-      r.mark:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+      UI.CheckMark(r.mark)
       r.mark:SetSize(20, 20)
       r.mark:SetPoint("CENTER", r.box, "CENTER")
     end,
   })
   crew.list.frame:SetPoint("TOPLEFT", 0, -46)
   crew.list.render = function(row, m)
-    row.box:SetColorTexture(0.02, 0.012, 0.012, 1)
+    row.box:SetColorTexture(unpack(UI.colors.field))
+    UI.CheckMark(row.mark)
     row.mark:SetShown(sel[m.name] == true)
     local planned = K.Planned(m)
-    row.cols[1]:SetText(BT.ClassHex(m.class) .. m.name .. "|r" .. (planned and " |cffff9933*|r" or "") ..
-      (BT.HasAddon(m.name) and " |cff66dd66+|r" or ""))
-    row.cols[2]:SetText(((m.rankIndex or 0) + 1) .. ". " .. (m.rank or "") .. (m.pending and " |cffffd100...|r" or ""))
+    local gone = BT.Links and BT.Links.Departed(BT.Links.Full(m.full or m.name) or m.name)
+    row.cols[1]:SetText(BT.ClassHex(m.class) .. m.name .. "|r" .. (planned and " |cffb89a62*|r" or "") ..
+      (BT.HasAddon(m.name) and " |cff6fae8f+|r" or "") .. (gone and " |cffd8423f!|r" or ""))
+    row.cols[2]:SetText(((m.rankIndex or 0) + 1) .. ". " .. (m.rank or "") .. (m.pending and " |cffe3d8c4...|r" or ""))
     row.cols[3]:SetText(m.level)
     row.cols[4]:SetText(agoText(m))
     row.cols[5]:SetText(sinceText(m))
-    row.cols[6]:SetText(m.note ~= "" and m.note or (m.onote ~= "" and ("|cff88bbee" .. m.onote .. "|r") or ""))
+    row.cols[6]:SetText(m.note ~= "" and m.note or (m.onote ~= "" and ("|cff6f9bd8" .. m.onote .. "|r") or ""))
     row.cols[1]:SetAlpha(m.online and 1 or 0.65)
   end
   local function toggle(m) if m then sel[m.name] = (not sel[m.name]) or nil; K.RefreshCrew() end end
   crew.list.onActivate = toggle
   crew.list.onClick = function(m) toggle(m) end
-  crew.list.onLeft = function() cycleTarget(-1) end
-  crew.list.onRight = function() cycleTarget(1) end
   crew.list.onAlt2 = function() K.CrewMenu() end
   crew.list.onEnter = memberTip
   crew.list.onLeave = function() GameTooltip:Hide() end
@@ -605,8 +665,7 @@ function K.BuildCrew(parent)
   -- bottom: rank for the selection, queue, apply
   -- (bigger buttons; the controller reaches them going Down past the last
   -- row of the list: Left / Right choose, A presses, Up goes back)
-  crew.rankBtn = UI.Button(f, 140, 32, nil, function(_, btn) cycleTarget(btn == "RightButton" and -1 or 1) end)
-  crew.rankBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  crew.rankBtn = UI.Button(f, 140, 32, nil, pickTarget)
   crew.rankBtn:SetPoint("BOTTOMLEFT", 0, 28)
   crew.queueBtn = UI.Button(f, 140, 32, nil, queueSelected)
   crew.queueBtn:SetPoint("LEFT", crew.rankBtn, "RIGHT", 6, 0)
@@ -619,7 +678,7 @@ function K.BuildCrew(parent)
   crew.apply:SetPadKey("PAD3")                           -- X (from anywhere)
   crew.bar = { crew.rankBtn, crew.queueBtn, crew.planBtn, crew.apply }
 
-  crew.status = UI.Text(f, "GameFontHighlightSmall")
+  crew.status = UI.Text(f, BT.Font("GameFontHighlightSmall"))
   crew.status:SetPoint("BOTTOMLEFT", 0, 6)
   crew.status:SetWidth(610)                               -- (room for Back on the right)
   crew.status:SetJustifyH("LEFT")
@@ -688,7 +747,7 @@ function K.OpenQueue()
     local c = qwin.content
     local heads = { { "col_player", 8 }, { "rk_col_change", 200 }, { "rk_col_why", 410 } }
     for _, h in ipairs(heads) do
-      local fs = UI.Text(c, "GameFontNormalSmall", h[1])
+      local fs = UI.Text(c, BT.Font("GameFontNormalSmall"), h[1])
       fs:SetPoint("TOPLEFT", h[2], 0)
       fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
     end
@@ -701,13 +760,13 @@ function K.OpenQueue()
       local j, m = it.job, BT.roster[it.job.name]
       row.cols[1]:SetText(it.i .. ". " .. (m and BT.ClassHex(m.class) or "") .. j.name .. (m and "|r" or ""))
       local now = m and m.rankIndex
-      row.cols[2]:SetText((now and (K.RankName(now) .. "  ->  ") or "") .. "|cffffd100" .. K.RankName(j.to) .. "|r")
+      row.cols[2]:SetText((now and (K.RankName(now) .. "  ->  ") or "") .. "|cffe3d8c4" .. K.RankName(j.to) .. "|r")
       row.cols[3]:SetText(j.why or "")
       row.cols[3]:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
     end
     qlist.onActivate = jobMenu
     qlist.onClick = function(it) jobMenu(it) end
-    qwin.empty = UI.Text(c, "GameFontHighlight", "rk_queue_empty")
+    qwin.empty = UI.Text(c, BT.Font("GameFontHighlight"), "rk_queue_empty")
     qwin.empty:SetPoint("TOP", 0, -80)
     qwin.empty:SetWidth(540)
     qwin.empty:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
@@ -717,7 +776,7 @@ function K.OpenQueue()
     qApply:SetActive(true)
     qApply:SetPadKey("PAD3")
     local clr = UI.Button(c, 180, 30, "rk_clear_queue", clearAll)
-    clr:SetPoint("LEFT", qApply, "RIGHT", 10, 0)
+    clr:SetPoint("BOTTOMLEFT", 210, 4)                    -- (only the visual button is anchored inside this window)
     clr:SetPadKey("PAD4")
     qwin.ctx.secure = { ALT = "BlacktideRankApplyQ" }   -- X: apply the next change
     qwin.ctx.onAction = function(action)
@@ -758,12 +817,14 @@ function K.CrewAction(action)
   local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
   if focus == crew.search and action == "BACK" then crew.search:ClearFocus() return true end
   if crewZone == "bar" then
-    if action == "LEFT" then setZone("bar", barIdx - 1)
+    if action == "LEFT" then
+      if barIdx == 1 then return false end
+      setZone("bar", barIdx - 1)
     elseif action == "RIGHT" then setZone("bar", barIdx + 1)
     elseif action == "UP" then setZone("list")
     elseif action == "ACCEPT" then
       local b = crew.bar[barIdx]
-      if b == crew.rankBtn then cycleTarget(1)
+      if b == crew.rankBtn then pickTarget()
       elseif b == crew.queueBtn then queueSelected()
       elseif b == crew.planBtn then BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end
     elseif action == "ALT2" then queueSelected()
@@ -783,9 +844,28 @@ function K.ResetCrewZone() if crew.bar then setZone("list") end end
 
 -- open the roster filtered (from Stats)
 function K.ShowFiltered(f)
-  F.search, F.rank, F.band, F.online, F.change, F.class = "", -1, 0, false, false, nil
+  F.search, F.rank, F.band, F.online, F.change, F.class, F.departed = "", -1, 0, false, false, nil, false
   for k, v in pairs(f or {}) do F[k] = v end
   if crew.search then crew.search:SetText("") end
+end
+
+function K.OpenMainRankReview(name)
+  if not BT.RealOfficerSelf() or not BT.Links.IsAltGuild(BT.GuildName()) or not K.OpenView then return end
+  if not mainRankReview(BT.roster[name]) then return end
+  K.ShowFiltered()
+  sel, target = { [name] = true }, nil
+  K.OpenView("crew", true)
+  if crew.list and crew.frame:IsVisible() then
+    for i, member in ipairs(crew.list.data) do
+      if member.name == name then
+        crew.list.sel = i
+        crew.list:EnsureVisible()
+        crew.list:Refresh()
+        break
+      end
+    end
+  end
+  return true
 end
 
 -- ============================================================================
@@ -855,7 +935,7 @@ function K.BuildRules(parent)
   local f = CreateFrame("Frame", nil, parent)
   f:SetAllPoints()
   f:Hide()
-  local help = UI.Text(f, "GameFontHighlightSmall", "rk_rules_help")
+  local help = UI.Text(f, BT.Font("GameFontHighlightSmall"), "rk_rules_help")
   help:SetPoint("TOPLEFT", 4, 0)
   help:SetWidth(720)
   help:SetJustifyH("LEFT")
@@ -866,12 +946,12 @@ function K.BuildRules(parent)
   rulesList.render = function(row, it)
     local a, b = row.cols[1], row.cols[2]
     local d = gdb()
-    if it.kind == "head" then a:SetText("|cffffd100" .. it.text .. "|r"); row.headBg:Show()
+    if it.kind == "head" then a:SetText("|cffe3d8c4" .. it.text .. "|r"); row.headBg:Show()
     elseif it.kind == "rule" then
       local r = it.r
       a:SetText(it.i .. ".  " .. K.Conditions(r))
       a:SetAlpha(r.on and 1 or 0.45)
-      b:SetText((r.on and "" or ("|cff888888" .. L.rk_off .. "|r  ")) .. "-> |cffffd100" .. K.RankName(r.rank) .. "|r")
+      b:SetText((r.on and "" or ("|cff978f9a" .. L.rk_off .. "|r  ")) .. "-> |cffe3d8c4" .. K.RankName(r.rank) .. "|r")
     elseif it.kind == "new" then a:SetText("+  " .. L.rk_new_rule); a:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
     elseif it.kind == "protected" then a:SetText(L.rk_protected); b:SetText(protectedText(d))
     elseif it.kind == "demote" then a:SetText(L.rk_allow_demote); b:SetText(d.allowDemote and L.on or L.off)
@@ -914,7 +994,7 @@ end
 local function formRows()
   local any = L.rk_any
   return {
-    { key = "rank", label = "rk_f_target", show = function() return fr.rank and K.RankName(fr.rank) or "?" end,
+    { key = "rank", label = "rk_f_target", show = function() if fr.byMain then return L.rk_target_bymain end return fr.rank and K.RankName(fr.rank) or "?" end,
       step = function(d) local n = K.NumRanks(); fr.rank = ((fr.rank or 0) + d) % math.max(1, n) end },
     { key = "min", label = "rk_f_min", show = function() return fr.min or any end,
       step = function(d) local v = (fr.min or 0) + d; fr.min = (v >= 1 and v <= LEVEL_MAX) and v or nil end, fast = 5 },
@@ -934,6 +1014,8 @@ local function formRows()
       step = function(d) local list = { "any", "yes", "no" }
         local cur = fr.addon == true and "yes" or (fr.addon == false and "no" or "any")
         local v = stepIn(list, cur, d); fr.addon = (v == "yes") and true or ((v == "no") and false or nil) end },
+    { key = "bymain", label = "rk_f_bymain", show = function() return fr.byMain and L.yes or L.no end,
+      step = function() fr.byMain = (not fr.byMain) or nil end },
     { key = "note", label = "rk_f_note", edit = "note" },
     { key = "onote", label = "rk_f_onote", edit = "onote" },
     { key = "save", label = nil, save = true },
@@ -946,7 +1028,8 @@ local function updateForm()
   end
   local n = 0
   for _, m in pairs(BT.roster) do if K.Matches(setmetatable({ on = true }, { __index = fr }), m) then n = n + 1 end end
-  form.count:SetText(BT.Lf("rk_form_matches", n))
+  form.count:SetText(BT.Lf("rk_form_matches", n) ..
+    ((fr.note and fr.note ~= "") and ("  |cffb89a62" .. L.rk_note_warn .. "|r") or ""))   -- (members edit their public note)
 end
 
 local function setSel(i)
@@ -967,7 +1050,7 @@ local function saveForm()
 end
 
 local function buildForm()
-  form = UI.Window("BlacktideRankRuleForm", 560, 470, "rk_form_title", { plaqueW = 260 })
+  form = UI.Window("BlacktideRankRuleForm", 560, 500, "rk_form_title", { plaqueW = 260 })
   form.hintFn = function() return L.hint_rk_form end
   local c = form.content
   local y = 0
@@ -981,7 +1064,7 @@ local function buildForm()
     r.sel:Hide()
     r.def = def
     if def.label then
-      local lb = UI.Text(r, "GameFontNormal", def.label)
+      local lb = UI.Text(r, BT.Font("GameFontNormal"), def.label)
       lb:SetPoint("LEFT", 6, 0)
       lb:SetWidth(200)
       lb:SetJustifyH("LEFT")
@@ -1014,7 +1097,7 @@ local function buildForm()
     fRows[#fRows + 1] = r
     y = y + 32
   end
-  form.count = UI.Text(c, "GameFontHighlight")
+  form.count = UI.Text(c, BT.Font("GameFontHighlight"))
   form.count:SetPoint("TOPLEFT", 6, -y - 6)
   form.count:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
   form.ctx.onAction = function(action)
@@ -1115,7 +1198,7 @@ function K.BuildStats(parent)
   K.statsToggle = UI.Button(f, 200, 24, nil, function() onlineOnly = not onlineOnly; K.RefreshStats() end)
   K.statsToggle:SetPoint("TOPRIGHT", -4, 0)
   K.statsToggle:SetPadKey("PAD3")
-  local help = UI.Text(f, "GameFontHighlightSmall", "rk_st_help")
+  local help = UI.Text(f, BT.Font("GameFontHighlightSmall"), "rk_st_help")
   help:SetPoint("TOPLEFT", 4, -4)
   help:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
   statsList = UI.VList(f, {
@@ -1125,6 +1208,7 @@ function K.BuildStats(parent)
       r.bar = r:CreateTexture(nil, "ARTWORK")
       r.bar:SetPoint("LEFT", 356, 0)
       r.bar:SetHeight(12)
+      r.bar:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
     end,
   })
   statsList.frame:SetPoint("TOPLEFT", 0, -30)
@@ -1132,7 +1216,7 @@ function K.BuildStats(parent)
   statsList.render = function(row, it)
     row.bar:Hide()
     if it.kind == "head" then
-      row.cols[1]:SetText("|cffffd100" .. it.text .. "|r")
+      row.cols[1]:SetText("|cffe3d8c4" .. it.text .. "|r")
       row.headBg:Show()
     elseif it.kind == "num" then
       row.cols[1]:SetText(it.text)
@@ -1145,9 +1229,9 @@ function K.BuildStats(parent)
       row.bar:SetWidth(math.max(1, 196 * pct))
       -- (a class line: the bar in that class's color)
       local cc = it.filter and it.filter.class and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[it.filter.class]
-      if cc then row.bar:SetColorTexture(cc.r, cc.g, cc.b, 0.85)
-      else row.bar:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.7) end
-      row.bar:Show()
+      if cc then row.bar:SetVertexColor(cc.r, cc.g, cc.b, 0.85)
+      else row.bar:SetVertexColor(C.accent[1], C.accent[2], C.accent[3], 0.85) end
+      row.bar:SetShown(pct > 0)
     end
   end
   local function open(it)

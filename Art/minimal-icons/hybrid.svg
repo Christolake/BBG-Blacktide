@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- Blood Guard: separate solid wings, cruciform sword and shield. -->
+  <path fill="#e3d8c4" d="M17 15 Q9 12 3 3 L6 17 L10 20 L6 19 Q10 27 17 24 L17 15 Z M47 15 Q55 12 61 3 L58 17 L54 20 L58 19 Q54 27 47 24 L47 15 Z"/>
+  <path d="M19 29 L13 32 C13 45 20 55 32 61 C44 55 51 45 51 32 L45 29" stroke="#e3d8c4" stroke-width="4.5" stroke-linejoin="round" fill="none"/>
+  <path d="M29 3 H35 V14 H43 V20 H35 V45 L32 51 L29 45 V20 H21 V14 H29 Z" fill="#e3d8c4"/>
+</svg>

@@ -35,9 +35,9 @@ B.CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE
 B.DURATIONS = { 0, 1, 3, 7, 14, 30 }    -- days; 0 = until slain
 B.GUILDBANK = "@guildbank"
 B.SKULL = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
--- banner art: the wanted poster (new bounty), the same with a skull (claimed)
-B.BANNER_NEW = "Interface\\AddOns\\Blacktide\\Media\\bountyNew"
-B.BANNER_DEAD = "Interface\\AddOns\\Blacktide\\Media\\bountyDead"
+-- banner art: the approved Campfire warrant, with local posted / claimed badges
+B.BANNER_NEW = "Interface\\AddOns\\Blacktide\\Media\\alerts\\bountyPosted"
+B.BANNER_DEAD = "Interface\\AddOns\\Blacktide\\Media\\alerts\\bountyClaimed"
 B.RACE_ID = { Human = 1, Orc = 2, Dwarf = 3, NightElf = 4, Scourge = 5, Tauren = 6, Gnome = 7, Troll = 8,
               SkyborneAlliance = 95, SkyborneHorde = 96 }
 
@@ -50,14 +50,14 @@ function B.RaceKey(raceFile, raceID)
 end
 
 local STATUS_RANK = { active = 1, slain = 3, removed = 3 }
-local GOLD_NAME = "|cffffb21a"
+local GOLD_NAME = "|cffb89a62"
 local DAY = 86400
 
 local function cfg() return BT.Config.bounty end
 
 -- Text that came from another player: no escape sequences (links, textures, colors).
 local function clean(s, max)
-  s = tostring(s or ""):gsub("|", "/")
+  s = tostring(s or ""):gsub("%c", " "):gsub("|", "/")
   if max then s = BT.Clip(s, max) end
   return s
 end
@@ -74,15 +74,20 @@ B.ZoneText = zoneText
 --  Display helpers (shared with the UI)
 -- ---------------------------------------------------------------------------
 function B.Money(copper)
-  copper = tonumber(copper) or 0
+  copper = math.floor(tonumber(copper) or 0)
   if copper <= 0 then return L.bounty_no_reward end
-  if GetCoinTextureString then
-    local ok, s = pcall(GetCoinTextureString, copper)
-    if ok and s then return s end
+  -- Use the game's actual coin icons even on clients without GetCoinTextureString.
+  -- Height 0 follows the containing font size (cards, pergaments, chat, tooltips).
+  local parts = {}
+  local function coin(amount, kind)
+    if amount > 0 then
+      parts[#parts + 1] = amount .. "|TInterface\\MoneyFrame\\UI-" .. kind .. "Icon:0|t"
+    end
   end
-  local g, s = math.floor(copper / 10000), math.floor(copper / 100) % 100
-  if s > 0 then return g .. "g " .. s .. "s" end
-  return g .. "g"
+  coin(math.floor(copper / 10000), "Gold")
+  coin(math.floor(copper / 100) % 100, "Silver")
+  coin(copper % 100, "Copper")
+  return table.concat(parts, " ")
 end
 
 -- "Let an officer decide": posted without an amount; an officer sets who pays
@@ -92,8 +97,9 @@ B.DECIDE = "@decide"
 function B.PayerText(b)
   if b.payer == B.DECIDE then return L.payer_decide end
   if b.payer == B.GUILDBANK then return L.payer_guildbank end
-  if not b.payer or b.payer == "" then return b.by or "?" end
-  return b.payer
+  local payer = (b.payer and b.payer ~= "") and b.payer or (b.by or "?")
+  if type(BT.BountyPay) == "table" and not BT.BountyPay.RewardAuthorized(b) then return payer .. " (" .. L.pay_consent_pending .. ")" end
+  return payer
 end
 
 function B.RaceName(raceFile, sex)
@@ -203,7 +209,7 @@ function B.List(filter)
   local out = {}
   for _, b in pairs(db()) do
     local st = B.State(b)
-    if b.target and st ~= "removed" then
+    if b.target and not b.from and st ~= "removed" then
       if filter == "all" or (filter == "active" and st == "active") or (filter == "closed" and st ~= "active") then
         out[#out + 1] = b
       end
@@ -267,7 +273,7 @@ local function unitName(unit) return BT.UnitFullName(unit) end
 function B.FindUnit(name)
   if not name or name == "" then return nil end
   local function match(u)
-    return UnitExists(u) and UnitIsPlayer(u) and unitName(u) == name
+    return BT.U(UnitExists, u) and BT.U(UnitIsPlayer, u) and unitName(u) == name
   end
   for _, u in ipairs({ "target", "mouseover", "focus", "targettarget" }) do
     if match(u) then return u end
@@ -281,16 +287,41 @@ function B.FindUnit(name)
   return nil
 end
 
+-- (a "secret" value - see BT.U in Core.lua - is never kept: it reads as unknown)
+local function plain(v) if issecretvalue and issecretvalue(v) then return nil end return v end
 local function infoFromUnit(unit)
   local _, raceFile, raceID = UnitRace(unit)
-  raceFile = B.RaceKey(raceFile, raceID)
+  raceFile = B.RaceKey(plain(raceFile), plain(raceID))
   local _, classFile = UnitClass(unit)
   local guild, rank = nil, nil
   if GetGuildInfo then guild, rank = GetGuildInfo(unit) end
+  guild, rank = plain(guild), plain(rank)
+  -- the other faction? (Rivals.lua counts deaths to enemy players only)
+  local theirs, ours = plain(UnitFactionGroup and UnitFactionGroup(unit)), plain(UnitFactionGroup and UnitFactionGroup("player"))
+  local enemy = nil
+  if type(theirs) == "string" and type(ours) == "string" then enemy = theirs ~= ours end
   return {
-    race = raceFile, class = classFile, level = UnitLevel(unit), sex = UnitSex(unit),
-    guild = guild or "", rank = rank or "", t = BT.Now(), zone = zoneText(),
+    race = raceFile, class = plain(classFile), level = BT.U(UnitLevel, unit), sex = BT.U(UnitSex, unit),
+    guild = guild or "", rank = rank or "", t = BT.Now(), zone = zoneText(), enemy = enemy,
   }
+end
+
+-- UnitLevel may return -1 (skull) or an unavailable value. A real observed
+-- level must not be overwritten by that sentinel.
+local function positiveLevel(v)
+  if issecretvalue and issecretvalue(v) then return nil end
+  local n = tonumber(v)
+  if n and n >= 1 and n <= 100 and n == math.floor(n) then return n end
+end
+
+-- Presentation only: prefer a recent numeric observation over the poster's
+-- saved level, but never guess one from the skull or the player's own level.
+function B.DisplayLevel(b)
+  local posted = positiveLevel(b.level)
+  local seen = BT.db and BT.db.seen and BT.db.seen[b.target]
+  local known = seen and positiveLevel(seen.level)
+  if known and (not posted or (seen.levelAt or seen.t or 0) >= (b.posted or 0)) then return known end
+  return posted or known
 end
 
 local function rememberInfo(name, info)
@@ -298,7 +329,10 @@ local function rememberInfo(name, info)
   local seen = BT.db.seen
   local old = seen[name] or {}
   for k, v in pairs(info) do
-    if v ~= nil and v ~= "" then old[k] = v end
+    if k == "level" then
+      local n = positiveLevel(v)
+      if n then old.level, old.levelAt = n, info.t or BT.Now() end
+    elseif v ~= nil and v ~= "" then old[k] = v end
   end
   seen[name] = old
 end
@@ -331,6 +365,7 @@ function B.Lookup(name)
   if unit then
     local info = infoFromUnit(unit)
     rememberInfo(name, info)
+    info.level = positiveLevel(info.level) or positiveLevel((BT.db.seen[name] or {}).level)
     info.unit = unit
     return info
   end
@@ -338,6 +373,7 @@ function B.Lookup(name)
   if s then
     local c = {}
     for k, v in pairs(s) do c[k] = v end
+    c.level = positiveLevel(c.level)
     return c
   end
   return nil
@@ -376,7 +412,60 @@ local function sendAll(b) send1(b); send2(b); send3(b); send4(b); if B.SendLook 
 -- ---------------------------------------------------------------------------
 --  Banners
 -- ---------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------
+--  Unread bounties: the minimap's count (Main.lua). New ones posted by someone
+--  else, and claimed ones killed by someone else; read once their scroll is
+--  opened (or all at once). Local only - nothing is sent.
+-- ---------------------------------------------------------------------------
+local function unreadDb()
+  BT.db.bountyUnread = BT.db.bountyUnread or {}
+  return BT.db.bountyUnread
+end
+local function noticesChanged() if B.OnNotice then pcall(B.OnNotice) end end
+
+local function notice(b, kind)
+  if not b or not b.id or not BT.db or b.from then return end           -- (my guild's bounties)
+  if kind == "new" and b.by and BT.IsMe(b.by) then return end
+  if kind == "claimed" and b.slainBy and BT.IsMe(b.slainBy) then return end
+  local u = unreadDb()
+  u[b.id] = { k = kind, t = BT.Now() }
+  local n, oldest, oldKey = 0, nil, nil
+  for id, x in pairs(u) do
+    n = n + 1
+    if not oldest or (x.t or 0) < oldest then oldest, oldKey = x.t or 0, id end
+  end
+  if n > 30 and oldKey then u[oldKey] = nil end
+  noticesChanged()
+end
+B.Notice = notice                     -- (tests)
+
+-- the unread ones, newest first: { { b = bounty, kind = "new" | "claimed" } }
+function B.Unread()
+  local out, u = {}, unreadDb()
+  for id, x in pairs(u) do
+    local b = db()[id]
+    -- gone, taken down, or a "new" one that is no longer open (expired): nothing to read
+    if not b or b.status == "removed" or (x.k == "new" and not B.IsActive(b)) then
+      u[id] = nil
+    else
+      out[#out + 1] = { b = b, kind = x.k, t = x.t or 0 }
+    end
+  end
+  table.sort(out, function(a, c) return a.t > c.t end)
+  return out
+end
+
+function B.MarkRead(id)
+  if id and unreadDb()[id] then unreadDb()[id] = nil; noticesChanged() end
+end
+
+function B.MarkAllRead()
+  if next(unreadDb()) then BT.db.bountyUnread = {}; noticesChanged() end
+end
+
 local function bannerNew(b)
+  notice(b, "new")
+  if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "new") end
   if not BT.db.bountyAlerts then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_new,
@@ -391,12 +480,13 @@ local function bannerNew(b)
 end
 
 local function bannerClaimed(b, force)
+  notice(b, "claimed")
   if not BT.db.bountyAlerts and not force then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_claimed,
     text = BT.Lf("alert_bounty_claimed", BT.PlayerTag(b.slainBy), B.Tag(b)) .. "\n" ..
            BT.Lf("alert_bounty_reward", B.Money(b.reward), B.PayerText(b)) ..
-           (b.verified and "" or ("\n|cffbbbbbb" .. L.bounty_unverified .. "|r")),
+           (b.verified and "" or ("\n|cffddd6cc" .. L.bounty_unverified .. "|r")),
     chat = BT.Lf("alert_bounty_claimed", BT.FullName(b.slainBy), B.Display(b)),
     icon = B.BANNER_DEAD,
     sound = "bounty_claimed",
@@ -423,6 +513,7 @@ function B.Save(f, id)
   local now = BT.Now()
   local b = id and db()[id]
   local isNew = not b
+  if isNew and type(BT.BountyPay) == "table" and BT.BountyPay.Locked(BT.me) then return nil, "bounty_err_debt" end   -- (owes: pay first)
   if isNew then
     local other = B.ForTarget(target)
     if other then return nil, "bounty_err_exists" end
@@ -438,7 +529,7 @@ function B.Save(f, id)
   b.target = target
   b.race = f.race or ""
   b.class = f.class or ""
-  b.level = tonumber(f.level) or 0
+  b.level = positiveLevel(f.level) or 0
   b.sex = tonumber(f.sex) or 0
   b.guild = BT.Clip(BT.Trim(f.guild), 30)
   b.rank = BT.Clip(BT.Trim(f.rank), 24)
@@ -450,19 +541,20 @@ function B.Save(f, id)
     b.expires = (days > 0) and (now + days * DAY) or 0
   end
   b.days = days
-  b.reward = math.max(0, math.min(tonumber(f.reward) or 0, 99999999))
+  b.reward = math.floor(math.max(0, math.min(tonumber(f.reward) or 0, 99999999)))
   if f.payer == B.DECIDE then
     b.payer, b.reward = B.DECIDE, 0
   else
-    b.payer = (f.payer == B.GUILDBANK) and B.GUILDBANK or BT.Clip(BT.Short(BT.Trim(f.payer ~= "" and f.payer or BT.me)), 40)
+    b.payer = (f.payer == B.GUILDBANK) and B.GUILDBANK or BT.Clip(BT.Trim(f.payer ~= "" and f.payer or BT.me), 40)
   end
   local seen = BT.Trim(f.seen)
   if seen ~= "" and seen ~= b.seen then
     b.seen, b.seenAt, b.seenBy = BT.Clip(seen, 60), now, BT.me
   end
-  b.r1, b.r2 = now, now
+  b.r1, b.r2 = math.max(now, (b.r1 or 0) + 1), now
 
   sendAll(b)
+  if BT.BountyPay and b.by == BT.me and b.payer == BT.me then BT.BountyPay.Consent(b.id, b.r1, b.reward) end
   if isNew then
     out(b, "BN", b.id)
     bannerNew(b)
@@ -514,10 +606,16 @@ function B.MarkSlain(id, killer)
 end
 
 -- The poster or an officer confirms a kill nobody witnessed (never their own).
+local function sameActor(a, b)
+  if a == b then return true end
+  return type(BT.Rivals) == "table" and BT.Rivals.SamePlayer and BT.Rivals.SamePlayer(a, b) or false
+end
+
 function B.ConfirmKill(id)
   local b = db()[id]
-  if not b or b.status ~= "slain" or b.verified or not B.CanManage(b) or BT.IsMe(b.slainBy) then return false end
+  if not b or b.status ~= "slain" or b.verified or not B.CanManage(b) or BT.IsMe(b.slainBy) or sameActor(BT.me, b.slainBy) then return false end
   b.verified, b.verifiedBy = true, BT.me
+  if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
   send3(b)
   changed()
   return true
@@ -568,7 +666,12 @@ end
 BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level, sex, guild, rank, by, posted, expires, reward, payer)
   if B.IsWiped(posted) then return end
   if not guildOnly(dist) then return end
-  rev = tonumber(rev) or 0
+  rev, posted, expires = tonumber(rev), tonumber(posted), tonumber(expires)
+  local now = BT.Now()
+  if not rev or rev ~= math.floor(rev) or rev < 0 or rev > now + 300
+    or not posted or posted ~= math.floor(posted) or posted < 0 or posted > now + 300
+    or not expires or expires ~= math.floor(expires) or expires < 0
+    or (expires ~= 0 and (expires < posted or expires > now + 30 * DAY + 300)) then return end
   by = BT.Short(clean(by, 40))
   local from = origin(dist)
   if from == "guild" and not Sec.IsGuildmate(by) then return end   -- invented poster
@@ -577,10 +680,13 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
     if rev <= (b.r1 or -1) then return end
     if not mayChange(sender, b) then return end                      -- someone else's bounty
     if b.from and from == "guild" then return end                    -- an allied guild's bounty stays theirs
+    if not b.from and from ~= "guild" then return end                -- and my guild's bounty stays ours
   end
   target = BT.Short(clean(target, 40))
   if target == "?" then return end
   local wasBank = b and b.payer == B.GUILDBANK
+  if not b and from ~= "guild" and BT.Comms.fromVerified == false then return end   -- (a first contact never puts one on the board)
+  if not b and from == "guild" and type(BT.BountyPay) == "table" and BT.BountyPay.Locked(by) then return end   -- (its poster owes for 3+ days: pay first)
   b = b or getOrCreate(id, sender)
   if not b then return end
   local knownBy = (b.by and b.by ~= "") and b.by or nil
@@ -588,14 +694,14 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
   b.target = target
   b.race = inList(race, B.RACES) and race or ""
   b.class = inList(class, B.CLASSES) and class or ""
-  b.level = math.max(0, math.min(tonumber(level) or 0, 100))
+  b.level = positiveLevel(level) or 0
   b.sex = tonumber(sex) or 0
   b.guild = clean(guild, 30)
   b.rank = clean(rank, 24)
   b.by = knownBy or by                                               -- the poster never changes
   b.posted = tonumber(posted) or 0
   b.expires = tonumber(expires) or 0
-  b.reward = math.max(0, math.min(tonumber(reward) or 0, 99999999))
+  b.reward = math.floor(math.max(0, math.min(tonumber(reward) or 0, 99999999)))
   payer = clean(payer, 40)
   -- only officers spend the guild bank: the SENDER must be a real officer of
   -- my guild (the poster, or an officer re-syncing it), or the bounty already
@@ -604,7 +710,7 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
       and (BT.IsOfficerName(sender) or wasBank)) then
     payer = b.by
   end
-  b.payer = (payer == B.GUILDBANK or payer == B.DECIDE) and payer or BT.Short(payer)
+  b.payer = payer
   if b.payer == B.DECIDE then b.reward = 0 end
   b.days = (b.expires > 0) and math.floor((b.expires - b.posted) / DAY + 0.5) or 0
   if from == "guild" then b.from = nil elseif not b.from then b.from = BT.Comms.fromGuild end
@@ -646,6 +752,16 @@ local function claimFrom(sender, dist, b, killer)
   return "pending"
 end
 
+-- a claim another addon reported (GrudgeLink.lua): never closes the bounty by
+-- itself - a witness, the poster or an officer confirms it
+function B.ClaimUnconfirmed(b, killer, zone, label)
+  if not b or b.status ~= "active" or (b.claim and b.claim.by == killer) then return false end
+  b.claim = { by = BT.Short(killer), at = BT.Now(), zone = clean(zone, 60), guild = clean(label or "?", 30) }
+  if B.CheckWitness then B.CheckWitness(b) end
+  changed()
+  return true
+end
+
 local function pendingClaim(b, killer, zone)
   if b.claim and b.claim.by == killer then return end
   b.claim = { by = killer, at = BT.Now(), zone = clean(zone, 60), guild = BT.Comms.fromGuild }
@@ -658,6 +774,7 @@ BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slain
   local b = db()[clean(id, 40)]
   if not b or not b.target then return end
   slainAt = tonumber(slainAt) or 0
+  if slainAt < 0 or slainAt > BT.Now() + 300 or slainAt ~= math.floor(slainAt) then return end
   -- status only moves forward (active -> slain / removed); a reopened bounty
   -- ignores closings dated before the reopening
   local rNew, rOld = STATUS_RANK[status] or 0, STATUS_RANK[b.status] or 0
@@ -685,7 +802,8 @@ BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slain
   -- believed from my guild only, never from the killer, never self-witnessed.
   verifiedBy = BT.Short(clean(verifiedBy, 40))
   if b.status == "slain" and not b.verified and verifiedBy ~= "?" and verifiedBy ~= b.slainBy
-     and sender ~= b.slainBy and origin(dist) == "guild" and BT.Short(clean(slainBy, 40)) == b.slainBy then
+     and sender == verifiedBy and not sameActor(sender, b.slainBy) and mayChange(sender, b)
+     and origin(dist) == "guild" and slainAt == b.slainAt and BT.Short(clean(slainBy, 40)) == b.slainBy then
     b.verified, b.verifiedBy = true, verifiedBy
   end
   if b.status == "slain" and B.CheckWitness then B.CheckWitness(b) end
@@ -775,42 +893,32 @@ local function syncPayload()
   return out
 end
 
--- Sync requests: from my guild (login) or from an allied guild (community).
--- One member answers (the first to say BZ / BZC), everybody merges.
-local syncPendingC, syncTokenC = false, 0
+-- Guild-only sync requests (login); one member answers, everybody merges.
 BT.Comms.On("BQ", function(sender, dist, gk)
-  if not guildOnly(dist) then return end
-  local community = (dist == "CHANNEL")
-  if community and BT.Comms.fromOwn then return end   -- my guild already syncs on the guild channel
-  local list = syncPayload()
-  if #list == 0 then return end
-  if community then
-    syncTokenC = syncTokenC + 1
-    local token = syncTokenC
-    syncPendingC = true
-    BT.After(3 + math.random() * 12, function()
-      if not syncPendingC or token ~= syncTokenC then return end
-      syncPendingC = false
-      BT.Comms.Broadcast("BZC")
-      commOnly = true
-      for _, b in ipairs(syncPayload()) do if b.share ~= false then sendAll(b) end end
-      commOnly = false
-    end)
-    return
+  if dist ~= "GUILD" or not BT.roster[sender] then return end
+  if not Sec.Allow("bounty_sync", (BT.GuildName() or "") .. ":" .. sender, 30) then return end
+  if type(BT.BountyPay) == "table" and not BT.IsMe(BT.Short(sender)) and Sec.Allow("bounty_pay_say", BT.Short(sender), 120) then
+    BT.After(4 + math.random() * 10, BT.BountyPay.SayMine)          -- (my shares, payments and receipts)
   end
+  if #syncPayload() == 0 or syncPending then return end
   syncToken = syncToken + 1
-  local token = syncToken
+  local token, guild = syncToken, BT.GuildName()
   syncPending = true
-  BT.After(2 + math.random() * 10, function()
+  -- Officers answer first, members remain a fallback if none are online.
+  local delay = BT.RealOfficerSelf() and (0.5 + math.random() * 2) or (6 + math.random() * 8)
+  BT.After(delay, function()
     if not syncPending or token ~= syncToken then return end
     syncPending = false
+    if BT.GuildName() ~= guild or not BT.roster[sender] then return end
     BT.Comms.Broadcast("BZ")
     for _, b in ipairs(syncPayload()) do sendAll(b) end
   end)
 end)
 
-BT.Comms.On("BZ", function() syncPending = false end)
-BT.Comms.On("BZC", function(sender, dist) if dist == "GUILD" then syncPendingC = false end end)
+BT.Comms.On("BZ", function(sender, dist)
+  if dist == "GUILD" and BT.roster[sender] then syncPending = false end
+end)
+BT.Comms.On("BZC", function() end) -- retired community sync; keep wire kind reserved
 
 -- Ask the allied guilds for their board (login, new alliance). Max once a minute.
 local lastCommunitySync = 0
@@ -851,6 +959,7 @@ local function sighted(name)
     send3(b)
     changed()
   end
+  if B.OnNear then pcall(B.OnNear, b) end                         -- (the minimap glows red a while)
   if BT.db.bountyWarn and now - (lastWarn[b.id] or 0) >= (cfg().warnEvery or 300) then
     lastWarn[b.id] = now
     BT.Print(BT.Lf("bounty_nearby", b.target, B.Money(b.reward)))
@@ -898,6 +1007,7 @@ local function acceptPending(b, witness)
   b.claim = nil
   b.verified, b.verifiedBy = true, witness
   B.lastSlainAt = GetTime()
+  if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
 end
 
 -- I saw the death close enough to someone else's claim: tell the others
@@ -905,7 +1015,7 @@ end
 function B.CheckWitness(b)
   if not b or b.witnessSent then return end
   local claimer, at = claimOf(b)
-  if not claimer or BT.IsMe(claimer) then return end
+  if not claimer or BT.IsMe(claimer) or sameActor(BT.me, claimer) then return end
   local t = deathSeen[b.target]
   if not t or math.abs(t - (at or 0)) > WITNESS_WINDOW then return end
   b.witnessSent = true
@@ -920,11 +1030,12 @@ end
 
 BT.Comms.On("BV", function(sender, dist, gk, id, t, claimer)
   if not guildOnly(dist) then return end
+  if origin(dist) ~= "guild" then return end                        -- a witness from MY guild only
   local b = db()[clean(id, 40)]
   if not b or not b.target then return end
   claimer = BT.Short(clean(claimer, 40))
   local who, at = claimOf(b)
-  if not who or claimer ~= who or sender == who then return end      -- nobody witnesses their own kill
+  if not who or claimer ~= who or sameActor(sender, who) then return end      -- nobody witnesses their own kill
   if not Sec.Budget("BV:" .. sender, 10, 600) then return end
   t = tonumber(t) or 0
   local now = BT.Now()
@@ -936,6 +1047,7 @@ BT.Comms.On("BV", function(sender, dist, gk, id, t, claimer)
     acceptPending(b, sender)
   else
     b.verified, b.verifiedBy = true, sender
+    if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
   end
   if BT.db.bountyAlerts then
     BT.Print(BT.Lf("bounty_verified", B.Display(b), BT.FullName(b.slainBy), BT.FullName(sender)))
@@ -945,6 +1057,7 @@ end)
 
 -- one death = one time: the first moment I saw it
 local function noteDeath(name)
+  if not B.Enabled() then return end
   if not name or name == "?" then return end
   local b = recentFor(name)
   if not b then return end
@@ -983,11 +1096,11 @@ end
 
 -- a corpse found later is not a witness: I must have seen it alive just before
 local function deadUnit(unit)
-  if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
-  if not maybeWanted(UnitName(unit)) then return end
+  if not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) or BT.U(UnitIsUnit, unit, "player") then return end
+  if not maybeWanted(BT.U(UnitName, unit)) then return end
   local name = unitName(unit)
   if not name then return end
-  if UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit) then
+  if BT.U(UnitIsDeadOrGhost, unit) then
     local b = recentFor(name)
     if b and BT.Now() - (lastAlive[b.target] or 0) <= WITNESS_WINDOW then noteDeath(name) end
   else
@@ -1007,7 +1120,7 @@ BT.On("UNIT_HEALTH", function(_, unit)
 end)
 
 local function rememberUnit(unit)
-  if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
+  if not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) or BT.U(UnitIsUnit, unit, "player") then return end
   if watching() then deadUnit(unit) end
   local name = unitName(unit)
   if not name or BT.roster[name] then return end
@@ -1036,9 +1149,13 @@ local function isPlayer(flags) return band and type(flags) == "number" and band(
 local function isHostilePlayer(flags) return isPlayer(flags) and band(flags, HOSTILE) > 0 end
 
 local function onMyKill(name, guid)
+  if not B.Enabled() then return end
   local b = B.ForTarget(name)
   if b then B.Claim(b, BT.me, zoneText()) end
 end
+-- (Rivals.lua reads the game's own PARTY_KILL / UNIT_DIED events on WoW: Forever)
+B.KillDetected = onMyKill
+B.NoteDeath = noteDeath
 
 local function onCombatLog()
   if not CombatLogGetCurrentEventInfo then return end
@@ -1052,7 +1169,7 @@ local function onCombatLog()
     return
   end
   if sub == "PARTY_KILL" then
-    if (sGUID == myGUID or (sGUID and sGUID == UnitGUID("pet"))) and type(dName) == "string" and isPlayer(dFlags) then
+    if ((type(BT.Rivals) == "table" and BT.Rivals.IsOwnKiller and BT.Rivals.IsOwnKiller(sGUID)) or (sGUID and (sGUID == myGUID or sGUID == UnitGUID("pet")))) and type(dName) == "string" and isPlayer(dFlags) then
       onMyKill(BT.Short(dName), dGUID)
     end
     return
@@ -1157,11 +1274,11 @@ end)
 
 -- Deaths: the last hostile player who had you targeted.
 local function watchUnit(unit)
-  if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) then return end
-  if not (UnitCanAttack and UnitCanAttack(unit, "player")) then return end
-  if UnitIsUnit(unit .. "target", "player") then
+  if not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) then return end
+  if not BT.U(UnitCanAttack, unit, "player") then return end
+  if BT.U(UnitIsUnit, unit .. "target", "player") then
     local n = BT.UnitFullName(unit)
-    if n then lastAttacker = { name = n, guid = UnitGUID(unit), t = GetTime() } end
+    if n then lastAttacker = { name = n, guid = BT.U(UnitGUID, unit), t = GetTime() } end
   end
 end
 B.WatchUnit = watchUnit
@@ -1187,15 +1304,11 @@ local function offerAutoBounty(name, n)
   BT.After(2, go)     -- (a moment after the death screen)
 end
 
-BT.On("PLAYER_DEAD", function()
-  if not B.Enabled() then return end
-  if not B.combatLog and not lastAttacker then
-    watchUnit("target")
-    for i = 1, 40 do watchUnit("nameplate" .. i) end
-  end
-  local a = lastAttacker
-  lastAttacker = nil
-  if not a or GetTime() - a.t > (cfg().attackerWindow or 15) then return end
+local function afterDeath(guess)
+  -- the game's death recap says who really killed me (Rivals.lua); else the guess
+  local rk = BT.Rivals and BT.Rivals.LastKiller and BT.Rivals.LastKiller()
+  local a = rk and { name = rk.name, guid = rk.guid, t = GetTime() } or guess
+  if not a or GetTime() - a.t > (cfg().attackerWindow or 15) + 3 then return end
   if BT.roster[a.name] then return end
   rememberGUID(a.name, a.guid)
   local d = BT.db.deathsBy[a.name] or { n = 0, total = 0 }
@@ -1213,6 +1326,17 @@ BT.On("PLAYER_DEAD", function()
     d.times = {}                                   -- (asked once per streak)
     offerAutoBounty(a.name, #recent)
   end
+end
+
+BT.On("PLAYER_DEAD", function()
+  if not B.Enabled() then return end
+  if not B.combatLog and not lastAttacker then
+    watchUnit("target")
+    for i = 1, 40 do watchUnit("nameplate" .. i) end
+  end
+  local guess = lastAttacker
+  lastAttacker = nil
+  BT.After(2, function() afterDeath(guess) end)   -- (after the death recap: Rivals.lua reads it at 1.5 s)
 end)
 
 -- Used by the "Test" entry of the board (shows both banners locally).
@@ -1340,10 +1464,10 @@ function B.LookProbe()
   local u = "target"
   if not UnitExists(u) or not UnitIsPlayer(u) then BT.Print("probe: target a player first.") return end
   local function say(k, v) BT.Print("  " .. k .. ": " .. tostring(v)) end
-  BT.Print("|cffffd100Likeness probe|r - " .. (UnitName(u) or "?"))
+  BT.Print("|cffe3d8c4Likeness probe|r - " .. (UnitName(u) or "?"))
   local _, raceFile, raceID = UnitRace(u)
   say("race / sex", tostring(raceFile) .. " (" .. tostring(raceID) .. ") / " .. tostring(UnitSex(u)))
-  say("enemy", UnitIsEnemy and UnitIsEnemy("player", u))
+  say("enemy", BT.U(UnitIsEnemy, "player", u))
   local okI, can = pcall(CanInspect or function() return nil end, u)
   say("CanInspect", okI and can)
   local m = CreateFrame("DressUpModel", nil, UIParent)

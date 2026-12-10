@@ -1,0 +1,776 @@
+local ADDON, BT = ...
+
+-- ============================================================================
+--  The Fleet's own channel (1.3.0-beta3). The Fleet (Blacktide and The Tide
+--  Rises) shares guild chat, alt claims and officer traffic; none of it goes
+--  on the BBG Armada channel, which every allied guild shares (but the
+--  officers' hello, which carries no data: Ledger.lua). It travels on a
+--  channel of its own, with its own name and password:
+--    * made by an officer of the Fleet (automatically by a Blacktide officer
+--      when the Fleet has none yet, or /bt fleet new to replace it);
+--    * passed to the officer's guild on the GUILD channel (FK, from an officer
+--      on the roster), and to the other ship's officers by whisper - only to
+--      and from officers on the signed list (Officers.CompanyOfficerGuild),
+--      who pass it to their own guild;
+--    * newest wins; at the same revision the name that sorts first, so two
+--      made at once settle on one.
+--  The password keeps the Fleet's talk inside the Fleet; anyone in the Fleet
+--  can read it, as anyone in a guild can read guild chat.
+--
+--  Who is speaking on it (Fleet.Vouch): a guildmate by my roster; someone of
+--  the other ship by its roster as the signed officers passed it (Crew.lua)
+--  or by the signed officer list; never by what a message says. Until the
+--  other ship's roster has arrived, its members are "unverified".
+--
+--    FK   rev name password   (GUILD from an officer / whisper between Fleet officers)
+--    FKQ  rev mark            (GUILD) "send me the Fleet channel" (mark: a short
+--                             number made from the name of the one I hold)
+--    FKS  rev                 (GUILD, 1.3.0-beta4) a guildmate's signal: "a newer one
+--                             exists" - never the details, only a notice (see F.Ask)
+-- ============================================================================
+local F = {}
+BT.Fleet = F
+local L = BT.L
+local Sec = BT.Security
+
+local ROSTER_KEEP = 14 * 86400        -- the other ship's roster counts for membership this long
+local heardAt, heardMates = nil, {}   -- (heard on the Fleet channel this session: anyone / guildmates)
+-- asking for the channel (F.Ask): when, still waiting, told, a newer one exists, retrying
+local askedAt, waiting, warned, newerSeen, retrying = nil, false, false, false, false
+
+local function bst() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
+local function trustContext()
+  if not bst() then return nil end
+  local domain=BT.Trust.Domain()
+  local state=BT.Trust.Status()
+  if domain and state.active then return domain,state.version end
+end
+local function data()
+  if not BT.db then return nil end
+  if not bst() then return BT.db.fleetChan end
+  local domain,policy=trustContext()
+  local all=BT.db.bstFleetChannels
+  local d=domain and type(all)=="table" and all[domain]
+  if type(d)=="table" and d.policy==policy then return d end
+end
+-- Bind deferred traffic to the active signed-policy and channel generation.
+function F.TrustStamp()
+  local domain,policy=trustContext()
+  local d=data()
+  if domain and d and d.name and not d.due then return domain..":"..policy..":"..d.rev..":"..d.name end
+end
+local function contextMatches(domain,p)
+  local actual,v=trustContext()
+  return actual~=nil and domain==actual and tostring(v)==tostring(p)
+end
+function F.ChannelName() local d=data(); return d and (not bst() or not d.due) and d.name or nil end
+
+function F.RelayStamp()
+  if not F.Id() then return end
+  if bst() then return F.TrustStamp() end
+  local d = data()
+  if d and not d.due then return d.name .. ":" .. d.rev end
+end
+
+function F.Id()
+  local n = F.ChannelName()
+  if not n or not GetChannelName then return nil end
+  local id = GetChannelName(n)
+  if type(id) == "number" and id > 0 then return id end
+  return nil
+end
+
+local function validName(n) return type(n) == "string" and #n >= 6 and #n <= 24 and n:match("^BBGF%w+$") ~= nil end
+local function validPw(p) return type(p) == "string" and #p >= 8 and #p <= 24 and p:match("^%w+$") ~= nil end
+
+-- ---------------------------------------------------------------------------
+--  Joining (hidden from the chat windows like the Armada channels)
+-- ---------------------------------------------------------------------------
+local joined
+local function leave(name)
+  if name and LeaveChannelByName and GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then
+    pcall(LeaveChannelByName, name)
+  end
+end
+
+function F.Join()
+  if not JoinTemporaryChannel or not BT.db then return end
+  local d = data()
+  local want=(BT.HasSisterGuild() and d and d.name and d.pw and (not bst() or not d.due)) and d.name or nil
+  if joined and joined ~= want then leave(joined) end
+  joined = want
+  if want and not F.Id() then
+    if BT.Network and BT.Network.TryJoin then BT.Network.TryJoin(want, d.pw) else pcall(JoinTemporaryChannel, want, d.pw) end
+  end
+  if BT.Network and BT.Network.HideChannels then BT.After(3, BT.Network.HideChannels) end
+end
+
+local function store(name, pw, rev, by)
+  local old = data()
+  local d = { name = name, pw = pw, rev = rev, by = by, seen = old and old.seen, confirmed = BT.Now() }
+  if bst() then
+    local domain,policy=trustContext()
+    if not domain then return false end
+    d.policy=policy
+    BT.db.bstFleetChannels=BT.db.bstFleetChannels or {}
+    BT.db.bstFleetChannels[domain]=d
+  else
+    BT.db.fleetChan=d
+  end
+  F.Join()
+end
+
+-- ---------------------------------------------------------------------------
+--  Passing it on
+-- ---------------------------------------------------------------------------
+local fkSeen, mineSeen = -math.huge, -math.huge
+local fkSerial, guildEpoch, lastGuild = 0, 0, nil
+local function markFK()
+  fkSeen = GetTime()
+  fkSerial = fkSerial + 1
+end
+local function broadcast()
+  local d = data()
+  if d and d.name and BT.InGuild() and BT.HasSisterGuild() and BT.RealOfficerSelf() and (not bst() or not d.due) then
+    if bst() then
+      local domain,p=trustContext()
+      if not domain then return end
+      markFK()
+      BT.Comms.Broadcast("FC2",domain,p,d.rev or 0,d.name,d.pw,"")
+    else
+      markFK()
+      BT.Comms.Broadcast("FK", d.rev or 0, d.name, d.pw)
+    end
+  end
+end
+
+-- an officer of the other ship met (Ledger's hello): it gets the channel too
+function F.OfficerMet(target)
+  if bst() then if F.Probe then F.Probe(target) end;return end
+  local d = data()
+  if not d or not d.name or not BT.RealOfficerSelf() then return end
+  if not Sec.Allow("fleet_fk", target, 300) then return end
+  BT.Comms.Paced(target, 1, "FK", d.rev or 0, d.name, d.pw)
+end
+
+-- a new channel (any officer of the Fleet; the Blacktide officer does it on
+-- their own when the Fleet has none)
+function F.New()
+  if not BT.HasSisterGuild() or not BT.RealOfficerSelf() or (bst() and not trustContext()) then BT.Print(L.fleet_officers_only) return false end
+  local rnd = BT.Network.RandomString
+  local old = data()
+  store("BBGF" .. rnd(9), rnd(14), math.max(BT.Now(), ((old and old.rev) or 0) + 1), BT.me)
+  broadcast()
+  BT.Print(L.fleet_new_done)
+  return true
+end
+
+-- my Fleet channel's state, for everyone (never its name or password for a
+-- member): confirmed by an officer and when, or not - and ask again
+function F.Status()
+  local d = data()
+  if not d or not d.name then
+    BT.Print(L.fleet_status_none)
+  elseif waiting or not d.confirmed or (bst() and d.due) then
+    BT.Print(L.fleet_status_wait)
+  else
+    BT.Print(BT.Lf("fleet_status_ok", BT.FullName and BT.FullName(d.by or "?") or (d.by or "?"), BT.Bounty.Ago(d.confirmed)))
+  end
+  if not BT.RealOfficerSelf() then
+    if not F.Ask(true) then BT.Print(L.fleet_status_soon) end
+  end
+end
+
+function F.Show()
+  if not BT.RealOfficerSelf() then F.Status() return end
+  local d = data()
+  if not d or not d.name then BT.Print(L.fleet_none) return end
+  BT.Print(BT.Lf("fleet_show", d.name, F.Id() and L.fleet_joined or L.fleet_not_joined))
+  local n = 0
+  for _ in pairs(heardMates) do n = n + 1 end
+  BT.Print(BT.Lf("fleet_heard", n))                       -- (few: a replacement left guildmates behind)
+end
+
+-- a revision: a whole positive number (never "nan", "inf" or a fraction)
+local function wholeRev(rev)
+  rev = tonumber(rev)
+  if not rev or rev ~= rev or rev <= 0 or rev >= 1e12 or rev ~= math.floor(rev) then return nil end
+  return rev
+end
+F.WholeRev = wholeRev
+
+-- of two channels, which one stands: the higher revision; at the same
+-- revision (two officers made one in the same second) the name that sorts
+-- lower, so everyone settles on the same one without another message
+local function newer(rev, name, thanRev, thanName)
+  if rev ~= thanRev then return rev > thanRev end
+  return type(name) == "string" and type(thanName) == "string" and name < thanName
+end
+
+-- a short mark of a channel's name (FKQ: "is yours the one I hold?" at the
+-- same revision); not the name, and of no use without the password anyway
+local function tag(name)
+  local h = 0
+  if type(name) ~= "string" then return h end
+  for i = 1, #name do h = (h * 31 + name:byte(i)) % 65521 end
+  return h
+end
+
+local function accept(rev, name, pw)
+  rev = wholeRev(rev)
+  if not rev then return false end
+  if not validName(name) or not validPw(pw) then return false end
+  local d = data()
+  if rev > BT.Now() + 300 then return false end
+  if d and d.name then
+    if not newer(rev, name, d.rev or 0, d.name) then return false end
+  elseif rev <= ((d and d.rev) or 0) then
+    return false
+  end
+  return rev
+end
+
+local function receiveChannel(sender,dist,rev,name,pw)
+  -- Reject malformed confirmations too (not only replacements).
+  if not validName(name) or not validPw(pw) or not wholeRev(rev) then return end
+  if not BT.HasSisterGuild() then return end
+  if dist == "GUILD" then
+    if not BT.IsOfficerName(sender) then return end       -- an officer on my roster
+    local r = accept(rev, name, pw)
+    if r then
+      markFK()
+      store(name, pw, r, sender)
+      F.Updated()
+    else
+      local d, theirs = data(), wholeRev(rev)
+      if d and d.name == name and d.rev == theirs and d.pw == pw and (not bst() or not d.due) then
+        -- the very channel I hold, from an officer: confirmed
+        d.confirmed = BT.Now(); mineSeen = GetTime(); markFK(); F.Updated()
+      elseif d and d.name and theirs and validName(name) and BT.RealOfficerSelf() and newer(d.rev or 0, d.name, theirs, name) then
+        -- an officer of my guild holds one that does not stand (older, or the
+        -- one that lost at the same revision): the guild hears the one that
+        -- does - from one officer, at most every 30 seconds
+        local heard = GetTime()
+        BT.After(1 + math.random() * 4, function()
+          local now = data()
+          if mineSeen >= heard or not now or now.name ~= d.name or now.rev ~= d.rev or not BT.RealOfficerSelf() then return end
+          if not Sec.Allow("fleet_mend", "me", 30) then return end
+          mineSeen = GetTime()
+          broadcast()
+        end)
+      end
+    end
+  elseif dist == "WHISPER" then
+    -- an officer of the other ship on the signed list, to me (an officer)
+    if not BT.RealOfficerSelf() then return end
+    local g = BT.Officers.CompanyOfficerGuild(sender)
+    if not g or not BT.IsSisterGuild(g) then return end
+    if not Sec.Budget("fleet_fk_in:" .. sender, 5, 600) then return end
+    local r = accept(rev, name, pw)
+    if r then
+      store(name, pw, r, sender)
+      F.Updated()
+      broadcast()                                         -- (my guild gets it from me)
+    else
+      -- theirs does not stand: they get mine - only an officer I am in touch
+      -- with (their hello or mine, Officers.Expected: never to a whisper out
+      -- of nowhere), and once per officer in 5 minutes (F.OfficerMet)
+      local d, theirs = data(), wholeRev(rev)
+      if d and d.name and theirs and validName(name) and newer(d.rev or 0, d.name, theirs, name)
+        and BT.Officers.Expected(sender) then
+        F.OfficerMet(BT.WhisperTarget(sender))
+      end
+    end
+  end
+end
+BT.Comms.On("FK", function(sender,dist,gk,rev,name,pw)
+  if not bst() then receiveChannel(sender,dist,rev,name,pw) end
+end)
+
+-- Policy-bound direct discovery: only a currently authorized remote officer
+-- can request a channel, and only a solicited reply may install it.
+local pending,probeAt={},{}
+local nonceSeq,scan=0,0
+local function officerTarget(target)
+  local g=BT.Officers.CompanyOfficerGuild(target)
+  return g and BT.IsSisterGuild(g)
+end
+function F.Probe(target)
+  target=BT.Officers.Full(target)
+  if not target then return false end
+  local domain,p=trustContext()
+  if not domain or not BT.RealOfficerSelf() or not officerTarget(target) then return false end
+  local now=GetTime()
+  for k,t in pairs(probeAt) do if now-t>120 then probeAt[k]=nil;pending[k]=nil end end
+  if probeAt[target] and now-probeAt[target]<45 then return false end
+  if not Sec.Budget("bst_recovery_out",8,60) then return false end
+  nonceSeq=nonceSeq+1
+  local nonce=tostring(BT.Now()).."-"..tostring(nonceSeq).."-"..tostring(math.random(100000,999999))
+  probeAt[target]=now
+  pending[target]={nonce=nonce,at=now,domain=domain,policy=p}
+  local d=data()
+  BT.Comms.Whisper(BT.WhisperTarget(target),"FH2",domain,p,nonce,d and d.rev or 0)
+  return true
+end
+function F.Discover()
+  if not trustContext() or not BT.RealOfficerSelf() then return end
+  local names={}
+  for _,g in ipairs(BT.Crew.SisterGuilds()) do
+    for _,n in ipairs(BT.Officers.NamesOf(g)) do names[#names+1]=n end
+  end
+  table.sort(names)
+  if #names==0 then return end
+  for _=1,math.min(6,#names) do
+    scan=scan%#names+1
+    F.Probe(names[scan])
+  end
+end
+BT.Comms.On("FH2",function(sender,dist,gk,domain,p,nonce,rev)
+  if dist~="WHISPER" or not contextMatches(domain,p) or not BT.RealOfficerSelf() or not officerTarget(sender) then return end
+  if type(nonce)~="string" or #nonce>40 or not nonce:match("^%d+%-%d+%-%d+$") then return end
+  local r=wholeRev(rev)
+  if not r and tostring(rev)~="0" then return end
+  if not Sec.Allow("bst_recovery_in",sender,45) or not Sec.Budget("bst_recovery_in_all",12,60) then return end
+  BT.Officers.Met(sender)
+  local d=data()
+  if d and d.name and not d.due then BT.Comms.Whisper(BT.WhisperTarget(sender),"FC2",domain,p,d.rev,d.name,d.pw,nonce) end
+  if r and (not d or r>=(d.rev or 0)) then F.Probe(sender) end
+end)
+BT.Comms.On("FC2",function(sender,dist,gk,domain,p,rev,name,pw,nonce)
+  if not contextMatches(domain,p) then return end
+  if dist=="GUILD" then
+    if nonce~="" or not BT.IsOfficerName(sender) then return end
+  elseif dist=="WHISPER" then
+    local q=pending[sender]
+    if not BT.RealOfficerSelf() or not officerTarget(sender) or not q or q.nonce~=nonce
+      or q.domain~=domain or tostring(q.policy)~=tostring(p) or GetTime()-q.at>120 then return end
+    if not validName(name) or not validPw(pw) or not wholeRev(rev) then return end
+    pending[sender]=nil
+    BT.Officers.Met(sender)
+  else return end
+  receiveChannel(sender,dist,rev,name,pw)
+end)
+
+local function needsReply(d, rev, mark)
+  if not d or not d.name or (bst() and d.due) then return false end
+  local other = rev == (d.rev or 0) and tonumber(mark) ~= nil and tonumber(mark) ~= tag(d.name)
+  return (d.rev or 0) > rev or other or (bst() and d.rev == rev)
+end
+
+local function receiveAsk(sender,dist,rev,mark)
+  if dist ~= "GUILD" or not BT.HasSisterGuild() or not BT.roster[sender] then return end
+  if not BT.RealOfficerSelf() then F.Signal(sender, rev) return end
+  rev = wholeRev(rev) or 0
+  if not needsReply(data(), rev, mark) then return end
+  local guild, epoch, asked, serial = BT.GuildName(), guildEpoch, GetTime(), fkSerial
+  local secure, domain, policy = bst(), trustContext()
+  if secure and not domain then return end
+  if not Sec.Allow("fleet_fkq_request", guild .. ":" .. sender, 60) then return end
+  -- A broadcast BEFORE this request cannot satisfy a newly logged-in member.
+  -- Wait out the cooldown, but coalesce any valid answer AFTER the request.
+  local wait = math.max(1 + math.random() * 4, 30 - (asked - fkSeen))
+  BT.After(wait, function()
+    if guildEpoch ~= epoch or BT.GuildName() ~= guild or bst() ~= secure
+      or (secure and not contextMatches(domain, policy)) or fkSerial ~= serial
+      or not BT.HasSisterGuild() or not BT.RealOfficerSelf() or not BT.roster[sender] then return end
+    if not needsReply(data(), rev, mark) then return end
+    broadcast()
+  end)
+end
+BT.Comms.On("FKQ",function(sender,dist,gk,rev,mark) if not bst() then receiveAsk(sender,dist,rev,mark) end end)
+BT.Comms.On("FQ2",function(sender,dist,gk,domain,p,rev,mark)
+  if contextMatches(domain,p) then receiveAsk(sender,dist,rev,mark) end
+end)
+
+-- ---------------------------------------------------------------------------
+--  Who is speaking on the Fleet channel: guild, verified
+--    my guild by my roster; the other ship by its roster as signed officers
+--    passed it (Crew.lua) or the signed officer list; a claim of the other
+--    ship while its roster has not arrived yet: unverified. Else: nil.
+-- ---------------------------------------------------------------------------
+local function sisterRoster(g)
+  for k, r in pairs((BT.db and BT.db.crewRoster) or {}) do
+    if k:lower()==g:lower() and r.members and (BT.Now()-(r.t or 0))<=ROSTER_KEEP then
+      if not bst() then return r end
+      local domain,p=trustContext()
+      if domain and r.bstDomain==domain and r.bstPolicy==p and r.t<=BT.Now()+300
+        and BT.Now()-r.t<=86400 then
+        -- Treat officer reports as time-bounded evidence, not server proof.
+        if r.via and BT.IsOfficerName(r.via) then return r end
+        if not r.via and r.by and BT.Officers.IsOfficer(g,r.by) then return r end
+      end
+    end
+  end
+end
+
+
+function F.Vouch(who, claimed)
+  if type(who) ~= "string" then return nil end
+  if BT.roster[who] then
+    if claimed and not BT.SameGuild(claimed, BT.GuildName()) then return nil end   -- (a guildmate posing as the other ship)
+    heardAt, heardMates[who] = GetTime(), true
+    return BT.GuildName(), true
+  end
+  if not bst() then heardAt=GetTime() end
+  local og = BT.Officers and BT.Officers.GuildOf(who)
+  if og and BT.IsSisterGuild(og) then
+    if bst() and claimed and not BT.SameGuild(og,claimed) then return nil end
+    heardAt=GetTime();return og,true
+  end
+  local seen = BT.Network and BT.Network.SeenGuildOf and BT.Network.SeenGuildOf(who)   -- (the game showed it: seen in the world)
+  if seen then
+    if BT.IsSisterGuild(seen) then
+      if bst() and claimed and not BT.SameGuild(seen,claimed) then return nil end
+      heardAt=GetTime();return seen,true
+    end
+    return nil                                          -- (the game says another guild)
+  end
+  for _, g in ipairs(BT.Crew and BT.Crew.SisterGuilds() or {}) do
+    local r = sisterRoster(g)
+    local name=bst() and who or BT.Short(who)
+    if r and r.members[name] then
+      if bst() and claimed and not BT.SameGuild(g,claimed) then return nil end
+      heardAt=GetTime();return g,true
+    end
+  end
+  if claimed and BT.IsSisterGuild(claimed) then
+    if sisterRoster(claimed) then return nil end        -- (its roster is known and you are not on it)
+    return claimed, false
+  end
+  return nil
+end
+
+-- the author of a relayed line (a guildmate of the relayer without the addon):
+-- on that ship's roster when it is known
+function F.Member(g, name)
+  if BT.SameGuild(g, BT.GuildName()) then return BT.roster[name] ~= nil end
+  local r = sisterRoster(g)
+  if not r then return nil end                            -- (can't tell yet)
+  return r.members[bst() and name or BT.Short(name)] ~= nil
+end
+
+-- ---------------------------------------------------------------------------
+--  Someone left: a new channel. Each officer's addon remembers who was in its
+--  guild while the current channel was in use; when one of them is no longer
+--  on the roster, ONE officer replaces the channel: the online officer with a
+--  version that does this whose name sorts first (as the chat relay is
+--  chosen). It goes to the guild (FK) and by whisper to the other ship's
+--  signed officers who are online; the rest get it as usual (FKQ at login, an
+--  officers' hello). If nobody can do it now, the next officer who logs in
+--  does (the mark is kept in the saved data). After 10 minutes with the mark
+--  still there, any officer does it.
+-- ---------------------------------------------------------------------------
+local ROTATE_MIN = "1.3.0-beta4"      -- the first version that replaces the channel when someone leaves
+local ROTATE_ANYONE = 600
+local ROTATE_WAIT_MAX = 24 * 3600     -- the other ship never reachable: replaced anyway after a day
+local TOUCH_FOR = 300                 -- an officer of the other ship heard this recently = reachable
+local loginAt = 0
+
+local function canRotate(name)
+  if BT.IsMe(name) then return true end
+  if bst() then return BT.Network and BT.Network.CompanyCapable and BT.Network.CompanyCapable(name) or false end
+  local v = (BT.db.versions or {})[BT.Short(name)]
+  return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, ROTATE_MIN)
+end
+
+function F.Rotator()
+  local best
+  for name, m in pairs(BT.roster or {}) do
+    if (m.online or BT.IsMe(name)) and BT.IsOfficerName(name) and canRotate(name) and (not best or name < best) then best = name end
+  end
+  return best
+end
+
+-- the other ship's signed officers that its roster shows online
+local function sisterOfficersOnline()
+  local out = {}
+  for _, g in ipairs(BT.Crew and BT.Crew.SisterGuilds() or {}) do
+    local r = sisterRoster(g)
+    local fresh = r and BT.Crew.FRESH and (BT.Now() - (r.t or 0)) <= BT.Crew.FRESH
+    for _, n in ipairs(BT.Officers and BT.Officers.NamesOf and BT.Officers.NamesOf(g) or {}) do
+      local m = fresh and r.members[BT.Short(n)]
+      if m and m.online then out[#out + 1] = n end
+    end
+  end
+  return out
+end
+
+function F.Rotate()
+  local d = data()
+  if not d or not d.due or not BT.RealOfficerSelf() or not BT.HasSisterGuild() then return false end
+  local rnd = BT.Network.RandomString
+  store("BBGF" .. rnd(9), rnd(14), math.max(BT.Now(), (d.rev or 0) + 1), BT.me)
+  broadcast()
+  local nd = data()
+  -- the other ship's officers: those I was just in touch with, and those its roster shows online
+  local sent = {}
+  local touch = BT.Officers and BT.Officers.SisterInTouch and BT.Officers.SisterInTouch(TOUCH_FOR) or {}
+  for _, list in ipairs({ touch, sisterOfficersOnline() }) do
+    for _, n in ipairs(list) do
+      local k = BT.WhisperTarget(n)
+      if not sent[k:lower()] then
+        sent[k:lower()] = true
+        if bst() then F.Probe(n) else BT.Comms.Paced(k, 1, "FK", nd.rev, nd.name, nd.pw) end
+      end
+    end
+  end
+  BT.Print(L.fleet_rotated)
+  return true
+end
+
+-- Replace the channel only when the new one can reach the OTHER ship right
+-- away: an officer of theirs was in touch lately. Else the two ships would be
+-- left on different channels until two officers happen to meet. Waiting, the
+-- officer says hello (the other ship's officers online answer it), and looks
+-- again in a couple of minutes; after a day it is replaced anyway.
+local waitingTimer = false
+local function maybeRotate()
+  local d = data()
+  if not d or not d.due or not BT.RealOfficerSelf() then return end
+  local best = F.Rotator()
+  if not (best == nil or BT.IsMe(best) or BT.Now() - d.due >= ROTATE_ANYONE) then return end
+  if bst() then F.Rotate();return end
+  local touch = BT.Officers and BT.Officers.SisterInTouch and BT.Officers.SisterInTouch(TOUCH_FOR) or {}
+  -- Require recent verified contact with EVERY linked guild, not merely one.
+  -- The existing deadline still prevents an offline guild blocking rotation forever.
+  local reached = {}
+  for _, n in ipairs(touch) do
+    local g = BT.Officers.CompanyOfficerGuild(n)
+    local cfg = g and BT.GuildCfgByName(g)
+    if cfg then reached[cfg.key] = true end
+  end
+  local allReached = true
+  for _, g in ipairs(BT.Crew.SisterGuilds()) do
+    local cfg = BT.GuildCfgByName(g)
+    if not cfg or not reached[cfg.key] then allReached = false; break end
+  end
+  if not allReached and BT.Now() - d.due < ROTATE_WAIT_MAX then
+    d.waitingOther = true
+    if BT.Ledger and BT.Ledger.Hello then pcall(BT.Ledger.Hello) end
+    if not waitingTimer then
+      waitingTimer = true
+      BT.After(150, function() waitingTimer = false; maybeRotate() end)
+    end
+    return
+  end
+  d.waitingOther = nil
+  F.Rotate()
+end
+F.MaybeRotate = maybeRotate
+
+-- a replacement waiting for an officer of the other ship (/bt bridge, /bt fleet)
+function F.WaitingOther() local d = data(); return d ~= nil and d.due ~= nil and d.waitingOther == true end
+
+-- who is on my guild's roster now (nil while the roster is not loaded: no Guild Master in it)
+local function rosterSet()
+  local set, master = {}, false
+  for name, m in pairs(BT.roster or {}) do
+    set[name] = true
+    if m.rankIndex == 0 then master = true end
+  end
+  if not master then return nil end
+  return set
+end
+
+-- Could whoever left hold the Fleet channel? Only the addon ever receives
+-- it, so: someone my guild ever heard with the addon - and who did not just
+-- move to the other ship (still in the Fleet: the other ship's roster shows them).
+function F.HeldChannel(name)
+  if bst() then return true end -- do not assume an absent addon version means no credentials
+  local s = BT.Short(name)
+  if not (BT.db.versions or {})[s] then return false end
+  for _, g in ipairs(BT.Crew and BT.Crew.SisterGuilds and BT.Crew.SisterGuilds() or {}) do
+    if F.Member(g, s) then return false end
+  end
+  return true
+end
+
+function F.CheckCrew()
+  local d, g = data(), BT.GuildName()
+  if not d or not d.name or not g or not BT.HasSisterGuild() or not BT.InGuild() then return end
+  local now = rosterSet()
+  if not now then return end
+  d.seen = d.seen or {}
+  local key = g:lower()
+  local seen = d.seen[key]
+  if seen then
+    for name in pairs(seen) do
+      if not now[name] and F.HeldChannel(name) then d.due = d.due or BT.Now(); break end
+    end
+  end
+  d.seen[key] = now                                 -- (newcomers count from now on)
+  -- (just logged in: first let FKQ bring a channel someone else already replaced)
+  if d.due then
+    if bst() then
+      F.Join()
+      if not BT.RealOfficerSelf() then
+        waiting=true
+        if not warned then warned=true;BT.Print(L.fleet_stale_known) end
+        F.Ask()
+      end
+    end
+    BT.After(bst() and (2+math.random()*6) or math.max(2+math.random()*6,loginAt+60-GetTime()),maybeRotate)
+  end
+end
+
+BT.On("GUILD_ROSTER_UPDATE", function() BT.After(4, F.CheckCrew); BT.After(5, F.RosterChanged) end)
+
+-- ---------------------------------------------------------------------------
+--  A member whose officers are offline. Only an officer of my guild hands the
+--  channel out (FK on the guild channel), so after a replacement a member who
+--  was offline holds the old one until an officer answers their request:
+--    * ask at login, and again when an officer of my guild comes online
+--      (at most every 3 minutes) - not only once;
+--    * guildmates who hold a newer channel say so (FKS) - only that: the
+--      details still come from an officer, never from a guildmate;
+--    * no answer: one line says the shared chat may be out of date, and
+--      another when an officer's channel arrives.
+-- ---------------------------------------------------------------------------
+local ANSWERS_MIN = "1.3.0-beta3"        -- (the first version whose officers answer FKQ)
+local fksHeard = {}                      -- asker -> when a guildmate already said it
+
+local function officerOnline(answering)
+  for name, m in pairs(BT.roster or {}) do
+    if m.online and not BT.IsMe(name) and BT.IsOfficerName(name) then
+      if not answering then return true end
+      if bst() then
+        if BT.Network and BT.Network.CompanyCapable and BT.Network.CompanyCapable(name) then return true end
+      else
+        local v = (BT.db.versions or {})[BT.Short(name)]
+        if v and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, ANSWERS_MIN) then return true end
+      end
+    end
+  end
+  return false
+end
+
+function F.Ask(manual)
+  if not BT.db or not BT.HasSisterGuild() or not BT.InGuild() then return false end
+  local guild = BT.GuildName()
+  if not guild or not Sec.Allow(manual and "fleet_ask_manual" or "fleet_ask", guild .. ":" .. guildEpoch, manual and 30 or 180) then return false end
+  local d = data()
+  local asked, epoch = GetTime(), guildEpoch
+  askedAt, newerSeen = asked, false
+  if bst() then
+    local domain,p=trustContext()
+    if not domain then return false end
+    BT.Comms.Broadcast("FQ2",domain,p,(d and d.rev) or 0,(d and d.name) and tag(d.name) or nil)
+  else
+    BT.Comms.Broadcast("FKQ",(d and d.rev) or 0,(d and d.name) and tag(d.name) or nil)
+  end
+  BT.After(30, function()
+    if guildEpoch ~= epoch or BT.GuildName() ~= guild or askedAt ~= asked or fkSeen >= asked or BT.RealOfficerSelf() then return end
+    waiting = true                                          -- (ask again when an officer comes online)
+    if not retrying then                                    -- (and every 5 minutes or so meanwhile)
+      retrying = true
+      local function again()
+        if not waiting then retrying = false return end
+        F.Ask()
+        BT.After(300 + math.random() * 60, again)
+      end
+      BT.After(300 + math.random() * 60, again)
+    end
+    if warned then return end
+    if newerSeen then
+      warned = true
+      BT.Print(L.fleet_stale_known)
+    elseif not officerOnline() and not (heardAt and heardAt >= loginAt) then
+      warned = true
+      BT.Print(L.fleet_stale_maybe)
+    end
+  end)
+  return true
+end
+
+-- an officer's channel arrived
+function F.Updated()
+  waiting = false
+  if warned then warned = false; BT.Print(L.fleet_back) end
+end
+
+function F.Waiting() return waiting end
+
+function F.RosterChanged()
+  if waiting and not BT.RealOfficerSelf() and officerOnline(true) then F.Ask() end
+end
+
+-- a guildmate asked: if I hold a newer channel (from an officer: the only
+-- kind there is), say so - once per asker, unless an officer or another
+-- guildmate already answered
+function F.Signal(asker, rev)
+  local d = data()
+  if not d or not d.name or BT.IsMe(asker) then return end
+  rev = wholeRev(rev) or 0
+  if (d.rev or 0) <= rev then return end
+  local asked, guild, epoch, secure = GetTime(), BT.GuildName(), guildEpoch, bst()
+  BT.After(3 + math.random() * 9, function()
+    if guildEpoch ~= epoch or BT.GuildName() ~= guild or bst() ~= secure or data() ~= d or not BT.roster[asker] then return end
+    if fkSeen >= asked or (fksHeard[asker] or -1e9) >= asked then return end
+    if not Sec.Allow("fleet_fks", asker, 600) or not Sec.Allow("fleet_fks_me", "me", 20) then return end
+    if bst() then
+      local domain,p=trustContext()
+      if domain and data()==d then BT.Comms.Broadcast("FS2",domain,p,d.rev,asker) end
+    else BT.Comms.Broadcast("FKS",d.rev,asker) end
+  end)
+end
+
+local function receiveSignal(sender,dist,rev,asker)
+  if dist ~= "GUILD" or not BT.roster[sender] or BT.IsMe(sender) then return end
+  if type(asker) == "string" then fksHeard[asker] = GetTime() end
+  if not askedAt or not BT.IsMe(asker or "") then return end
+  rev = wholeRev(rev)
+  local d = data()
+  if rev and rev > ((d and d.rev) or 0) and rev <= BT.Now() + 300 then newerSeen = true end
+end
+BT.Comms.On("FKS",function(sender,dist,gk,rev,asker) if not bst() then receiveSignal(sender,dist,rev,asker) end end)
+BT.Comms.On("FS2",function(sender,dist,gk,domain,p,rev,asker)
+  if contextMatches(domain,p) then receiveSignal(sender,dist,rev,asker) end
+end)
+
+-- ---------------------------------------------------------------------------
+--  Lifecycle: join; ask my guild for it; a Blacktide officer makes one when
+--  the Fleet has none after a while
+-- ---------------------------------------------------------------------------
+BT.On("PLAYER_LOGIN", function()
+  loginAt = GetTime()
+  lastGuild = BT.GuildName()
+  local epoch = guildEpoch
+  BT.After(9, F.Join)
+  BT.After(22, function() if epoch == guildEpoch then F.Ask() end end)
+  BT.After(35,F.Discover)
+  BT.After(95, function()
+    if not BT.db or data() or not BT.HasSisterGuild() or not BT.RealOfficerSelf() then return end
+    if BT.Links and BT.Links.IsAltGuild(BT.GuildName()) then return end     -- (the main guild's officers make it)
+    F.New()
+  end)
+end)
+BT.On("PLAYER_GUILD_UPDATE", function()
+  local guild = BT.GuildName()
+  if guild ~= lastGuild then
+    lastGuild = guild
+    guildEpoch = guildEpoch + 1
+    askedAt, waiting, warned, newerSeen = nil, false, false, false
+    fkSeen, mineSeen = -math.huge, -math.huge
+    BT.After(3, F.Join) -- also leave when membership no longer permits the channel
+    local epoch = guildEpoch
+    if guild then
+      BT.After(22, function()
+        if epoch == guildEpoch and BT.GuildName() == guild then F.Ask() end
+      end)
+    end
+  elseif not F.Id() then BT.After(3, F.Join) end
+end)
+-- not in the channel (a try that didn't take): try again now and then (TryJoin waits longer each time)
+if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(60,function()
+  if bst() then
+    F.Join() -- also leaves a stale generation when policy expires
+    if trustContext() then
+      F.Discover()
+      if not data() then
+        F.Ask()
+        if BT.RealOfficerSelf() and BT.GuildCfgByName(BT.GuildName()).key=="blacktide"
+          and BT.IsMe(F.Rotator()) then F.New() end
+      end
+    end
+  elseif BT.db and data() and not F.Id() then F.Join() end
+end) end

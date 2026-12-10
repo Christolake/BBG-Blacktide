@@ -1,7 +1,7 @@
 local ADDON, BT = ...
 
 -- ============================================================================
---  Main window (red frame, big crest, block tabs on the RIGHT side),
+--  Main window (skin-specific navigation and header),
 --  minimap button, slash commands and key binding entry points
 -- ============================================================================
 local UI = BT.UI
@@ -11,19 +11,21 @@ BT.Main = M
 
 local win
 local tabs = {}
+local tabAlerts = {}
 local current = 1
+local layoutTabs, updatePadTabs
 
--- Quarterdeck (officers) is first: locked and greyed for everyone else, who
--- start on the next tab.
+-- War Council (officers) is first: hidden from everyone else, who
+-- start on the next tab. Keep stable indices for commands and controller navigation.
 local function notOfficer() return not BT.IsOfficerSelf() end
 -- Tab icons: our own set (Media/tabs).
 local TAB_DEFS = {
-  { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\quarterdeck", locked = notOfficer },
-  { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\crewManifest" },
-  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\tavern" },
+  { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\warCouncil", locked = notOfficer },
+  { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\roster" },
+  { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\campfire" },
   { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
-  { key = "network",     build = function() return BT.Network.BuildNetwork() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\bbgArmada" },
-  { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\rigging" },
+  { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\settings" },
+  { key = "spoils",      build = function() return BT.RaidPoints.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\spoilsOfWar", topIcon = true, locked = function() return not BT.ExperimentalVisible("spoils") end },
 }
 
 -- ---------------------------------------------------------------------------
@@ -32,6 +34,12 @@ local TAB_DEFS = {
 local function isLocked(i)
   local d = TAB_DEFS[i]
   return d and d.locked and d.locked() or false
+end
+
+local function adjacentTab(dir)
+  for idx = current + dir, dir < 0 and 1 or #tabs, dir do
+    if not isLocked(idx) then return idx end
+  end
 end
 
 -- ---------------------------------------------------------------------------
@@ -62,26 +70,27 @@ local function closeChildren(keepTab)
   end
 end
 
--- dir: which way to skip a locked tab (+1 next, -1 previous)
-local function selectTab(idx, dir)
-  dir = dir or 1
-  for _ = 1, #tabs do
-    if idx < 1 then idx = #tabs end
-    if idx > #tabs then idx = 1 end
-    if not isLocked(idx) then break end
-    idx = idx + dir
-  end
-  if idx < 1 then idx = #tabs end
-  if idx > #tabs then idx = 1 end
+local function selectTab(idx)
+  while idx <= #tabs and isLocked(idx) do idx = idx + 1 end
+  if not tabs[idx] then return end
   current = idx
+  if BT.Skins.Current().councilLayout == "list" then
+    local width=idx==1 and 1004 or 780
+    win:SetWidth(width)
+    local desired=BT.GamePad.UIActive() and 1.1 or 1
+    local screen=UIParent and UIParent:GetWidth()
+    if type(screen)=="number" and screen>24 then desired=math.min(desired,(screen-24)/width) end
+    win:SetScale(desired)
+  end
   closeChildren(TAB_DEFS[idx] and TAB_DEFS[idx].key)      -- (the windows of the tab being left)
-  for i, t in ipairs(tabs) do t.button:SetLocked(isLocked(i)) end
+  layoutTabs()
   for i, t in ipairs(tabs) do
     t.panel:SetShown(i == idx)
     t.button:SetActive(i == idx)
   end
   local t = tabs[idx]
   if t.panel.OnShowTab then t.panel.OnShowTab() end
+  updatePadTabs()
   M.UpdateTitle()
   M.UpdateHint()
 end
@@ -109,7 +118,13 @@ function M.UpdateTitle()
   local t = tabs[current]
   local d = TAB_DEFS[current]
   local key = (t and t.panel.titleKey) or (d and d.key ~= "players" and ("tab_" .. d.key)) or nil
-  if key then
+  if win.sectionTitle then
+    win.title.labelKey = nil
+    win.title:SetText(BT.GuildName() or L.title)
+    if win.crest then win.crest:SetTexture(BT.Config.icon) end
+    local nested = t and t.panel.titleKey
+    win.sectionTitle:SetText(nested and nested ~= ("tab_" .. d.key) and L[nested] or "")
+  elseif key then
     win.title.labelKey = key
     win.title:SetText(L[key])
   else
@@ -135,8 +150,15 @@ end
 local COLLECTORS = { "OneForAllMinimapCollector", "MBB_MinimapButtonFrame", "MinimapButtonFrame", "MinimapButtonButton",
                      "BugSackMinimapButtonCollector" }
 local swirl
-local function buildSwirl()
-  swirl = CreateFrame("Frame", nil, UIParent)
+local noticePreviewUntil = 0
+local noticeMedia = "Interface\\AddOns\\Blacktide\\Media\\"
+
+function M.PreviewNotice()
+  noticePreviewUntil = GetTime() + 5
+end
+
+local function buildSwirl(parent)
+  local swirl = CreateFrame("Frame", nil, parent)
   swirl:EnableMouse(false)
   swirl.tex = swirl:CreateTexture(nil, "BACKGROUND")
   swirl.tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\swirl")
@@ -145,7 +167,7 @@ local function buildSwirl()
   swirl.tex2 = swirl:CreateTexture(nil, "BACKGROUND")       -- (a second one, turning the other way)
   swirl.tex2:SetTexture("Interface\\AddOns\\Blacktide\\Media\\swirl")
   swirl.tex2:SetBlendMode("ADD")
-  swirl.tex2:SetVertexColor(1, 0.6, 0.2, 0.7)
+  swirl.tex2:SetVertexColor(BT.UI.colors.bloodText[1], BT.UI.colors.bloodText[2], BT.UI.colors.bloodText[3], 0.7)   -- the accent
   swirl.tex2:SetAllPoints()
   for i, t in ipairs({ swirl.tex, swirl.tex2 }) do
     local ag = t:CreateAnimationGroup()
@@ -163,7 +185,68 @@ local function buildSwirl()
   a:SetToAlpha(0.45)
   a:SetDuration(0.6)
   pulse:Play()
+  swirl.halo = swirl:CreateTexture(nil, "BACKGROUND")
+  swirl.halo:SetTexture(noticeMedia .. "swirl")
+  swirl.halo:SetAllPoints()
+  swirl.halo:SetBlendMode("ADD")
+  swirl.halo:SetVertexColor(.85, .23, .23)
+  swirl.arms = {}
+  for i = 1, 4 do
+    local arm = swirl:CreateTexture(nil, "ARTWORK")
+    arm:SetTexture(noticeMedia .. "alerts\\krakenArm")
+    swirl.arms[i] = arm
+  end
+  local shieldGlow = swirl:CreateTexture(nil, "ARTWORK", nil, 1)
+  shieldGlow:SetTexture(noticeMedia .. "alerts\\shieldGlow")
+  shieldGlow:SetBlendMode("ADD")
+  shieldGlow:SetPoint("CENTER")
+  swirl:SetScript("OnUpdate", function(frame, dt)
+    frame.elapsed = (frame.elapsed or 0) + dt
+    local time = frame.elapsed
+    local effect = BT.db.noticeEffect or "tentacles"
+    local tentacles = effect == "tentacles"
+    local glow = effect == "glow"
+    local shield = frame.shieldSize
+    frame.tex:SetShown(not tentacles and not glow)
+    frame.tex2:SetShown(not tentacles and not glow)
+    frame.halo:SetShown(glow and not shield)
+    shieldGlow:SetShown(shield ~= nil)
+    if shield then
+      shieldGlow:SetSize(shield * 4 / 3, shield * 4 / 3)
+      shieldGlow:SetAlpha(.66 + .26 * math.cos(time * 5))
+    elseif glow then frame.halo:SetAlpha(.5 + .3 * math.cos(time * 5)) end
+    for i, arm in ipairs(frame.arms) do
+      local phase = (time - (i - 1) * .34) % 3.4
+      local reach = math.max(0, math.min(1, phase / .28, (2.75 - phase) / .42))
+      arm:SetShown(tentacles and reach > 0)
+      if tentacles and reach > 0 then
+        local angle = time * 1.5 + (i - 1) * math.pi / 2 + .13 * math.sin(time * 7 + i)
+        local radius = frame:GetWidth() * .21 * reach
+        arm:ClearAllPoints()
+        arm:SetPoint("CENTER", frame, "CENTER", math.sin(angle) * radius, math.cos(angle) * radius)
+        arm:SetSize(radius * 1.55, radius * 1.9)
+        arm:SetAlpha(reach)
+        arm:SetRotation(-angle)
+      end
+    end
+  end)
+  swirl:HookScript("OnHide", function(frame) frame.elapsed = 0 end)
   swirl:Hide()
+  return swirl
+end
+
+function M.BuildNoticeSample(parent)
+  local sample = CreateFrame("Frame", nil, parent)
+  sample:SetSize(44, 44)
+  local effect = buildSwirl(sample)
+  effect:SetAllPoints()
+  effect.shieldSize = 20
+  effect:Show()
+  local shield = effect:CreateTexture(nil, "OVERLAY")
+  shield:SetSize(20, 20)
+  shield:SetPoint("CENTER")
+  shield:SetTexture(BT.Config.icon)
+  return sample
 end
 
 -- what shows us now: our button, a collector's button, or the minimap
@@ -183,11 +266,12 @@ swirlWatch:SetScript("OnUpdate", function(_, e)
   swirlElapsed = swirlElapsed + e
   if swirlElapsed < 0.5 then return end
   swirlElapsed = 0
-  local on = (M.minimapAlert or 0) > 0
+  local on = (M.minimapAlert or 0) > 0 or GetTime() < noticePreviewUntil
   if not on then if swirl then swirl:Hide() end return end
-  if not swirl then buildSwirl() end
+  if not swirl then swirl = buildSwirl(UIParent) end
   local t, k = swirlTarget()
   if not t then swirl:Hide() return end
+  swirl.shieldSize = t == M.minimapBtn and t:GetWidth() or nil
   if swirl.target ~= t then
     swirl.target = t
     local s = math.max(t:GetWidth() or 30, t:GetHeight() or 30) * k
@@ -202,16 +286,51 @@ end)
 
 -- a tab's "something is waiting" glow and count (0 hides it); the minimap
 -- button shows the Quarterdeck's too
+-- the minimap button's count: the Quarterdeck's (officers) + unread bounties;
+-- red a while when a wanted player is near
+M.qdAlert, M.bountyAlert, M.nearUntil = 0, 0, 0
+local function paintMinimap()
+  M.minimapAlert = (M.qdAlert or 0) + (M.bountyAlert or 0)
+  local red = GetTime() < (M.nearUntil or 0)
+  if M.minimapBtn and M.minimapBtn.SetAlert then M.minimapBtn:SetAlert(M.minimapAlert, red) end
+  if M.minimapAlert <= 0 and GetTime() >= noticePreviewUntil and swirl then swirl:Hide(); swirl.target = nil end
+end
+M.PaintMinimap = paintMinimap
+
+function M.UpdateBountyAlert()
+  M.bountyAlert = (BT.Bounty and BT.Bounty.Unread and BT.db and BT.db.bountyNotices ~= false) and #BT.Bounty.Unread() or 0
+  if not BT.db or BT.db.bountyNotices == false then M.nearUntil=0 end
+  paintMinimap()
+end
+
+-- a wanted player is near: the button goes red for 30 seconds
+function M.BountyNear()
+  if not BT.db or BT.db.bountyNotices == false then return end
+  M.nearUntil = GetTime() + 30
+  M.nearName = nil
+  paintMinimap()
+  BT.After(31, paintMinimap)
+end
+
 function M.SetTabAlert(key, n)
+  tabAlerts[key] = n or 0
   if key == "announce" then
-    M.minimapAlert = n
-    if M.minimapBtn and M.minimapBtn.SetAlert then M.minimapBtn:SetAlert(n) end
-    if (n or 0) <= 0 and swirl then swirl:Hide(); swirl.target = nil end
+    M.qdAlert = n or 0
+    paintMinimap()
   end
   if not win then return end
   for i, d in ipairs(TAB_DEFS) do
     if d.key == key and tabs[i] then tabs[i].button:SetAlert(n) end
   end
+end
+
+-- Keep categories separate for the tooltip, combine them for the badge.
+function M.SetCouncilAlerts(joins,book)
+  joins,book=tonumber(joins) or 0,tonumber(book) or 0
+  if not BT.IsOfficerSelf() then joins,book=0,0 end
+  if M.councilJoins==joins and M.councilBook==book then return end
+  M.councilJoins,M.councilBook=joins,book
+  M.SetTabAlert("announce",joins+book)
 end
 
 function M.IsTabShown(key)
@@ -230,54 +349,130 @@ function M.UpdateHint()
   if not win then return end
   win.hintFn = function()
     local t = tabs[current]
-    local s = t and L[t.panel.hintKey or "hint_list"] or ""
+    local s = t and (t.panel.hintFn and t.panel.hintFn() or L[t.panel.hintKey or "hint_list"]) or ""
     -- the Back button shows its (B) itself: no "[B] ..." in the legend then
     if win.backBtn and win.backBtn:IsShown() then s = s:gsub("%s*%[B%][^%[]*", "") end
     return s
   end
   win:UpdateHint()
 end
-UI.OnRefresh(function() M.UpdateHint() end)
+UI.OnRefresh(function() M.UpdateTitle(); M.UpdateHint() end)
 
 local function build()
   -- contentTop 84: room under the big crest (the top rows no longer touch it)
-  win = UI.Window("BlacktideMainFrame", 780, 600, "title", { crest = true, contentTop = 84, plaqueW = 300, main = true })
+  local horizontal = BT.Skins.Current().navigation == "horizontal"
+  win = UI.Window("BlacktideMainFrame", 780, 600, "title",
+    { crest = not horizontal, topTabs = horizontal, contentTop = 84, plaqueW = 300, main = true })
+  local tabBar = horizontal and UI.TopTabBar(win)
+  local x = 26 -- reserve the ends of the row for the controller shoulder hints
+  local available = 780 - 2 - 52
+  local regularWidth = math.floor((available - 186) / (#TAB_DEFS - 1))
 
   for i, d in ipairs(TAB_DEFS) do
     local panel = d.build()
     panel:SetParent(win.content)
     panel:SetAllPoints(win.content)
     panel:Hide()
-    local b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, function()
-      if isLocked(i) then return end                 -- (greyed: officers only)
+    local function click()
+      if isLocked(i) then return end
       selectTab(i)
-    end)
+    end
+    local b
+    if horizontal then
+      local width = i == 1 and 186 or regularWidth
+      b = UI.TopTab(tabBar, x, width, "tab_" .. d.key, "tab_tip_" .. d.key, d.locked ~= nil, click, d.topIcon and d.icon)
+      x = x + width
+    else
+      b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, click)
+    end
     tabs[i] = { button = b, panel = panel }
+    b:SetAlert(tabAlerts[d.key] or 0)
   end
 
-  -- controller: LB above the tabs, RB below them (like the game's windows)
-  local function padTabIcon(token, y)
-    local t = win:CreateTexture(nil, "OVERLAY")
-    t:SetSize(30, 30)
-    t:SetPoint("CENTER", win, "TOPRIGHT", 21, y)
+  -- controller: LB/RB flank the horizontal row or the original side tabs
+  local function padTabIcon(token, label, y)
+    local t = UI.Text(tabBar or win, BT.Font("GameFontHighlightSmall"))
+    if horizontal then
+      t:SetSize(22, 22)
+      t:SetPoint(token=="PADLSHOULDER" and "LEFT" or "RIGHT", tabBar,
+        token=="PADLSHOULDER" and "LEFT" or "RIGHT", token=="PADLSHOULDER" and 2 or -2, 0)
+    else
+      t:SetSize(30, 30)
+      t:SetPoint("CENTER", win, "TOPRIGHT", 21, y)
+    end
+    t:SetText(UI.PadIcon(token, horizontal and 18 or 26, label))
+    t:SetJustifyH("CENTER")
     t:Hide()
     return t
   end
   local lastY = -54 - (#TAB_DEFS - 1) * 52 - 48
-  win.padLB, win.padRB = padTabIcon("PADLSHOULDER", -36), padTabIcon("PADRSHOULDER", lastY - 18)
-  local function updatePadTabs()
-    local on = BT.GamePad.UIActive() and BT.GamePad.HasFocus(win)
-    for tex, token in pairs({ [win.padLB] = "PADLSHOULDER", [win.padRB] = "PADRSHOULDER" }) do
-      local a = on and UI.PadAtlas(token)
-      if a then tex:SetAtlas(a); tex:Show() else tex:Hide() end
+  win.padLB = padTabIcon("PADLSHOULDER", "LB", -36)
+  win.padRB = padTabIcon("PADRSHOULDER", "RB", lastY - 18)
+  -- Reflow both navigation styles when the officer permission changes. Keep
+  -- the full tab array so commands and shoulder navigation retain stable indices.
+  local lastOfficer
+  layoutTabs = function()
+    local officer = not isLocked(1)
+    local count, mask = 0, ""
+    for i = 1, #TAB_DEFS do
+      local show = not isLocked(i)
+      mask = mask .. (show and "1" or "0")
+      if show then count = count + 1 end
     end
+    if lastOfficer == mask then return end
+    lastOfficer = mask
+    local normalWidth = math.floor((available - (officer and 186 or 0)) / (count - (officer and 1 or 0)))
+    local position, left = 0, 26
+    for i, t in ipairs(tabs) do
+      local b, show = t.button, not isLocked(i)
+      b:SetLocked(not show)
+      b:SetShown(show)
+      if show then
+        position = position + 1
+        if horizontal then
+          local width = i == 1 and 186 or normalWidth
+          b:SetLayout(left, width)
+          left = left + width
+        else
+          b.baseY = -54 - (position - 1) * 52
+          b:SetActive(b.active)
+        end
+      end
+    end
+    if horizontal then
+      -- The selected tab may have moved or resized even if its key is unchanged.
+      tabBar.selectedTab = false
+      if not isLocked(current) and tabs[current].button.active then
+        tabBar:SelectTab(tabs[current].button)
+      end
+    else
+      win.padRB:ClearAllPoints()
+      win.padRB:SetPoint("CENTER", win, "TOPRIGHT", 21, -54 - (count - 1) * 52 - 48 - 18)
+    end
+  end
+  layoutTabs()
+
+  updatePadTabs = function()
+    local on = BT.GamePad.UIActive() and BT.GamePad.HasFocus(win)
+    local function update(hint, dir)
+      local available = adjacentTab(dir) ~= nil
+      hint:SetAlpha(available and 1 or 0.5)
+      local shade = available and 1 or 0.72
+      hint:SetTextColor(shade, shade, shade)
+      hint:SetShown(on)
+    end
+    update(win.padLB, -1)
+    update(win.padRB, 1)
   end
   UI.padWatchers[#UI.padWatchers + 1] = updatePadTabs
   win:HookScript("OnShow", updatePadTabs)
 
   win.ctx.onAction = function(action)
-    if action == "PREV" then selectTab(current - 1, -1) return end
-    if action == "NEXT" then selectTab(current + 1, 1) return end
+    if action == "PREV" or action == "NEXT" then
+      local idx = adjacentTab(action == "PREV" and -1 or 1)
+      if idx then selectTab(idx) end
+      return
+    end
     local t = tabs[current]
     if action == "BACK" then
       if t.panel.onBack and t.panel.onBack() then return end
@@ -309,10 +504,11 @@ local function build()
   win.backBtn:SetPadKey("PAD2")
   win.backBtn:Hide()
   win:HookScript("OnHide", function() closeChildren(nil) end)   -- (closing the main window closes its children)
-  -- rank changes (promoted / demoted): the lock follows
+  -- rank changes (promoted / demoted): hide/reveal and reflow immediately
   local function refreshLocks()
-    if win:IsShown() and isLocked(current) then selectTab(current + 1) end
-    for i, t in ipairs(tabs) do t.button:SetLocked(isLocked(i)) end
+    if win:IsShown() and isLocked(current) then selectTab(2) end
+    layoutTabs()
+    updatePadTabs()
   end
   BT.On("GUILD_ROSTER_UPDATE", refreshLocks)
   M.RefreshLocks = refreshLocks
@@ -327,16 +523,13 @@ local function gate()
     return false
   end
   if win and win:IsShown() then win:Hide() end
-  if BT.GuildName() then
-    BT.Network.AskMembership(true)   -- (re)apply and pull the newest guild list
-    BT.Print(BT.Lf("community_not_member", BT.GuildName()))
-  end
   BT.Recruit.OpenAsk()
   return false
 end
 
 function M.Open(tabIndex)
   if not BT.db or not gate() then return end
+  if tabIndex and isLocked(tabIndex) then return end
   if not win then build() end
   if tabIndex then current = tabIndex; M.explicitOpen = true end
   if win:IsShown() then
@@ -384,8 +577,8 @@ local function buildMinimap()
   local icon = btn:CreateTexture(nil, "ARTWORK")
   icon:SetTexture(BT.Config.icon)
   icon:SetAllPoints()
-  -- join requests waiting (officers): the minimap button glows too
-  UI.AddAlert(btn, icon, 10)
+  -- Pending council tasks / join requests and unread bounties.
+  UI.AddAlert(btn, icon, 10, true)
   btn:SetAlert(M.minimapAlert or 0)
   M.minimapBtn = btn
   local glow = btn:CreateTexture(nil, "HIGHLIGHT")
@@ -397,12 +590,43 @@ local function buildMinimap()
   btn:SetScript("OnMouseUp", function() icon:SetAllPoints() end)
 
   btn:SetScript("OnClick", function(_, button)
-    if button == "RightButton" then M.Open(#TAB_DEFS) else M.Toggle() end
+    if button == "RightButton" then M.OpenTab("settings") return end
+    -- unread bounties: Shift-click marks them all read; a click opens the newest
+    local unread = (M.bountyAlert or 0) > 0 and BT.Bounty.Unread() or {}
+    if IsShiftKeyDown and IsShiftKeyDown() and #unread > 0 then BT.Bounty.MarkAllRead() return end
+    if #unread > 0 and BT.Roleplay and BT.Roleplay.ShowBounty then
+      BT.Roleplay.ShowBounty(unread[1].b.id)
+      BT.Bounty.MarkRead(unread[1].b.id)
+      return
+    end
+    if (M.qdAlert or 0)>0 and BT.IsOfficerSelf() and not M.IsTabShown("announce") then
+      M.OpenTab("announce")
+      return
+    end
+    M.Toggle()
   end)
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("Blacktide", 0.98, 0.86, 0.6)
     GameTooltip:AddLine("/bt", 1, 1, 1)
+    if BT.IsOfficerSelf() and (M.qdAlert or 0)>0 then
+      GameTooltip:AddLine(L.tab_announce, 1, 0.82, 0)
+      if (M.councilJoins or 0)>0 then GameTooltip:AddLine(BT.Lf("qd_guild_sub",M.councilJoins),1,1,1) end
+      if (M.councilBook or 0)>0 then GameTooltip:AddLine(BT.Lf("qd_handbook_sub",M.councilBook),1,1,1) end
+    end
+    local unread = (M.bountyAlert or 0) > 0 and BT.Bounty.Unread() or {}
+    if #unread > 0 then
+      GameTooltip:AddLine(" ")
+      GameTooltip:AddLine(BT.Lf("bounty_notice_head", #unread), 1, 0.82, 0)
+      for i, u in ipairs(unread) do
+        if i > 6 then break end
+        local b = u.b
+        GameTooltip:AddLine((u.kind == "claimed" and BT.Lf("bounty_notice_claimed", BT.Bounty.Display(b), b.slainBy or "?")
+          or BT.Lf("bounty_notice_new", BT.Bounty.Display(b), BT.Bounty.Money(b.reward), b.by or "?")), 0.9, 0.9, 0.9)
+      end
+      GameTooltip:AddLine(L.bounty_notice_hint, 0.6, 0.6, 0.6, true)
+    end
+    if GetTime() < (M.nearUntil or 0) then GameTooltip:AddLine(L.bounty_notice_near, 1, 0.3, 0.25, true) end
     GameTooltip:Show()
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -422,6 +646,13 @@ end
 BT.On("PLAYER_LOGIN", function()
   BT.After(0.5, function()
     if not btn then buildMinimap() end
+    -- unread bounties and "wanted player near" on the minimap button (Bounty.lua)
+    if BT.Bounty then
+      BT.Bounty.OnNotice = M.UpdateBountyAlert
+      BT.Bounty.OnNear = function() M.BountyNear() end
+    end
+    M.UpdateBountyAlert()
+    if BT.Quarterdeck and BT.Quarterdeck.UpdateAlert then BT.Quarterdeck.UpdateAlert() end
   end)
 end)
 
@@ -459,7 +690,7 @@ local function debug()
   if #missing == 0 then
     BT.Print("All APIs present.")
   else
-    BT.Print("|cffff8844Missing:|r " .. table.concat(missing, ", "))
+    BT.Print("|cffd8423fMissing:|r " .. table.concat(missing, ", "))
   end
   if BT.Alerts and BT.Alerts.RidingDebug then BT.Alerts.RidingDebug() end
 end
@@ -480,12 +711,15 @@ SlashCmdList["BLACKTIDE"] = function(input)
   cmd = (cmd or ""):lower()
   if cmd == "" then
     M.Toggle()
+  elseif cmd == "deeds" then
+    if rest:lower()=="drafts" then BT.LoreDraftsUI.Open()
+    elseif rest:lower()=="inbox" then BT.LoreInboxUI.Open() else BT.LoreUI.Open() end
   elseif cmd == "minimap" then
     flip("minimap")
     M.UpdateMinimap()
   elseif cmd == "alert" or cmd == "alerts" then
     flip("alerts")
-  elseif cmd == "chat" then
+  elseif cmd == "logo" then
     flip("emblemChat")
   elseif cmd == "sound" then
     flip("alertSound")
@@ -499,6 +733,16 @@ SlashCmdList["BLACKTIDE"] = function(input)
       BT.Print(L.opt_lang .. ": " .. L["lang_" .. v])
     else
       BT.Print(L.help_lang)
+    end
+  elseif cmd == "skin" then
+    local skin = rest:lower()
+    if skin == "blacktide" or skin == "horde" then
+      BT.db.skin = skin
+      BT.db.hordeSkinOptIn = skin == "horde" or nil
+      BT.Print(L.opt_skin .. ": " .. BT.Skins.Name(skin))
+      if skin ~= BT.Skins.Current().id then BT.Print(L.skin_reload) end
+    else
+      BT.Print(SLASH_BLACKTIDE2 .. " skin blacktide|horde")
     end
   elseif cmd == "gamepad" then
     local v = rest:lower()
@@ -547,7 +791,11 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else
       BT.Roleplay.OpenBoard()
     end
-  elseif cmd == "voyages" or cmd == "voyage" then
+  elseif cmd == "raidpoints" or cmd == "spoils" then
+    if rest:lower()=="admin" then
+      if BT.RealOfficerSelf() then BT.Main.OpenTab("announce");BT.RaidPointsAdministration.Open() end
+    else M.OpenTab("spoils") end
+  elseif cmd == "musters" or cmd == "muster" then
     BT.Voyages.Slash((rest or ""):lower())
   elseif cmd == "emblem" then
     BT.Print(BT.Emblem.Process(rest))
@@ -561,50 +809,58 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif sub == "show" then BT.Network.ShowChannel()
     elseif sub == "clear" then BT.Network.ClearChannel()
     else BT.Print(L.help_channel) end
+  elseif cmd == "bst" then
+    if rest:lower():match("^%s*status%s*$") then BT.Trust.PrintStatus()
+    elseif rest:lower():match("^%s*setup%s*$") then BT.TrustSetup.Open()
+    elseif rest:lower():match("^%s*renew%s*$") then BT.TrustRenewal.Open()
+    else BT.Trust.OpenImport() end
   elseif cmd == "authority" then
-    BT.Security.OpenKeyWindow()
+    if BT.Trust.Enabled() then BT.Trust.OpenImport() else BT.Security.OpenKeyWindow() end
+  elseif cmd == "chat" then
+    local sub = rest:lower():match("^%s*(%S*)")
+    if sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
+  elseif cmd == "guide" or cmd == "handbook" then
+    BT.Handbook.Open(true)                      -- officers: the Officer's Handbook; everyone else: the Crew Guide
+  elseif cmd == "grudges" or cmd == "grudgekeeper" then
+    BT.GrudgeLink.Show()                        -- Grudgekeeper's kill orders, read only
+  elseif cmd == "bridge" then
+    BT.Network.BridgeStatus()                   -- why the other ship's chat does (not) reach guildmates without the addon
+  elseif cmd == "hunters" or cmd == "slayers" or cmd == "leaderboard" then
+    BT.Rivals.Open("hunters")                   -- the Fleet's leaderboard
+  elseif cmd == "unpaid" then
+    BT.Rivals.Open("unpaid")                    -- bounty gold owed for more than 3 days
+  elseif cmd == "rivals" or cmd == "rival" then
+    BT.Rivals.Open()                            -- enemy guilds against the Fleet (kills / deaths)
+  elseif cmd == "members" then
+    BT.Crew.Open()                              -- the company crew: both guilds, alts under their main
+  elseif cmd == "main" then
+    if rest:lower():match("^%s*debug") then BT.Links.Debug() else BT.Links.OpenMine() end   -- my characters, pick my main
+  elseif cmd == "alts" then
+    BT.Links.OpenUnlinked()                     -- officers: characters with no confirmed main
+  elseif cmd == "officers" then
+    -- the signed company officers list (Officers.lua): see it, sign it
+    if rest:lower():match("^%s*publish") then BT.Officers.Publish() else BT.Officers.Status() end
   elseif cmd == "registry" then
     BT.Registry.Debug()
     BT.Registry.Announce()
-  elseif cmd == "armada" then
-    -- what the BBG Armada link sees (issue #19): channels, traffic, drops
-    local C, N = BT.Comms, BT.Network
-    local name = N.ChannelName()
-    BT.Print("BBG Armada - Armada channel: " .. (name and ((C.CommunityId() and "joined" or "|cffff6655set but NOT joined|r") .. " (" .. name .. ")") or "|cffff6655not set|r") ..
-             "  | lobby: " .. (C.LobbyId() and "joined" or "|cffff6655not joined|r") .. "  | my guild in the Armada: " .. tostring(BT.InGuild()))
-    for _, w in ipairs({ "community", "lobby" }) do
-      local s = C.stats[w]
-      local parts = {}
-      for r, n in pairs(s.drop) do parts[#parts + 1] = r .. " x" .. n end
-      BT.Print(string.format("  %s: %d received%s", w, s.ok, #parts > 0 and ("  | dropped: " .. table.concat(parts, ", ")) or ""))
-    end
-    local heard = {}
-    for g, t in pairs(C.stats.heard) do heard[#heard + 1] = string.format("%s (%ds ago)", g, math.floor(GetTime() - t)) end
-    BT.Print("  heard from: " .. (#heard > 0 and table.concat(heard, ", ") or "|cffff6655nobody yet|r (other guilds must use the same channel name and password)"))
-    -- who I am (region : ruleset : faction : guild), and what the other guilds said they are
-    BT.Print("  my identity: " .. BT.Identity())
-    for g, s in pairs(BT.db.communitySeen or {}) do
-      if s.ruleset or s.faction then
-        local other = (s.ruleset and s.ruleset ~= BT.Ruleset()) or (s.faction and s.faction ~= BT.Faction())
-        BT.Print(string.format("    %s: %s %s%s", g, s.ruleset or "?", s.faction or "?", other and "  |cffffaa33(not mine)|r" or ""))
-      end
-    end
+  elseif cmd == "intelligence" or cmd == "intel" then
+    BT.Intelligence.OpenDebug() -- read-only; Lakhae or actual officers
   elseif cmd == "guildlog" then
     BT.GuildLog.Open()                 -- who promoted / demoted / invited whom (officers)
   elseif cmd == "debug" then
     debug()
-  elseif cmd == "dev" and BT.db and BT.db.devMode == true then
-    -- developer test mode (see BT.DevOfficer in Core.lua); not in /bt help on purpose
-    BT.devOfficer = not BT.devOfficer
-    BT.Print(BT.devOfficer and "|cffff4040[TEST MODE]|r officer tools unlocked on THIS client only. Other players are not affected. A /reload turns it off."
-      or "|cffff4040[TEST MODE]|r off.")
+  elseif cmd=="dev" and BT.ToggleDevOfficer() then
     if M.RefreshLocks then M.RefreshLocks() end
     if BT.Settings and BT.Settings.RefreshAnnounce then BT.Settings.RefreshAnnounce() end
   else
     BT.Print(L.help_title)
-    for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_chat", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_voyages", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bug", "help_ctest", "help_test", "help_emblem", "help_armada", "help_debug" }) do
+    for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
+                         "help_lang", "help_gamepad", "help_bounty", "help_musters", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
+      if k=="help_bst" then
+        DEFAULT_CHAT_FRAME:AddMessage("  "..BT.TrustSetup.Help())
+        if BT.TrustRenewal then DEFAULT_CHAT_FRAME:AddMessage("  /bt bst renew - "..BT.TrustRenewal.Label()) end
+      end
     end
   end
 end

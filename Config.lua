@@ -2,11 +2,10 @@ local ADDON, BT = ...
 
 -- ============================================================================
 --  Blacktide configuration
---  Everything guild-specific lives in BT.Config.guilds (Blacktide and Artissanus
---  Gherrae). A guild that joins the BBG Armada from the game (an officer approves
---  it in the Armada BBG tab) needs no block here: it gets the generic settings.
---  Add a block only for a guild with its own emblem, colors, trigger phrases and
---  milestones: copy the "blacktide" one and change the key, name match and logo.
+--  Company membership is an explicit build-time allowlist in BT.Config.guilds.
+--  Blacktide is the primary guild; all additional company guilds use the
+--  secondary officer policy (ranks 0-2). No in-game admission or name pattern.
+--  Standalone test guilds must not have a company field.
 -- ============================================================================
 
 -- The version is written once, in Blacktide.toc (## Version).
@@ -16,8 +15,15 @@ local function tocVersion()
   return (type(v) == "string" and v ~= "") and v or "?"
 end
 
+function BT.ExperimentalVisible(feature)
+  local mode = BT.Config and BT.Config.experimental and BT.Config.experimental[feature]
+  return mode == "public" or (mode == "officers" and BT.RealOfficerSelf and BT.RealOfficerSelf()) or false
+end
+
 BT.Config = {
   version = tocVersion(),
+  -- Experimental signed content is local-only until its release review.
+  experimental = { deeds = "officers", spoils = "officers", sync = false },
   addonPrefix = "BLKT",
   -- Images (Media folder; game copies, 256x256 or 128x128 - originals in Art/):
   --   logo  : round Blacktide shield with the name (Blacktide banners, chat)
@@ -48,25 +54,28 @@ BT.Config = {
     e = "010001",
     -- RSA 2048-bit (since 0.8.4; lists signed with the old 1024-bit keys no
     -- longer count).
-    -- Key ring: a list signed with ANY of these keys is accepted, so losing
-    -- one key never locks the community. Each private key is a separate file
-    -- kept by the people below; if one leaks, delete its line here.
+    -- Explicit legacy signing capabilities; backup is recovery-only.
+    -- Private keys remain unchanged and offline when not in use.
     -- The oldest signed list this release accepts. Raise it to the new list's
     -- version (/bt registry) whenever a guild is REMOVED, so a fresh install can
     -- never be handed an older list that still had that guild (issue #15).
     minVersion = 1796087629,
+    -- The same for the signed list of Fleet officers (/bt officers): raise it
+    -- to the new list's version whenever an officer is REMOVED from it, so a
+    -- fresh install can't be handed an older list that still had them.
+    officersMinVersion = 0, -- set to the verified current list revision before legacy release
     keys = {
-      { name = "Guild Master",
+      { name = "Guild Master", role = "gm",
         n = "c9d62a5bfb4202aa224b41dbebd8eedf4451eae6a9f0db90047282a63fcae4f449787316ca71344959b3221b25186ca04a064203f7a5d7e543d28fd6dc4d89ed"
           .. "c0c41ccf64cb1358a1752e4ca813e46e37bea35b62161e175b3e401d9ee37bc7cd1cf978e7bb0f86189d261d2dc12350f6192775ad0ea0ecdac637d561ee6968"
           .. "cb90080d5f88fcc36ba4897241f9d06e19f6bed13bef71480ac56b7c15463b2f007be9762ff862779f9034b346bec6a58e11e939b73f3d957c014eacafa71278"
           .. "ed1f1f6e5b806ad4224bfe9acf110a7019eebebbd1517ba0eaab797c055949bbb79d606721481d7b028a664683220f0a20425c783128e065b6dcfc07d487205d" },
-      { name = "Backup (offline)",
+      { name = "Backup (offline)", role = "recovery",
         n = "a606f102b5458c5bb15ef07ea73d5005f60d4127c2eb54653e630e65cec1c6691680e2d673229d4430a2dec4e7fceee9901f21da270d93c02449dcd22ec5042c"
           .. "c67c3ef44d6f5c7ec840ec0dd20ea7ba5e3a469837a8a16590880b3ce6413d8e78953cb45a5c3da516e78b4d23fe18d1f02c06b5b373e328c99f7c22e1b5930e"
           .. "00fb2893e337be91d56015257283a30d43d6e8f3985f743048373483625b30b7ea6665970432946a260d23887e82482e6fccfcd2a13b086d461ebbafa8243544"
           .. "e1aa15b666e168f32e076b6534dfad032be764a65764a4df5b1a45c5c4452e4e4b829550ade2b0dec1057c55c9f16378bdf3124084edbc306f89ebe3ca2cf097" },
-      { name = "Officer",
+      { name = "Officer", role = "officer",
         n = "9806988a95dde16464ae0011ad93c9b2196e6c05370956081a59a25e3ca8eefb1cc58504ea6833847374abbdfa62b92ea67eeddae443f89d432c3f475c384188"
           .. "57a72246b3eade2fb8e0e553d9b5e2ef15d97ba866c8022f0a16b82bcc73f057b09aba3f9b0df05885e6b06c4080ef29928fb7630eea5b45bcf4bbc57c48c179"
           .. "4eeaf1eb26e912b476d59af23d95c8fd76882725f4dadcc78635b9681a1ae9125f77dbd6bd3fdc5ec333a476cda6681f3c69ee4d0de6ad90be77918db6e3012b"
@@ -74,13 +83,24 @@ BT.Config = {
     },
   },
 
+  -- BST anchors below reuse the existing public keys, with separate roles.
+  -- Enabled for the 1.3.0 controlled live test. No policy means no BST authority.
+  trust = {
+    enabled = true,
+    rootKeys = {},
+    recoveryKey = nil,
+    recoveryMinEpoch = {}, -- explicitly provision the current epoch before activation
+    requireMembership = true,
+    policyMinVersion = {}, -- provision the approved policy revision before activation
+  },
+
   -- Bounty board
   bounty = {
     keepClosedDays = 30,     -- claimed / expired / removed bounties stay listed this long
     sightingEvery = 120,     -- seconds between "last seen" updates for the same target
     warnEvery = 300,         -- seconds between "wanted player nearby" chat warnings
-    attackerWindow = 15,
-    autoWindow = 900,        -- auto bounty: the deaths must happen within this many seconds (15 minutes)     -- the hostile player who hit you within this many seconds before you died gets the kill
+    attackerWindow = 15,     -- the hostile player who hit you within this many seconds before you died gets the kill
+    autoWindow = 900,        -- auto bounty: the deaths must happen within this many seconds (15 minutes)
   },
 
   -- BBG Community: two hidden chat channels (design credit: CyberM00)
@@ -111,10 +131,42 @@ BT.Config = {
     },
   },
 
+  -- Officer announcements: at most this many per officer in this many seconds
+  -- (receivers also drop floods). The officers decide the numbers.
+  announceLimit = { count = 3, window = 600 },
+
+  -- Members WITHOUT the addon read the other ship of the Fleet too: one member
+  -- with the addon writes the other ship's guild chat (and its signed officers'
+  -- announcements) in this guild's chat, as "[TTR] Name: text" (Network.lua).
+  -- false: only addon users read the other ship.
+  fleetChatBridge = true,
+
+  -- The signed list of company officers (Officers.lua, /bt officers): who may
+  -- raise an officer banner in the company's other guild and share the bank
+  -- ledger across the two guilds.
+  --   officersValidDays: the list stops authorizing this many days after it
+  --     was signed (0 = never expires). Why: a demoted or departed officer
+  --     stays on the list until a leader signs again; expiry caps how long
+  --     that can last if nobody remembers. When it expires nothing breaks:
+  --     the other guild's announcements arrive as chat lines and the ledger
+  --     pauses between the two guilds, until a leader with the key runs
+  --     /bt officers publish (re-signing the same list renews it).
+  --   officersRemindDays: the Guild Master and rank 1 of Blacktide are told
+  --     at login this many days before it expires (and every login after).
+  -- The leadership decides both numbers (proposed: 60 and 15).
+  officersValidDays = 60,
+  officersRemindDays = 15,
+
+  -- Bank audit: a withdrawal of at least this much gold, or this many items
+  -- at once, is marked in the officers' bank log. The officers decide.
+  bankLargeGold = 1000,
+  bankLargeItems = 100,
+
   guilds = {
     blacktide = {
       key = "blacktide",
       displayName = "Blacktide",
+      chatTag = "Blacktide",             -- (its lines in the other ship's guild chat: "[Blacktide] Name: ...")
 
       -- Full guild names (any letter case). The guild name must be exactly one
       -- of these: "Blacktide Reborn" is NOT Blacktide.
@@ -126,6 +178,10 @@ BT.Config = {
       -- "RPPVP" or "HC" (see BT.Ruleset in Core.lua; /bt armada shows yours).
       -- A Blacktide on another ruleset is NOT Blacktide. Optional too.
       ruleset = "RPPVP",
+      -- The company: Blacktide and The Tide Rises (its alt guild) are one
+      -- crew in two guilds. Guilds of the same company share guild chat
+      -- (always, no opt-out) and show each other's banners.
+      company = "blacktide",
 
       logo = "Interface\\AddOns\\Blacktide\\Media\\logo",        -- banners
       chatLogo = "Interface\\AddOns\\Blacktide\\Media\\logo_chat",  -- chat / bubbles: the logo with a transparent margin (a gap between lines)
@@ -150,10 +206,8 @@ BT.Config = {
         },
       },
 
-      -- Default only: the guild's rank 0 / 1 choose their own limit in game (Quarterdeck > Officer ranks).
-      -- Ranks 0..officerMaxRank are officers (0 = Guild Master, 1 Warchief, 2 Warlord, 3 Blood Guard):
-      -- everything officers do in the addon. Exception: removing a guild from the BBG Armada is
-      -- rank 0 / 1 only (Security.CanRemoveGuild).
+      -- The primary guild has ranks 0-3 (Guild Master, Warchief, Warlord,
+      -- Blood Guard). The company policy below is authoritative, not this legacy field.
       officerMaxRank = 3,
 
       milestones = {
@@ -168,6 +222,28 @@ BT.Config = {
         mount = { 33388 },      -- Apprentice Riding
         epicmount = { 33391 },  -- Journeyman Riding
       },
+    },
+
+    -- Blacktide's alt guild: the same company (see Blacktide's "company").
+    -- Its own ranks: 0 Guild Master, 1 Warlord, 2 Blood Guard are officers
+    -- (rank numbers differ from Blacktide's: never compare them across guilds).
+    tiderises = {
+      key = "tiderises",
+      displayName = "The Tide Rises",
+      chatTag = "TTR",                   -- (its lines in Blacktide's guild chat: "[TTR] Name: ...")
+      nameMatch = { "the tide rises" },
+      faction = "Horde",
+      ruleset = "RPPVP",
+      company = "blacktide",
+      crest = "Interface\\AddOns\\Blacktide\\Media\\TheTideRises",
+      pin = "Interface\\AddOns\\Blacktide\\Media\\pins\\kraken",
+      officerMaxRank = 2,
+      altGuild = true,                    -- the alt guild of the company: main/alt links (Links.lua) look for a main here
+      milestones = {
+        levels = { 40, 50, 60 },
+        members = { 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000 },
+      },
+      ridingSpells = { mount = { 33388 }, epicmount = { 33391 } },
     },
 
     -- Allied guild of the BBG Community. No logo / chat phrases yet: add them
@@ -188,6 +264,24 @@ BT.Config = {
       ridingSpells = { mount = { 33388 }, epicmount = { 33391 } },
     },
 
-    -- Sister guilds (Alts, Latinos...) join from the game, no block needed (see the header).
+    -- Future company guilds: add an explicit block copied from tiderises,
+    -- with a unique key, exact confirmed name, chatTag, and matching identity.
+    -- No prospective guild is active until its block is deliberately added.
+    -- Only set altGuild = true for a guild intended to house alts.
   },
 }
+
+-- Single source of truth for company officer privileges. The primary's
+-- exception is tied to its exact configured identity, not a name prefix,
+-- an editable rank preference, or a prospective guild's officerMaxRank.
+function BT.CompanyOfficerMaxRank(cfg)
+  if not cfg or cfg.company ~= "blacktide" then return nil end
+  return cfg.key == "blacktide" and cfg.displayName == "Blacktide" and 3 or 2
+end
+
+-- Existing public keys only: identical moduli, distinct BST capabilities.
+-- The shared Officer key remains in the legacy ring but is not a BST issuer.
+for _,key in ipairs(BT.Config.authority.keys) do
+  if key.name=="Guild Master" then BT.Config.trust.rootKeys.gm=key.n
+  elseif key.name=="Backup (offline)" then BT.Config.trust.recoveryKey=key.n end
+end

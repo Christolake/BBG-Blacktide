@@ -23,6 +23,13 @@ local ADDON, BT = ...
 --    VD id rev                          (officers) deleted
 --    VR id state                        (anyone) my answer: 1 going, 2 maybe, 3 no, 0 cleared
 --    VQ                                 (login) "send me the voyages"
+--    VU id rev t kind title desc        (any member) a Guilds of WoW event they
+--                                       imported: shown "not yet checked by an
+--                                       officer" until an officer confirms it (VE)
+--                                       or removes it (VD). Never over an officer's
+--                                       voyage, never one an officer removed, no
+--                                       reminder banner, at most 25 per member /
+--                                       30 in all, GoW ids only ("g...").
 -- ============================================================================
 local UI = BT.UI
 local L = BT.L
@@ -42,10 +49,11 @@ end
 local SHOW_DISCORD_NOTE = true        -- remove when answers can reach Discord / GoW
 local KINDS = { "raid", "pvp", "rp", "meeting", "other" }     -- wire: 1..5
 local STATE_KEYS = { "yes", "maybe", "no" }                   -- wire: 1..3
-local STATE_HEX = { "|cff66ff66", "|cffffd100", "|cffff6666" }
+local STATE_HEX = { "|cff6fae8f", "|cffe3d8c4", "|cffd8423f" }
 local KEEP_PAST = 3 * 86400           -- a finished voyage stays listed this long
 local MAX_AHEAD = 400 * 86400
 local REMIND = 3600                   -- banner this long before the start
+local MAX_UNCHECKED, PER_MEMBER = 30, 25   -- members' Guilds of WoW events not checked yet
 local TITLE_MAX, DESC_MAX = 36, 90    -- bytes (the wire message must stay under 250)
 local MAX_EVENTS = 60              -- stored voyages per guild (nobody can fill the saved data)
 local MAX_GONE = 200               -- remembered deletions
@@ -170,6 +178,7 @@ function V.Save(id, t, kind, title, desc, src)
   local e = old or { rsvp = {} }
   e.id, e.t, e.kind, e.title, e.desc = vid, vt, vk, vtitle, vdesc
   e.src = src or e.src or "bt"
+  e.unchecked = nil                                   -- (an officer's word: checked)
   e.by = BT.Short(BT.me or "")
   e.rev = math.max(BT.Now(), (old and old.rev or 0) + 1)
   s.events[vid] = e
@@ -177,6 +186,35 @@ function V.Save(id, t, kind, title, desc, src)
   sendEvent(e)
   changed()
   return true, vid
+end
+
+-- a member's Guilds of WoW event: kept and sent as "not yet checked by an officer"
+local function uncheckedRoom(s, who, id)
+  if s.gone[id] then return false end                       -- (an officer removed it: never back)
+  local old = s.events[id]
+  if old then return old.unchecked == true end             -- (never over an officer's voyage)
+  local n, mine = 0, 0
+  for _, e in pairs(s.events) do
+    if e.unchecked then n = n + 1; if e.by == who then mine = mine + 1 end end
+  end
+  return n < MAX_UNCHECKED and mine < PER_MEMBER and count(s) < MAX_EVENTS
+end
+
+function V.SaveUnchecked(id, t, kind, title, desc)
+  local s = store()
+  if not s or not BT.InGuild() then return false end
+  if type(id) ~= "string" or not id:match("^g%w+$") then return false end
+  local vid, vt, vk, vtitle, vdesc = valid(id, t, kind, title, desc)
+  if not vid or not uncheckedRoom(s, me(), vid) then return false end
+  local old = s.events[vid]
+  local e = old or { rsvp = {} }
+  e.id, e.t, e.kind, e.title, e.desc = vid, vt, vk, vtitle, vdesc
+  e.src, e.by, e.unchecked = "gow", me(), true
+  e.rev = math.max(BT.Now(), (old and old.rev or 0) + 1)
+  s.events[vid] = e
+  BT.Comms.Broadcast("VU", e.id, e.rev, e.t, e.kind, e.title, e.desc or "")
+  changed()
+  return true
 end
 
 function V.Delete(id)
@@ -226,9 +264,33 @@ BT.Comms.On("VE", function(sender, dist, gk, id, rev, t, kind, src, title, desc)
   local e = old or { rsvp = {} }
   e.id, e.rev, e.t, e.kind, e.title, e.desc = vid, rev, vt, vk, vtitle, vdesc
   e.src = (src == "gow") and "gow" or "bt"
+  e.unchecked = nil                                   -- (an officer's word: checked)
   e.by = BT.Short(sender)
   s.events[vid] = e
   s.gone[vid] = nil
+  changed()
+end)
+
+BT.Comms.On("VU", function(sender, dist, gk, id, rev, t, kind, title, desc)
+  if dist ~= "GUILD" then return end
+  local who = BT.Short(sender)
+  if not BT.roster[who] or BT.IsMe(who) then return end                    -- guild members only
+  local s = store()
+  if not s then return end
+  if not BT.Security.Budget("voy_u:" .. who, 30, 600) then return end
+  rev = tonumber(rev) or 0
+  if rev > BT.Now() + 300 then return end
+  if type(id) ~= "string" or not id:match("^g%w+$") then return end         -- (Guilds of WoW's ids only)
+  local vid, vt, vk, vtitle, vdesc = valid(id, t, kind, title, desc)
+  if not vid then return end
+  local old = s.events[vid]
+  if old and old.unchecked and old.by ~= who and rev <= (old.rev or 0) then return end
+  if not old then prune() end
+  if not uncheckedRoom(s, who, vid) then return end
+  local e = old or { rsvp = {} }
+  e.id, e.rev, e.t, e.kind, e.title, e.desc = vid, rev, vt, vk, vtitle, vdesc
+  e.src, e.by, e.unchecked = "gow", who, true
+  s.events[vid] = e
   changed()
 end)
 
@@ -262,7 +324,19 @@ end)
 
 -- login: ask the guild for the voyages; officers answer (one of them is enough)
 BT.Comms.On("VQ", function(sender, dist)
-  if dist ~= "GUILD" or not BT.IsOfficerSelf() then return end
+  if dist ~= "GUILD" then return end
+  if not BT.IsOfficerSelf() then
+    -- a member: my own Guilds of WoW events not checked yet, for whoever was away
+    if BT.IsMe(BT.Short(sender)) or not BT.Security.Allow("voy_qu", BT.Short(sender), 60) then return end
+    local s, now, n = store(), BT.Now(), 0
+    for _, e in pairs(s and s.events or {}) do
+      if e.unchecked and e.by == me() and e.t >= now and n < PER_MEMBER then
+        n = n + 1
+        BT.After(3 + 0.5 * n, function() BT.Comms.Broadcast("VU", e.id, e.rev, e.t, e.kind, e.title, e.desc or "") end)
+      end
+    end
+    return
+  end
   if not BT.Security.Allow("voy_q", BT.Short(sender), 30) then return end
   local asked = GetTime()
   BT.After(2 + math.random() * 8, function()
@@ -324,7 +398,7 @@ C_Timer.NewTicker(60, function()
   local now = BT.Now()
   for _, e in ipairs(V.List()) do
     local left = e.t - now
-    if left > 0 and left <= REMIND and not reminded[e.id] and V.MyState(e) ~= 3 then
+    if left > 0 and left <= REMIND and not reminded[e.id] and V.MyState(e) ~= 3 and not e.unchecked then
       reminded[e.id] = true
       BT.Alerts.Push({
         title = L.voy_alert_title,
@@ -418,7 +492,63 @@ local function gowEvents()
   return type(ev) == "table" and ev or nil
 end
 
-function V.HasGoW() return type(rawget(_G, "GuildsOfWow")) == "table" end
+-- the real Guilds of WoW addon is loaded (not just any addon that made a
+-- table with its name)
+local function gowLoaded()
+  local f = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+  if not f then return false end
+  for _, name in ipairs({ "GuildsOfWoW", "GuildsOfWow", "Guilds of WoW" }) do
+    local ok, loaded = pcall(f, name)
+    if ok and loaded then return true end
+  end
+  return false
+end
+function V.HasGoW() return type(rawget(_G, "GuildsOfWow")) == "table" and gowLoaded() end
+
+-- Accounting events are a separate read-only feed: never derive credit
+-- identity from the display ID, title substring, calendar RSVP or relay.
+local function gowField(v,max)
+  return not (issecretvalue and issecretvalue(v)) and type(v)=="string" and #v>0 and #v<=max and not v:find("[%c|]") and v or nil
+end
+function V.RaidScope()
+  if not V.HasGoW() or not GetGuildInfo or not GetCurrentRegion or not GetNormalizedRealmName then return nil end
+  local guild,_,_,realm=GetGuildInfo("player")
+  realm=realm or GetNormalizedRealmName()
+  local region=GetCurrentRegion()
+  if not gowField(guild,80) or not gowField(realm,80) or (issecretvalue and issecretvalue(region)) or type(region)~="number" or region<1 then return nil end
+  return guild,realm,region
+end
+function V.RaidEvents()
+  local guild,realm,region=V.RaidScope()
+  if not guild then return {} end
+  local offset=BT.Now()-((C_DateAndTime and C_DateAndTime.GetServerTimeLocal and C_DateAndTime.GetServerTimeLocal()) or BT.Now())
+  local out,seen,duplicates={}, {}, {}
+  for i,g in ipairs(gowEvents() or {}) do
+    if i>200 then break end
+    if type(g)=="table" and gowField(g.guild,80)==guild and gowField(g.guildRealmNormalized,80)==realm and not (issecretvalue and issecretvalue(g.guildRegionId)) and g.guildRegionId==region then
+      local id=g.id
+      if issecretvalue and issecretvalue(id) then id=nil end
+      if type(id)=="number" and id>=1 and id<=9007199254740991 and id==math.floor(id) then id=string.format("%.0f",id) end
+      if gowField(id,128) and id:match("^[%w_-]+$") and gowField(g.title,180)
+        and not (issecretvalue and issecretvalue(g.eventDate)) and type(g.eventDate)=="number" and g.eventDate==math.floor(g.eventDate) then
+        local t=g.eventDate+offset
+        if t>=BT.Now()-KEEP_PAST and t<=BT.Now()+MAX_AHEAD then
+          local scope=table.concat({"gow",guild,realm,tostring(region),id},"|")
+          local key=BT.Security.SHA256(scope)
+          if seen[key] then duplicates[key]=true
+          else
+            seen[key]=true
+            out[#out+1]={id=key,sourceId=id,guild=guild,realm=realm,region=region,title=g.title,t=t,scheduled=g.eventDate}
+          end
+        end
+      end
+    end
+  end
+  local filtered={}
+  for _,e in ipairs(out) do if not duplicates[e.id] then filtered[#filtered+1]=e end end
+  table.sort(filtered,function(a,b) return a.t==b.t and a.id<b.id or a.t<b.t end)
+  return filtered
+end
 
 -- the GoW event a calendar title belongs to (its key is in the title)
 local function gowFor(title)
@@ -432,6 +562,15 @@ local function gowFor(title)
 end
 
 -- ---- reading the calendar ----
+-- a guild event: yes; a player's or community event: only when one of MY
+-- guild's officers (by the roster) made it - an outsider's invite never
+-- becomes a Voyage banner
+local function trusted(e)
+  if e.calendarType == "GUILD_EVENT" or e.calendarType == "GUILD_ANNOUNCEMENT" then return true end
+  return readable(e.invitedBy) and BT.IsOfficerName(e.invitedBy) or false
+end
+
+local loadedOnce = false               -- (the calendar's data arrived since login)
 function Cal.Scan()
   if not V.On() then return end                          -- (no calendar banners while Voyages is closed)
   if not (C_Calendar and C_Calendar.GetNumDayEvents and C_Calendar.GetDayEvent and C_Calendar.GetMonthInfo) then return end
@@ -446,7 +585,7 @@ function Cal.Scan()
           local okE, e = pcall(C_Calendar.GetDayEvent, mo, day, i)
           local st = okE and type(e) == "table" and e.startTime
           -- (an event of several days shows on each: only its first day counts)
-          if st and SHOWN_TYPES[e.calendarType] and readable(e.title) and st.monthDay == day and st.month == info.month then
+          if st and SHOWN_TYPES[e.calendarType] and trusted(e) and readable(e.title) and st.monthDay == day and st.month == info.month then
             local t = time({ year = st.year, month = st.month, day = st.monthDay, hour = st.hour, min = st.minute, sec = 0 }) + off
             if t >= now - KEEP_PAST and t <= now + MAX_AHEAD and #list < MAX_EVENTS then
               local id = hashId(e.title .. "@" .. st.year .. st.month .. st.monthDay .. st.hour .. st.minute)
@@ -474,6 +613,7 @@ function Cal.Scan()
     end
   end
   Cal.list, Cal.byId = list, byId
+  if loadedOnce then Cal.loaded = true end
   changed()
 end
 
@@ -483,6 +623,19 @@ local function queueScan()
   scanQueued = true
   BT.After(1, function() scanQueued = false; Cal.Scan() end)
 end
+local remindedGow = false
+BT.On("CALENDAR_UPDATE_EVENT_LIST", function()
+  loadedOnce, Cal.loaded = true, true
+  if remindedGow then return end
+  BT.After(15, function()
+    if remindedGow or not BT.IsOfficerSelf() then return end
+    local n = #V.GowMissing()
+    if n > 0 then
+      remindedGow = true
+      BT.Print(BT.Lf("voy_gowcal_remind", n))
+    end
+  end)
+end)
 for _, ev in ipairs({ "CALENDAR_UPDATE_EVENT_LIST", "CALENDAR_UPDATE_GUILD_EVENTS", "CALENDAR_NEW_EVENT",
                       "CALENDAR_UPDATE_EVENT", "CALENDAR_UPDATE_INVITE_LIST" }) do
   BT.On(ev, queueScan)
@@ -615,14 +768,67 @@ function Cal.Touch(e)
 end
 
 -- ---------------------------------------------------------------------------
+--  Guilds of WoW events not put in the game calendar yet (for the Officer's
+--  Handbook: GoW's own reminder has a "Don't ask again"). Only events GoW says
+--  I can add (its event managers), still to come, of my guild; looked for in
+--  the calendar the way GoW does it (its event key in a title on that day).
+--  Read only: nothing is created here - the officer adds them from /gow.
+-- ---------------------------------------------------------------------------
+local function inCalendar(g)
+  local okD, d = pcall(date, "*t", tonumber(g.eventDate))
+  if not okD or type(d) ~= "table" then return true end            -- (can't tell: don't nag)
+  for mo = -1, 3 do
+    local ok, info = pcall(C_Calendar.GetMonthInfo, mo)
+    if ok and type(info) == "table" and info.month == d.month and info.year == d.year then
+      local okN, n = pcall(C_Calendar.GetNumDayEvents, mo, d.day)
+      for i = 1, math.min(tonumber(okN and n) or 0, 30) do
+        local okE, e = pcall(C_Calendar.GetDayEvent, mo, d.day, i)
+        if okE and type(e) == "table" and readable(e.title) and e.title:find(g.eventKey, 1, true) then return true end
+      end
+      return false
+    end
+  end
+  return true                                                       -- (that month isn't loaded: don't nag)
+end
+
+function V.GowMissing()
+  local out = {}
+  if not Cal.loaded or not V.HasGoW() then return out end
+  if not (C_Calendar and C_Calendar.GetMonthInfo and C_Calendar.GetNumDayEvents and C_Calendar.GetDayEvent) then return out end
+  local ev = gowEvents()
+  if not ev then return out end
+  local nowLocal = (C_DateAndTime and C_DateAndTime.GetServerTimeLocal and C_DateAndTime.GetServerTimeLocal()) or BT.Now()
+  local guild = BT.GuildName()
+  for i, g in ipairs(ev) do
+    if i > 100 then break end
+    if type(g) == "table" and g.isEventManager == true and g.guild == guild and readable(g.title)
+       and type(g.eventKey) == "string" and g.eventKey ~= "" and tonumber(g.eventDate) and tonumber(g.eventDate) >= nowLocal
+       and not inCalendar(g) then
+      out[#out + 1] = { title = BT.SafeName(g.title, TITLE_MAX), at = tonumber(g.eventDate) }
+    end
+  end
+  return out
+end
+
+-- Guilds of WoW's window on its Events tab (where an event is added to the calendar)
+function V.OpenGoWEvents()
+  local g = rawget(_G, "GuildsOfWow")
+  local core = V.HasGoW() and type(g) == "table" and type(g.Core) == "table" and g.Core
+  if not core then BT.Print(L.voy_gow_none) return end
+  if InCombatLockdown and InCombatLockdown() then BT.Print(L.voy_gow_combat) return end
+  if type(core.ToggleTabs) == "function" then pcall(core.ToggleTabs, core, "events") end
+  if type(core.ToggleWindow) == "function" then pcall(core.ToggleWindow, core) end
+end
+
+-- ---------------------------------------------------------------------------
 --  Officers: GoW events that are not in my calendar (I'm not invited to them,
 --  or GoW hasn't created them yet) passed on to the guild as voyages. Only on
 --  a client where GoW runs with its desktop app (its list is filled once the
 --  calendar has loaded).
 -- ---------------------------------------------------------------------------
-function V.ImportGoW(verbose)
+function V.ImportGoW(verbose, confirmed)
   local function say(msg) if verbose then BT.Print(msg) end end
-  if not BT.IsOfficerSelf() then say(L.voy_err_officer) return 0 end
+  local officer = BT.IsOfficerSelf()
   if not V.HasGoW() then say(L.voy_gow_none) return 0 end
   local ev = gowEvents()
   if not ev then say(L.voy_gow_nolist) return 0 end
@@ -643,16 +849,40 @@ function V.ImportGoW(verbose)
         local old = s.events[id]
         local desc = readable(g.description) and g.description or ""
         local same = old and old.t == t and old.title == BT.SafeName(g.title, TITLE_MAX) and (old.desc or "") == BT.SafeName(desc, DESC_MAX)
-        if not same and V.Save(id, t, 5, g.title, desc, "gow") then n = n + 1 end
+        if not same then
+          if not confirmed then
+            -- the officer sees what would go to the whole guild, and says yes first
+            n = n + 1
+            say(BT.Lf("voy_gow_item", date("%d/%m %H:%M", t), BT.SafeName(g.title, TITLE_MAX)))
+          elseif (officer and V.Save(id, t, 5, g.title, desc, "gow")) or (not officer and V.SaveUnchecked(id, t, 5, g.title, desc)) then
+            n = n + 1
+          end
+        end
       end
     end
+  end
+  if not confirmed then
+    if n == 0 then say(BT.Lf("voy_gow_done", 0)) return 0 end
+    UI.Menu(BT.Lf(officer and "voy_gow_confirm" or "voy_gow_confirm_member", n), {
+      { text = L.yes, onClick = function() V.ImportGoW(verbose, true) end },
+      { text = L.no },
+    })
+    return 0
   end
   say(BT.Lf("voy_gow_done", n))
   return n
 end
 
--- /bt voyages [gow]
+-- /bt voyages [gow | calendar]
 function V.Slash(sub)
+  if sub == "calendar" or sub == "cal" then
+    local miss = V.GowMissing()
+    if #miss == 0 then BT.Print(Cal.loaded and L.voy_gowcal_none or L.voy_gowcal_wait) return end
+    BT.Print(BT.Lf("voy_gowcal_count", #miss))
+    for _, m in ipairs(miss) do BT.Print("  " .. date("%d/%m %H:%M", m.at) .. "  " .. m.title) end
+    V.OpenGoWEvents()
+    return
+  end
   if sub == "gow" then
     -- what Voyages sees: GoW's own list (organizers) and the game's calendar (everybody)
     V.Cal.Scan()
@@ -676,7 +906,9 @@ local function current() return sel and V.Get(sel) or nil end
 -- officers: create / import, from the same menu (A on the controller)
 local function officerItems(items)
   if not BT.IsOfficerSelf() then return end
-  items[#items + 1] = { text = "|cffffd100" .. L.voy_new .. "|r", onClick = function() V.OpenForm() end }
+  items[#items + 1] = { text = "|cffe3d8c4" .. L.voy_new .. "|r", onClick = function() V.OpenForm() end }
+end
+local function gowItem(items)
   if V.HasGoW() then items[#items + 1] = { text = L.voy_gow, onClick = function() V.ImportGoW(true) end } end
 end
 
@@ -685,6 +917,7 @@ local function respondMenu()
   if not e then
     local items = {}
     officerItems(items)
+    gowItem(items)
     if #items == 0 then return end
     items[#items + 1] = { text = L.cancel }
     UI.Menu(L.voy_title, items)
@@ -704,7 +937,16 @@ local function respondMenu()
         })
       end }
   end
+  -- an officer checks a member's Guilds of WoW event (it becomes an officer's voyage), or removes it
+  if e.unchecked and BT.IsOfficerSelf() then
+    items[#items + 1] = { text = "|cff6fae8f" .. L.voy_check .. "|r", onClick = function() V.Save(e.id, e.t, e.kind, e.title, e.desc, "gow") end }
+    items[#items + 1] = { text = L.voy_remove_unchecked, onClick = function() V.Delete(e.id) end }
+  end
+  if BT.RealOfficerSelf() and BT.RaidPointsSessionUI then
+    items[#items+1]={text=L.raid_session_title,onClick=function() BT.RaidPointsSessionUI.Open() end}
+  end
   officerItems(items)
+  gowItem(items)
   items[#items + 1] = { text = L.cancel }
   UI.Menu(e.title, items)
 end
@@ -715,10 +957,11 @@ local function refreshDetail()
   D.empty:SetShown(e == nil)
   if not e then return end
   D.title:SetText(e.title)
-  D.when:SetText(whenText(e.t) .. "   |cffbbbbbb(" .. inText(e.t) .. ")|r")
+  D.when:SetText(whenText(e.t) .. "   |cffddd6cc(" .. inText(e.t) .. ")|r")
   local from = (e.src == "gow" and L.voy_from_gow) or (e.src == "cal" and L.voy_from_cal) or nil
-  D.kind:SetText(kindName(e.kind) .. (from and ("  |cffbbbbbb- " .. from .. "|r") or ""))
+  D.kind:SetText(kindName(e.kind) .. (from and ("  |cffddd6cc- " .. from .. "|r") or ""))
   D.by:SetText(e.by and BT.Lf("voy_by", BT.PlayerTag(e.by, { noLevel = true })) or "")
+  if e.unchecked then D.by:SetText(BT.Lf("voy_unchecked_by", BT.PlayerTag(e.by or "?", { noLevel = true }))) end
   D.desc:SetText((e.desc and e.desc ~= "") and e.desc or L.voy_no_desc)
   local y, m, n = V.Counts(e)
   D.counts:SetText(STATE_HEX[1] .. L.voy_yes .. " " .. y .. "|r   " .. STATE_HEX[2] .. L.voy_maybe .. " " .. m .. "|r   " ..
@@ -730,8 +973,8 @@ local function refreshDetail()
     D.note:Show()
     V.Cal.Touch(e)
   else
-    D.note:SetText(L.voy_discord_note)
-    D.note:SetShown(SHOW_DISCORD_NOTE)
+    D.note:SetText(L.voy_addon_calendar_note .. (SHOW_DISCORD_NOTE and ("\n" .. L.voy_discord_note) or ""))
+    D.note:Show()
   end
 end
 
@@ -752,7 +995,7 @@ function V.Refresh()
   list:Refresh()
   local officer = BT.IsOfficerSelf()
   D.new:SetShown(officer)
-  D.gow:SetShown(officer and V.HasGoW())
+  D.gow:SetShown(V.HasGoW())                     -- (a member's import arrives "not yet checked by an officer")
   refreshDetail()
 end
 
@@ -761,7 +1004,7 @@ function V.Build(parent)
   frame:SetAllPoints()
   frame:Hide()
 
-  local head = UI.Text(frame, "GameFontNormalLarge", "voy_title")
+  local head = UI.Text(frame, BT.Font("GameFontNormalLarge"), "voy_title")
   head:SetPoint("TOPLEFT", 8, -4)
   head:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 
@@ -783,7 +1026,7 @@ function V.Build(parent)
     local st = V.MyState(e)
     row.cols[1]:SetText(whenText(e.t))
     row.cols[1]:SetTextColor(past and C.dim[1] or C.accent[1], past and C.dim[2] or C.accent[2], past and C.dim[3] or C.accent[3])
-    row.cols[2]:SetText(e.title)
+    row.cols[2]:SetText(e.title .. (e.unchecked and ("  |cff978f9a" .. L.voy_unchecked_tag .. "|r") or ""))
     if st == 1 then row.cols[2]:SetTextColor(0.4, 1, 0.4)
     elseif st == 2 then row.cols[2]:SetTextColor(1, 0.82, 0)
     elseif st == 3 then row.cols[2]:SetTextColor(1, 0.4, 0.4)
@@ -793,7 +1036,7 @@ function V.Build(parent)
   list.onClick = function(e) if e then sel = e.id; refreshDetail() end end
   list.onActivate = function(e) if e then sel = e.id; respondMenu() end end
 
-  D.empty = UI.Text(frame, "GameFontHighlight", "voy_empty")
+  D.empty = UI.Text(frame, BT.Font("GameFontHighlight"), "voy_empty")
   D.empty:SetPoint("TOPLEFT", 372, -44)
   D.empty:SetWidth(360)
   D.empty:SetJustifyH("LEFT")
@@ -808,31 +1051,36 @@ function V.Build(parent)
   local icon = box:CreateTexture(nil, "ARTWORK")
   icon:SetSize(54, 54)
   icon:SetPoint("TOPLEFT", 0, -2)
-  icon:SetTexture("Interface\\AddOns\\Blacktide\\Media\\tabs\\voyages")
+  icon:SetTexture("Interface\\AddOns\\Blacktide\\Media\\campfire\\musters")
+  local fill=box:CreateTexture(nil,"ARTWORK",nil,1)
+  fill:SetAllPoints(icon)
+  fill:SetTexture("Interface\\AddOns\\Blacktide\\Media\\campfire\\mustersFill")
+  fill:SetVertexColor(UI.ArtAccent())
+  UI.OnRefresh(function()fill:SetVertexColor(UI.ArtAccent())end)
 
-  D.title = UI.Text(box, "GameFontNormalLarge")
+  D.title = UI.Text(box, BT.Font("GameFontNormalLarge"))
   D.title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, -2)
   D.title:SetWidth(300)
   D.title:SetJustifyH("LEFT")
   D.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  D.when = UI.Text(box, "GameFontHighlight")
+  D.when = UI.Text(box, BT.Font("GameFontHighlight"))
   D.when:SetPoint("TOPLEFT", D.title, "BOTTOMLEFT", 0, -4)
   D.when:SetJustifyH("LEFT")
-  D.kind = UI.Text(box, "GameFontHighlightSmall")
+  D.kind = UI.Text(box, BT.Font("GameFontHighlightSmall"))
   D.kind:SetPoint("TOPLEFT", D.when, "BOTTOMLEFT", 0, -3)
   D.kind:SetJustifyH("LEFT")
 
-  D.by = UI.Text(box, "GameFontHighlightSmall")
+  D.by = UI.Text(box, BT.Font("GameFontHighlightSmall"))
   D.by:SetPoint("TOPLEFT", icon, "BOTTOMLEFT", 0, -10)
   D.by:SetJustifyH("LEFT")
-  D.desc = UI.Text(box, "GameFontHighlight")
+  D.desc = UI.Text(box, BT.Font("GameFontHighlight"))
   D.desc:SetPoint("TOPLEFT", D.by, "BOTTOMLEFT", 0, -8)
   D.desc:SetWidth(360)
   D.desc:SetJustifyH("LEFT")
   D.desc:SetJustifyV("TOP")
   D.desc:SetHeight(110)
 
-  D.counts = UI.Text(box, "GameFontHighlight")
+  D.counts = UI.Text(box, BT.Font("GameFontHighlight"))
   D.counts:SetPoint("TOPLEFT", D.desc, "BOTTOMLEFT", 0, -8)
 
   D.btns = {}
@@ -842,11 +1090,11 @@ function V.Build(parent)
     D.btns[i] = b
   end
 
-  D.note = UI.Text(box, "GameFontHighlight", "voy_discord_note")
+  D.note = UI.Text(box, BT.Font("GameFontHighlight"), "voy_discord_note")
   D.note:SetPoint("TOPLEFT", D.btns[1], "BOTTOMLEFT", 0, -12)
   D.note:SetWidth(350)
   D.note:SetJustifyH("LEFT")
-  D.note:SetTextColor(1, 0.82, 0)
+  D.note:SetTextColor(unpack(UI.colors.accent))
 
   V.OnChange(function() if frame:IsVisible() then V.Refresh() end end)
   C_Timer.NewTicker(30, function() if frame:IsVisible() then V.Refresh() end end)   -- "in 5 min" moves on
@@ -891,7 +1139,7 @@ end
 
 local function submit()
   local ok, res = V.Save(fState.editId, formTime(), fState.kind, form.titleBox:GetText(), form.descBox:GetText())
-  if not ok then form.msg:SetText("|cffff6666" .. (L[res] or tostring(res)) .. "|r") return end
+  if not ok then form.msg:SetText("|cffd8423f" .. (L[res] or tostring(res)) .. "|r") return end
   sel = res
   form:Hide()
   V.Refresh()
@@ -912,7 +1160,7 @@ local function buildForm()
     r.sel:SetColorTexture(unpack(C.sel))
     r.sel:Hide()
     if labelKey then
-      local lb = UI.Text(r, "GameFontNormal", labelKey)
+      local lb = UI.Text(r, BT.Font("GameFontNormal"), labelKey)
       lb:SetPoint("TOPLEFT", 6, -7)
       lb:SetWidth(CTRL_X - 14)
       lb:SetJustifyH("LEFT")
@@ -967,7 +1215,7 @@ local function buildForm()
     cancel:SetPoint("LEFT", form.submit, "RIGHT", 10, 0)
   end, { activate = submit })
 
-  form.msg = UI.Text(c, "GameFontHighlight")
+  form.msg = UI.Text(c, BT.Font("GameFontHighlight"))
   form.msg:SetPoint("TOPLEFT", CTRL_X, -y - 2)
   form.msg:SetWidth(370)
   form.msg:SetJustifyH("LEFT")

@@ -68,8 +68,8 @@ end
 
 -- Returns the processed text (same text when nothing matched).
 function Emblem.Process(msg, bubble)
-  if type(msg) ~= "string" or msg == "" then return msg end
-  if issecretvalue and issecretvalue(msg) then return msg end
+  if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return msg end
+  if msg == "" then return msg end
   local lower0 = msg:lower()
   if quickReject(lower0) then return msg end
   if msg:find("Media\\logo", 1, true) or msg:find("Media\\BlacktideIcon", 1, true) then return msg end
@@ -83,10 +83,10 @@ function Emblem.Process(msg, bubble)
   local shield = (size == "shield")
   local px = shield and 0 or (SIZES[size or 3] or 44)
 
-  for _, cfg in pairs(BT.Config.guilds) do
+  for key, cfg in pairs(BT.Config.guilds) do
     local em = cfg.emblem
     if em then
-      local art = shield and (cfg.icon or BT.Config.icon) or (cfg.chatLogo or cfg.logo)   -- shield: one line, like the minimap button
+      local art = (key == "blacktide" or cfg.key == "blacktide") and BT.Config.icon or (shield and (cfg.icon or BT.Config.icon) or (cfg.chatLogo or cfg.logo))   -- shield: one line, like the minimap button
       local tag = " |T" .. art .. ":" .. px .. "|t"   -- (chatLogo: transparent margin = a gap between lines)
       for _, sp in ipairs(segs) do
         if count >= MAX_LOGOS then break end
@@ -141,8 +141,9 @@ local CHAT_EVENTS = {
 
 local function chatFilter(_, _, msg, ...)
   if not BT.db or not BT.db.emblemChat then return false end
+  if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return false end
   local ok, newMsg = pcall(Emblem.Process, msg)
-  if ok and newMsg and newMsg ~= msg then
+  if ok and type(newMsg) == "string" and not (issecretvalue and issecretvalue(newMsg)) and newMsg ~= msg then
     return false, newMsg, ...
   end
   return false

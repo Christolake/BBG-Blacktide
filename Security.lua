@@ -84,13 +84,13 @@ end
 -- ---------------------------------------------------------------------------
 -- plain text: no escape sequences at all
 function S.CleanText(s, max)
-  s = BT.Trim((tostring(s or ""):gsub("|", "/")))
+  s = BT.Trim((tostring(s or ""):gsub("%c", " "):gsub("|", "/")))
   return max and BT.Clip(s, max) or s
 end
 
 -- names (guilds / characters): also no separators of our own formats
 function S.CleanName(s, max)
-  return BT.Clip(BT.Trim((tostring(s or ""):gsub("[|%^;~:]", ""))), max or 40)
+  return BT.Clip(BT.Trim((tostring(s or ""):gsub("[%c|%^;~:]", ""))), max or 40)
 end
 
 -- chat lines from other guilds: only WELL-FORMED item / spell / enchant /
@@ -98,14 +98,73 @@ end
 -- (colors, textures, other links, broken links) becomes a plain "/", so an
 -- ally can't fake system or officer lines.
 local SAFE_LINKS = { item = true, spell = true, enchant = true, quest = true }
+
+-- Security review 0.8.3, #4: a link's color and [text] are the sender's to
+-- write, so a forged link could read like a system or officer line. Each
+-- link is REBUILT from the game's own data: the item's real name and quality
+-- color, the spell's real name, the quest's real title. When the game doesn't
+-- know it (yet), the link is dropped and only its text stays, as plain text.
+local function rebuildLink(kind, data)
+  local id = tonumber(data:match("^:(%-?%d+)"))
+  if not id then return nil end
+  if kind == "item" then
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ok, name, _, quality = pcall(get, id)
+    if not ok or type(name) ~= "string" or name == "" then
+      if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+      return nil
+    end
+    local hex = "ffffffff"
+    local qc = _G.ITEM_QUALITY_COLORS and quality and _G.ITEM_QUALITY_COLORS[quality]
+    if qc then
+      local candidate = type(qc.hex) == "string" and qc.hex:gsub("^|c", "")
+      if candidate and candidate:match("^%x%x%x%x%x%x%x%x$") then
+        hex = candidate
+      elseif type(qc.r) == "number" and type(qc.g) == "number" and type(qc.b) == "number" then
+        local function byte(n) return math.floor(math.max(0, math.min(1, n)) * 255 + 0.5) end
+        hex = string.format("ff%02x%02x%02x", byte(qc.r), byte(qc.g), byte(qc.b))
+      end
+    end
+    return "|c" .. hex .. "|Hitem" .. data .. "|h[" .. name .. "]|h|r"
+  elseif kind == "spell" or kind == "enchant" then
+    local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)) or (GetSpellInfo and GetSpellInfo(id))
+    if type(name) ~= "string" or name == "" then return nil end
+    return "|cff71d5ff|H" .. kind .. data .. "|h[" .. name .. "]|h|r"
+  elseif kind == "quest" then
+    local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
+    if type(title) ~= "string" or title == "" then return nil end
+    return "|cffffff00|Hquest" .. data .. "|h[" .. title .. "]|h|r"
+  end
+end
+
 function S.CleanChat(s)
-  s = tostring(s or ""):gsub("[%z\1\2]", "")
+  -- no control characters at all: a forged "\n" would start a fake line of its own
+  s = tostring(s or ""):gsub("%c", " ")
   local keep = {}
-  s = s:gsub("|c(%x%x%x%x%x%x%x%x)|H(%a+)(:[%-%d:]*)|h(%[[^|%[%]]*%])|h|r", function(color, kind, data, text)
-    if not SAFE_LINKS[kind] or #data > 120 then return nil end
-    keep[#keep + 1] = "|c" .. color .. "|H" .. kind .. data .. "|h" .. text .. "|h|r"
+  -- Modern clients use named colors (|cnIQ1:) and item links may include
+  -- a Player GUID. Neither the remote color nor the remote label is trusted.
+  s = s:gsub("|cn[%w_]+:(|H)", "|cffffffff%1")
+  s = s:gsub("|c(%x%x%x%x%x%x%x%x)|H(%a+)(:[^|]*)|h(%[[^|%[%]]*%])|h|r", function(_, kind, data, text)
+    if not SAFE_LINKS[kind] then return text end
+    if #data > 240 then return text end
+    -- Allow only numeric fields and, for items, a complete Player GUID field.
+    -- Remove the crafter GUID before rebuilding: it is not needed to inspect
+    -- the item and we must not pass untrusted identifiers through to the UI.
+    if kind == "item" then
+      data = (data .. ":"):gsub(":Player%-%d+%-%x+:", "::"):sub(1, -2)
+    end
+    if not data:match("^:%d+[:%-%d]*$") then return text end
+    local ok, link = pcall(rebuildLink, kind, data)
+    if not ok or not link then return text end           -- (unknown to the game: plain text, no link, no color)
+    keep[#keep + 1] = link
     return "\1" .. #keep .. "\2"
   end)
+  -- A link cut by transport limits must not expose its serialized payload.
+  s = s:gsub("|cn[%w_]+:(|H)", "%1")
+  s = s:gsub("|c%x%x%x%x%x%x%x%x(|H)", "%1")
+  s = s:gsub("|H[^|]*|h(%[[^|%[%]]*%])|h", "%1")
+  s = s:gsub("|H[^|]*|h", "")
+  s = s:gsub("|H[^|]*$", "")
   s = s:gsub("|", "/")
   s = s:gsub("\1(%d+)\2", function(i) return keep[tonumber(i)] or "" end)
   return s
@@ -370,11 +429,11 @@ function S.IsAuthorityGuild(g)
   return a ~= nil and g ~= nil and g:lower() == a:lower()
 end
 
--- The key ring: every public key that may sign community lists.
+-- Public keys with explicit capabilities. Unknown roles cannot sign documents.
 local function ring()
   local a = authority()
   if type(a.keys) == "table" then return a.keys end
-  if a.n then return { { name = "Authority", n = a.n } } end    -- (one key, old config)
+  if a.n then return { { name = "Authority", n = a.n, role = "gm" } } end    -- (one key, old config)
   return {}
 end
 S.Ring = ring
@@ -398,7 +457,7 @@ local function myKey()
   local k = sessionKey
   if type(k) == "table" and k.d and k.n then
     for _, r in ipairs(ring()) do
-      if r.n == k.n then return k end           -- still in the ring (not revoked)
+      if r.n == k.n then k.role = r.role; return k end           -- still in the ring (not revoked)
     end
   end
   return nil
@@ -406,10 +465,40 @@ end
 
 function S.HasKey() return myKey() ~= nil end
 function S.KeyName() local k = myKey(); return k and k.name end
+function S.KeyRole()
+  local k = myKey()
+  return k and k.role
+end
+
+local function documentRole(msg, role)
+  if type(msg) ~= "string" then return false end
+  if msg:match("^BBG%-REGISTRY%-1|") then return role == "gm" end
+  if msg:match("^BBG%-OFFICERS%-1|") then return role == "gm" or role == "officer" end
+  return false
+end
 
 -- may this character sign community lists? (key + officer of the authority guild)
+local function bst() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
 function S.CanRule()
-  return S.HasKey() and S.IsAuthorityGuild(BT.GuildName()) and BT.IsOfficerSelf()
+  if bst() then return false end
+  if S.KeyRole() ~= "gm" or not S.IsAuthorityGuild(BT.GuildName()) or not BT.IsOfficerSelf() then return false end
+  if not GetGuildInfo then return false end
+  local _, _, rank = GetGuildInfo("player")
+  if issecretvalue and issecretvalue(rank) then return false end
+  return type(rank) == "number" and rank >= 0 and rank <= 1
+end
+
+-- The signed list of Fleet officers: an officer of ANY ship of the Fleet
+-- holding the key (the Armada's own list stays with the authority guild).
+-- The key is what counts - a check here only keeps the button from a
+-- character that has no business signing.
+function S.CanSignOfficers()
+  if bst() then return false end
+  if (S.KeyRole() ~= "gm" and S.KeyRole() ~= "officer") or not BT.IsOfficerSelf() then return false end
+  local g = BT.GuildName()
+  if S.IsAuthorityGuild(g) then return true end
+  local fleet = BT.CompanyOf and BT.CompanyOf(g)
+  return fleet ~= nil and fleet == BT.CompanyOf(authority().guild)
 end
 
 -- Removing a guild from the whole BBG Armada: on top of that, only the real
@@ -420,11 +509,11 @@ function S.CanRemoveGuild()
   return rankIndex ~= nil and rankIndex <= 1
 end
 
--- valid when signed by ANY key of the ring; returns true, key name
+-- Verify the exact signed document type against the permitted key roles.
 function S.VerifyAuthority(msg, sigHex)
   local e = authority().e
   for _, r in ipairs(ring()) do
-    if type(sigHex) == "string" and #sigHex == #r.n and S.Verify(msg, sigHex, r.n, e) then
+    if documentRole(msg, r.role) and type(sigHex) == "string" and #sigHex == #r.n and S.Verify(msg, sigHex, r.n, e) then
       return true, r.name
     end
   end
@@ -432,14 +521,17 @@ function S.VerifyAuthority(msg, sigHex)
 end
 
 function S.SignAuthority(msg, done)
+  if bst() then done(nil,"bst_offline_signing") return end
   local k = myKey()
-  if not k then done(nil, "no key") return end
+  if not k or not documentRole(msg, k.role) then done(nil, "not_authority") return end
+  if (msg:match("^BBG%-REGISTRY%-1|") and not S.CanRule()) or (msg:match("^BBG%-OFFICERS%-1|") and not S.CanSignOfficers()) then done(nil, "not_authority") return end
   S.SignAsync(msg, k.d, k.n, done)
 end
 
 -- Import a private key (hex). It must belong to one of the ring's public
 -- keys: for each, sign a test message and verify it.
 function S.ImportKey(dHex, done)
+  if bst() then done(false);return end
   dHex = tostring(dHex or ""):gsub("%s", ""):lower()
   local keys = ring()
   if not dHex:match("^%x+$") or #keys == 0 then done(false) return end
@@ -451,7 +543,7 @@ function S.ImportKey(dHex, done)
     if not r then done(false) return end
     S.SignAsync(test, dHex, r.n, function(sig)
       if sig and S.Verify(test, sig, r.n, e) then
-        sessionKey = { d = dHex, n = r.n, name = r.name }
+        sessionKey = { d = dHex, n = r.n, name = r.name, role = r.role }
         done(true, r.name)
       else
         try()
@@ -473,37 +565,54 @@ function S.OpenKeyWindow()
     kw = UI.Window("BlacktideAuthorityFrame", 520, 300, "auth_title", { plaqueW = 260 })
     kw.hintFn = function() return "" end
     local c = kw.content
-    kw.info = UI.Text(c, "GameFontHighlight")
+    kw.info = UI.Text(c, BT.Font("GameFontHighlight"))
     kw.info:SetPoint("TOPLEFT", 0, 0)
     kw.info:SetWidth(480)
     kw.info:SetJustifyH("LEFT")
-    kw.box = UI.EditBox(c, 480, 90)
-    kw.box:SetPoint("TOPLEFT", 0, -80)
+    -- The key is NEVER shown: its text is invisible (a screenshot of this
+    -- window must not leak it) and kept inside a clipped frame (a long key
+    -- can't spill over the buttons); a line counts what was pasted.
+    local holder = CreateFrame("Frame", nil, c, "BackdropTemplate")
+    holder:SetSize(480, 60)
+    holder:SetPoint("TOPLEFT", 0, -84)
+    if holder.SetClipsChildren then holder:SetClipsChildren(true) end
+    kw.box = UI.EditBox(holder, 480, 60)
+    kw.box:SetPoint("TOPLEFT", 0, 0)
     kw.box:SetMultiLine(true)
-    kw.box:SetMaxLetters(2048)            -- a 2048-bit key is 512 characters
+    kw.box:SetMaxLetters(4096)            -- a 2048-bit key is 512 characters (with spaces / line breaks: more)
     kw.box:SetTextInsets(8, 8, 6, 6)
+    kw.box:SetTextColor(0, 0, 0, 0)
     kw.box:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+    kw.count = UI.Text(kw.box, BT.Font("GameFontHighlightSmall"))      -- (on the box itself, above its background)
+    kw.count:SetPoint("TOPLEFT", 10, -22)
+    kw.count:SetWidth(460)
+    kw.count:SetJustifyH("LEFT")
+    kw.box:SetScript("OnTextChanged", function(s)
+      local n = #((s:GetText() or ""):gsub("%s", ""))
+      kw.count:SetText(n > 0 and ("|cffddd6cc" .. BT.Lf("auth_pasted", n) .. "|r") or ("|cff978f9a" .. L.auth_paste_here .. "|r"))
+    end)
+    kw.box:GetScript("OnTextChanged")(kw.box)
     local imp = UI.Button(c, 160, 26, "auth_import", function()
       kw.status:SetText(L.auth_checking)
       S.ImportKey(kw.box:GetText(), function(ok, keyName)
         kw.box:SetText("")
-        kw.status:SetText(ok and ("|cff66dd66" .. BT.Lf("auth_ok", keyName or "?") .. "|r") or ("|cffff6655" .. L.auth_bad .. "|r"))
+        kw.status:SetText(ok and ("|cff6fae8f" .. BT.Lf("auth_ok", keyName or "?") .. "|r") or ("|cffd8423f" .. L.auth_bad .. "|r"))
         if ok and BT.Network then BT.Network.Refresh() end
       end)
     end)
-    imp:SetPoint("TOPLEFT", 0, -180)
+    imp:SetPoint("TOPLEFT", 0, -160)
     local forget = UI.Button(c, 160, 26, "auth_forget", function()
       S.ForgetKey()
       kw.status:SetText(L.auth_forgotten)
     end)
     forget:SetPoint("LEFT", imp, "RIGHT", 8, 0)
-    kw.status = UI.Text(c, "GameFontHighlight")
-    kw.status:SetPoint("TOPLEFT", 0, -214)
+    kw.status = UI.Text(c, BT.Font("GameFontHighlight"))
+    kw.status:SetPoint("TOPLEFT", 0, -196)
     kw.status:SetWidth(480)
     kw.status:SetJustifyH("LEFT")
   end
   kw.info:SetText(BT.Lf("auth_info", S.AuthorityGuild() or "?") .. "\n" ..
-    (S.HasKey() and ("|cff66dd66" .. BT.Lf("auth_has_key", S.KeyName() or "?") .. "|r") or ("|cffbbbbbb" .. L.auth_no_key .. "|r")))
+    (S.HasKey() and ("|cff6fae8f" .. BT.Lf("auth_has_key", S.KeyName() or "?") .. "|r") or ("|cffddd6cc" .. L.auth_no_key .. "|r")))
   kw.status:SetText("")
   kw:Show()
 end

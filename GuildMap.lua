@@ -37,7 +37,7 @@ local OFA_PREFIX, OPENMAP_PREFIX = "OFAGuildPos", "OpenMapLoc"
 local members = {}            -- [name] = { map, x, y, cls, lvl, t, cont, world, src }
 
 local function on()
-  return BT.db and BT.db.guildMap ~= false and BT.InGuild and BT.InGuild() or false
+  return BT.db and BT.db.guildMap == true and BT.db.guildMapConsent == true and BT.InGuild and BT.InGuild() or false
 end
 
 local function onMini()
@@ -87,8 +87,12 @@ local function sendPosition(force)
   local moved = map ~= last.map or math.abs(x - last.x) > 0.002 or math.abs(y - last.y) > 0.002
   if not (moved and t - last.t >= SEND_EVERY or force or t - last.t >= ALIVE_EVERY) then return end
   local _, cls = UnitClass("player")
-  BT.Comms.Broadcast("MP", map, math.floor(x * 10000 + 0.5), math.floor(y * 10000 + 0.5), cls or "", UnitLevel("player") or 0, TOKEN)
-  sendOpenMap(string.format("L1\t%d\t%.4f\t%.4f\t%s\t%d", map, x, y, cls or "", UnitLevel("player") or 0))
+  -- No layer ID is present in this position or in the compatible wire formats.
+  -- (a rough position only: to 1 % of the map - enough to find a guildmate,
+  -- not enough to track one step by step)
+  local rx, ry = math.floor(x * 100 + 0.5) / 100, math.floor(y * 100 + 0.5) / 100
+  BT.Comms.Broadcast("MP", map, math.floor(rx * 10000 + 0.5), math.floor(ry * 10000 + 0.5), cls or "", UnitLevel("player") or 0, TOKEN)
+  sendOpenMap(string.format("L1\t%d\t%.2f\t%.2f\t%s\t%d", map, rx, ry, cls or "", UnitLevel("player") or 0))
   last.map, last.x, last.y, last.t, gone = map, x, y, t, false
 end
 
@@ -176,6 +180,7 @@ local function paint(tex, shadow, cls)
   local r, g, b = c and c.r or 1, c and c.g or 1, c and c.b or 1
   if pin then
     tex:SetTexture(pin)
+    tex:SetTexCoord(0, 1, 0, 1)
     shadow:SetTexture(pin)
     shadow:Show()
   elseif tex.SetAtlas and pcall(tex.SetAtlas, tex, "PlayerPartyBlip") then
@@ -188,9 +193,14 @@ local function paint(tex, shadow, cls)
   shadow:SetVertexColor(0, 0, 0, 0.85)
 end
 
+function GMP.PaintPreview(tex, shadow)
+  local _, class = UnitClass("player")
+  paint(tex, shadow, class)
+end
+
 local function inGroup(name)
   if not (IsInGroup and IsInGroup()) then return false end
-  return (UnitInParty and UnitInParty(name)) or (UnitInRaid and UnitInRaid(name)) and true or false
+  return (BT.U(UnitInParty, name) or BT.U(UnitInRaid, name)) and true or false
 end
 
 local function onEnter(pin)
@@ -204,6 +214,7 @@ local function onEnter(pin)
   local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(m.map)
   if info and info.name then GameTooltip:AddLine(info.name, 0.8, 0.8, 0.8) end
   GameTooltip:AddLine(L.gmap_member, 0.4, 0.8, 1)
+  GameTooltip:AddLine(L.gmap_layer_unknown, .68, .68, .68, true)
   GameTooltip:Show()
 end
 local function onLeave() if GameTooltip then GameTooltip:Hide() end end
@@ -423,3 +434,4 @@ end)
 
 BT.On("PLAYER_ENTERING_WORLD", function() BT.After(3, GMP.Apply) end)
 BT.On("PLAYER_GUILD_UPDATE", function() BT.After(2, GMP.Apply) end)
+

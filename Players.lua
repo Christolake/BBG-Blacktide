@@ -229,7 +229,7 @@ end
 --  Panel
 -- ---------------------------------------------------------------------------
 local function label(parent, key, x, y)
-  local fs = UI.Text(parent, "GameFontNormal", key)
+  local fs = UI.Text(parent, BT.Font("GameFontNormal"), key)
   fs:SetPoint("TOPLEFT", x, y)
   fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   return fs
@@ -245,6 +245,13 @@ function P.Build()
     if chk.icon then BT.SetRoleIcon(chk.icon, code) end
     chk:SetPoint("TOPLEFT", 80 + (i - 1) * 104, -3)
     myChecks[code] = chk
+  end
+
+  -- the company crew (both guilds, one row per player): Crew.lua
+  if BT.HasSisterGuild() then
+    local crewBtn = UI.Button(panel, 190, 24, "crew_open", function() BT.Crew.Open() end)
+    crewBtn:SetPoint("TOPRIGHT", 0, -3)
+    crewBtn:SetPadKey("PADRSTICK")
   end
 
   -- row 2: search / online / level range
@@ -264,7 +271,7 @@ function P.Build()
   minBox:SetNumeric(true)
   minBox:SetMaxLetters(3)
   minBox:SetJustifyH("CENTER")
-  local dash = UI.Text(panel, "GameFontNormal")
+  local dash = UI.Text(panel, BT.Font("GameFontNormal"))
   dash:SetPoint("TOPLEFT", 542, -42)
   dash:SetText("-")
   maxBox = UI.EditBox(panel, 46, 24)
@@ -330,7 +337,7 @@ function P.Build()
   -- headers
   local heads = { { "col_player", 46 }, { "col_level", 226 }, { "col_role", 290 }, { "col_zone", 380 } }
   for _, h in ipairs(heads) do
-    local fs = UI.Text(panel, "GameFontNormalSmall", h[1])
+    local fs = UI.Text(panel, BT.Font("GameFontNormalSmall"), h[1])
     fs:SetPoint("TOPLEFT", h[2], -108)
     fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   end
@@ -391,10 +398,10 @@ function P.Build()
   list.onAlt = function(m) whisper(m.name) end
   list.onAlt2 = function() openFilterMenu() end
 
-  countText = UI.Text(panel, "GameFontHighlightSmall")
+  countText = UI.Text(panel, BT.Font("GameFontHighlightSmall"))
   countText:SetPoint("BOTTOMLEFT", 0, 22)
   countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  local help = UI.Text(panel, "GameFontHighlightSmall", "players_help")
+  local help = UI.Text(panel, BT.Font("GameFontHighlightSmall"), "players_help")
   help:SetPoint("BOTTOMLEFT", 0, 4)
   help:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
@@ -416,6 +423,7 @@ function P.Build()
     if BT.Main then BT.Main.UpdateHint() end
   end
   panel.onAction = function(action)
+    if action == "MENU" and BT.HasSisterGuild() then BT.Crew.Open() return end   -- R3: the company crew
     if zone == "roles" then
       if action == "LEFT" then
         roleIdx = (roleIdx - 2) % #ROLE_CODES + 1
@@ -542,13 +550,13 @@ local function buildGearWindow()
   gearWin = UI.Window("BlacktideGearFrame", 470, 500, nil, { plaqueW = 300 })
   gearWin.title:SetText("")
   gearWin.hintFn = function() return L.hint_list end
-  gearWin.status = UI.Text(gearWin.content, "GameFontHighlightSmall")
+  gearWin.status = UI.Text(gearWin.content, BT.Font("GameFontHighlightSmall"))
   gearWin.status:SetPoint("TOPLEFT", 0, 0)
   gearWin.status:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
   gearList = UI.VList(gearWin.content, {
     rows = 13, rowH = 28, width = 430,
-    cols = { { x = 34, w = 110, font = "GameFontNormalSmall" }, { x = 148, w = 270 } },
+    cols = { { x = 34, w = 110, font = BT.Font("GameFontNormalSmall") }, { x = 148, w = 270 } },
   })
   gearList.frame:SetPoint("TOPLEFT", 0, -22)
   gearList.render = function(row, e)
@@ -563,7 +571,7 @@ local function buildGearWindow()
       end
       row.cols[2]:SetText(hex .. (name or "...") .. "|r")
     else
-      row.cols[2]:SetText("|cff666666" .. L.gear_empty .. "|r")
+      row.cols[2]:SetText("|cff978f9a" .. L.gear_empty .. "|r")
     end
   end
   gearList.onEnter = function(row, e)
@@ -609,6 +617,7 @@ end
 
 BT.Comms.On("Q", function(sender, dist, gk)
   if not BT.roster[sender] then return end   -- only guild members may ask
+  if not BT.Security.Allow("gear_ask", sender, 20) then return end     -- (20 whispers per ask)
   for slot = 1, 19 do
     local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
     if link then
@@ -651,11 +660,11 @@ local function renderProfile()
   rpWin.titleLine:SetText(f.NT or "")
   local lines = {}
   for _, l in ipairs(RP_LINES) do
-    if f[l[1]] then lines[#lines + 1] = "|cffe8c477" .. L[l[2]] .. ":|r " .. f[l[1]] end
+    if f[l[1]] then lines[#lines + 1] = "|cffe3d8c4" .. L[l[2]] .. ":|r " .. f[l[1]] end
   end
-  if f.CU then lines[#lines + 1] = "\n|cffe8c477" .. L.rp_currently .. "|r " .. f.CU end
-  if f.DE then lines[#lines + 1] = "\n|cffe8c477" .. L.rp_description .. "|r\n" .. BT.Clip(f.DE, 1200) end
-  if #lines == 0 then lines[1] = "|cff999999" .. L.rp_none .. "|r" end
+  if f.CU then lines[#lines + 1] = "\n|cffe3d8c4" .. L.rp_currently .. "|r " .. f.CU end
+  if f.DE then lines[#lines + 1] = "\n|cffe3d8c4" .. L.rp_description .. "|r\n" .. BT.Clip(f.DE, 1200) end
+  if #lines == 0 then lines[1] = "|cff978f9a" .. L.rp_none .. "|r" end
   rpWin.body:SetText(table.concat(lines, "\n"))
   rpWin.scroll:UpdateScrollChildRect()
 end
@@ -665,10 +674,10 @@ function P.ShowProfile(name)
     rpWin = UI.Window("BlacktideRPProfileFrame", 480, 480, "rp_profile", { plaqueW = 260 })
     rpWin.hintFn = function() return L.hint_list end
     local c = rpWin.content
-    rpWin.name = UI.Text(c, "GameFontNormalLarge")
+    rpWin.name = UI.Text(c, BT.Font("GameFontNormalLarge"))
     rpWin.name:SetPoint("TOPLEFT", 0, 0)
     rpWin.name:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-    rpWin.titleLine = UI.Text(c, "GameFontHighlight")
+    rpWin.titleLine = UI.Text(c, BT.Font("GameFontHighlight"))
     rpWin.titleLine:SetPoint("TOPLEFT", rpWin.name, "BOTTOMLEFT", 0, -4)
     rpWin.titleLine:SetWidth(440)
     rpWin.titleLine:SetJustifyH("LEFT")
@@ -679,7 +688,7 @@ function P.ShowProfile(name)
     local child = CreateFrame("Frame", nil, sf)
     child:SetSize(430, 10)
     sf:SetScrollChild(child)
-    rpWin.body = child:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    rpWin.body = child:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlight"))
     rpWin.body:SetPoint("TOPLEFT", 0, 0)
     rpWin.body:SetWidth(430)
     rpWin.body:SetJustifyH("LEFT")

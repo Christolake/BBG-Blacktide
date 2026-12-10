@@ -2,12 +2,17 @@ package-as: Blacktide
 
 ignore:
   - README.md
+  - AGENTS.md
   - CHANGELOG.md
   - LICENSE
   - .github
   - .gitignore
   - .gitattributes
   - Art
+  - Media/fonts/Goodmountain/README.md
   - .previews
   - docs
   - tests
+
+  - tools
+  - development

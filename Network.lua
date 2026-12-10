@@ -31,6 +31,7 @@ BT.Network = N
 -- Colors officers can give each community guild (names are the same in
 -- every language). hex in lower case, as stored and sent.
 N.PALETTE = {
+  { name = "Blood",     hex = "b3141a" },   -- the website's red: the windows' accent when none is chosen
   { name = "Duskstone", hex = "82768f" },
   { name = "Sanguine",  hex = "a65c4e" },
   { name = "Scarlet",   hex = "f86b60" },
@@ -48,6 +49,7 @@ N.PALETTE = {
 local function cc() return BT.Config.community end
 -- The community settings belong to a GUILD (the saved data is shared by all
 -- characters of the account, who may be in different guilds).
+-- A revision is a non-negative whole server timestamp, within clock skew.
 local function channelRevision(value)
   local rev = tonumber(value)
   if not rev or rev < 0 or rev ~= math.floor(rev) or rev > BT.Now() + 300 then return nil end
@@ -128,6 +130,7 @@ function N.ShowsBanners(gname)
   local a = findAlly(gname)
   -- full-screen banners from another guild only when an officer of mine
   -- ticked "Show their banners" for it (anyone can post on the channel)
+  if BT.IsSisterGuild(gname) and not (a and a.blocked) then return true end   -- (my company's other guild: always)
   return a ~= nil and a.banners == true
 end
 
@@ -389,7 +392,7 @@ end)
 --    ORQ rev       (login: "I have this one")
 -- ---------------------------------------------------------------------------
 local function rankIndexOf(name)
-  local r = name and BT.roster[BT.Short(name)]
+  local r = name and BT.roster[name]          -- (exact: see BT.IsOfficerName)
   return r and r.rankIndex or nil
 end
 
@@ -405,9 +408,16 @@ function N.OfficerRankChoice()
   return max
 end
 
+-- the guilds of the Fleet: officer ranks fixed in Config.lua (the signed
+-- officers list uses the same line), never changed in the game
+function N.OfficerRankFixed()
+  local cfg = BT.GuildCfgByName(BT.GuildName())
+  return cfg ~= nil and cfg.company == "blacktide"
+end
+
 -- only the Guild Master and rank 1 may change it
 function N.CanSetOfficerRank()
-  if not BT.GuildName() then return false end
+  if not BT.GuildName() or N.OfficerRankFixed() then return false end
   if BT.DevOfficer() then return true end
   local _, _, idx = GetGuildInfo("player")
   return idx ~= nil and idx <= 1
@@ -448,7 +458,7 @@ function N.CycleOfficerRank(dir)
 end
 
 BT.Comms.On("OR", function(sender, dist, tag, rev, max)
-  if dist ~= "GUILD" then return end
+  if dist ~= "GUILD" or N.OfficerRankFixed() then return end
   local idx = rankIndexOf(sender)
   if idx == nil or idx > 1 then return end                    -- real rank 0 / 1 only
   rev, max = tonumber(rev) or 0, tonumber(max)
@@ -488,7 +498,7 @@ end)
 --  Every guild of the community must use the same one: officers agree on it
 --  privately (/bt channel show on one side, /bt channel set on the other).
 --  Stored per guild in cfgData().chan = { name, pw, rev, by }.
---    CK  rev name password   (guild, from an officer)
+--    CK  rev name password   (guild / whisper, from an officer)
 --    KQ  rev                 (guild) "send me the channel" (login)
 -- ---------------------------------------------------------------------------
 local ALNUM = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
@@ -515,6 +525,7 @@ local function randomString(n)
   end
   return table.concat(out)
 end
+N.RandomString = randomString                 -- (Fleet.lua)
 
 function N.ChannelName()
   if not BT.db or not BT.InGuild() then return nil end
@@ -617,17 +628,16 @@ end)
 --  BT.db.senderGuild[name] = { g = guild, v = true if read from the game, t }
 --    * verified: GetGuildInfo(unit) when the player was targeted, moused
 --      over, on a nameplate or in my group. Always wins over a claim.
---    * pinned: the first guild a never-seen sender claimed; a later claim of
---      another guild is refused. Pins expire after 7 days of silence.
+--    * unverified claims are not persisted; only game observations bind names.
 -- ---------------------------------------------------------------------------
-local PIN_KEEP, VERIFIED_KEEP, MAX_BINDINGS = 7 * 86400, 30 * 86400, 1000
+local VERIFIED_KEEP, MAX_BINDINGS = 30 * 86400, 1000
 
 local function bindings() return BT.db.senderGuild end
 
 local function liveBinding(name)
   local b = bindings()[name]
   if not b then return nil end
-  if BT.Now() - (b.t or 0) > (b.v and VERIFIED_KEEP or PIN_KEEP) then
+  if not b.v or BT.Now() - (b.t or 0) > VERIFIED_KEEP then
     bindings()[name] = nil
     return nil
   end
@@ -635,28 +645,35 @@ local function liveBinding(name)
 end
 
 -- Returns ok, isOwnGuild.
+--   returns ok, own (my guild), verified (false for any unverified contact: a
+--   sender never heard before and never seen in the world - believed for now,
+--   shown as not verified, and never trusted to put a bounty on the board)
 function N.Authenticate(sender, gname)
   if not BT.db or type(sender) ~= "string" or type(gname) ~= "string" or gname == "" then return false end
   if BT.SameGuild(gname, BT.GuildName()) then
-    return BT.roster[sender] ~= nil, true             -- my guild: the server roster is the proof
+    return BT.roster[sender] ~= nil, true, true       -- my guild: the server roster is the proof
   end
   if BT.roster[sender] then return false end          -- a guildmate posing as another guild
   if not N.IsAlly(gname) then return false end
   local b = liveBinding(sender)
   if b then
     if not BT.SameGuild(b.g, gname) then return false end
-    if not b.v then b.t = BT.Now() end
-    return true, false
+    return true, false, true
   end
-  bindings()[sender] = { g = gname, t = BT.Now() }
-  BT.Security.Cap(bindings(), MAX_BINDINGS, "t")
-  return true, false
+  -- A repeated self-assertion never becomes game-verified.
+  return true, false, false
+end
+
+-- the guild the GAME showed for this player (seen in the world), or nil
+function N.SeenGuildOf(sender)
+  local b = type(sender) == "string" and BT.db and BT.db.senderGuild and liveBinding(sender)
+  return b and b.v and b.g or nil
 end
 
 -- the guild the GAME shows for a visible player (kept only for players that
 -- matter: already known senders, or members of an allied guild)
 local function verifyUnit(unit)
-  if not BT.db or not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
+  if not BT.db or not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) or BT.U(UnitIsUnit, unit, "player") then return end
   local name = BT.UnitFullName(unit)
   if not name or name == "?" then return end
   local _, realm = UnitName(unit)
@@ -685,37 +702,115 @@ end)
 --  Hidden channels: the public lobby and the private community channel
 -- ---------------------------------------------------------------------------
 local function ourChannels()
-  local t = { cc().lobby }
+  local t = {}
+  local lobby = (cc() or {}).lobby
+  if lobby then t[#t + 1] = lobby end
   local n = N.ChannelName()
   if n then t[#t + 1] = n end
+  local f = type(BT.Fleet) == "table" and type(BT.Fleet.ChannelName) == "function" and BT.Fleet.ChannelName()   -- (the Fleet's own channel: hidden too)
+  if f then t[#t + 1] = f end
   return t
 end
 
+-- Our channels stay in ONE chat window (the main one) and their lines are
+-- hidden by the filter below (noticeFilter). On WoW: Forever a channel that
+-- is in no chat window at all gets no addon messages - removing it from every
+-- window (as before 1.3.0-beta4) left the Fleet and Armada channels deaf until
+-- someone ticked them in the chat settings.
+-- Each change to a chat window's channels is a request to the server: done
+-- only where needed (a window that has it, a main window that lacks it), only
+-- for channels I am in, and at most every 5 seconds - a burst of them is
+-- answered "You're doing that too fast" and made joining the channel fail.
+local function inWindow(f, name)
+  if type(f) ~= "table" or type(f.channelList) ~= "table" then return nil end     -- (can't tell)
+  for _, n in ipairs(f.channelList) do
+    if type(n) == "string" and n:lower() == name:lower() then return true end
+  end
+  return false
+end
+local lastHide = -1e9
 local function hideChannel()
+  if GetTime() - lastHide < 5 then return end
+  lastHide = GetTime()
+  local main = DEFAULT_CHAT_FRAME or _G.ChatFrame1
   for _, name in ipairs(ourChannels()) do
-    for i = 1, (NUM_CHAT_WINDOWS or 10) do
-      local f = _G["ChatFrame" .. i]
-      if f and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
+    if GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then
+      for i = 1, (NUM_CHAT_WINDOWS or 10) do
+        local f = _G["ChatFrame" .. i]
+        if f and f ~= main and inWindow(f, name) == true and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
+      end
+      if main and inWindow(main, name) ~= true and ChatFrame_AddChannel then pcall(ChatFrame_AddChannel, main, name) end
     end
   end
 end
+N.HideChannels = hideChannel                  -- (Fleet.lua)
 
+-- Joining a channel: once, then waiting longer after each try that didn't
+-- take (30 s, 1, 2, 4... 10 minutes) - never a burst. (Fleet.lua too)
+local joinTry = {}
+function N.TryJoin(name, pw)
+  if not JoinTemporaryChannel or type(name) ~= "string" or name == "" then return false end
+  if GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then joinTry[name:lower()] = nil return false end
+  local k, now = name:lower(), GetTime()
+  local t = joinTry[k]
+  if t and now < t.next then return false end
+  local wait = t and math.min(t.wait * 2, 600) or 30
+  joinTry[k] = { next = now + wait, wait = wait, tries = (t and t.tries or 0) + 1 }
+  if pw then pcall(JoinTemporaryChannel, name, pw) else pcall(JoinTemporaryChannel, name) end
+  BT.After(2, hideChannel)
+  return true
+end
+function N.JoinTries(name) local t = joinTry[(name or ""):lower()]; return t and t.tries or 0 end
+
+-- what the game last said about one of our channels (wrong password, too
+-- many channels, throttled...): kept before the filter hides it (/bt bridge)
+N.channelNotice = {}
+local function noteChannelNotice(event, ...)
+  if event ~= "CHAT_MSG_CHANNEL_NOTICE" then return end
+  local kind, base = select(1, ...), select(9, ...)
+  if type(base) ~= "string" or base == "" then base = select(4, ...) end
+  if type(kind) ~= "string" or type(base) ~= "string" then return end
+  base = base:gsub("^%d+%.%s*", "")
+  for _, name in ipairs(ourChannels()) do
+    if base:lower() == name:lower() then N.channelNotice[name:lower()] = { kind = kind, t = GetTime() } end
+  end
+end
+
+-- CHAT_MSG_CHANNEL and its notice/join/leave variants carry the channel
+-- identity in args 4 (display name), 8 (local number) and 9 (base name).
+-- Never search the message, sender or any other field for a channel name.
+local function channelName(value)
+  if type(value) ~= "string" or (issecretvalue and issecretvalue(value)) then return nil end
+  value = value:gsub("^%d+%.%s*", "")
+  return value ~= "" and value:lower() or nil
+end
 local function isOurChannel(...)
-  local names = ourChannels()
-  for i = 1, select("#", ...) do
-    local v = select(i, ...)
-    if type(v) == "string" and not (issecretvalue and issecretvalue(v)) then
-      local lv = v:lower()
-      for _, name in ipairs(names) do
-        if lv:find(name:lower(), 1, true) then return true end
+  local base = channelName(select(9, ...))
+  local display = channelName(select(4, ...))
+  local number = select(8, ...)
+  if type(number) ~= "number" or (issecretvalue and issecretvalue(number)) then number = nil end
+  for _, name in ipairs(ourChannels()) do
+    local expected = channelName(name)
+    if expected then
+      -- A known base name is authoritative; only fall back when it is absent.
+      if base then
+        if base == expected then return true end
+      elseif display then
+        if display == expected then return true end
+      elseif number and number > 0 and GetChannelName then
+        local ok, id = pcall(GetChannelName, name)
+        if ok and type(id) == "number" and not (issecretvalue and issecretvalue(id)) and id == number then return true end
       end
     end
   end
   return false
 end
 
-local function noticeFilter(_, _, ...)
-  if isOurChannel(...) then return true end
+local function noticeFilter(_, event, ...)
+  if isOurChannel(...) then
+    pcall(noteChannelNotice, event, ...)
+    return true
+  end
   return false
 end
 
@@ -748,10 +843,10 @@ function N.Join()
   if joinedName and joinedName ~= want then leave(joinedName) end
   joinedName = want
   -- lobby: everybody (players without a guild send join requests there)
-  if not BT.Comms.LobbyId() then pcall(JoinTemporaryChannel, cc().lobby) end
+  if not BT.Comms.LobbyId() then N.TryJoin(cc().lobby) end
   -- community: only members, once an officer set it
   if want and c and c.pw and not BT.Comms.CommunityId() then
-    pcall(JoinTemporaryChannel, want, c.pw)
+    N.TryJoin(want, c.pw)
   end
   BT.After(1, hideChannel)
   BT.After(3, function()
@@ -763,21 +858,31 @@ function N.Join()
   end)
 end
 
+local lastGuild, guildEpoch
+guildEpoch = 0
+local function askGuildAfter(delay, guild)
+  local epoch = guildEpoch
+  BT.After(delay, function()
+    local current = BT.GuildName()
+    if guildEpoch ~= epoch or (guild and current ~= guild) or not current or not IsInGuild or not IsInGuild() then return end
+    local d = cfgData()
+    BT.Comms.Broadcast("CQ", d.rev)
+    BT.Comms.Broadcast("KQ", d.chan and d.chan.rev or 0)
+  end)
+end
+
 BT.On("PLAYER_LOGIN", function()
+  lastGuild = BT.GuildName()
   if ChatFrame_AddMessageEventFilter then
     for _, ev in ipairs({ "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER", "CHAT_MSG_CHANNEL",
                           "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE" }) do
       pcall(ChatFrame_AddMessageEventFilter, ev, noticeFilter)
     end
   end
+  -- (someone may untick our channels in the chat settings: put them back, quietly)
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(300, hideChannel) end
   BT.After(8, N.Join)
-  BT.After(20, function()
-    if IsInGuild and IsInGuild() then
-      BT.Comms.Broadcast("CQ", cfgData().rev)
-      local ch = cfgData().chan
-      BT.Comms.Broadcast("KQ", ch and ch.rev or 0)
-    end
-  end)
+  askGuildAfter(20, lastGuild)
   BT.After(30, function()
     local now = BT.Now()
     for g, s in pairs(BT.db.communitySeen) do
@@ -785,7 +890,17 @@ BT.On("PLAYER_LOGIN", function()
     end
   end)
 end)
-BT.On("PLAYER_GUILD_UPDATE", function() BT.After(3, N.Join) end)
+BT.On("PLAYER_GUILD_UPDATE", function()
+  -- Repeated roster events are not new memberships. Bind the deferred request
+  -- to this membership, even if the player leaves and rejoins the same guild.
+  local g = BT.GuildName()
+  if g ~= lastGuild then
+    lastGuild = g
+    guildEpoch = guildEpoch + 1
+    if g then askGuildAfter(20, g) end
+  elseif BT.Comms.CommunityId() and BT.Comms.LobbyId() then return end
+  BT.After(3, N.Join)
+end)
 
 -- hello: remember which guilds are around; one member per guild answers
 local helloPending = {}
@@ -826,15 +941,35 @@ end)
 -- ---------------------------------------------------------------------------
 --  Guild chat bridge
 -- ---------------------------------------------------------------------------
+local function bstChat() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
 local function chatShade()
   local c = cc().chatColor or { 0.55, 0.92, 0.62 }
   return c[1], c[2], c[3]
 end
 
 -- Prints one community line in every chat window that shows guild chat.
-function N.ShowChat(gname, sender, class, full, text)
-  local name = (full and full ~= "") and full or sender
-  local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. name .. "|r]|h"
+-- via: the member who passed on a line of a guildmate without the addon
+-- The REAL sender is always shown (a roleplay name only beside it: it is
+-- whatever the sender's addon says); "via X" when a member passed the line
+-- on; "(?)" when the Fleet could not verify the speaker yet (Fleet.Vouch).
+function N.RelayMarker(via)
+  if type(via) ~= "string" or via == "" then return "" end
+  -- The transport sender is normally a game-provided name. Never build
+  -- hyperlink markup from a value with separators or control characters.
+  if #via > 80 or via:find("[|%c:]") then return " |cff978f9a[via]|r" end
+  return " |cff978f9a|Hplayer:" .. via .. "|h[via]|h|r"
+end
+
+function N.ShowChat(gname, sender, class, full, text, via, unverified)
+  N.MarkShown(gname, sender, text)
+  if BT.IsSisterGuild(gname) then N.AddFleetLine(gname, sender, class, text, unverified, via) end
+  local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. sender .. "|r]|h"
+  if not unverified and full and full ~= "" and full ~= sender then link = link .. " |cffddd6cc\"" .. full .. "\"|r" end
+  if not unverified and BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
+  -- Provenance stays visible, but the relay player's name lives in a
+  -- standard clickable player link instead of taking a full extra name.
+  if via then link = link .. N.RelayMarker(via) end
+  if unverified then link = link .. " |cffb89a62(?)|r" end
   local ok, processed = pcall(BT.Emblem.Process, text)
   if ok and processed then text = processed end
   local line = "|cff" .. N.AllyColor(gname) .. "[" .. gname .. "]|r " .. link .. ": " .. text
@@ -851,51 +986,676 @@ function N.ShowChat(gname, sender, class, full, text)
 end
 
 local MAXPART = 150
-BT.On("CHAT_MSG_GUILD", function(_, text, author)
-  if type(text) ~= "string" or (issecretvalue and (issecretvalue(text) or issecretvalue(author))) then return end
-  if not BT.IsMe(BT.Short(author)) or not BT.Comms.CommunityId() then return end
-  -- only when this player chose to share their guild chat (credit: CyberM00)
-  if BT.db.shareGuildChat ~= true then return end
-  local _, class = UnitClass("player")
-  local full = BT.MyFullName()
-  if full == BT.me then full = "" end
-  local parts = {}
-  local rest = text
+local function splitParts(text)
+  local parts, rest = {}, text
   while #rest > 0 and #parts < 3 do
     local p = BT.Clip(rest, MAXPART)
     if p == "" then break end
     parts[#parts + 1] = p
     rest = rest:sub(#p + 1)
   end
-  for i, p in ipairs(parts) do
-    BT.Comms.Community("GC", i, #parts, class or "", full, p)
+  return parts
+end
+
+-- ---------------------------------------------------------------------------
+--  Company guild chat (1.3): the guilds of one company (Blacktide and The Tide
+--  Rises) read each other's guild chat, always - no opt-out (decided by the
+--  Guild Master and officers). Sent as "GP" (older versions drop it, so it
+--  never reaches guilds outside the company); officer chat never goes.
+--  Lines of members WITHOUT a 1.3 addon are passed on too, by ONE member with
+--  the addon: the online member with a 1.3 addon whose name sorts first;
+--  receivers also drop a line they already showed (two relayers that don't
+--  see the same roster).
+--    GP  part total class full text author relayed
+-- ---------------------------------------------------------------------------
+N.gpStats = { heard = 0, verified = 0, unverified = 0, senders = {} }    -- (/bt bridge)
+-- Company chat captured during this session. WhisperLink manages optional local retention.
+N.fleetLog = {}
+local logListeners = {}
+function N.CompanyChatScope()
+  if not BT.HasSisterGuild() or type(BT.CompanyOf) ~= "function" or type(BT.Identity) ~= "function" then return end
+  local company = BT.CompanyOf(BT.GuildName())
+  if not company then return end
+  if bstChat() then
+    local domain = BT.Trust.Domain()
+    if domain then return "bst:" .. domain end
+    return
   end
+  return "legacy:" .. BT.Identity(company)
+end
+function N.OnFleetLog(fn) logListeners[#logListeners + 1] = fn end
+function N.AddFleetLine(g, author, class, text, unverified, via)
+  if not BT.HasSisterGuild() or type(text) ~= "string" or text == "" then return end
+  local log = N.fleetLog
+  log[#log + 1] = { t = GetTime(), at = BT.Now(), g = g, author = author, class = class, text = text,
+    unverified = unverified and true or nil, via = via, scope = N.CompanyChatScope() }
+  if #log > 200 then table.remove(log, 1) end
+  for _, fn in ipairs(logListeners) do pcall(fn, log[#log]) end
+end
+N.relayStats = { sent = 0 }
+N.loadedAt = GetTime and GetTime() or 0
+local COMPANY_MIN = "1.3.0-beta3"           -- the first version that sends its own GP lines on the Fleet channel
+-- A version number is not evidence of a working BST channel. Heartbeats
+-- are guild-local, short-lived and bound to the current channel generation.
+local readyPeers={}
+local function readyStamp()
+  if not BT.Fleet or not BT.Fleet.TrustStamp or not BT.Fleet.Id or not BT.Fleet.Id() then return nil end
+  local stamp=BT.Fleet.TrustStamp()
+  return stamp and BT.Security.SHA256(stamp)
+end
+function N.CompanyCapable(name)
+  if BT.IsMe(name) then return true end
+  local p=readyPeers[name]
+  return p and GetTime()-p.at<=45 and p.guild==BT.GuildName() or false
+end
+local function readyPeer(name)
+  local stamp=readyStamp()
+  if not stamp then return false end
+  if BT.IsMe(name) then return true end
+  local p=readyPeers[name]
+  return p and p.stamp==stamp and N.CompanyCapable(name) or false
+end
+BT.Comms.On("CG2",function(sender,dist,gk,stamp)
+  if not bstChat() or dist~="GUILD" or not BT.roster[sender]
+    or type(stamp)~="string" or (#stamp~=64 and stamp~="-")
+    or (stamp~="-" and not stamp:match("^[0-9a-f]+$")) then return end
+  readyPeers[sender]={stamp=stamp,at=GetTime(),guild=BT.GuildName()}
+  BT.Security.Cap(readyPeers,1000,"at")
+end)
+local function announceReady()
+  if bstChat() and BT.InGuild() then BT.Comms.Broadcast("CG2",readyStamp() or "-") end
+end
+BT.On("PLAYER_LOGIN",function()
+  BT.After(15,announceReady)
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(15,announceReady) end
+end)
+BT.On("PLAYER_GUILD_UPDATE",function() readyPeers={};BT.After(2,announceReady) end)
+
+local function sendsOwnGP(name)
+  if bstChat() then return readyPeer(name) end
+  if BT.IsMe(name) then return true end
+  local v = (BT.db.versions or {})[BT.Short(name)]
+  return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, COMPANY_MIN)
+end
+-- am I the one who passes on lines of guildmates without the addon?
+local function relayCandidate()
+  local best
+  for name, m in pairs(BT.roster) do
+    if m.online and sendsOwnGP(name) and (not best or name < best) then best = name end
+  end
+  return best
+end
+
+local function iRelay()
+  if bstChat() and not readyPeer(BT.me) then return false end
+  local best = relayCandidate()
+  return best == nil or BT.IsMe(best)
+end
+
+local msgSeq=0
+local function sendCompany(text, author, class, full, relayed)
+  local send = BT.Comms.Fleet
+  if relayed and type(BT.ChatRelay) == "table" then send = BT.Comms.FleetRelayed end
+  if bstChat() then
+    if not BT.Fleet.TrustStamp() then return end
+    author=BT.Officers.Full(author)
+    if not author then return end
+    local role=BT.Clip((full or ""):gsub("[%c|%^]"," "),40)
+    local body=table.concat({author,class or "",role,relayed and "1" or "0",BT.Clip(text,450):gsub("%^"," ")},"|")
+    local parts={}
+    while #body>0 do
+      local p=BT.Clip(body,120)
+      parts[#parts+1]=p;body=body:sub(#p+1)
+    end
+    if #parts>6 then return end
+    msgSeq=msgSeq+1
+    local id=tostring(BT.Now()).."-"..tostring(math.random(100000,999999)).."-"..tostring(msgSeq)
+    for i,p in ipairs(parts) do send("GP2",id,i,#parts,p) end
+    return
+  end
+  local parts = splitParts(text)
+  for i, p in ipairs(parts) do
+    send("GP", i, #parts, class or "", full or "", p, author, relayed and "1" or "")
+  end
+end
+
+BT.On("CHAT_MSG_GUILD", function(_, text, author)
+  if type(text) ~= "string" or (issecretvalue and (issecretvalue(text) or issecretvalue(author))) then return end
+  local who = BT.Short(author)
+  if BT.HasSisterGuild() and not (N.IsRelayCopy and N.IsRelayCopy(text, who)) then
+    local m = BT.roster[who]
+    N.AddFleetLine(BT.GuildName(), who, m and m.class, BT.Security.CleanChat(text), false)
+  end
+  if BT.IsMe(who) and N.BridgedByMe(text) then return end      -- (a line I wrote for the other ship's members)
+  if BT.IsMe(who) then
+    local _, class = UnitClass("player")
+    local full = BT.MyFullName()
+    if full == BT.me then full = "" end
+    -- my company's other guild: always
+    if BT.HasSisterGuild() then sendCompany(text, who, class, full, false) end
+    return
+  end
+  -- a guildmate without a 1.3 addon: passed on to my company's other guild by one of us
+  if BT.HasSisterGuild() and BT.roster[who] and not sendsOwnGP(who) and iRelay() then
+    if type(BT.ChatRelay) == "table" and not BT.ChatRelay.Guard() then return end
+    sendCompany(text, who, BT.roster[who].class, "", true)
+    N.relayStats.sent, N.relayStats.at = N.relayStats.sent + 1, GetTime()
+  end
+end)
+
+-- one line shown once: (guild, author, text) within 30 s
+local seenLines = {}
+local function firstTime(g, author, text)
+  local key = (g or "") .. "|" .. (author or "") .. "|" .. (text or "")
+  local now = GetTime()
+  if seenLines[key] and now - seenLines[key] < 30 then return false end
+  seenLines[key] = now
+  local n = 0
+  for k, t in pairs(seenLines) do
+    if now - t > 60 then seenLines[k] = nil else n = n + 1 end
+  end
+  return true
+end
+N.FirstTimeLine = firstTime
+
+local gpBuf = {}
+BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, author, relayed)
+  if bstChat() then return end
+  if dist ~= "CHANNEL" or BT.Comms.fromChannel ~= "fleet" or BT.Comms.fromOwn then return end
+  local g = BT.Comms.fromGuild                               -- (vouched for by Fleet.Vouch, not claimed)
+  if not BT.IsSisterGuild(g) then return end                 -- the rest of the Fleet only
+  local verified = BT.Comms.fromVerified
+  N.gpStats.heard, N.gpStats.at = N.gpStats.heard + 1, GetTime()
+  N.gpStats.senders[sender] = verified and "verified" or "unverified"
+  part, total = tonumber(part) or 1, math.min(tonumber(total) or 1, 3)
+  full = BT.Security.CleanName(full, 40)
+  -- my own line must be by its sender; a relayed one names its author
+  if relayed == "1" then
+    -- only a VERIFIED member passes lines on, and only of a member of its own ship
+    if not verified then return end
+    author = BT.Short(BT.Security.CleanName(author or "", 40))
+    if author == "" or author == "?" then return end
+    local member = BT.Fleet.Member(g, author)
+    if member == false then return end                       -- (that ship's roster says: not one of them)
+    if member == nil then verified = false end               -- (can't tell yet)
+  else
+    author = sender
+  end
+  local key = sender .. "|" .. author
+  local function show(all)
+    all = BT.Security.CleanChat(all)
+    if firstTime(g, BT.Short(author), all) then
+      if all ~= "" then N.lastRemoteChat = {guild = BT.GuildName(), at = GetTime(), verified = verified} end
+      if verified then N.gpStats.verified = N.gpStats.verified + 1 else N.gpStats.unverified = N.gpStats.unverified + 1 end
+      N.ShowChat(g, author, class, full, all, relayed == "1" and sender or nil, not verified)
+      if verified then N.Bridge(g, author, all, nil, relayed == "1" and sender or nil) end         -- (guildmates without the addon read it too)
+    end
+  end
+  if total <= 1 then show(text) return end
+  local buf = gpBuf[key]
+  if not buf or part == 1 then
+    buf = { parts = {}, n = 0, t = GetTime() }
+    gpBuf[key] = buf
+    BT.Security.Cap(gpBuf, 30, "t")
+  end
+  if not buf.parts[part] then buf.parts[part] = text; buf.n = buf.n + 1 end
+  if buf.n >= total then gpBuf[key] = nil; show(table.concat(buf.parts, "", 1, total)) end
+end)
+
+-- BST chat framing: independently bounded messages, never join fragments
+-- from different messages and never turn a relay claim into direct identity.
+local bstBuf,bstSeen,bstRelaySeen={},{},{}
+local bstStamp
+BT.Comms.On("GP2",function(sender,dist,gk,id,part,total,payload,...)
+  if not bstChat() or dist~="CHANNEL" or BT.Comms.fromChannel~="fleet" or BT.Comms.fromOwn
+    or select("#",...)>0 then return end
+  local stamp=BT.Fleet.TrustStamp()
+  local g=BT.Comms.fromGuild
+  if not stamp or not BT.IsSisterGuild(g) then return end
+  if stamp~=bstStamp then bstBuf,bstSeen,bstRelaySeen={},{},{};bstStamp=stamp end
+  if type(id)~="string" or #id>36 then return end
+  local ts=id:match("^(%d+)%-%d%d%d%d%d%d%-%d+$")
+  local at=tonumber(ts)
+  if not at or math.abs(BT.Now()-at)>120 then return end
+  if type(part)~="string" or type(total)~="string" or not part:match("^[1-6]$") or not total:match("^[1-6]$") then return end
+  part,total=tonumber(part),tonumber(total)
+  if part>total or type(payload)~="string" or #payload==0 or #payload>120 then return end
+  local now=GetTime()
+  for k,b in pairs(bstBuf) do if now-b.t>15 then bstBuf[k]=nil end end
+  for k,t in pairs(bstSeen) do if now-t>250 then bstSeen[k]=nil end end
+  local key=sender.."|"..id
+  if bstSeen[key] then return end
+  local b=bstBuf[key]
+  local verified=BT.Comms.fromVerified==true
+  if not b then
+    b={parts={},n=0,total=total,g=g,verified=verified,t=now}
+    bstBuf[key]=b;BT.Security.Cap(bstBuf,32,"t")
+  end
+  if b.g~=g or b.total~=total or b.parts[part] then return end
+  b.verified=b.verified and verified
+  b.parts[part],b.n=payload,b.n+1
+  if b.n~=total then return end
+  bstBuf[key]=nil
+  -- hard bound: refuse excess distinct messages rather than evict replay marks
+  local n=0;for _ in pairs(bstSeen) do n=n+1 end
+  if n>=1024 or not BT.Security.Budget("bst_gp:"..sender,40,60) then return end
+  bstSeen[key]=now
+  local author,class,full,relayed,text=table.concat(b.parts):match("^([^|]+)|([^|]*)|([^|]*)|([01])|(.+)$")
+  if not author or #author>60 or BT.Officers.Full(author)~=author
+    or #class>16 or (class~="" and not class:match("^[A-Z]+$"))
+    or #full>40 or full:find("[%c|%^]") or #text>450 then return end
+  local via
+  if relayed=="1" then
+    if not b.verified then return end
+    local m=BT.Fleet.Member(g,author)
+    if m==false then return end
+    b.verified=m==true
+    via=sender;full=""
+  else
+    author=sender
+  end
+  text=BT.Security.CleanChat(text)
+  if text=="" then return end
+  N.gpStats.heard,N.gpStats.at=N.gpStats.heard+1,now
+  N.gpStats.senders[sender]=b.verified and "verified" or "unverified"
+  -- GP2 packet IDs already reject transport replay. Only a relay race
+  -- across different clients may represent the same original guild event.
+  local show=true
+  if relayed=="1" then
+    local relayKey=g.."|"..author.."|"..text
+    local prior=bstRelaySeen[relayKey]
+    if prior and prior.sender~=sender and now-prior.at<3 then show=false end
+    if show then bstRelaySeen[relayKey]={sender=sender,at=now} end
+    BT.Security.Cap(bstRelaySeen,1024,"at")
+  end
+  if show then
+    N.lastRemoteChat = {guild = BT.GuildName(), at = now, verified = b.verified}
+    if b.verified then N.gpStats.verified=N.gpStats.verified+1 else N.gpStats.unverified=N.gpStats.unverified+1 end
+    N.ShowChat(g,author,class,full,text,via,not b.verified)
+    if b.verified then N.Bridge(g,author,text,nil,via,id) end
+  end
+end)
+
+-- ---------------------------------------------------------------------------
+--  Members WITHOUT the addon read the other ship too. One member with the
+--  addon - the "bridge" - writes the other ship's lines in our guild chat:
+--      [TTR] Tia: hello
+--  * only lines the addon verified (never "(?)"), and the other ship's
+--    announcements from its signed officers;
+--  * only while a guildmate without the addon (or with one too old to show
+--    the Fleet's chat) is online; ONE bridge: the online member with a
+--    version that bridges whose name sorts first; a line another bridge
+--    already wrote is not written again;
+--  * plain text only (links become [Name]), at most 255 bytes, one line a
+--    second, at most 20 waiting;
+--  * members WITH the addon don't see it twice: the copy is hidden when they
+--    already showed the line (if their Fleet channel is out of date, the copy
+--    shows: it is their fallback too); a line typed by a person is never hidden;
+--  * a bridged line is never sent back to the other ship.
+--  Config.lua: fleetChatBridge.
+-- ---------------------------------------------------------------------------
+local BRIDGE_MIN = "1.3.0-beta4"            -- the first version that bridges (and hides the copies)
+local function bridges(name)
+  if BT.IsMe(name) then return true end
+  local v = (BT.db.versions or {})[BT.Short(name)]
+  return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, BRIDGE_MIN)
+end
+
+local function bridgeCandidate()
+  local best, needed = nil, false
+  for name, m in pairs(BT.roster or {}) do
+    if m.online or BT.IsMe(name) then
+      if (bstChat() and readyPeer(name) or not bstChat() and bridges(name)) and (not best or name < best) then best = name end
+      if m.online and not BT.IsMe(name) and not sendsOwnGP(name) then needed = true end
+    end
+  end
+  return best, needed
+end
+
+-- am I the bridge? (and is one needed: a guildmate online who can't read the Fleet)
+function N.IBridge()
+  if bstChat() and not readyPeer(BT.me) then return false end
+  if BT.Config.fleetChatBridge == false or not BT.HasSisterGuild() or not BT.InGuild() then return false end
+  local best, needed = bridgeCandidate()
+  return needed and best ~= nil and BT.IsMe(best)
+end
+
+function N.CompanyChatStatus()
+  if not BT.InGuild() or not BT.HasSisterGuild() then
+    return "unlinked", "unknown", "unknown", "unknown"
+  end
+  local F = BT.Fleet
+  local joined = F and F.Id and F.Id()
+  local channel = joined and "joined" or (F and F.ChannelName() and "joining" or "waiting")
+  local traffic = N.lastRemoteChat
+  local remote = joined and traffic and traffic.guild == BT.GuildName() and GetTime() - traffic.at <= 300
+    and (traffic.verified and "verified" or "unverified") or "unknown"
+  if not joined then return channel, remote, "unknown", "unknown" end
+  local relay = relayCandidate()
+  local best, needed = bridgeCandidate()
+  local outbound = relay and (BT.IsMe(relay) and "self" or "peer") or (iRelay() and "self" or "unavailable")
+  local inbound = BT.Config.fleetChatBridge == false and "off" or not needed and "idle"
+    or (best and (BT.IsMe(best) and "self" or "peer") or "unavailable")
+  if type(BT.ChatRelay) == "table" then
+    local state = BT.ChatRelay.State()
+    if state ~= "active" and state ~= "forever" then return channel, remote, state, state end
+  end
+  return channel, remote, outbound, inbound
+end
+
+-- the tag of a guild of the Fleet in chat, and back
+local function tagOf(g)
+  local cfg = BT.GuildCfgByName(g)
+  return (cfg and cfg.chatTag) or g
+end
+local function guildOfTag(tag)
+  for _, cfg in pairs(BT.Config.guilds or {}) do
+    if cfg.chatTag and cfg.chatTag:lower() == tag:lower() and cfg.nameMatch and cfg.nameMatch[1] then
+      local g = cfg.displayName or cfg.nameMatch[1]
+      if BT.IsSisterGuild(g) then return g end
+    end
+  end
+  if BT.IsSisterGuild(tag) then return tag end
+  return nil
+end
+
+-- plain text: links become their visible text, every other escape goes
+function N.PlainText(t)
+  t = tostring(t or "")
+  t = t:gsub("|H.-|h(.-)|h", "%1")
+  t = t:gsub("|cn[%w_]+:", "")
+  t = t:gsub("|c%x%x%x%x%x%x%x%x", "")
+  t = t:gsub("|r", "")
+  t = t:gsub("|T.-|t", "")
+  t = t:gsub("|A.-|a", "")
+  t = t:gsub("|", "")
+  t = t:gsub("%c", " ")
+  return BT.Trim(t)
+end
+
+-- at most n bytes, never cutting a character in two
+local function clipUtf8(s, n)
+  if #s <= n then return s end
+  local cut = n - 3
+  while cut > 0 do
+    local b = s:byte(cut + 1)
+    if not b or b < 128 or b >= 192 then break end        -- (the next byte starts a character)
+    cut = cut - 1
+  end
+  return s:sub(1, cut) .. "..."
+end
+
+local function lineKey(g, who, body)
+  return (g or ""):lower() .. "|" .. BT.Short(who or ""):lower() .. "|" .. (body or ""):sub(1, 80)
+end
+
+local shownPlain, bridgeSeen, bridgedOut = {}, {}, {}
+local function fresh(tbl, key, secs) local t = tbl[key]; return t ~= nil and GetTime() - t < secs end
+local function prune(tbl, secs) for k, t in pairs(tbl) do if GetTime() - t > secs then tbl[k] = nil end end end
+
+function N.MarkShown(g, who, text)
+  if not g or not BT.IsSisterGuild(g) then return end
+  shownPlain[lineKey(g, who, N.PlainText(text))] = GetTime()
+  prune(shownPlain, 120)
+end
+
+function N.BridgedByMe(text)
+  if fresh(bridgedOut, text, 60) then bridgedOut[text] = nil; return true end
+  return false
+end
+
+local bridgeQ, bridgeBusy = {}, false
+N.bridgeStats = { sent = 0, asked = 0, dropped = 0 }
+local function pump()
+  local item = table.remove(bridgeQ, 1)
+  if not item then bridgeBusy = false return end
+  if (not item.relayGuard or item.relayGuard()) and (not item.stamp or readyStamp()==item.stamp)
+    and (item.unique or not fresh(bridgeSeen, item.key, 60)) and (item.check or N.IBridge)() and SendChatMessage then
+    bridgedOut[item.line] = GetTime()
+    prune(bridgedOut, 120)
+    local ok, err = pcall(SendChatMessage, item.line, "GUILD")
+    N.bridgeStats.sent, N.bridgeStats.at = N.bridgeStats.sent + 1, GetTime()
+    if not ok then N.bridgeStats.err = tostring(err) end
+  end
+  BT.After(1, pump)
+end
+
+-- a line of the other ship (kind "ann": a signed officer's announcement)
+function N.Bridge(g, who, text, kind, via, id)
+  N.bridgeStats.asked = N.bridgeStats.asked + 1
+  if not BT.IsSisterGuild(g) or not N.IBridge() then return end
+  local relayGuard
+  if type(BT.ChatRelay) == "table" and kind ~= "ann" then
+    relayGuard = BT.ChatRelay.Guard()
+    if not relayGuard then return end
+  end
+  local body = N.PlainText(text)
+  if body == "" then return end
+  local name = bstChat() and (who or "?") or BT.Short(who or "?")
+  local head = "[" .. tagOf(g) .. "] " .. name .. (via and (" "..BT.Lf("chat_via",via)) or "") .. (kind == "ann" and (" (" .. L.bridge_ann .. ")") or "") .. ": "
+  local line = clipUtf8(head .. body, 255)
+  if #bridgeQ >= 20 then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
+  -- (one person of the other ship can never make the bridge flood our chat:
+  -- 6 lines a minute each, 20 a minute in all - more are simply not bridged)
+  if not BT.Security.Budget("bridge:" .. name:lower(), 6, 60) or not BT.Security.Budget("bridge_all", 20, 60) then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
+  bridgeQ[#bridgeQ + 1] = { line = line, key = lineKey(g, name, body), stamp=bstChat() and readyStamp() or nil,
+    unique=bstChat() and id~=nil, relayGuard=relayGuard }
+  if not bridgeBusy then
+    bridgeBusy = true
+    BT.After(0.5 + math.random() * 1.5, pump)              -- (another bridge may write it first)
+  end
+end
+
+-- ---------------------------------------------------------------------------
+--  Bounties in guild chat, for guildmates WITHOUT the addon (they see no banner):
+--      [Bounty] Grimgor Bloodfang - 50g - posted by Dale: camps the docks
+--      [Bounty] Grimgor Bloodfang slain by Lakhae (witnessed)
+--  * my guild's own bounties only (never an allied guild's), as the board took
+--    them (a poster on the roster, Bounty.lua's checks); a kill only once it
+--    was WITNESSED or confirmed - never on a bare claim;
+--  * ONE member says it: the online one with a version that does, first by
+--    name, and only while someone without the addon is online; a line another
+--    member already said is not said again;
+--  * plain text (the reason without escapes, 80 characters), the same queue as
+--    the chat bridge (a line a second), at most 6 a 10 minutes;
+--  * members with the addon don't see it (they had the banner).
+--  Rigging > Bounty board: "Announce bounties in guild chat" (bountySay).
+-- ---------------------------------------------------------------------------
+local BOUNTY_TAG = "[Bounty] "              -- (the same in every language: the filter below knows it)
+
+local function iAnnounce()
+  if not BT.db or BT.db.bountySay == false or not BT.InGuild() then return false end
+  local best, needed = nil, false
+  for nm, m in pairs(BT.roster or {}) do
+    if m.online or BT.IsMe(nm) then
+      if bridges(nm) and (not best or nm < best) then best = nm end
+      if m.online and not BT.IsMe(nm) and not BT.HasAddon(nm) then needed = true end
+    end
+  end
+  return needed and best ~= nil and BT.IsMe(best)
+end
+N.IAnnounceBounties = iAnnounce
+
+local function plainMoney(c)
+  c = math.floor(tonumber(c) or 0)
+  local g, s = math.floor(c / 10000), math.floor((c % 10000) / 100)
+  if g > 0 then return g .. "g" .. (s > 0 and (" " .. s .. "s") or "") end
+  return s .. "s"
+end
+
+local saidBounty = {}
+function N.SayBounty(b, kind)
+  if not b or not b.id or b.from or type(b.target) ~= "string" then return end      -- (my guild's only)
+  if kind == "slain" and not b.verified then return end
+  if not iAnnounce() then return end
+  local key = b.id .. "|" .. kind
+  if saidBounty[key] then return end
+  saidBounty[key] = true
+  if not BT.Security.Budget("bounty_say", 6, 600) then return end
+  local target = N.PlainText(b.target)
+  local line
+  if kind == "new" then
+    local reason = N.PlainText(b.reason or "")
+    if #reason > 80 then reason = clipUtf8(reason, 80) end
+    local reward = (b.payer == (BT.Bounty and BT.Bounty.DECIDE)) and "?" or plainMoney(b.reward)
+    line = BOUNTY_TAG .. BT.Lf("bounty_say_new", target, reward, N.PlainText(b.by or "?")) .. (reason ~= "" and (": " .. reason) or "")
+  else
+    line = BOUNTY_TAG .. BT.Lf("bounty_say_slain", target, N.PlainText(b.slainBy or "?"))
+  end
+  line = clipUtf8(line, 255)
+  if #bridgeQ >= 20 then return end
+  bridgeQ[#bridgeQ + 1] = { line = line, key = line, check = iAnnounce }
+  if not bridgeBusy then
+    bridgeBusy = true
+    BT.After(1 + math.random() * 3, pump)                   -- (another member may say it first)
+  end
+end
+
+-- a line in my guild chat that the addon wrote (a bridge copy, a bounty line):
+-- not a guildmate's own words
+function N.IsRelayCopy(text, author)
+  if type(text) ~= "string" or not bridges(author or "") then return false end
+  if text:sub(1, #BOUNTY_TAG) == BOUNTY_TAG then return true end
+  local tag = text:match("^%[([^%]]+)%] [^:]-: ")
+  return tag ~= nil and guildOfTag(tag) ~= nil
+end
+
+-- what a member with the addon sees: a bridged copy of a line already shown
+-- is hidden; anything else (a person typing, a copy of a line I missed) shows
+function N.BridgeFilter(_, _, text, author)
+  if type(text) ~= "string" or type(author) ~= "string" then return false end
+  -- a bounty line for guildmates without the addon: I had the banner
+  if text:sub(1, #BOUNTY_TAG) == BOUNTY_TAG and bridges(BT.Short(author)) then
+    bridgeSeen[text] = GetTime()                               -- (said: nobody says it again)
+    return true
+  end
+  local tag, who, body = text:match("^%[([^%]]+)%] ([^:]-): (.*)$")
+  if not tag then return false end
+  local g = guildOfTag(tag)
+  if not g then return false end
+  local s = BT.Short(author)
+  if not bridges(s) then return false end                     -- (typed by a person: shown as typed)
+  who = who:gsub(" %(.*%)$", "")
+  local key = lineKey(g, who, body)
+  bridgeSeen[key] = GetTime()
+  prune(bridgeSeen, 120)
+  if BT.IsMe(s) then return true end                          -- (mine: I showed the original)
+  return fresh(shownPlain, key, 120)
+end
+if ChatFrame_AddMessageEventFilter then pcall(ChatFrame_AddMessageEventFilter, "CHAT_MSG_GUILD", N.BridgeFilter) end
+
+-- /bt bridge: why the other ship's chat is (not) reaching guildmates without the addon
+function N.BridgeStatus()
+  local P = function(s) BT.Print(s) end
+  local red, green, grey = "|cffd8423f", "|cff6fae8f", "|cffddd6cc"
+  local F = BT.Fleet
+  P("Company chat - my guild: " .. tostring(BT.GuildName()) .. ", Company: " .. (BT.HasSisterGuild() and "yes" or red .. "no|r"))
+  local fid = F and F.Id and F.Id()
+  P("  Company channel: " .. (fid and (green .. "joined|r") or (red .. "NOT joined|r")) .. "  (/bt chat)")
+  if not fid and F and F.ChannelName and F.ChannelName() then
+    local nn = N.channelNotice[F.ChannelName():lower()]
+    local count = 0
+    if GetChannelList then local list = { GetChannelList() }; count = math.floor(#list / 3) end
+    P(red .. "    tries to join: " .. N.JoinTries(F.ChannelName()) .. (nn and (", the game said: " .. tostring(nn.kind) .. " (" .. math.floor(GetTime() - nn.t) .. "s ago)") or "")
+      .. ", channels you are in: " .. count .. (count >= 10 and " - the game's limit is 10: leave one (/leave <name>)" or "") .. "|r")
+  end
+  -- (WoW: Forever: a channel in no chat window gets no addon messages)
+  local fname, inWindow = F and F.ChannelName and F.ChannelName(), false
+  local main = DEFAULT_CHAT_FRAME or _G.ChatFrame1
+  if fname and main and type(main.channelList) == "table" then
+    for _, n in ipairs(main.channelList) do if type(n) == "string" and n:lower() == fname:lower() then inWindow = true end end
+  end
+  if fname and main and type(main.channelList) == "table" then
+    P("  Company channel in the main chat window (needed to hear it, its lines stay hidden): " .. (inWindow and (green .. "yes|r") or (red .. "NO|r - /reload puts it back")))
+  end
+  local O = BT.Officers
+  P("  signed officer list: " .. ((O and O.HasList and O.HasList()) and (green .. "yes|r") or (red .. "none|r - lines of the other guild can't be verified")))
+  local s = (type(BT.Comms.stats) == "table" and BT.Comms.stats.fleet) or { ok = 0, drop = {} }
+  local drops = {}
+  for r, n in pairs(s.drop) do drops[#drops + 1] = r .. " x" .. n end
+  P(string.format("  Company channel messages taken: %d%s", s.ok, #drops > 0 and ("  | dropped: " .. table.concat(drops, ", ")) or ""))
+  if F and F.WaitingOther and F.WaitingOther() then
+    P(red .. "  someone left: a new Company channel waits until officers of the linked guilds are reachable (then the linked guilds can receive it)|r")
+  end
+  if s.ok == 0 and GetTime() - (N.loadedAt or GetTime()) > 600 then
+    P(red .. "  nothing heard on the Company channel for 10+ minutes: the other guild probably holds ANOTHER channel (a replacement not passed on yet). An officer of each guild online at the same time fixes it (/reload both); compare /bt chat.|r")
+  end
+  local g = N.gpStats
+  local senders = {}
+  for n, v in pairs(g.senders) do senders[#senders + 1] = n .. (v == "verified" and "" or " (?)") end
+  P(string.format("  the other guild's chat lines heard: %d (%s%d verified|r, %s%d unverified (?)|r)%s", g.heard, green, g.verified, red, g.unverified,
+    g.at and (", last " .. math.floor(GetTime() - g.at) .. "s ago") or ""))
+  P("  from: " .. (#senders > 0 and table.concat(senders, ", ") or (red .. "nobody yet|r - is someone of the other guild with the addon (1.3.0-beta3+) online and writing?")))
+  -- the other guild's roster (verifies its members, not only its officers)
+  for _, sg in ipairs(BT.Crew and BT.Crew.SisterGuilds and BT.Crew.SisterGuilds() or {}) do
+    local t = BT.Crew.SyncedAt and BT.Crew.SyncedAt(sg)
+    P("  " .. sg .. "'s member roster: " .. (t and (green .. "known|r, " .. math.floor((BT.Now() - t) / 60) .. " min old") or (red .. "not received|r - its members show as (?) until officers of both guilds meet")))
+  end
+  -- who bridges here
+  local best, need, withNew, withOld, without = nil, false, {}, {}, {}
+  for name, m in pairs(BT.roster or {}) do
+    if m.online or BT.IsMe(name) then
+      if (bstChat() and readyPeer(name) or not bstChat() and bridges(name)) then withNew[#withNew + 1] = name; if not best or name < best then best = name end
+      elseif sendsOwnGP(name) then withOld[#withOld + 1] = name
+      elseif m.online and not BT.IsMe(name) then without[#without + 1] = name; need = true end
+    end
+  end
+  P(string.format("  online here: %d with 1.3.0-beta4+, %d with an older 1.3 addon, %d without", #withNew, #withOld, #without))
+  -- who passes our guildmates' lines (those without the addon) to the other guild
+  local relay
+  for name, m in pairs(BT.roster or {}) do
+    if (m.online or BT.IsMe(name)) and sendsOwnGP(name) and (not relay or name < relay) then relay = name end
+  end
+  local fleetOk = BT.Fleet and BT.Fleet.Id and BT.Fleet.Id()
+  P("  the relay here (lines of guildmates without the addon -> the other guild): " .. (relay and (BT.IsMe(relay) and (green .. "ME|r") or relay) or (red .. "nobody|r"))
+    .. string.format("  | relayed by me this session: %d%s", N.relayStats.sent, N.relayStats.at and (", last " .. math.floor(GetTime() - N.relayStats.at) .. "s ago") or "")
+    .. ((relay and BT.IsMe(relay) and not fleetOk) and (red .. "  | but I am NOT on the Company channel|r") or ""))
+  P("  the bridge here: " .. (BT.Config.fleetChatBridge == false and (red .. "off in Config.lua|r")
+    or not need and (grey .. "not needed (nobody online without the addon)|r")
+    or (best and (BT.IsMe(best) and (green .. "ME|r") or best) or red .. "nobody|r")))
+  local b = N.bridgeStats
+  if bstChat() then P("  BST: live compatible relay required; rate/queue drops: "..b.dropped) end
+  P(string.format("  bridged by me this session: %d (of %d verified lines)%s%s", b.sent, b.asked,
+    b.at and (", last " .. math.floor(GetTime() - b.at) .. "s ago") or "", b.err and (red .. "  | the game refused: " .. b.err .. "|r") or ""))
+end
+
+-- members of the company are told, once, that guild chat is read in both guilds
+BT.On("PLAYER_LOGIN", function()
+  BT.After(28, function()
+    if BT.db and BT.HasSisterGuild() and not BT.db.companyChatTold then
+      BT.db.companyChatTold = true
+      BT.Print(L.company_chat_notice)
+    end
+  end)
 end)
 
 local chatBuf = {}
 BT.Comms.On("GC", function(sender, dist, gk, part, total, class, full, text)
-  if dist ~= "CHANNEL" or BT.Comms.fromOwn or not BT.db.communityChat then return end
+  if dist ~= "CHANNEL" or BT.Comms.fromOwn then return end
+  if not BT.db.communityChat and not BT.IsSisterGuild(BT.Comms.fromGuild) then return end
   part, total = tonumber(part) or 1, math.min(tonumber(total) or 1, 3)
   -- keep item links and colors, drop textures / atlas / other escapes
   -- keep colors and item / spell links, drop icons and any other link (Security.lua)
   text = BT.Security.CleanChat(text)
-  full = BT.Clip((full or ""):gsub("|", ""), 40)
+  full = BT.Security.CleanName(full, 40)
   local g = BT.Comms.fromGuild
   if BT.db.communitySeen[g] then BT.db.communitySeen[g].t = BT.Now() end
+  local sister = BT.IsSisterGuild(g)
   if total <= 1 then
-    N.ShowChat(g, sender, class, full, text)
+    if not sister or N.FirstTimeLine(g, sender, text) then N.ShowChat(g, sender, class, full, text, nil, not BT.Comms.fromVerified) end
     return
   end
   local buf = chatBuf[sender]
   if not buf or part == 1 then
-    buf = { parts = {}, n = 0, t = GetTime() }
+    buf = { parts = {}, n = 0, t = GetTime(), unverified = not BT.Comms.fromVerified }
     chatBuf[sender] = buf
     BT.Security.Cap(chatBuf, 30, "t")         -- half-received lines never pile up
   end
   if not buf.parts[part] then buf.parts[part] = text; buf.n = buf.n + 1 end
   if buf.n >= total then
     chatBuf[sender] = nil
-    N.ShowChat(g, sender, class, full, table.concat(buf.parts, "", 1, total))
+    local all = table.concat(buf.parts, "", 1, total)
+    if not sister or N.FirstTimeLine(g, sender, all) then N.ShowChat(g, sender, class, full, all, nil, buf.unverified) end
   end
 end)
 
@@ -920,7 +1680,7 @@ function N.TestBanner(gname)
   gname = gname or N.SAMPLE_GUILD
   BT.Alerts.Push({
     title = L.alert_t_allied,
-    text = L.community_test_banner .. "\n|cffbbbbbb- " .. N.ColoredGuild(gname) .. " |cffbbbbbb(Seraphine)|r",
+    text = L.community_test_banner .. "\n|cffddd6cc- " .. N.ColoredGuild(gname) .. " |cffddd6cc(Seraphine)|r",
     sound = "officer",
     icon = BT.GuildEmblem(gname),
     color = BT.Alerts.GuildColor(gname),
@@ -1008,10 +1768,10 @@ function N.Refresh()
     myCountText:SetText("")
   end
   local id = BT.Comms.CommunityId()
-  local conn = id and ("|cff66dd66" .. L.community_connected .. "|r")
-    or (N.ChannelName() and ("|cffff6655" .. L.community_offline .. "|r") or ("|cffffaa33" .. L.channel_not_set .. "|r"))
+  local conn = id and ("|cff6fae8f" .. L.community_connected .. "|r")
+    or (N.ChannelName() and ("|cffd8423f" .. L.community_offline .. "|r") or ("|cffb89a62" .. L.channel_not_set .. "|r"))
   statusText:SetText(conn ..
-    "  |cffbbbbbb" .. BT.Lf("community_guild_count", N.VisibleMemberCount()) .. "  |  " ..
+    "  |cffddd6cc" .. BT.Lf("community_guild_count", N.VisibleMemberCount()) .. "  |  " ..
     (BT.Registry.IsSigned() and BT.Lf("community_signed_list", BT.Security.AuthorityGuild() or "?") or BT.L.community_unsigned_list) .. "|r")
   local officer = N.CanEdit()
   -- typing a guild name approves it for the whole community: key holders only
@@ -1045,8 +1805,11 @@ local function rowMenu(it)
   if N.CanEdit() then
     if it.kind == "ally" then
       items[#items + 1] = { text = L.community_change_color, onClick = function() colorMenu(it.name) end }
-      items[#items + 1] = { text = (it.a.banners ~= true) and L.community_banners_on or L.community_banners_off,
-                            onClick = function() N.ToggleBanners(it.name) end }
+      -- (my company's other guild: banners always, from its signed officers - nothing to switch)
+      if not BT.IsSisterGuild(it.name) then
+        items[#items + 1] = { text = (it.a.banners ~= true) and L.community_banners_on or L.community_banners_off,
+                              onClick = function() N.ToggleBanners(it.name) end }
+      end
       items[#items + 1] = { text = L.community_test_as, onClick = function()
         for i, g in ipairs(testGuilds()) do if g == it.name then testIdx = i end end
         N.TestChat(it.name, testBox:GetText())
@@ -1090,16 +1853,16 @@ end
 function N.BuildNetwork()
   panel = CreateFrame("Frame")
 
-  myGuildText = UI.Text(panel, "GameFontNormalLarge")
+  myGuildText = UI.Text(panel, BT.Font("GameFontNormalLarge"))
   myGuildText:SetPoint("TOPLEFT", 0, -2)
   myGuildText:SetPoint("RIGHT", panel, "RIGHT", -340, 0)      -- (stops before the chat check box)
   myGuildText:SetJustifyH("LEFT")
   myGuildText:SetWordWrap(false)
-  myCountText = UI.Text(panel, "GameFontHighlightSmall")
+  myCountText = UI.Text(panel, BT.Font("GameFontHighlightSmall"))
   myCountText:SetPoint("TOPLEFT", 0, -22)
   myCountText:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
   -- (its own line: it no longer runs into the guild name)
-  statusText = UI.Text(panel, "GameFontHighlightSmall")
+  statusText = UI.Text(panel, BT.Font("GameFontHighlightSmall"))
   statusText:SetPoint("TOPLEFT", 0, -40)
   statusText:SetPoint("RIGHT", panel, "RIGHT", 0, 0)
   statusText:SetJustifyH("LEFT")
@@ -1110,7 +1873,7 @@ function N.BuildNetwork()
   end, 330)
   chatCheck:SetPoint("TOPRIGHT", 0, -2)
 
-  local head = UI.Text(panel, "GameFontNormal", "community_allies")
+  local head = UI.Text(panel, BT.Font("GameFontNormal"), "community_allies")
   head:SetPoint("TOPLEFT", 0, -68)
   head:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   addBtn = UI.Button(panel, 90, 24, "community_add", function()
@@ -1129,7 +1892,7 @@ function N.BuildNetwork()
 
   local heads = { { "col_guild", 30 }, { "col_color", 300 }, { "col_banners", 420 }, { "col_status", 530 } }
   for _, h in ipairs(heads) do
-    local fs = UI.Text(panel, "GameFontNormalSmall", h[1])
+    local fs = UI.Text(panel, BT.Font("GameFontNormalSmall"), h[1])
     fs:SetPoint("TOPLEFT", h[2], -94)
     fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   end
@@ -1144,7 +1907,7 @@ function N.BuildNetwork()
       -- the last column on two lines: online / last seen, then "x / y with the addon"
       r.cols[4]:ClearAllPoints()
       r.cols[4]:SetPoint("LEFT", 530, 7)
-      r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      r.sub = r:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
       r.sub:SetPoint("LEFT", 530, -8)
       r.sub:SetWidth(190)
       r.sub:SetJustifyH("LEFT")
@@ -1159,7 +1922,7 @@ function N.BuildNetwork()
       row.swatch:Show()
       row.cols[1]:SetText("|cff" .. hex .. it.name .. "|r")
       row.cols[2]:SetText(N.ColorName(hex))
-      row.cols[3]:SetText(it.a.banners == true and L.on or L.off)
+      row.cols[3]:SetText(BT.IsSisterGuild(it.name) and L.community_banners_always or (it.a.banners == true and L.on or L.off))
     else
       row.swatch:Hide()
       row.cols[1]:SetText(it.name)
@@ -1170,20 +1933,20 @@ function N.BuildNetwork()
     local s = it.seen
     row.sub:SetText(s and s.total and it.kind ~= "seen" and BT.Lf("addon_users", s.users or 0, s.total) or "")
     if it.kind == "blocked" then
-      row.cols[4]:SetText("|cffff5544" .. L.community_blocked .. "|r")
+      row.cols[4]:SetText("|cffd8423f" .. L.community_blocked .. "|r")
     elseif it.kind == "seen" and s and s.pending then
-      row.cols[4]:SetText("|cffffd100" .. L.community_wants_join .. "|r")
+      row.cols[4]:SetText("|cffe3d8c4" .. L.community_wants_join .. "|r")
     elseif it.kind == "seen" then
       row.cols[4]:SetText(L.community_not_allied)
     elseif s and BT.Now() - (s.t or 0) < 3600 then
       -- (an older hello: say when it was, those players may have gone)
       local old = BT.Now() - (s.t or 0) > 300
-      row.cols[4]:SetText("|cff66dd66" .. BT.Lf("community_online", s.online or 0) .. "|r" ..
-        (old and ("  |cff888888(" .. BT.Bounty.Ago(s.t) .. ")|r") or ""))
+      row.cols[4]:SetText("|cff6fae8f" .. BT.Lf("community_online", s.online or 0) .. "|r" ..
+        (old and ("  |cff978f9a(" .. BT.Bounty.Ago(s.t) .. ")|r") or ""))
     elseif s then
       row.cols[4]:SetText(BT.Lf("community_last_seen", BT.Bounty.Ago(s.t)))
     else
-      row.cols[4]:SetText("|cff888888" .. L.community_never .. "|r")
+      row.cols[4]:SetText("|cff978f9a" .. L.community_never .. "|r")
     end
   end
   list.onActivate = rowMenu
@@ -1196,13 +1959,13 @@ function N.BuildNetwork()
   end
   list.onAlt2 = testMenu
 
-  panel.empty = UI.Text(panel, "GameFontHighlight", "community_empty")
+  panel.empty = UI.Text(panel, BT.Font("GameFontHighlight"), "community_empty")
   panel.empty:SetPoint("TOPLEFT", 30, -120)
   panel.empty:SetWidth(680)
   panel.empty:SetJustifyH("LEFT")
   panel.empty:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
-  editNote = UI.Text(panel, "GameFontHighlightSmall")
+  editNote = UI.Text(panel, BT.Font("GameFontHighlightSmall"))
   editNote:SetPoint("TOPLEFT", 0, -324)
   editNote:SetWidth(740)
   editNote:SetJustifyH("LEFT")
@@ -1213,10 +1976,10 @@ function N.BuildNetwork()
   testArea = tbox
   tbox:SetPoint("TOPLEFT", 0, -350)
   tbox:SetPoint("BOTTOMRIGHT", 0, 0)
-  local tTitle = UI.Text(tbox, "GameFontNormal", "community_test_title")
+  local tTitle = UI.Text(tbox, BT.Font("GameFontNormal"), "community_test_title")
   tTitle:SetPoint("TOPLEFT", 10, -10)
   tTitle:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  local tHelp = UI.Text(tbox, "GameFontHighlightSmall", "community_test_help")
+  local tHelp = UI.Text(tbox, BT.Font("GameFontHighlightSmall"), "community_test_help")
   tHelp:SetPoint("LEFT", tTitle, "RIGHT", 10, 0)
   tHelp:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
   testGuildBtn = UI.Button(tbox, 230, 26, nil, function(_, btn)
@@ -1386,7 +2149,7 @@ function N.OpenAllyRoster(guild)
     arWin = UI.Window("BlacktideAllyRosterFrame", 560, 470, nil, { plaqueW = 320 })
     arWin.hintFn = function() return L.hint_ally_roster end
     local c = arWin.content
-    arWin.status = UI.Text(c, "GameFontHighlightSmall")
+    arWin.status = UI.Text(c, BT.Font("GameFontHighlightSmall"))
     arWin.status:SetPoint("TOPLEFT", 0, -4)
     arWin.status:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
     local refresh = UI.Button(c, 100, 24, "refresh_btn", function() N.RequestAllyRoster(arGuild) end)
@@ -1405,7 +2168,7 @@ function N.OpenAllyRoster(guild)
       if BT.SetClassIcon(row.cIcon, m.class) then row.cIcon:Show() else row.cIcon:Hide() end
       row.cols[1]:SetText(BT.ClassHex(m.class) .. BT.FullName(m.name) .. "|r")
       row.cols[2]:SetText(m.level > 0 and m.level or "")
-      row.cols[3]:SetText(m.addon and ("|cff66dd66" .. L.has_addon .. "|r") or "|cff777777-|r")
+      row.cols[3]:SetText(m.addon and ("|cff6fae8f" .. L.has_addon .. "|r") or "|cff978f9a-|r")
     end
     arList.onActivate = memberMenu
     arList.onClick = function(m) memberMenu(m) end
@@ -1441,38 +2204,7 @@ end
 -- ---------------------------------------------------------------------------
 local lastAsk, lastSync = 0, 0
 
-function N.AskMembership(force)
-  if BT.InGuild() or not BT.GuildName() then return end
-  if not force and GetTime() - lastAsk < 30 then return end
-  lastAsk = GetTime()
-  BT.Comms.CommunityAny("CM")
-  BT.Registry.Announce()          -- and pull the newest guild list
-end
-
-BT.Comms.On("CM", function(sender, dist, gk)
-  if dist ~= "CHANNEL" or BT.Comms.fromOwn or not BT.InGuild() then return end
-  local g = BT.Comms.fromGuild
-  if BT.Registry.IsMember(g) then
-    BT.Registry.Announce()        -- they are in: their list is just old, sync it
-    return
-  end
-  -- anyone can claim any guild name here: one request per name every 10 min,
-  -- at most 30 waiting guilds kept, and the chat notice only for whoever can
-  -- actually approve (Blacktide's leaders with the key)
-  if not BT.Security.Allow("join_ask", g, 600) then return end
-  local first = not (BT.db.communitySeen[g] and BT.db.communitySeen[g].pending)
-  BT.db.communitySeen[g] = { t = BT.Now(), online = 0, last = sender, pending = true }
-  BT.Security.Cap(BT.db.communitySeen, 60, "t")
-  if first and BT.Security.CanRule() then BT.Print(BT.Lf("community_wants_join_msg", g, sender)) end
-  changed()
-end)
-
--- still not a member: ask again every 2 minutes
-C_Timer.NewTicker(120, function()
-  if BT.db and not BT.InGuild() and BT.GuildName() and BT.Comms.LobbyId() then
-    N.AskMembership(true)
-  end
-end)
+function N.AskMembership() end -- External guild admissions are retired in this branch.
 
 -- Community tab opened: refresh online counts (one member of every guild
 -- answers with its online count) and check that everybody has the same
@@ -1485,53 +2217,7 @@ function N.SyncNow()
 end
 
 -- Registry changes: refresh, banners, and unlock my guild when it gets in.
-local wasMember
-BT.Registry.OnChange(function(changedEntries)
-  local mine = BT.GuildName()
-  for _, x in ipairs(changedEntries or {}) do
-    if BT.db.communitySeen[x.name] then BT.db.communitySeen[x.name].pending = nil end
-    local fresh = (BT.Now() - (tonumber(x.t) or 0)) < 600
-    if x.status == "member" and fresh and mine and x.name:lower() ~= mine:lower() and BT.InGuild() then
-      local by = BT.Security.AuthorityGuild() or "?"
-      BT.Alerts.Push({
-        title = L.alert_t_community,
-        text = BT.Lf("community_joined", "|cff" .. N.AllyColor(x.name) .. x.name .. "|r", by),
-        chat = BT.Lf("community_joined", x.name, by),
-        sound = "milestone",
-      })
-    end
-  end
-  local now = mine and BT.Registry.IsMember(mine) and not BT.GuildCfgByName(mine)
-  if now and wasMember == false then
-    BT.Print(BT.Lf("community_now_member", mine))
-    N.Join()
-    BT.After(4, function() if BT.Bounty then BT.Bounty.RequestCommunitySync(true) end end)
-  end
-  wasMember = now and true or false
+BT.Registry.OnChange(function()
   changed()
   if BT.Recruit and BT.Recruit.OnRegistry then BT.Recruit.OnRegistry() end
 end)
-
-BT.On("PLAYER_LOGIN", function()
-  BT.After(10, function()
-    local g = BT.GuildName()
-    wasMember = (g and BT.Registry.IsMember(g)) and true or false
-  end)
-end)
-
--- ---------------------------------------------------------------------------
---  Sharing my guild chat: a personal choice, asked once (credit: CyberM00 -
---  opt-in). Allied guilds read what is shared, so nobody shares by default.
--- ---------------------------------------------------------------------------
-local asked = false
-local function askShare()
-  if asked or not BT.db or BT.db.shareGuildChat ~= nil then return end
-  if not BT.InGuild() or not BT.Comms.CommunityId() then return end
-  asked = true
-  UI.Menu(L.share_chat_q, {
-    { text = L.share_chat_yes, onClick = function() BT.db.shareGuildChat = true; BT.Print(L.share_chat_on) end },
-    { text = L.share_chat_no, onClick = function() BT.db.shareGuildChat = false; BT.Print(L.share_chat_off) end },
-  })
-end
-N.AskShare = askShare
-BT.On("PLAYER_LOGIN", function() BT.After(25, askShare) end)

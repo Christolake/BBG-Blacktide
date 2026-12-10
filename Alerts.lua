@@ -12,7 +12,7 @@ local A = {}
 BT.Alerts = A
 
 local POS = { { "TOP", 0, -120 }, { "CENTER", 0, 180 }, { "BOTTOM", 0, 240 } }
-local GOLD_NAME = "|cffffb21a"         -- highlighted player name
+local GOLD_NAME = "|cffb89a62"         -- highlighted player name
 local W, H = 780, 150                  -- banner size (height grows with the text)
 local curW = W                         -- current width (Rigging: banner width / height, A.ApplySize)
 local RAYS = "Interface\\Cooldown\\star4"
@@ -22,7 +22,8 @@ local queue, current, f = {}, nil, nil
 
 -- ---------------------------------------------------------------------------
 --  Themes: color, sparks, size and sounds of every kind of alert.
---  GUILD uses the guild theme color (tabard), so the guild's own banners
+--  GUILD uses the windows' accent (blood red, or the colour the officers
+--  chose), with a bone title as on the website, so the guild's own banners
 --  (welcome, officer announcements) always match the guild.
 --  Sounds: a list; the first one the game agrees to play is used.
 -- ---------------------------------------------------------------------------
@@ -31,7 +32,7 @@ local function snd(name, fallback)
 end
 
 local THEMES = {
-  GUILD      = { color = nil,                  sparks = 10 },
+  GUILD      = { color = nil,                  sparks = 10, bone = true },
   LEVEL      = { color = { 1.00, 0.82, 0.20 }, sparks = 12 },
   MAX        = { color = { 1.00, 0.62, 0.10 }, sparks = 22, big = true },
   EPIC       = { color = { 0.78, 0.38, 1.00 }, sparks = 16 },
@@ -173,6 +174,30 @@ local function build()
   f.iconGlow:SetAllPoints(f.icon)
   f.iconGlow:SetAlpha(0)
 
+  -- War Council verified-officer seal on the crest's corner (a.verified): pressed in
+  -- like a stamp a moment after the banner shows (A.OnUpdate)
+  local spot = CreateFrame("Frame", nil, crest)       -- (a fixed spot: scaling the seal moves no offset)
+  spot:SetSize(1, 1)
+  spot:SetPoint("CENTER", crest, "BOTTOMRIGHT", -20, 19)
+  local seal = CreateFrame("Frame", nil, crest)
+  seal:SetSize(84, 84)
+  seal:SetPoint("CENTER", spot, "CENTER", 0, 0)
+  seal:SetFrameLevel(crest:GetFrameLevel() + 3)
+  seal.tex = seal:CreateTexture(nil, "OVERLAY", nil, 0)
+  seal.tex:SetAllPoints()
+  seal.tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\VerifiedSeal")
+  -- Fixed gold art; only the neutral metal substrate is tinted.
+  seal.fill = seal:CreateTexture(nil, "OVERLAY", nil, 1)
+  seal.fill:SetAllPoints(seal.tex)
+  seal.fill:SetTexture("Interface\\AddOns\\Blacktide\\Media\\VerifiedSealFill")
+  seal.shadow = seal:CreateTexture(nil, "ARTWORK")
+  seal.shadow:SetSize(88, 88)
+  seal.shadow:SetPoint("CENTER", 2, -3)
+  seal.shadow:SetTexture("Interface\\AddOns\\Blacktide\\Media\\VerifiedSeal")
+  seal.shadow:SetVertexColor(0, 0, 0, 0.6)
+  seal:Hide()
+  f.seal = seal
+
   -- texts in their own frame so they can zoom in
   local tf = CreateFrame("Frame", nil, f)
   tf:SetSize(W - 150, H)
@@ -180,7 +205,7 @@ local function build()
   tf:SetFrameLevel(f:GetFrameLevel() + 4)
   f.textFrame = tf
   f.title = tf:CreateFontString(nil, "OVERLAY")
-  setFont(f.title, "Fonts\\MORPHEUS.TTF", 32, "OUTLINE")
+  setFont(f.title, BT.FontFile("title", "Fonts\\MORPHEUS.TTF"), BT.GameFonts() and 32 or 30, "OUTLINE")
   f.title:SetPoint("TOP", tf, "TOP", 0, -20)
   f.title:SetWidth(W - 170)
   f.title:SetJustifyH("CENTER")
@@ -196,12 +221,12 @@ local function build()
   f.divR:SetPoint("TOPLEFT", f.title, "BOTTOM", 0, -6)
   f.divR:SetWidth(220)
   f.text = tf:CreateFontString(nil, "OVERLAY")
-  setFont(f.text, STANDARD_TEXT_FONT, 15, "")
+  setFont(f.text, BT.FontFile("medium", STANDARD_TEXT_FONT), BT.GameFonts() and 15 or 18, "")
   f.text:SetPoint("TOP", f.title, "BOTTOM", 0, -14)
   f.text:SetWidth(W - 190)
   f.text:SetJustifyH("CENTER")
   f.text:SetJustifyV("TOP")
-  f.text:SetTextColor(0.96, 0.93, 0.86)
+  f.text:SetTextColor(unpack(BT.UI.colors.text))
   f.text:SetShadowColor(0, 0, 0, 1)
   f.text:SetShadowOffset(1, -1)
 
@@ -251,8 +276,14 @@ local function applyTheme(theme)
   f.rays:SetVertexColor(r, g, b)
   f.rays2:SetVertexColor(r, g, b)
   f.ring:SetVertexColor(r, g, b)
-  -- title: the theme color, lifted towards white so it always reads
-  f.title:SetTextColor(r + (1 - r) * 0.45, g + (1 - g) * 0.45, b + (1 - b) * 0.45)
+  -- title: bone for the guild's own banners (as on the website); otherwise
+  -- the theme color, lifted towards white so it always reads
+  if theme.bone and BT.Skins.Current().boneBanner then
+    local c = BT.UI.colors.accent
+    f.title:SetTextColor(c[1], c[2], c[3])
+  else
+    f.title:SetTextColor(r + (1 - r) * 0.45, g + (1 - g) * 0.45, b + (1 - b) * 0.45)
+  end
   for i, e in ipairs(f.embers) do
     e.tex:SetVertexColor(r, g, b)
     e.tex:SetAlpha(0)
@@ -380,6 +411,12 @@ function A.OnUpdate(self, el)
     return
   end
   animate(current.t, el, current.dur, current.big)
+  -- the verified seal: dropped in big and pressed down (0.45 s in, 0.22 s long)
+  if f.seal:IsShown() then
+    local p = ease((current.t - 0.45) / 0.22)
+    f.seal:SetScale(1 + 1.4 * (1 - p))
+    f.seal:SetAlpha(p * math.min(1, self:GetAlpha() * 1.5))
+  end
 end
 
 local function place()
@@ -414,7 +451,10 @@ end
 -- nil = the default theme.
 function A.GuildColor(gname)
   if not gname then return nil end
+  if BT.Skins.Current().colorMode=="fixed" and gname == BT.GuildName() then return nil end
   local N = BT.Network
+  -- my own guild with no colour chosen: nil, so the banner takes the accent
+  if BT.Skins.Current().colorMode=="accent" and gname == BT.GuildName() and not (N and N.OwnColorChoice and N.OwnColorChoice()) then return nil end
   local h = N and N.GuildColorOf and N.GuildColorOf(gname)
   if not h and gname ~= BT.GuildName() then
     local t = BT.db.guildTabards and BT.db.guildTabards[gname]
@@ -438,6 +478,9 @@ local function layout(a)
   f.iconGlow:SetTexture(a.icon or BT.BannerIcon())
   f.title:SetText(a.title or "BLACKTIDE")
   f.text:SetText(a.text or "")
+  f.seal:SetShown(a.verified == true)
+  f.seal:SetAlpha(0)
+  if a.verified == true then f.seal.fill:SetVertexColor(themeColor(theme)) end
   local bh = f.text:GetStringHeight() or 16
   f:SetHeight(math.max(H, 20 + 34 + 14 + bh + 26))
   f.textFrame:SetHeight(f:GetHeight())
@@ -469,7 +512,7 @@ end
 
 -- chat echo, like Por la Ñ: small crest + colored title + text (no [Blacktide] prefix)
 local function chatEcho(a)
-  local line = "|T" .. (a.icon or BT.BannerIcon()) .. ":18|t |cffe8c477" .. (a.title or "") .. "|r " .. (a.chat or a.text or "")
+  local line = "|T" .. (a.icon or BT.BannerIcon()) .. ":18|t |cffe3d8c4" .. (a.title or "") .. "|r " .. (a.chat or a.text or "")
   if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(line) end
 end
 
@@ -971,43 +1014,111 @@ end)
 local function trim(s) return ((s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 
 -- community = true: every allied guild of the BBG Community sees it too.
-function A.SendAnnouncement(text, community)
-  text = trim(text)
-  if text == "" or not BT.IsOfficerSelf() then return false end
-  text = BT.Clip(text, 180)
-  BT.Comms.Broadcast("A", text)
-  -- to the BBG Armada only as a REAL officer (allied guilds can't check my rank)
-  if community and BT.RealOfficerSelf() then BT.Comms.Community("AC", text) end
-  A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer" })
+-- Sender-side limit against announcement fatigue (Config.announceLimit:
+-- count per window in seconds; the officers set it). Told when the next is due.
+local sentAt = {}
+local function canAnnounce()
+  local lim = BT.Config.announceLimit
+  if not lim then return true end
+  local now = BT.Now()
+  for i = #sentAt, 1, -1 do if now - sentAt[i] >= (lim.window or 600) then table.remove(sentAt, i) end end
+  if #sentAt >= (lim.count or 3) then
+    local wait = (sentAt[1] + (lim.window or 600)) - now
+    BT.Print(BT.Lf("announce_wait", math.max(1, math.ceil(wait / 60))))
+    return false
+  end
   return true
 end
 
--- Announcement from an officer of an allied guild (own guild got "A").
--- Nobody can prove they are an officer of ANOTHER guild (the channel is open),
--- so: a chat line by default, the full banner only for guilds my officers
--- ticked "Show their banners" for, at most one per sender every 2 minutes,
--- and always with the sender's character name (that one the game vouches for).
-BT.Comms.On("AC", function(sender, dist, gk, text)
-  if dist ~= "CHANNEL" or BT.Comms.fromOwn or not text or text == "" then return end
+function A.SendAnnouncement(text, community)
+  text = trim(text)
+  if text == "" or not BT.IsOfficerSelf() then return false end
+  if not canAnnounce() then return false end
+  sentAt[#sentAt + 1] = BT.Now()
+  text = BT.Clip(text, 180)
+  BT.Comms.Broadcast("A", text)
+  -- beyond my guild only as a REAL officer (the other guilds can't check my
+  -- rank: they believe the signed company officers list, Officers.lua).
+  -- The BBG Armada (my company's other guild included) when ticked; else
+  -- always to my company's other guild alone (one banner for both guilds).
+  if BT.RealOfficerSelf() then
+    -- the rest of the Fleet: always, on the Fleet's own channel
+    if BT.HasSisterGuild() then BT.Comms.Fleet("AP", text) end
+    -- the BBG Armada: when ticked (the Fleet's other ships ignore this copy)
+    if community then BT.Comms.Community("AC", text) end
+  end
+  A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer", verified = true })   -- (the roster says officer)
+  return true
+end
+
+-- Announcement from another guild (my own guild got "A"): AC from the BBG
+-- Armada, AP from my company's other guild only.
+-- My client cannot see another guild's ranks, and a rank or roster SENT by a
+-- member of that guild proves nothing (a modified client sends anything). So
+-- the banner shows only when the sender's character name (the one thing the
+-- game vouches for on a channel) is in the list of officers SIGNED with
+-- Blacktide's authority key, under the guild it came from (Officers.lua), and
+-- my guild shows that guild's banners (always for my company's other guild).
+--   * my company's other guild: officer banner when signed, else a plain chat
+--     line (no banner, no "officer");
+--   * any other Armada guild: as in 1.2.2 - a chat line, or the banner when
+--     my officers ticked "Show their banners" for that guild, titled as an
+--     ALLIED announcement and marked "not verified" (nobody can check an
+--     officer of another guild that is not on the signed list).
+-- Limits on receiving too, from the same Config.announceLimit as sending:
+-- its count + 2 per player (room for a release that raises it, and the two
+-- clocks), and 10 per guild (several officers), per window.
+local UNVERIFIED_COLOR = { 0.55, 0.55, 0.55 }
+local function otherGuildAnnouncement(sender, text, companyOnly)
+  if BT.Comms.fromOwn or not text or text == "" then return end
   local from = BT.Comms.fromGuild
-  -- up to 5 per player and 10 per guild every 10 minutes
-  if not BT.Security.Budget("announce:" .. sender, 5, 600) then return end
-  if not BT.Security.Budget("announce_g:" .. tostring(from), 10, 600) then return end
-  text = BT.Clip(text:gsub("|", "/"), 180)
+  local sister = BT.IsSisterGuild(from)
+  if companyOnly and not sister then return end
+  -- the rest of the Fleet speaks on the Fleet channel only (AP), as a member
+  -- the Fleet can vouch for; an AC claiming to be a ship of the Fleet is dropped
+  if sister and (BT.Comms.fromChannel ~= "fleet" or not BT.Comms.fromVerified) then return end
+  local lim = BT.Config.announceLimit or {}
+  local window = tonumber(lim.window) or 600
+  if not BT.Security.Budget("announce:" .. sender, (tonumber(lim.count) or 3) + 2, window) then return end
+  if not BT.Security.Budget("announce_g:" .. tostring(from), 10, window) then return end
+  text = BT.Clip(text:gsub("%c", " "):gsub("|", "/"), 180)
+  local verified = BT.Officers.IsOfficer(from, sender)
+  if sister and verified and BT.Network.Bridge then
+    if BT.Network.MarkShown then BT.Network.MarkShown(from, sender, text) end
+    BT.Network.Bridge(from, sender, text, "ann")              -- (guildmates without the addon read it too)
+  end
+  local banner = BT.Network.ShowsBanners(from) and (verified or not sister)
+  if not banner then
+    BT.Network.ShowChat(from, sender, nil, "", text)
+    return
+  end
   A.Push({
-    title = BT.L.alert_t_allied,             -- any allied member can send one: not "officer"
-    text = text .. "\n|cffbbbbbb- " .. BT.Network.ColoredGuild(from) .. " |cffbbbbbb(" .. sender .. ")|r",
+    title = verified and BT.Lf("alert_t_company_officer", from) or BT.L.alert_t_allied,
+    verified = verified,                     -- the War Council seal (signed officer list)
+    text = text .. "\n|cffddd6cc- " .. BT.Network.ColoredGuild(from) .. " |cffddd6cc(" .. sender .. ")|r"
+      .. (verified and "" or ("\n|cff978f9a" .. BT.L.alert_unverified .. "|r")),
     chat = BT.Network.ColoredGuild(from) .. " " .. sender .. ": " .. text,
     sound = "officer",
-    chatOnly = not BT.Network.ShowsBanners(from),
     icon = BT.GuildEmblem(from),             -- that guild's emblem (Blacktide emblem if none)
-    color = A.GuildColor(from),              -- and that guild's color
+    color = verified and A.GuildColor(from) or UNVERIFIED_COLOR,   -- unverified: a neutral grey, never the guild's color
   })
+end
+
+BT.Comms.On("AC", function(sender, dist, gk, text)
+  if dist ~= "CHANNEL" then return end
+  otherGuildAnnouncement(sender, text, false)
+end)
+BT.Comms.On("AP", function(sender, dist, gk, text)
+  if dist ~= "CHANNEL" or BT.Comms.fromChannel ~= "fleet" then return end
+  otherGuildAnnouncement(sender, text, true)
 end)
 
 BT.Comms.On("A", function(sender, dist, gk, text)
   if dist ~= "GUILD" or not BT.IsOfficerName(sender) or not text or text == "" then return end
-  A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer" })
+  local lim=BT.Config.announceLimit or {}
+  if not BT.Security.Budget("announce_local:"..sender,(tonumber(lim.count) or 3)+2,tonumber(lim.window) or 600) then return end
+  text=BT.Clip(text:gsub("%c"," "):gsub("|","/"),180)
+  A.Push({ title = BT.L.alert_t_officer, text = text, sound = "officer", verified = true })   -- (the roster says officer)
 end)
 
 -- --- New member joined the guild (from the game's own system message) -------
@@ -1119,12 +1230,26 @@ end
 -- increased to 300."): works for EVERY profession, gathering ones too, without
 -- opening any window. Weapon skills (they also reach 300) are left out: only
 -- skills under the game's Professions / Secondary Skills headings count.
-local PROF_NAMES = {   -- (fallback when the skill list can't be read)
-  "alchemy", "blacksmithing", "enchanting", "engineering", "leatherworking", "tailoring", "cooking",
-  "first aid", "mining", "herbalism", "skinning", "fishing", "jewelcrafting", "inscription",
-  "alquimia", "herrería", "encantamiento", "ingeniería", "peletería", "sastrería", "cocina",
-  "primeros auxilios", "minería", "herboristería", "desuello", "pesca", "joyería", "inscripción",
+-- a profession's name (any of the addon's languages) -> the game's skill line
+-- id; the name shown is always rebuilt from the id (L.prof_<id>), never the
+-- text a message carried
+local PROF_IDS = {
+  alchemy = 171, blacksmithing = 164, enchanting = 333, engineering = 202, leatherworking = 165, tailoring = 197,
+  cooking = 185, ["first aid"] = 129, mining = 186, herbalism = 182, skinning = 393, fishing = 356,
+  jewelcrafting = 755, inscription = 773,
+  alquimia = 171, ["herrería"] = 164, encantamiento = 333, ["ingeniería"] = 202, ["peletería"] = 165, ["sastrería"] = 197,
+  cocina = 185, ["primeros auxilios"] = 129, ["minería"] = 186, ["herboristería"] = 182, desuello = 393, pesca = 356,
+  ["joyería"] = 755, ["inscripción"] = 773,
+  alchimie = 171, forge = 164, enchantement = 333, ["ingénierie"] = 202, ["travail du cuir"] = 165, couture = 197,
+  cuisine = 185, secourisme = 129, minage = 186, herboristerie = 182, ["dépeçage"] = 393, ["pêche"] = 356,
+  joaillerie = 755, calligraphie = 773,
+  ferraria = 164, encantamento = 333, engenharia = 202, couraria = 165, alfaiataria = 197, ["culinária"] = 185,
+  ["primeiros socorros"] = 129, ["mineração"] = 186, herborismo = 182, esfolamento = 393, joalheria = 755, escrivania = 773,
 }
+local PROF_ID_OK = {}
+for _, id in pairs(PROF_IDS) do PROF_ID_OK[id] = true end
+function A.ProfessionId(name) return type(name) == "string" and PROF_IDS[name:lower()] or nil end
+function A.ProfessionName(id) id = tonumber(id); return id and PROF_ID_OK[id] and BT.L["prof_" .. id] or nil end
 local function isProfession(skill)
   if GetNumSkillLines and GetSkillLineInfo then
     local header
@@ -1140,9 +1265,7 @@ local function isProfession(skill)
       end
     end
   end
-  local l = tostring(skill):lower()
-  for _, p in ipairs(PROF_NAMES) do if p == l then return true end end
-  return false
+  return A.ProfessionId(skill) ~= nil
 end
 
 local skillPattern, standingPattern
@@ -1157,16 +1280,21 @@ BT.On("CHAT_MSG_SKILL", function(_, msg)
   if an.prof[skill] then return end
   an.prof[skill] = true
   A.AnnounceProfession(BT.me, skill, rank)
-  if broadcastAllowed() then BT.Comms.Broadcast("PM", BT.Security.CleanText(skill, 40), rank) end
+  if broadcastAllowed() then BT.Comms.Broadcast("PM", BT.Security.CleanText(skill, 40), rank, A.ProfessionId(skill) or "") end
 end)
 
-BT.Comms.On("PM", function(sender, dist, gk, skill, rank)
+BT.Comms.On("PM", function(sender, dist, gk, skill, rank, id)
   if dist ~= "GUILD" then return end
   rank = tonumber(rank)
-  skill = BT.Security.CleanText(skill, 40)
-  if not rank or rank < A.PROF_MASTER or rank > 1000 or skill == "" then return end
-  if not BT.Security.Allow("prof_master", sender .. ":" .. skill, 3600) then return end
-  A.AnnounceProfession(sender, skill, rank)
+  if not rank or rank < A.PROF_MASTER or rank > 450 then return end
+  -- the profession by its id (1.3.0-beta4), else by a name the addon knows;
+  -- what is shown is the addon's own name for it
+  id = tonumber(id)
+  if not (id and PROF_ID_OK[id]) then id = A.ProfessionId(BT.Security.CleanText(skill, 40)) end
+  local name = A.ProfessionName(id)
+  if not name then return end
+  if not BT.Security.Allow("prof_master", sender .. ":" .. id, 3600) then return end
+  A.AnnounceProfession(sender, name, rank)
 end)
 
 -- --- Exalted with a faction (the game's "You are now Exalted with X.") -------
@@ -1196,10 +1324,33 @@ BT.On("CHAT_MSG_COMBAT_FACTION_CHANGE", function(_, msg)
   if broadcastAllowed() then BT.Comms.Broadcast("XF", BT.Security.CleanText(faction, 50)) end
 end)
 
+-- Only names supplied by the local client's reputation API can appear in a
+-- remote exalted banner. Unknown/undiscovered or differently localized names
+-- are deliberately not displayed as authoritative free text.
+local function knownFaction(name)
+  local modern = C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetFactionDataByIndex
+  local count = modern and C_Reputation.GetNumFactions or GetNumFactions
+  if not count then return false end
+  local ok,n = pcall(count)
+  if not ok or type(n) ~= "number" then return false end
+  for i=1,math.min(n,500) do
+    if modern then
+      local success,data = pcall(C_Reputation.GetFactionDataByIndex,i)
+      if success and type(data)=="table" and data.name==name and (not data.isHeader or data.isHeaderWithRep) then return true end
+    elseif GetFactionInfo then
+      local success,nm,_,_,_,_,_,_,_,header,_,withRep = pcall(GetFactionInfo,i)
+      if success and nm==name and (not header or withRep) then return true end
+    end
+  end
+  return false
+end
+
 BT.Comms.On("XF", function(sender, dist, gk, faction)
   if dist ~= "GUILD" then return end
   faction = BT.Security.CleanText(faction, 50)
-  if faction == "" or not BT.Security.Allow("exalted", sender .. ":" .. faction, 3600) then return end
+  if not faction:match("^[%a\128-\255' %-,]+$") then return end      -- (a faction's name: letters, nothing else)
+  if faction == "" or not BT.Security.Budget("exalted_sender:" .. sender, 3, 600)
+    or not knownFaction(faction) or not BT.Security.Allow("exalted", sender .. ":" .. faction, 3600) then return end
   A.AnnounceExalted(sender, faction)
 end)
 
@@ -1246,6 +1397,8 @@ function A.TestAnnouncements()
   local tag = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", level = 52 })
   local tagNoLvl = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", noLevel = true })
   local n = math.max(1, countAtLeast(maxLvl))
+  -- an officer announcement, with its War Council verified-officer seal
+  A.Push({ title = BT.L.alert_t_officer, text = BT.L.alert_test_officer, sound = "officer", verified = true })
   A.Push({
     title = BT.Lf("alert_t_level_max", n, maxLvl),
     text = BT.Lf("alert_level", tagNoLvl, maxLvl) .. "\n" ..
@@ -1298,16 +1451,15 @@ A.ApplyScale = A.ApplySize          -- (older name)
 function buildEdit()
   local UI, L = BT.UI, BT.L
   local e = CreateFrame("Frame", "BlacktideBannerEdit", UIParent, "BackdropTemplate")
-  e:SetSize(300, 96)
+  e:SetSize(300, 104)
   e:SetFrameStrata("DIALOG")
-  e:SetBackdrop({ bgFile = UI.WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 12,
-                  insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-  e:SetBackdropColor(0.04, 0.03, 0.02, 0.95)
-  e:SetBackdropBorderColor(0.62, 0.56, 0.44, 1)
+  e:SetBackdrop(UI.EdgeBackdrop())
+  e:SetBackdropColor(unpack(UI.colors.panel))
+  e:SetBackdropBorderColor(unpack(UI.colors.border))
   local function row(y, key, min, max)
-    local label = e:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local label = e:CreateFontString(nil, "OVERLAY", BT.Font("GameFontNormalSmall"))
     label:SetPoint("TOPLEFT", 12, y)
-    local value = e:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local value = e:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
     value:SetPoint("TOPRIGHT", -12, y)
     local s = UI.Slider(e, 276, min, max, 5, function(v)
       BT.db[key] = v
@@ -1321,10 +1473,18 @@ function buildEdit()
   local done = UI.Button(e, 70, 20, nil, function() A.SetUnlocked(false) end)
   done:SetPoint("BOTTOMRIGHT", -8, 6)
   e.done = done
+  local reset = UI.Button(e, 112, 20, nil, function()
+    BT.db.alertPos, BT.db.alertPoint = 1, nil
+    BT.db.alertWidth, BT.db.alertScale = 100, 100
+    place()
+    e.sync()
+  end)
+  reset:SetPoint("BOTTOMLEFT", 8, 6)
   function e.sync()
     e.rows[1].label:SetText(L.opt_alert_width)
     e.rows[2].label:SetText(L.opt_alert_height)
     done:SetLabel(L.alert_edit_done)
+    reset:SetLabel(L.alert_edit_reset)
     for _, r in ipairs(e.rows) do
       local v = tonumber(BT.db[r.key]) or r.default
       r.slider:SetQuiet(v)

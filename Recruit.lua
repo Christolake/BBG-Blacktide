@@ -29,7 +29,7 @@ BT.Recruit = R
 
 local KEEP_DAYS = 14
 
-local function clean(s, n) return BT.Clip(BT.Trim((tostring(s or ""):gsub("|", "/"))), n) end
+local function clean(s, n) return BT.Clip(BT.Trim((tostring(s or ""):gsub("%c", " "):gsub("|", "/"))), n) end
 local function reqs() return BT.db.joinReq end
 
 local function count()
@@ -57,7 +57,9 @@ function R.Guilds()
     end
   end
   add(BT.Config.guilds.blacktide and BT.Config.guilds.blacktide.displayName)
-  for _, g in ipairs(BT.db and BT.Registry.Members() or {}) do add(g) end
+  for _, cfg in pairs(BT.Config.guilds or {}) do
+    if cfg.company == "blacktide" then add(cfg.displayName) end
+  end
   return out
 end
 
@@ -95,7 +97,9 @@ local function store(name, r)
     table.sort(list, function(a, b) return a.t < b.t end)
     for i = 1, #list - MAX_REQUESTS do reqs()[list[i].n] = nil end
   end
-  if not old then notifyOfficer(name, r, true) end
+  if not old and BT.Security.Budget("join-notify:" .. BT.GuildName(), 5, 60) then
+    notifyOfficer(name, r, true)
+  end
   changed()
 end
 
@@ -132,6 +136,7 @@ BT.Comms.On("JQ", function(sender, dist, gk, name, guild, class, level, race, t,
   relayedAt[name] = GetTime()
   local cur = reqs()[name]
   t = tonumber(t) or 0
+  if t <= 0 or t > BT.Now() + 300 or t ~= math.floor(t) then return end
   if cur and (cur.t or 0) >= t then return end
   store(name, {
     guild = clean(guild, 40), class = clean(class, 12), level = tonumber(level) or 0,
@@ -228,7 +233,11 @@ local function selectedGuild()
 end
 
 local function updateAsk()
-  ask.guild:SetLabel("< " .. (selectedGuild() or "?") .. " >")
+  local guild = selectedGuild()
+  ask.guild:SetLabel(guild and ("< " .. guild .. " >") or L.join_no_guilds)
+  ask.guild:SetEnabled(guild ~= nil)
+  ask.send:SetEnabled(guild ~= nil)
+  if not guild then ask.status:SetText(L.join_no_guilds) end
   for i, r in ipairs(askRows) do
     r.sel:SetShown(i == askSel and not r.buttons)
     if i == askSel and not r.buttons then UI.PadPoint(r, ask) end
@@ -237,25 +246,32 @@ local function updateAsk()
   end
 end
 
+local function cycleGuild(delta)
+  local n = #R.Guilds()
+  if n == 0 then return end
+  guildIdx = (guildIdx - 1 + delta) % n + 1
+  updateAsk()
+end
+
 local function guildDropdown()
   local items = {}
   for i, g in ipairs(R.Guilds()) do
     items[#items + 1] = { text = g, onClick = function() guildIdx = i; updateAsk() end }
   end
-  UI.Menu(L.join_choose_guild, items)
+  if #items > 0 then UI.Menu(L.join_choose_guild, items) end
 end
 
 local waitToken = 0
 function R.Send()
   local guild = selectedGuild()
   if not guild then return end
-  if sameGuild(guild, BT.GuildName()) then ask.status:SetText("|cffff6655" .. L.join_already .. "|r") return end
-  if GetTime() - lastSent < 60 then ask.status:SetText("|cffff6655" .. L.join_wait .. "|r") return end
+  if sameGuild(guild, BT.GuildName()) then ask.status:SetText("|cffd8423f" .. L.join_already .. "|r") return end
+  if GetTime() - lastSent < 60 then ask.status:SetText("|cffd8423f" .. L.join_wait .. "|r") return end
   local _, class = UnitClass("player")
   local _, race = UnitRace("player")
   if not BT.Comms.CommunityAny("JR", guild, class or "", UnitLevel("player") or 0, race or "", clean(ask.msg:GetText(), 120)) then
     BT.Network.Join()
-    ask.status:SetText("|cffff6655" .. L.join_connecting .. "|r")
+    ask.status:SetText("|cffd8423f" .. L.join_connecting .. "|r")
     return
   end
   lastSent = GetTime()
@@ -264,7 +280,7 @@ function R.Send()
   waitToken = waitToken + 1
   local token = waitToken
   BT.After(15, function()
-    if token == waitToken and ask:IsShown() then ask.status:SetText("|cffffaa33" .. BT.Lf("join_no_answer", guild) .. "|r") end
+    if token == waitToken and ask:IsShown() then ask.status:SetText("|cffb89a62" .. BT.Lf("join_no_answer", guild) .. "|r") end
   end)
 end
 
@@ -275,7 +291,7 @@ BT.Comms.On("JA", function(sender, dist, gk, guild)
   guild = clean(guild, 40)
   local text = BT.Lf("join_received", guild, sender)
   BT.Print(text)
-  if ask and ask:IsShown() then ask.status:SetText("|cff66dd66" .. text .. "|r") end
+  if ask and ask:IsShown() then ask.status:SetText("|cff6fae8f" .. text .. "|r") end
 end)
 
 local function buildAsk()
@@ -292,7 +308,7 @@ local function buildAsk()
     r.sel:SetAllPoints()
     r.sel:SetColorTexture(unpack(C.sel))
     if labelKey then
-      local lb = UI.Text(r, "GameFontNormal", labelKey)
+      local lb = UI.Text(r, BT.Font("GameFontNormal"), labelKey)
       lb:SetPoint("LEFT", 6, 0)
       lb:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
     end
@@ -302,13 +318,13 @@ local function buildAsk()
 
   local r1 = row(0, "join_guild")
   ask.guild = UI.Button(r1, 250, 26, nil, function(_, btn)
-    if btn == "RightButton" then guildIdx = guildIdx % #R.Guilds() + 1; updateAsk() else guildDropdown() end
+    if btn == "RightButton" then cycleGuild(1) else guildDropdown() end
   end)
   ask.guild:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   ask.guild:SetPoint("LEFT", 86, 0)
   r1.activate = guildDropdown
-  r1.left = function() guildIdx = (guildIdx - 2) % #R.Guilds() + 1; updateAsk() end
-  r1.right = function() guildIdx = guildIdx % #R.Guilds() + 1; updateAsk() end
+  r1.left = function() cycleGuild(-1) end
+  r1.right = function() cycleGuild(1) end
 
   local r2 = row(-34, "join_message")
   ask.msg = UI.EditBox(r2, 250, 26)
@@ -319,6 +335,7 @@ local function buildAsk()
 
   local r3 = row(-70, nil, 32)
   local send = UI.Button(r3, 110, 26, "join_send", R.Send)
+  ask.send = send
   send:SetPoint("LEFT", 4, 0)
   local later = UI.Button(r3, 70, 26, "join_later", function() ask:Hide() end)
   later:SetPoint("LEFT", send, "RIGHT", 8, 0)
@@ -334,7 +351,7 @@ local function buildAsk()
   r3.right = function() r3.btnIdx = math.min(#r3.buttons, r3.btnIdx + 1); updateAsk() end
   r3.activate = function() r3.buttons[r3.btnIdx]:Click() end
 
-  ask.status = UI.Text(c, "GameFontHighlightSmall")
+  ask.status = UI.Text(c, BT.Font("GameFontHighlightSmall"))
   ask.status:SetPoint("TOPLEFT", 2, -108)
   ask.status:SetWidth(336)
   ask.status:SetJustifyH("LEFT")
@@ -415,7 +432,7 @@ local function buildRequests()
   local c = rw.content
   local heads = { { "col_player", 8 }, { "col_who", 220 }, { "col_when", 380 }, { "col_via", 470 } }
   for _, h in ipairs(heads) do
-    local fs = UI.Text(c, "GameFontNormalSmall", h[1])
+    local fs = UI.Text(c, BT.Font("GameFontNormalSmall"), h[1])
     fs:SetPoint("TOPLEFT", h[2], 0)
     fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   end
@@ -423,7 +440,7 @@ local function buildRequests()
     rows = 8, rowH = 34, width = 620,
     cols = { { x = 8, w = 205 }, { x = 220, w = 155 }, { x = 380, w = 85 }, { x = 470, w = 140 } },
     buildRow = function(r)
-      r.msg = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      r.msg = r:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
       r.msg:SetPoint("BOTTOMLEFT", 8, 2)
       r.msg:SetWidth(590)
       r.msg:SetJustifyH("LEFT")
@@ -445,7 +462,7 @@ local function buildRequests()
     row.cols[2]:SetText(table.concat(who, " "))
     row.cols[3]:SetText(BT.Bounty.Ago(r.t))
     if r.invited then
-      row.cols[4]:SetText("|cff66dd66" .. BT.Lf("join_invited_ago", BT.Bounty.Ago(r.invited)) .. "|r")
+      row.cols[4]:SetText("|cff6fae8f" .. BT.Lf("join_invited_ago", BT.Bounty.Ago(r.invited)) .. "|r")
     else
       row.cols[4]:SetText(r.via and r.via ~= "" and BT.Lf("join_via", r.via) or "")
     end
@@ -470,7 +487,7 @@ local function buildRequests()
     if action == "BACK" then rw:Hide() return end
     rwList:HandleAction(action)
   end
-  rw.empty = UI.Text(c, "GameFontHighlight", "join_none")
+  rw.empty = UI.Text(c, BT.Font("GameFontHighlight"), "join_none")
   rw.empty:SetPoint("TOP", 0, -60)
   rw.empty:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
@@ -489,49 +506,50 @@ local function buildRequests()
   end
   local inviteAt, lastInvited = 0, nil
   local function makeInvite(w, name, pick, all)
-    local b = UI.Button(c, w, 30, nil, nil, name)
-    b:SetAttribute("type", "macro")
-    b:SetAttribute("macrotext", "")
-    b:RegisterForClicks("AnyUp", "AnyDown")
-    b:SetScript("PreClick", function(self, _, down)
-      if InCombatLockdown() then return end
-      self:SetAttribute("macrotext", "")
-      local useDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") or false
-      if (down and true or false) ~= useDown then return end      -- (one press = one invite)
-      local target = pick()
-      if not target then BT.Print(L.join_none_to_invite) return end
-      -- WoW Forever blocks /ginvite from macros and from text an addon puts in
-      -- the chat box (forum reports, Nov 2026); only a command the player
-      -- types / pastes, or the game's own right-click menu, invites. So by
-      -- default: the copy box, plus the player's name as a link in chat
-      -- (right-click it > Guild Invite). (BT.db.inviteHelper = false tries
-      -- the secure button again, in case a patch allows it.)
-      if BT.db.inviteHelper ~= false then
-        -- one, or (all) every pending request in a row: the helper selects
-        -- each command and moves on by itself when the game confirms the invite
-        local items = {}
-        if all then
-          for _, e in ipairs(reqData()) do
-            if not e.r.invited then items[#items + 1] = { cmd = "/ginvite " .. e.name, name = e.name } end
+    return UI.SecureButton(c, w, 30, name, function(b, proxy)
+      b:SetAttribute("type", "macro")
+      b:SetAttribute("macrotext", "")
+      b:RegisterForClicks("AnyUp", "AnyDown")
+      b:SetScript("PreClick", function(self, _, down)
+        if InCombatLockdown() then return end
+        self:SetAttribute("macrotext", "")
+        if not proxy:IsVisible() then return end
+        local useDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") or false
+        if (down and true or false) ~= useDown then return end      -- (one press = one invite)
+        local target = pick()
+        if not target then BT.Print(L.join_none_to_invite) return end
+        -- WoW Forever blocks /ginvite from macros and from text an addon puts in
+        -- the chat box (forum reports, Nov 2026); only a command the player
+        -- types / pastes, or the game's own right-click menu, invites. So by
+        -- default: the copy box, plus the player's name as a link in chat
+        -- (right-click it > Guild Invite). (BT.db.inviteHelper = false tries
+        -- the secure button again, in case a patch allows it.)
+        if BT.db.inviteHelper ~= false then
+          -- one, or (all) every pending request in a row: the helper selects
+          -- each command and moves on by itself when the game confirms the invite
+          local items = {}
+          if all then
+            for _, e in ipairs(reqData()) do
+              if not e.r.invited then items[#items + 1] = { cmd = "/ginvite " .. e.name, name = e.name } end
+            end
+          else
+            items[1] = { cmd = "/ginvite " .. target, name = target }
           end
-        else
-          items[1] = { cmd = "/ginvite " .. target, name = target }
+          for _, it in ipairs(items) do
+            BT.Print(BT.Lf("join_invite_link", "|Hplayer:" .. it.name .. "|h[" .. BT.FullName(it.name) .. "]|h"))
+          end
+          BT.Guild.RunCommands(items, function(it) R.MarkInvited(it.name) end)
+          return
         end
-        for _, it in ipairs(items) do
-          BT.Print(BT.Lf("join_invite_link", "|Hplayer:" .. it.name .. "|h[" .. BT.FullName(it.name) .. "]|h"))
-        end
-        BT.Guild.RunCommands(items, function(it) R.MarkInvited(it.name) end)
-        return
-      end
-      self:SetAttribute("macrotext", "/ginvite " .. target)
-      inviteAt, lastInvited = GetTime(), target
-      R.MarkInvited(target)
+        self:SetAttribute("macrotext", "/ginvite " .. target)
+        inviteAt, lastInvited = GetTime(), target
+        R.MarkInvited(target)
+      end)
+      b:HookScript("PostClick", function(self)
+        if not InCombatLockdown() then self:SetAttribute("macrotext", "") end
+        refreshReq()
+      end)
     end)
-    b:HookScript("PostClick", function(self)
-      if not InCombatLockdown() then self:SetAttribute("macrotext", "") end
-      refreshReq()
-    end)
-    return b
   end
   -- refused by this client: the helper from now on (and that invite again, through it)
   local function refused(msg)
@@ -555,7 +573,7 @@ local function buildRequests()
   nxt:SetPoint("LEFT", inv, "RIGHT", 8, 0)
   rw.inviteBtn, rw.nextBtn = inv, nxt
   rw.bar = { inv, nxt }
-  local note = UI.Text(c, "GameFontHighlightSmall", "join_invite_note2")
+  local note = UI.Text(c, BT.Font("GameFontHighlightSmall"), "join_invite_note2")
   note:SetPoint("BOTTOMLEFT", 0, 2)
   note:SetWidth(620)
   note:SetJustifyH("LEFT")

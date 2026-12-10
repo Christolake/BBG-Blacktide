@@ -60,8 +60,13 @@ function P.StoreTabard(guild, emblem, bg, bd, ec, style)
   emblem, style = tonumber(emblem), tonumber(style)
   if not guild or not emblem or emblem <= 0 then return end
   if style and (style < 0 or style > 255 or style ~= math.floor(style)) then style = nil end
-  BT.db.guildTabards[guild] = { emblem = emblem, style = style, bg = rgb(bg) and bg or nil, bd = rgb(bd) and bd or nil, ec = rgb(ec) and ec or nil }
+  BT.db.guildTabards[guild] = { emblem = emblem, style = style, bg = rgb(bg) and bg or nil, bd = rgb(bd) and bd or nil, ec = rgb(ec) and ec or nil, t = BT.Now() }
+  BT.Security.Cap(BT.db.guildTabards, 100) -- credit: CyberM00; keep the current heraldry fields
 end
+
+BT.On("PLAYER_LOGIN", function()
+  if BT.db and type(BT.db.guildTabards) == "table" then BT.Security.Cap(BT.db.guildTabards, 100) end
+end)
 
 -- The guild emblem drawn the way the guild window draws it (GuildUtil.lua,
 -- SetLargeGuildTabardTextures): the sheet GuildEmblemsLG_01, 16 x 16 emblems
@@ -225,7 +230,7 @@ local function decorate(unit, retry)
   local plate = getPlate(unit)
   if not plate then return end
   local d = plate.btDeco
-  if not BT.db or not BT.db.plateTags or not UnitIsPlayer(unit) or not UnitIsFriend("player", unit) then
+  if not BT.db or not BT.db.plateTags or not BT.U(UnitIsPlayer, unit) or not BT.U(UnitIsFriend, "player", unit) then
     if d then d:Hide() end
     return
   end

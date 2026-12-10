@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="es-AR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blacktide · Animación de avisos</title>
+<style>
+  @font-face { font-family: Blacktide; src: url(/font); }
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #101015; color: #e3d8c4; font: 15px system-ui; }
+  main { max-width: 820px; margin: auto; padding: 30px 20px; }
+  a { color: #c6b1a2; }
+  h1 { margin: 16px 0; font: 36px Blacktide, Georgia, serif; }
+  h2 { margin: 0; font: 22px Blacktide, Georgia, serif; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  label, button { border: 1px solid #4b3b40; border-radius: 4px; background: #211d25; padding: 8px 11px; }
+  label { display: inline-flex; align-items: center; gap: 7px; }
+  input { margin: 0; accent-color: #ba554d; }
+  button { color: inherit; font: inherit; cursor: pointer; }
+  button:focus-visible, a:focus-visible, label:focus-within { outline: 2px solid #dba275; outline-offset: 3px; }
+  .samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(238px, 1fr)); gap: 16px; }
+  figure { margin: 0; background: #19161e; border: 1px solid #413440; border-radius: 6px; overflow: hidden; }
+  figcaption { border-bottom: 1px solid #413440; padding: 12px 16px; }
+  .scene { display: grid; place-items: center; min-height: 260px; overflow: hidden;
+    background: radial-gradient(ellipse at center, #302729 0%, #221d24 52%, #15131a 86%); }
+  canvas { display: block; width: 248px; height: 248px; }
+  #error:empty { display: none; }
+  .embedded body, .embedded .scene { background: transparent; }
+  .embedded main { padding: 0; }
+  .embedded .samples { display: block; }
+  .embedded figure { background: transparent; border: 0; }
+  .embedded .scene { min-height: 0; }
+  .embedded canvas { width: 156px; height: 156px; }
+  .embedded a, .embedded h1, .embedded figcaption, .embedded .controls { display: none; }
+</style>
+<main>
+  <a href="/">Estado del chat</a>
+  <a href="/settings">Settings</a>
+  <h1>Animación de avisos</h1>
+  <div class="controls">
+    <label><input id="pending" type="checkbox" checked> Aviso pendiente</label>
+    <label><input id="shield-glow" type="checkbox" checked> Brillo del escudo</label>
+    <label><input id="zoom" type="checkbox"> Ampliar ×3</label>
+    <button id="motion" type="button">Pausar</button>
+  </div>
+  <div class="samples">
+    <figure>
+      <figcaption><h2>Tentáculos</h2></figcaption>
+      <div class="scene"><canvas id="tentacles" role="img" aria-label="Cuatro tentáculos carmesí giran alrededor del escudo y se retraen de a uno"></canvas></div>
+    </figure>
+    <figure>
+      <figcaption><h2>Remolino actual</h2></figcaption>
+      <div class="scene"><canvas id="swirl" role="img" aria-label="Escudo de Blacktide con el remolino dorado"></canvas></div>
+    </figure>
+  </div>
+  <p id="error" role="alert"></p>
+</main>
+<script>
+  const TAU = Math.PI * 2;
+  const pending = document.querySelector("#pending");
+  const shieldGlow = document.querySelector("#shield-glow");
+  const zoom = document.querySelector("#zoom");
+  const motion = document.querySelector("#motion");
+  const mode = new URLSearchParams(location.search).get("embed");
+  if (["tentacles", "swirl", "glow", "idle"].includes(mode)) {
+    document.documentElement.classList.add("embedded");
+    document.querySelector("#swirl").closest("figure").remove();
+    document.querySelector("#tentacles").id = mode;
+    pending.checked = mode !== "idle";
+  }
+  const canvases = [...document.querySelectorAll("canvas")];
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let paused = reduced.matches;
+  let elapsed = 0;
+  let previous;
+  let icon, swirl, halo;
+
+  // The two addon textures are uncompressed BGRA TGA files with a lower-left origin.
+  async function texture(name) {
+    const response = await fetch("/alert-art/" + name);
+    if (!response.ok) throw new Error("No se pudo cargar " + name);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const header = new DataView(bytes.buffer);
+    const width = header.getUint16(12, true);
+    const height = header.getUint16(14, true);
+    if (bytes[2] !== 2 || bytes[16] !== 32 || bytes.length < 18 + bytes[0] + width * height * 4) {
+      throw new Error("Formato de textura inesperado: " + name);
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    const image = ctx.createImageData(width, height);
+    const topOrigin = bytes[17] & 32;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const source = 18 + bytes[0] + 4 * ((topOrigin ? y : height - y - 1) * width + x);
+        const destination = 4 * (y * width + x);
+        image.data[destination] = bytes[source + 2];
+        image.data[destination + 1] = bytes[source + 1];
+        image.data[destination + 2] = bytes[source];
+        image.data[destination + 3] = bytes[source + 3];
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+    return canvas;
+  }
+
+  const arms = [
+    { root: [-8, -3], shoulder: [-34, -6], bend: [-31, -33], tip: [-19, -23], phase: 0.4, period: 1.55, thickness: 5.2 },
+    { root: [5, -5], shoulder: [20, -34], bend: [39, -17], tip: [27, -8], phase: 2.1, period: 1.8, thickness: 4.4 },
+    { root: [5, 7], shoulder: [15, 25], bend: [32, 36], tip: [30, 17], phase: 4.2, period: 1.45, thickness: 4.8 },
+    { root: [-6, 8], shoulder: [-12, 33], bend: [-40, 24], tip: [-28, 10], phase: 5.4, period: 1.95, thickness: 4.8 },
+  ];
+
+  const ARM_ORBIT = 8.8;
+  const RETRACT = 0.42;
+  const EMERGE = 0.52;
+  let nextRetraction = 1 + Math.random();
+  let retraction;
+  let lastArm = -1;
+
+  function updateRetraction(time) {
+    if (retraction && time >= retraction.end) {
+      nextRetraction = retraction.end + 0.45 + 0.95 * Math.random();
+      retraction = undefined;
+    }
+    if (retraction || time < nextRetraction) return;
+
+    const candidates = arms.map((_, i) => i).filter(i => i !== lastArm);
+    lastArm = candidates[Math.floor(Math.random() * candidates.length)];
+    const emergeAt = time + RETRACT + 0.2 + 0.42 * Math.random();
+    const minimum = Math.random() < 0.5 ? 0 : 0.5;
+    retraction = { arm: lastArm, start: time, emergeAt, end: emergeAt + EMERGE, minimum };
+  }
+
+  function extension(index, time) {
+    if (!retraction || retraction.arm !== index) return 1;
+    const fraction = time < retraction.emergeAt
+      ? Math.max(0, 1 - (time - retraction.start) / RETRACT)
+      : Math.min(1, (time - retraction.emergeAt) / EMERGE);
+    return retraction.minimum + (1 - retraction.minimum) * fraction * fraction * (3 - 2 * fraction);
+  }
+
+  function shieldHalo(source) {
+    const padding = 32;
+    const canvas = document.createElement("canvas");
+    canvas.width = source.width + 2 * padding;
+    canvas.height = source.height + 2 * padding;
+    const ctx = canvas.getContext("2d");
+    // Color the real icon alpha, then build two feathered outer contours.
+    const mask = document.createElement("canvas");
+    mask.width = canvas.width;
+    mask.height = canvas.height;
+    const maskCtx = mask.getContext("2d");
+    maskCtx.drawImage(source, padding, padding);
+    maskCtx.globalCompositeOperation = "source-in";
+    maskCtx.fillStyle = "#ff755f";
+    maskCtx.fillRect(0, 0, mask.width, mask.height);
+    ctx.filter = "blur(12px)";
+    ctx.drawImage(mask, 0, 0);
+    ctx.filter = "blur(4px)";
+    ctx.drawImage(mask, 0, 0);
+    ctx.filter = "none";
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.drawImage(source, padding, padding);
+    return canvas;
+  }
+
+  function arm(ctx, spec, time) {
+    const { root, shoulder, bend, tip, phase, period, thickness } = spec;
+    const beat = time * TAU / period + phase;
+    const flick = 2.1 * beat - phase;
+    const points = [root,
+      [shoulder[0] + 3 * Math.cos(beat), shoulder[1] + 3 * Math.sin(beat)],
+      [bend[0] + 7 * Math.sin(beat), bend[1] + 7 * Math.cos(beat)],
+      [tip[0] + 8 * Math.sin(beat - 0.9) + 3 * Math.sin(flick),
+        tip[1] + 8 * Math.cos(beat - 0.9) + 3 * Math.cos(flick)]];
+    function point(u) {
+      const v = 1 - u;
+      const weights = [v ** 3, 3 * v * v * u, 3 * v * u * u, u ** 3];
+      return [0, 1].map(axis => points.reduce((sum, p, i) => sum + p[axis] * weights[i], 0));
+    }
+    const edges = [[], []];
+    const cups = [];
+    for (let i = 0; i <= 28; i++) {
+      const u = i / 28;
+      const [x, y] = point(u);
+      const before = point(Math.max(0, u - 0.01));
+      const after = point(Math.min(1, u + 0.01));
+      const dx = after[0] - before[0], dy = after[1] - before[1];
+      const length = Math.hypot(dx, dy) || 1;
+      const radius = Math.max(0.16, thickness * (1 - u) ** 0.85);
+      const nx = -dy / length * radius, ny = dx / length * radius;
+      edges[0].push([x + nx, y + ny]);
+      edges[1].push([x - nx, y - ny]);
+      if (i >= 10 && i <= 22 && i % 4 === 2) cups.push([x + nx * 0.35, y + ny * 0.35, radius * 0.33]);
+    }
+    const pulse = (0.5 + 0.5 * Math.sin(time * TAU / 1.12 + phase)) ** 2;
+    const gradient = ctx.createLinearGradient(...root, ...points[3]);
+    gradient.addColorStop(0, "#36151e");
+    gradient.addColorStop(0.54, `hsl(351 53% ${35 + 18 * pulse}%)`);
+    gradient.addColorStop(1, `hsl(14 82% ${60 + 22 * pulse}%)`);
+    ctx.beginPath();
+    ctx.moveTo(...edges[0][0]);
+    for (const p of edges[0].slice(1)) ctx.lineTo(...p);
+    for (const p of edges[1].reverse()) ctx.lineTo(...p);
+    ctx.closePath();
+    ctx.strokeStyle = "#1e111a";
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    ctx.fillStyle = gradient;
+    ctx.fill();
+    for (const [x, y, radius] of cups) {
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, TAU);
+      ctx.fillStyle = "#4d1c29";
+      ctx.fill();
+      ctx.lineWidth = 0.42;
+      ctx.strokeStyle = "#d68577";
+      ctx.stroke();
+    }
+  }
+
+  function render(canvas) {
+    const ratio = window.devicePixelRatio || 1;
+    const size = Math.round(248 * ratio);
+    if (canvas.width !== size || canvas.height !== size) canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    const scale = ratio * (zoom.checked ? 3 : mode ? 2.2 : 1);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    ctx.setTransform(scale, 0, 0, scale, size / 2, size / 2);
+    if (pending.checked) {
+      if (canvas.id === "tentacles") {
+        ctx.save();
+        ctx.rotate(elapsed * TAU / ARM_ORBIT);
+        for (const [index, spec] of arms.entries()) {
+          const reach = extension(index, elapsed);
+          if (reach === 0) continue;
+          ctx.save();
+          ctx.scale(reach, reach);
+          arm(ctx, spec, elapsed);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+      if (canvas.id === "glow" || (canvas.id === "tentacles" && shieldGlow.checked)) {
+        const pulse = (0.5 + 0.5 * Math.cos(elapsed * TAU / 1.15)) ** 2;
+        const radius = 22 + 1.2 * pulse;
+        ctx.save();
+        ctx.globalAlpha = 0.55 + 0.45 * pulse;
+        ctx.drawImage(halo, -radius, -radius, radius * 2, radius * 2);
+        ctx.restore();
+      }
+      if (canvas.id === "swirl") {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (const [seconds, alpha] of [[-3, 0.84], [5, 0.48]]) {
+          ctx.save();
+          ctx.rotate(elapsed * TAU / seconds);
+          ctx.globalAlpha = alpha * (0.72 + 0.23 * Math.cos(elapsed * TAU / 1.2));
+          ctx.drawImage(swirl, -33, -33, 66, 66);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+    }
+    ctx.drawImage(icon, -15, -15, 30, 30);
+    if (pending.checked) {
+      ctx.beginPath();
+      ctx.roundRect(5, -15, 12, 11, 2);
+      ctx.fillStyle = "#1f1118";
+      ctx.fill();
+      ctx.strokeStyle = "#ba514d";
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+      ctx.fillStyle = "#f3ddcb";
+      ctx.font = "bold 8px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText("2", 11, -7);
+    }
+  }
+
+  let frame;
+  function tick(now) {
+    if (!paused && previous !== undefined) elapsed += Math.min(0.05, (now - previous) / 1000);
+    updateRetraction(elapsed);
+    for (const canvas of canvases) render(canvas);
+    previous = now;
+    frame = paused || !pending.checked ? undefined : requestAnimationFrame(tick);
+  }
+
+  function update() {
+    motion.textContent = paused ? "Reproducir" : "Pausar";
+    motion.disabled = !pending.checked;
+    cancelAnimationFrame(frame);
+    previous = undefined;
+    if (icon && swirl) tick(performance.now());
+  }
+  pending.addEventListener("change", update);
+  shieldGlow.addEventListener("change", update);
+  zoom.addEventListener("change", update);
+  motion.addEventListener("click", () => { paused = !paused; update(); });
+  reduced.addEventListener("change", () => { paused = reduced.matches; update(); });
+  Promise.all([texture("icon"), texture("swirl")])
+    .then(assets => { [icon, swirl] = assets; halo = shieldHalo(icon); update(); })
+    .catch(err => { document.querySelector("#error").textContent = err.message; });
+</script>

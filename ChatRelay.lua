@@ -1,0 +1,143 @@
+local _, BT = ...
+local R = {}
+BT.ChatRelay = R
+
+R.modes = { "off", "online", "hour", "six", "day", "forever" }
+local duration = { off = 0, online = 0, hour = 3600, six = 21600, day = 86400, forever = math.huge }
+local POLICY_TTL, ROSTER_FRESH = 7 * 86400, 90
+local rosterGuild, rosterAt, officerAt
+
+local function guild()
+  if not BT.db or not BT.InGuild() or not BT.HasSisterGuild() then return end
+  return BT.GuildName()
+end
+
+local function policy()
+  local name = guild()
+  local policies = BT.db and BT.db.companyChatRelay
+  return name and policies and policies[BT.Identity(name)]
+end
+
+function R.CanSet()
+  if not guild() or not GetGuildInfo then return false end
+  local name, _, rank = GetGuildInfo("player")
+  if issecretvalue and (issecretvalue(name) or issecretvalue(rank)) then return false end
+  return name == BT.GuildName() and rank == 0
+end
+
+function R.Mode()
+  local p = policy()
+  return p and p.mode
+end
+
+local function publish(p)
+  BT.Comms.Broadcast("RLP", BT.Identity(), p.revision, p.mode, p.issued)
+end
+
+function R.SetMode(mode, confirmed)
+  if not duration[mode] or not R.CanSet() or (mode == "forever" and confirmed ~= true) then return false end
+  local now, old = BT.Now(), policy()
+  if old and old.revision >= now + 15 then return false end
+  local p = { mode = mode, revision = math.max(now, old and old.revision + 1 or now), issued = now,
+    lastOfficer = now }
+  BT.db.companyChatRelay = BT.db.companyChatRelay or {}
+  BT.db.companyChatRelay[BT.Identity()] = p
+  publish(p)
+  return true
+end
+
+BT.Comms.On("RLP", function(sender, dist, _, identity, revision, mode, issued)
+  local name = guild()
+  local member = BT.roster[sender]
+  if not name or dist ~= "GUILD" or identity ~= BT.Identity(name) or rosterGuild ~= identity
+    or not rosterAt or BT.Now() - rosterAt > ROSTER_FRESH or not member or member.rankIndex ~= 0 then return end
+  revision, issued = tonumber(revision), tonumber(issued)
+  local now = BT.Now()
+  if not duration[mode] or not revision or not issued or revision ~= math.floor(revision) or issued ~= math.floor(issued)
+    or issued < now - 90 or issued > now + 15 or revision <= 0 or revision > issued + 15 then return end
+  local old = policy()
+  if old and (revision < old.revision or issued < old.issued
+    or (revision == old.revision and (mode ~= old.mode or issued == old.issued))) then return end
+  BT.db.companyChatRelay = BT.db.companyChatRelay or {}
+  BT.db.companyChatRelay[identity] = { mode = mode, revision = revision, issued = issued,
+    lastOfficer = math.max(math.min(issued, now), officerAt or 0, old and old.lastOfficer or 0) }
+end)
+
+local function observeRoster()
+  local name = guild()
+  if not name then return end
+  local identity, now = BT.Identity(name), BT.Now()
+  if rosterGuild ~= identity then officerAt = nil end
+  rosterGuild, rosterAt = identity, now
+  for character, row in pairs(BT.roster) do
+    if row.online and BT.IsOfficerName(character) then
+      officerAt = now
+      local p = policy()
+      if p then p.lastOfficer = now end
+      break
+    end
+  end
+end
+
+local function officerOnline(name, now)
+  if BT.RealOfficerSelf() then return true end
+  if rosterGuild ~= BT.Identity(name) or not rosterAt or now - rosterAt > ROSTER_FRESH then return false end
+  for character, row in pairs(BT.roster) do
+    if row.online and BT.IsOfficerName(character) then return true end
+  end
+  return false
+end
+
+function R.OfficerOnline()
+  local name = guild()
+  return name ~= nil and officerOnline(name, BT.Now())
+end
+
+function R.State()
+  local name, p = guild(), policy()
+  if not name then return "unavailable" end
+  if not p then return "policy_wait" end
+  local now = BT.Now()
+  if not duration[p.mode] or now - p.issued >= POLICY_TTL then return "policy_wait" end
+  if p.mode == "off" then return "off" end
+  if not BT.Fleet.RelayStamp() then return "unavailable" end
+  if p.mode == "forever" then return "forever" end
+  if officerOnline(name, now) then return "active" end
+  if p.mode ~= "online" and p.lastOfficer and p.lastOfficer > 0 and p.lastOfficer <= now then
+    local remaining = duration[p.mode] - (now - p.lastOfficer)
+    if remaining > 0 then return "active", remaining end
+  end
+  return "paused"
+end
+
+function R.Guard()
+  local state = R.State()
+  if state ~= "active" and state ~= "forever" then return end
+  local identity, stamp, current = BT.Identity(), BT.Fleet.RelayStamp(), policy()
+  if not stamp then return end
+  return function()
+    local mode = R.State()
+    local p = policy()
+    return (mode == "active" or mode == "forever") and BT.Identity() == identity
+      and BT.Fleet.RelayStamp() == stamp and p.revision == current.revision
+  end
+end
+
+BT.On("GUILD_ROSTER_UPDATE", observeRoster)
+BT.On("PLAYER_GUILD_UPDATE", function()
+  if rosterGuild ~= BT.Identity(guild()) then rosterGuild, rosterAt, officerAt = nil, nil, nil end
+  BT.RequestRoster()
+end)
+
+BT.On("PLAYER_LOGIN", function()
+  if not C_Timer or not C_Timer.NewTicker then return end
+  C_Timer.NewTicker(45, function()
+    if not guild() then return end
+    BT.RequestRoster()
+    local p = policy()
+    if R.CanSet() and p and BT.Now() - p.issued >= 120 then
+      p.issued = BT.Now()
+      publish(p)
+    end
+  end)
+end)

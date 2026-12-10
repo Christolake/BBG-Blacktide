@@ -1,21 +1,21 @@
 ## Interface: 16001
-## Title: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
+## Title: |cffe3d8c4BBG Guilds|r |cffd8423fBlacktide|r
 ## Category: Guild
 ## Category-esES: Hermandad
 ## Category-esMX: Hermandad
 ## Category-frFR: Guilde
 ## Category-ptBR: Guilda
-## Title-esES: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
-## Title-esMX: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
-## Title-frFR: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
-## Title-ptBR: |cffd8c8a8BBG Guilds|r |cffe2481fBlacktide|r
+## Title-esES: |cffe3d8c4BBG Guilds|r |cffd8423fBlacktide|r
+## Title-esMX: |cffe3d8c4BBG Guilds|r |cffd8423fBlacktide|r
+## Title-frFR: |cffe3d8c4BBG Guilds|r |cffd8423fBlacktide|r
+## Title-ptBR: |cffe3d8c4BBG Guilds|r |cffd8423fBlacktide|r
 ## Notes: Official addon of the Blacktide guild: logo in chat, guild alerts, players, professions, bounty board, officer announcements and full gamepad support.
 ## Notes-esES: Addon oficial de la hermandad Blacktide: logo en el chat, alertas, jugadores, profesiones, Se Busca, avisos de oficiales y soporte completo de mando.
 ## Notes-esMX: Addon oficial de la hermandad Blacktide: logo en el chat, alertas, jugadores, profesiones, Se Busca, avisos de oficiales y soporte completo de mando.
 ## Notes-frFR: Addon officiel de la guilde Blacktide : logo dans le clavardage, alertes, joueurs, métiers, avis de recherche, annonces des officiers et prise en charge complète de la manette.
 ## Notes-ptBR: Addon oficial da guilda Blacktide: logo no chat, alertas, jogadores, profissões, Procura-se, avisos dos oficiais e suporte completo a controle.
 ## Author: Blacktide
-## Version: 1.2.3
+## Version: 1.3.0
 ## X-Curse-Project-ID: 1835715
 ## SavedVariables: BlacktideDB
 ## IconTexture: Interface\AddOns\Blacktide\Media\BlacktideIcon
@@ -25,27 +25,60 @@ Locale_frCA.lua
 Locale_ptBR.lua
 Config.lua
 Core.lua
+Skins.lua
+Fonts.lua
 Security.lua
+Trust.lua
 Comms.lua
 Registry.lua
+Officers.lua
+TrustSync.lua
+Fleet.lua
+ChatRelay.lua
 Emblem.lua
 UI.lua
 GamePad.lua
+TrustSetup.lua
+TrustRenewal.lua
 Alerts.lua
 Players.lua
 Professions.lua
 Network.lua
 Nameplates.lua
 Bounty.lua
+BountyPay.lua
+Rivals.lua
+GrudgeLink.lua
 Recruit.lua
 Guild.lua
 Voyages.lua
+Lore.lua
+LoreMapData.lua
+LoreArt.lua
+DeedsSamples.lua
+LoreUI.lua
+LoreDrafts.lua
+LoreInbox.lua
+LoreInboxUI.lua
+LoreDraftsUI.lua
 Roleplay.lua
 Bank.lua
+Ledger.lua
+Links.lua
+Crew.lua
+Handbook.lua
 GuildLog.lua
 GuildMap.lua
 Settings.lua
 Ranks.lua
+FleetIntelligence.lua
 Quarterdeck.lua
 BugReport.lua
+RaidPoints.lua
+RaidPointsSession.lua
+DiceRolls.lua
+RaidPointsSessionUI.lua
+RaidPointsUI.lua
+RaidPointsAdministration.lua
 Main.lua
+WhisperLink.lua

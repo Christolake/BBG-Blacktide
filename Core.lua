@@ -26,8 +26,8 @@ function BT.Err(where, err)
     while #BT.db.errorLog > 15 do table.remove(BT.db.errorLog, 1) end
   end
   if DEFAULT_CHAT_FRAME then
-    DEFAULT_CHAT_FRAME:AddMessage("|cffff5555Blacktide error (" .. tostring(where) .. "):|r " .. tostring(err) ..
-      "  |cffbbbbbb(/bt bug)|r")
+    DEFAULT_CHAT_FRAME:AddMessage("|cffd8423fBlacktide error (" .. tostring(where) .. "):|r " .. tostring(err) ..
+      "  |cffddd6cc(/bt bug)|r")
   end
 end
 
@@ -53,6 +53,7 @@ end)
 --  Saved variables
 -- ============================================================================
 BT.defaults = {
+  diceColor=true, diceIcons=true, diceBonus=true, diceAnimate=true, diceSound=false, diceOthers=false,
   lang = "auto",
   gamepad = "auto",          -- auto / on / off
   emblemChat = true,
@@ -74,6 +75,7 @@ BT.defaults = {
   voyagesOn = true,          -- the Voyages module          -- banner WIDTH in percent (50 .. 200), on its own        -- banner size in percent (50 .. 150); false = not chosen yet: starts from alertSize
   alertPos = 1,
   alertDuration = 6,
+  noticeEffect = "tentacles",
   minimap = true,
   minimapAngle = 215,
   roles = {},
@@ -92,7 +94,17 @@ BT.defaults = {
   deathsBy = {},
   seen = {},
   bountyShot = true,
-  guildMap = true,
+  guildMap = false,
+  guildMapConsent = false,
+  grudgeLink = false,         -- work with Grudgekeeper (GrudgeLink.lua): off - the guild's bounties are Blacktide's own
+  bountyNotices = true,       -- unread bounties and nearby-target minimap glow
+  councilJoinNotices = true,  -- personal: join-request badges
+  councilBookNotices = true,  -- personal: Officer Handbook badges
+  councilDismissed = {},      -- local acknowledgement snapshots by character/guild
+  bountySay = true,
+  wmNotify = false,           -- Company messages are quiet by default
+  wmHistory = false,          -- local Company chat retention is opt-in
+  wmPanel = true,             -- a "Fleet" panel in Whisper Messenger, when it is installed (WhisperLink.lua)           -- new bounties in guild chat for members without the addon (Network.lua)
   guildMapMini = true,       -- guild pins on the minimap (needs guildMap on)
   gmapStyle = "emblem",      -- guild map pins: "emblem" (guild tabard in class color) or "dot"
   plateGuilds = "allies",    -- guild names on friendly nameplates: "all", "allies" (mine + allied), "own"           -- guild members on my map / minimap (and share my position with my guild)         -- screenshot when a wanted player dies in front of me
@@ -110,8 +122,8 @@ BT.defaults = {
   guildTabards = {},         -- guild -> tabard (emblem + colors) shared on the channel
   senderGuild = {},          -- community sender -> guild (seen in game, or first claim)
   plateTags = true,          -- guild tag + emblem on friendly nameplates
-  themeMode = "tabard",      -- "tabard" (guild tabard colors) or "guild" (guild default)
-  theme = nil,               -- last colors used, applied at load
+  theme = nil,               -- last accent used ({ accent = {r,g,b} }), applied at load
+  skin = "blacktide",        -- local presentation, never transmitted
 }
 
 local function merge(dst, src)
@@ -131,6 +143,7 @@ BT.On("ADDON_LOADED", function(_, name)
   if name ~= ADDON then return end
   BlacktideDB = BlacktideDB or {}
   merge(BlacktideDB, BT.defaults)
+  if BlacktideDB.guildMapConsent ~= true then BlacktideDB.guildMap = false end
   BT.db = BlacktideDB
   BT.db.authorityKey = nil   -- never on disk (0.8.0 - 0.8.3 saved it here): see Security.lua
   -- 90 % is the new default opacity: who still had the old default (78) moves to it, once
@@ -139,7 +152,11 @@ BT.On("ADDON_LOADED", function(_, name)
     BT.db.opacity90 = true
   end
   BT.MigrateNames()
-  if BT.UI and BT.UI.ApplyTheme and BT.db.theme then BT.UI.ApplyTheme(BT.db.theme.main, BT.db.theme.edge) end
+  -- the accent last used (older saves kept tabard colours: those give way to
+  -- blood red until the theme is worked out again after login)
+  if BT.Skins then BT.Skins.Activate(BT.db) end
+  if BT.UI and BT.UI.InitSkin then BT.UI.InitSkin() end
+  BT.db.themeMode = nil
   BT.SetLanguage(BT.db.lang)
   BT.Comms.Init()
 end)
@@ -149,7 +166,7 @@ end)
 -- ============================================================================
 function BT.Print(msg)
   if DEFAULT_CHAT_FRAME then
-    DEFAULT_CHAT_FRAME:AddMessage("|T" .. BT.Config.logo .. ":16|t |cffe8c477[Blacktide]|r " .. tostring(msg))
+    DEFAULT_CHAT_FRAME:AddMessage("|T" .. BT.Config.logo .. ":16|t |cffe3d8c4[Blacktide]|r " .. tostring(msg))
   end
 end
 
@@ -170,10 +187,10 @@ end
 function BT.UnitFullName(unit)
   local n = UnitName(unit)
   if type(n) ~= "string" or (issecretvalue and issecretvalue(n)) then return nil end
-  local guid = UnitGUID and UnitGUID(unit)
+  local guid = BT.U(UnitGUID, unit)
   if guid and GetPlayerInfoByGUID then
     local ok, _, _, _, _, _, gn = pcall(GetPlayerInfoByGUID, guid)
-    if ok and type(gn) == "string" and #gn > #n then n = gn end
+    if ok and type(gn) == "string" and not (issecretvalue and issecretvalue(gn)) and #gn > #n then n = gn end
   end
   return BT.Short(n)
 end
@@ -268,6 +285,17 @@ function BT.Trim(s)
   return ((tostring(s or "")):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- WoW: Forever can hand addons "secret" values (in combat, for nameplates and
+-- the like): testing or comparing one raises an error. BT.U calls a unit
+-- function and returns its answer only when it is a plain value (a secret, or
+-- an error, gives nil: "don't know" counts as no).
+function BT.U(fn, ...)
+  if type(fn) ~= "function" then return nil end
+  local ok, v = pcall(fn, ...)
+  if not ok or (issecretvalue and issecretvalue(v)) then return nil end
+  return v
+end
+
 -- Text from other players, for names: no escape codes / control characters.
 function BT.SafeName(s, max)
   s = BT.Trim((tostring(s or ""):gsub("[|%c]", "")))
@@ -337,11 +365,11 @@ function BT.SetClassIcon(tex, class)
   return false
 end
 
--- Role icons: ours (Media/roles: blue shield, red sword, green cross, gold
--- winged shield for Hybrid), one matching set.
+-- Role icons: illustrated Horde set or original minimalist Blacktide set.
 local ROLE_FILES = { T = "tank", H = "heal", D = "dps", Y = "hybrid" }
 function BT.SetRoleIcon(tex, code)
-  tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\roles\\" .. (ROLE_FILES[code] or "dps"))
+  local minimal = BT.Skins and BT.Skins.Current().roleIcons == "minimal"
+  tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\roles\\" .. (minimal and "minimal\\" or "") .. (ROLE_FILES[code] or "dps"))
   tex:SetTexCoord(0, 1, 0, 1)
 end
 
@@ -378,7 +406,7 @@ function BT.PlayerTag(name, info)
   local class = info.class or (r and r.class)
   local level = tonumber(info.level or (r and r.level))
   local known = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-  local s = (known and BT.ClassHex(class) or "|cffffb21a") .. (info.display or BT.FullName(name)) .. "|r"
+  local s = (known and BT.ClassHex(class) or "|cffb89a62") .. (info.display or BT.FullName(name)) .. "|r"
   if not info.noLevel and level and level > 0 then s = s .. " (" .. level .. ")" end
   return s
 end
@@ -398,8 +426,38 @@ function BT.GuildName()
   return g
 end
 
+-- The company (Config "company"): guilds that are one crew (Blacktide and The
+-- Tide Rises). nil = not in a company.
+local identityMatches
+function BT.ConfiguredCompanyOf(g)
+  local cfg = BT.GuildCfgByName(g)
+  if cfg and cfg.company == "blacktide" and identityMatches(cfg) then return cfg.company end
+end
+function BT.CompanyOf(g)
+  local c=BT.ConfiguredCompanyOf(g)
+  if not c then return nil end
+  local t=BT.Trust
+  if type(t)=="table" and t.Enabled() and t.RequiresMembership() then
+    if not t.IsAdmitted(BT.GuildName()) or not t.IsAdmitted(g) then return nil end
+  end
+  return c
+end
+-- Another explicitly configured guild of my company, never my own identity.
+function BT.IsSisterGuild(g)
+  local mine, other = BT.MyGuildCfg(), BT.GuildCfgByName(g)
+  return mine ~= nil and other ~= nil and mine ~= other
+    and BT.CompanyOf(BT.GuildName()) ~= nil and BT.CompanyOf(g) == mine.company
+end
+function BT.HasSisterGuild()
+  if not BT.CompanyOf(BT.GuildName()) then return false end
+  for _, cfg in pairs(BT.Config.guilds) do
+    if BT.IsSisterGuild(cfg.displayName) then return true end
+  end
+  return false
+end
+
 function BT.GuildCfgByName(g)
-  if not g then return nil end
+  if type(g) ~= "string" then return nil end
   local lg = g:lower()
   for _, cfg in pairs(BT.Config.guilds) do
     for _, m in ipairs(cfg.nameMatch) do
@@ -461,7 +519,7 @@ end
 -- my guild's entry also has to match my faction and ruleset when it names
 -- them (a same-named guild on the other faction or another ruleset is
 -- another guild, issue #13). Unknown (not loaded yet) = not refused.
-local function identityMatches(cfg)
+identityMatches = function(cfg)
   if cfg.faction then
     local f = BT.Faction()
     if f and f ~= cfg.faction then return false end
@@ -478,14 +536,6 @@ function BT.MyGuildCfg()
   local cfg = BT.GuildCfgByName(g)
   if cfg and not identityMatches(cfg) then return nil end
   if cfg then return cfg end
-  -- a guild that accepted the BBG Community invitation (see Network.lua)
-  if g and BT.Network and BT.Network.IsApproved() then
-    if not generic[g] then
-      generic[g] = setmetatable({ key = (g:gsub("%^", " ")), displayName = g, generic = true, theme = false, welcomeTitle = false, memberNoun = false, logo = false, crest = false, officerMaxRank = 3 },
-        { __index = BT.Config.guilds.blacktide })
-    end
-    return generic[g]
-  end
   return nil
 end
 
@@ -613,50 +663,42 @@ end
 -- Officer rank limit of my guild (also for guilds not approved yet, so their
 -- officers can accept the community invitation).
 local function maxRank()
+  local cfg = BT.MyGuildCfg()
+  local fixed = BT.CompanyOfficerMaxRank(cfg)
+  if fixed ~= nil then return fixed end
   local own = BT.Network and BT.Network.OfficerRankChoice and BT.Network.OfficerRankChoice()
   if own then return own end                       -- what the guild's rank 0/1 chose (Quarterdeck)
-  local cfg = BT.GuildCfgByName(BT.GuildName())
   return (cfg and cfg.officerMaxRank) or 3         -- Config.lua default until then (ranks 0 - 3)
 end
 BT.OfficerMaxRank = maxRank
 
--- Test mode for the addon's developer: shows MY client the officer tools (Quarterdeck...)
--- to test them. Two locks, both on my own computer: BlacktideDB.devMode = true must be
--- edited into the saved-variables file by hand (no command or setting does it), and
--- /bt dev switches it on for ONE session (a reload turns it off).
--- Inside the guild it reaches nobody: other members decide who is an officer from the
--- game server's roster, so what a test-mode client sends as an officer is ignored.
--- Allied guilds have no roster of my guild, so test mode never sends to the BBG Armada
--- as an officer (A.SendAnnouncement checks BT.RealOfficerSelf). And it only exists when
--- running from a checkout: the packager comments the @debug@ block out of every release,
--- so packaged builds always answer false (issue #14).
-function BT.DevOfficer()
-  local on = false
-  --@debug@
-  on = BT.devOfficer == true and BT.db ~= nil and BT.db.devMode == true
-  --@end-debug@
-  return on
-end
+-- No development override in the production addon. An isolated local
+-- sandbox build can replace these stubs; it is not included in releases.
+function BT.DevOfficer() return false end
+function BT.ToggleDevOfficer() return false end
 
 -- Officer by the real guild rank alone (never test mode).
 function BT.RealOfficerSelf()
-  if not BT.GuildName() then return false end
+  if not BT.InGuild() then return false end
   local _, _, rankIndex = GetGuildInfo("player")
   return rankIndex ~= nil and rankIndex >= 0 and rankIndex <= maxRank()
 end
 
 -- Officers: the real guild rank (or my own test mode, see above).
 function BT.IsOfficerSelf()
-  if not BT.GuildName() then return false end
+  if not BT.InGuild() then return false end
   if BT.DevOfficer() then return true end
   local _, _, rankIndex = GetGuildInfo("player")
-  return rankIndex ~= nil and rankIndex <= maxRank()
+  return rankIndex ~= nil and rankIndex >= 0 and rankIndex <= maxRank()
 end
 
 -- Officer status of another player is taken from the server-provided roster,
--- so it cannot be faked through addon messages.
+-- so it cannot be faked through addon messages. The name is looked up EXACTLY
+-- as Comms gives it: a guildmate is "Name" (Comms maps connected-realm
+-- guildmates to their roster key), anyone else keeps "-Realm" - and
+-- "Alice-OtherRealm" must never pass for our officer "Alice".
 function BT.IsOfficerName(name)
-  if not BT.GuildName() then return false end
+  if not BT.InGuild() or type(name) ~= "string" then return false end
   local r = BT.roster[name]
   return r ~= nil and r.rankIndex ~= nil and r.rankIndex >= 0 and r.rankIndex <= maxRank()
 end
@@ -716,6 +758,7 @@ function BT.RebuildRoster()
   BT.roster = r
   BT.rosterFull = full
   BT.rosterCount = n
+  BT.rosterGuild = BT.GuildName()
   trackFirstSeen(r)
 end
 

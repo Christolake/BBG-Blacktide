@@ -7,7 +7,7 @@ GetNormalizedRealmName = function() if SIM_REALM then return "Realm" end end
 GetRealmName = function() return SIM_REALM and "Realm" or "" end
 C_Timer = { NewTicker = function() return {} end, After = function() end }
 CreateFrame = function() return setmetatable({}, { __index = function() return function() end end }) end
-local handlers, pushed, chat = {}, {}, {}
+local handlers, pushed, chat, events = {}, {}, {}, {}
 local noop = function() end
 BT = setmetatable({
   U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
@@ -28,7 +28,7 @@ BT = setmetatable({
   CompanyOf = function(g) if g and (g:lower() == "blacktide" or g:lower() == "the tide rises") then return "blacktide" end end,
   IsSisterGuild = function(g) return g == "The Tide Rises" end,
   GuildCfgByName = function(g) for _, c in pairs(BT.Config.guilds) do if g and g:lower() == c.nameMatch[1] then return c end end end,
-  Print = noop, Err = function(w, e) print("ERR", w, e) end, On = noop, After = noop,
+  Print = noop, Err = function(w, e) print("ERR", w, e) end, On = function(ev,fn) events[ev]=fn end, After = noop,
   GuildEmblem = noop,
   UI = setmetatable({}, { __index = function() return noop end }),
 }, { __index = function(_, k) return noop end })
@@ -99,10 +99,35 @@ check(#pushed - before == 3, "receiver limit: 5 per sender per 10 min (2 used be
 -- a guildmate mastered a profession (PM): the name shown is the addon's own, from the id
 local prof
 BT.Alerts.AnnounceProfession = function(who, name, rank) prof = name end
-local function pm(sender, skill, id) prof = nil; handlers.PM(sender, "GUILD", "x", skill, 300, id) return prof end
+local function pm(sender, skill, id) BT.roster[sender]={};prof = nil; handlers.PM(sender, "GUILD", "x", skill, 300, id) return prof end
 check(pm("Mem1", "Forge", "164") == "prof_164", "profession: by its id")
 check(pm("Mem2", "Anything |cffff0000at all|r", "164") == "prof_164", "profession: with an id, the text sent is never shown")
 check(pm("Mem3", "Herrería", nil) == "prof_164", "profession: an older version (no id): a name the addon knows")
 check(pm("Mem4", "Evil Corp", nil) == nil, "profession: an unknown name and no id: nothing")
 check(pm("Mem5", "Evil Corp", "9999") == nil, "profession: an id that is not a profession: nothing")
 check(pm("Mem6", "Mining", nil) == "prof_186", "profession: gathering ones too")
+
+-- Real local event captures both Lua return values and shares persistent IDs.
+BT.me="Miner";BT.db.announced={};BT.MyGuildCfg=function() return BT.Config.guilds.blacktide end
+BT.IsMe=function(n)return n==BT.me end
+local sent={}
+BT.Comms.Broadcast=function(...) sent[#sent+1]={...} end
+BT.Comms.Fleet=function(...) sent[#sent+1]={...} end
+SKILL_RANK_UP="Your skill in %s has increased to %d."
+GetNumSkillLines=nil;GetSkillLineInfo=nil
+events.CHAT_MSG_SKILL(nil,"Your skill in Mining has increased to 300.")
+check(prof=="prof_186" and #sent==2 and sent[1][1]=="PM" and sent[2][4]==186,"mining 300 detected and sent on both routes")
+events.CHAT_MSG_SKILL(nil,"Your skill in Mining has increased to 300.")
+check(#sent==2,"duplicate skill event suppressed")
+events.CHAT_MSG_SKILL(nil,"Your skill in Herbalism has increased to 300.")
+check(prof=="prof_182" and #sent==4,"different profession independently celebrated")
+events.CHAT_MSG_SKILL(nil,"Your skill in Swords has increased to 300.")
+check(#sent==4,"weapon skill excluded")
+BT.Comms.fromChannel="fleet";BT.Comms.fromOwn=false;BT.Comms.fromGuild="The Tide Rises";BT.Comms.fromVerified=false
+prof=nil;handlers.PM("OtherMiner","CHANNEL","x","Mining",300,186)
+check(not prof,"unverified sister milestone rejected")
+BT.Comms.fromVerified=true
+handlers.PM("OtherMiner","CHANNEL","x","Mining",300,186)
+check(prof=="prof_186","verified sister milestone accepted")
+prof=nil;handlers.PM("Outsider","GUILD","x","Mining",300,186)
+check(not prof,"non-roster guild milestone rejected")

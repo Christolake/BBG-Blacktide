@@ -434,6 +434,7 @@ local FLEET_KINDS = {
   FIA = true, FIQ = true,      -- aggregate activity only; handler checks real officers
   GP2 = true, GP3=true,GH3=true,GR3=true,CZ1=true, -- BST chat and compact capability
   GP = true,                   -- guild chat shared across the Fleet
+  PM = true,                   -- verified member profession milestone (not officer authority)
   AP = true,                   -- officer announcement to the rest of the Fleet
   LK = true,                   -- a character's main / alt claim (Links.lua)
   LH = true,                   -- "an officer is here" (Ledger.lua)

@@ -36,7 +36,7 @@ BT.Fleet.Id, BT.Fleet.ChannelName = function() return 7 end, function() return "
 BT.Crew = { SisterGuilds = function() return { "The Tide Rises" } end }
 BT.Officers = { GuildOf = function() return nil end }
 local observeProvenance, verified
-for _, k in ipairs({ "GP", "AP", "LK", "LH", "AC", "B1", "RV" }) do
+for _, k in ipairs({ "GP", "AP", "PM", "LK", "LH", "AC", "B1", "RV" }) do
   BT.Comms.On(k, function(sender, dist)
     if k == "GP" and observeProvenance then verified = BT.Comms.fromVerified; got[1] = BT.Comms.fromGuild
     else got[#got + 1] = k .. "@" .. tostring(BT.Comms.fromChannel) .. ":" .. tostring(BT.Comms.fromGuild) end
@@ -58,7 +58,7 @@ for _,k in ipairs({"BTA","BTR","BTD"}) do
 end
 BT.Trust=nil
 -- the Fleet's own kinds never come over the Armada channel or the lobby
-for _, k in ipairs({ "GP", "AP", "LK" }) do
+for _, k in ipairs({ "GP", "AP", "PM", "LK" }) do
   check(hear(k, "Blacktide", "Alice", 5) == nil, "comms: " .. k .. " on the Armada channel is dropped")
   check(hear(k, "Blacktide", "Alice", 6) == nil, "comms: " .. k .. " on the lobby is dropped")
   check(hear(k, "Blacktide", "Alice", 7) == k .. "@fleet:Blacktide", "comms: " .. k .. " on the Fleet channel from a guildmate is heard")

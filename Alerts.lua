@@ -1252,16 +1252,18 @@ end)
 -- the cap (so old masters are never announced again).
 A.PROF_MASTER = 300
 local profShown = {}
-function A.AnnounceProfession(who, profName, rank)
+function A.AnnounceProfession(who, profName, rank, id)
   if not BT.MyGuildCfg() or not who then return end
-  local key = who .. ":" .. tostring(profName)
+  id=tonumber(id) or A.ProfessionId(profName)
+  local key = who .. ":" .. tostring(id or profName)
   if profShown[key] then return end
-  -- (the skill-up message and the profession window may both report it)
-  if profShown[who] and GetTime() - profShown[who] < 120 then return end
-  profShown[key], profShown[who] = true, GetTime()
+  BT.Security.Cap(profShown,1000)
+  profShown[key]=GetTime()
+  local titleKey=({[186]="alert_t_gatherer",[182]="alert_t_gatherer",[393]="alert_t_gatherer",
+    [356]="alert_t_angler",[185]="alert_t_chef",[129]="alert_t_medic"})[id] or "alert_t_profession"
   local self = BT.IsMe(who)
   A.Push({
-    title = BT.L.alert_t_profession,
+    title = BT.L[titleKey],
     text = BT.Lf(self and "alert_profession_self" or "alert_profession",
       self and "" or BT.PlayerTag(who), rank, profName),
     sound = "profession",
@@ -1292,7 +1294,12 @@ local PROF_IDS = {
 }
 local PROF_ID_OK = {}
 for _, id in pairs(PROF_IDS) do PROF_ID_OK[id] = true end
-function A.ProfessionId(name) return type(name) == "string" and PROF_IDS[name:lower()] or nil end
+function A.ProfessionId(name)
+  if type(name)~="string" or (issecretvalue and issecretvalue(name)) then return nil end
+  local id=PROF_IDS[name:lower()]
+  if id then return id end
+  for candidate in pairs(PROF_ID_OK) do if BT.L["prof_"..candidate]==name then return candidate end end
+end
 function A.ProfessionName(id) id = tonumber(id); return id and PROF_ID_OK[id] and BT.L["prof_" .. id] or nil end
 local function isProfession(skill)
   if GetNumSkillLines and GetSkillLineInfo then
@@ -1312,25 +1319,51 @@ local function isProfession(skill)
   return A.ProfessionId(skill) ~= nil
 end
 
+-- Both local detection paths share the same persistent skill-ID milestone.
+function A.ProfessionReached(id,rank)
+  id=tonumber(id)
+  local name=A.ProfessionName(id)
+  if not name or rank~=A.PROF_MASTER or not BT.MyGuildCfg() or not BT.me then return false end
+  local an=myAnn()
+  an.prof=an.prof or {}
+  local key=tostring(id)
+  if an.prof[key] then return false end
+  -- Migrate old name-keyed markers across supported languages.
+  for alias,pid in pairs(PROF_IDS) do
+    if pid==id then
+      for old,value in pairs(an.prof) do
+        if value and type(old)=="string" and old:lower()==alias then an.prof[key]=true;return false end
+      end
+    end
+  end
+  an.prof[key]=true
+  A.AnnounceProfession(BT.me,name,rank,id)
+  if broadcastAllowed() then
+    BT.Comms.Broadcast("PM",name,rank,id)
+    if BT.HasSisterGuild() then BT.Comms.Fleet("PM",name,rank,id) end
+  end
+  return true
+end
 local skillPattern, standingPattern
 BT.On("CHAT_MSG_SKILL", function(_, msg)
   if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
   skillPattern = skillPattern or fmtPattern(_G.SKILL_RANK_UP or "Your skill in %s has increased to %d.")
-  local skill, rank = skillPattern and msg:match(skillPattern)
-  rank = tonumber(rank)
-  if not skill or rank ~= A.PROF_MASTER or not BT.MyGuildCfg() or not isProfession(skill) then return end
-  local an = myAnn()
-  an.prof = an.prof or {}
-  if an.prof[skill] then return end
-  an.prof[skill] = true
-  A.AnnounceProfession(BT.me, skill, rank)
-  if broadcastAllowed() then BT.Comms.Broadcast("PM", BT.Security.CleanText(skill, 40), rank, A.ProfessionId(skill) or "") end
+  if not skillPattern then return end
+  local skill,rank=msg:match(skillPattern)
+  rank=tonumber(rank)
+  if not skill or rank~=A.PROF_MASTER or not isProfession(skill) then return end
+  A.ProfessionReached(A.ProfessionId(skill),rank)
 end)
 
 BT.Comms.On("PM", function(sender, dist, gk, skill, rank, id)
-  if dist ~= "GUILD" then return end
+  if dist=="GUILD" then
+    if not BT.roster[sender] then return end
+  elseif dist=="CHANNEL" then
+    if BT.Comms.fromChannel~="fleet" or BT.Comms.fromVerified~=true or BT.Comms.fromOwn~=false
+      or not BT.IsSisterGuild(BT.Comms.fromGuild) then return end
+  else return end
   rank = tonumber(rank)
-  if not rank or rank < A.PROF_MASTER or rank > 450 then return end
+  if rank~=A.PROF_MASTER then return end
   -- the profession by its id (1.3.0-beta4), else by a name the addon knows;
   -- what is shown is the addon's own name for it
   id = tonumber(id)
@@ -1338,7 +1371,7 @@ BT.Comms.On("PM", function(sender, dist, gk, skill, rank, id)
   local name = A.ProfessionName(id)
   if not name then return end
   if not BT.Security.Allow("prof_master", sender .. ":" .. id, 3600) then return end
-  A.AnnounceProfession(sender, name, rank)
+  A.AnnounceProfession(sender, name, rank,id)
 end)
 
 -- --- Exalted with a faction (the game's "You are now Exalted with X.") -------
@@ -1358,7 +1391,8 @@ end
 BT.On("CHAT_MSG_COMBAT_FACTION_CHANGE", function(_, msg)
   if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
   standingPattern = standingPattern or fmtPattern(_G.FACTION_STANDING_CHANGED or "You are now %s with %s.")
-  local standing, faction = standingPattern and msg:match(standingPattern)
+  if not standingPattern then return end
+  local standing,faction=msg:match(standingPattern)
   if not standing or standing ~= (_G.FACTION_STANDING_LABEL8 or "Exalted") or not BT.MyGuildCfg() then return end
   local an = myAnn()
   an.exalted = an.exalted or {}

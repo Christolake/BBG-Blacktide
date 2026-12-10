@@ -2,6 +2,8 @@
 
 ## 1.3.12 (development)
 
+- Profession milestones: repair skill-up capture, unify local detection by profession ID, include gathering and secondary professions, localized category titles, and verified Company-wide announcements. Fix the same capture bug for Exalted reputation.
+
 - Priority maintenance banner: dark backing, red ATTENTION heading, yellow localized update text, login priority and Settings preview. Stable peer versions are hints; ordinary guildmates trigger generic notices, and only roster-confirmed officers may supply the explicitly reported version. No remote link or arbitrary text.
 
 ## 1.3.11

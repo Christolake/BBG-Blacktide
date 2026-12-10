@@ -173,7 +173,7 @@ local function scan()
   BT.db.prof[BT.me] = BT.db.prof[BT.me] or {}
   local old = BT.db.prof[BT.me][pid]
   if old and (old.rank or 0) < BT.Alerts.PROF_MASTER and (info.skillLevel or 0) >= BT.Alerts.PROF_MASTER then
-    BT.Alerts.AnnounceProfession(BT.me, profName(pid, info.professionName), info.skillLevel)
+    BT.Alerts.ProfessionReached(pid,BT.Alerts.PROF_MASTER)
   end
   BT.db.prof[BT.me][pid] = {
     rank = info.skillLevel or 0, max = info.maxSkillLevel or 0,
@@ -224,7 +224,7 @@ BT.Comms.On("P", function(sender, dist, gk, pid, rank, max, name, idx, ids)
   d.name, d.t = name, time()
   -- reached the skill cap since we last heard: celebrate it
   if oldRank and oldRank < BT.Alerts.PROF_MASTER and d.rank >= BT.Alerts.PROF_MASTER then
-    BT.Alerts.AnnounceProfession(sender, profName(pid, name), d.rank)
+    BT.Alerts.AnnounceProfession(sender, profName(pid, name), BT.Alerts.PROF_MASTER,pid)
   end
   for s in ids:gmatch("%d+") do
     if #d.ids >= 1000 then break end             -- (no profession has that many recipes)

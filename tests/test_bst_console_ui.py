@@ -38,7 +38,10 @@ class DesktopTests(unittest.TestCase):
             self.app.gm_public[guild].set(str(document))
             name = "Example Guard" if guild=="blacktide" else "Example Officer"
             public = self.fixture.delegates[guild][1]
-            self.app.delegate_names[guild].set(name)
+            picker = self.app.delegate_choices[guild]
+            picker.set(next(label for label, candidate in self.app.delegate_options[guild].items() if candidate == name))
+            picker.event_generate("<<ComboboxSelected>>")
+            self.root.update()
             document = self.path / (guild + ".txt")
             document.write_text(public, encoding="ascii")
             self.app.delegate_public[guild].set(str(document))
@@ -144,6 +147,35 @@ class DesktopTests(unittest.TestCase):
         self.root.update()
         self.assertEqual(str(picker.cget("state")), "disabled")
         self.assertFalse(self.app.delegate_options[guild])
+
+    def test_optional_delegates_and_rank_one_gm(self):
+        guild = "blacktide"
+        self.app.rosters[guild].insert("end", "\n1|Example Leader")
+        self.root.update()
+        picker = self.app.gm_choices[guild]
+        self.assertEqual(set(self.app.gm_options[guild].values()), {"Example Leader", "Example Warchief"})
+        self.assertEqual(set(self.app.gm_options["tiderises"].values()), {"Other Warchief"})
+        existing_key = self.app.gm_public[guild].get()
+        self.assertTrue(existing_key)
+        picker.set(next(label for label, name in self.app.gm_options[guild].items() if name == "Example Leader"))
+        picker.event_generate("<<ComboboxSelected>>")
+        self.root.update()
+        self.assertEqual(self.app.gm_names[guild], "Example Leader")
+        self.assertEqual(self.app.gm_public[guild].get(), "")
+        self.assertNotIn("Example Leader", self.app.delegate_options[guild].values())
+        _, public, _ = fixtures.pair()
+        new_key = self.path / "rank-one-gm.txt"
+        new_key.write_text(public, encoding="ascii")
+        self.app.gm_public[guild].set(str(new_key))
+        for g in c.GUILDS:
+            self.app.clear_delegate(g)
+            self.assertEqual(self.app.delegate_choices[g].get(), "No additional delegate")
+        self.assertEqual(self.seal(self.fixture.gm_d), (True, False))
+        policy = (self.path / "Company-Seal-1" / "01-company-policy.txt").read_text(encoding="utf-8")
+        self.assertIn("gm-blacktide|officer-roster|blacktide|Example Leader|", policy)
+        self.assertIn("gm-tiderises|officer-roster|tiderises|Other Warchief|", policy)
+        self.assertNotIn("roster-blacktide|", policy)
+        self.assertNotIn("roster-tiderises|", policy)
 
     def test_missing_roster_and_cancel_key(self):
         self.app.rosters["blacktide"].delete("1.0", "end")

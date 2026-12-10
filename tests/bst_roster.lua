@@ -42,6 +42,8 @@ BT.roster={}
 -- Simulate a valid legacy document, independently of the actual BST RSA checks.
 BT.Security.VerifyAuthority=function() return true end
 BT.db.officerDoc={version=now,guilds={{g="The Tide Rises",names={"OldOfficer"}}},sig="legacy"}
+check(T.Enabled() and not O.IsOfficer("The Tide Rises","OldOfficer"),"default enabled refuses legacy officer before provisioning")
+BT.Config.trust.enabled=false
 check(O.IsOfficer("The Tide Rises","OldOfficer"),"BST disabled preserves legacy behavior")
 BT.Config.trust.enabled=true
 check(not O.IsOfficer("The Tide Rises","OldOfficer"),"BST enabled has no legacy fallback")

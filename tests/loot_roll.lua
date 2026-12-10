@@ -5,7 +5,8 @@ local function test(ok, label) check(ok, "loot roll: " .. label) end
 local saved = {}
 local names = { "IsInRaid", "IsInGroup", "GetNumGroupMembers", "UnitName", "UnitExists", "UnitIsUnit", "UnitGUID",
   "GetLootMethod", "GetNormalizedRealmName", "GetRealmName", "GetNumLootItems", "GetLootSlotLink", "GetLootThreshold",
-  "GetItemInfo", "GetMasterLootCandidate", "GiveMasterLoot", "SendChatMessage", "RandomRoll", "RANDOM_ROLL_RESULT", "GetTime" }
+  "GetItemInfo", "GetMasterLootCandidate", "GiveMasterLoot", "SendChatMessage", "RandomRoll", "RANDOM_ROLL_RESULT", "GetTime",
+  "C_PartyInfo", "Enum", "GetRaidRosterInfo" }
 for _, k in ipairs(names) do saved[k] = { _G[k] } end
 
 -- the group: me ("Lead") and two members; one stranger outside it
@@ -20,6 +21,7 @@ UnitExists = function(u) return units[u] ~= nil end
 UnitIsUnit = function(a, b) return units[a] ~= nil and units[a] == units[b] end
 UnitGUID = function(u) return units[u] and ("Player-" .. units[u]) end
 GetLootMethod = function() return "master", nil, mlIndex end
+C_PartyInfo, Enum, GetRaidRosterInfo = nil, nil, nil
 GetNormalizedRealmName = function() return "Realm" end
 GetTime = function() return now end
 RANDOM_ROLL_RESULT = "%s rolls %d (%d-%d)"
@@ -65,6 +67,13 @@ BT.Comms = {
 local function fire(ev, ...) for _, fn in ipairs(events[ev] or {}) do fn(ev, ...) end end
 local function last(kind) for i = #sent, 1, -1 do if sent[i].kind == kind then return sent[i] end end end
 
+-- the real master looter helper from Core.lua (old and new loot method APIs)
+do
+  local fh = assert(io.open("Core.lua")); local core = fh:read("*a"); fh:close()
+  local src = core:match("(function BT%.MasterLooterUnit%(%).-\nend\n)")
+  assert(src, "BT.MasterLooterUnit not found in Core.lua")
+  assert(loadstring("local BT = ...\n" .. src))(BT)
+end
 assert(loadfile("RaidPointsSession.lua"))("Blacktide", BT)
 assert(loadfile("LootRoll.lua"))("Blacktide", BT)
 local LR = BT.LootRoll
@@ -107,9 +116,13 @@ fire("CHAT_MSG_SYSTEM", "Bob rolls 99 (1-100) !")  -- not the exact system line
 fire("CHAT_MSG_SYSTEM", "Bob rolls 99 (1-100)")
 fire("CHAT_MSG_SYSTEM", "Lead rolls 10 (1-100)")   -- a plain /roll without choosing
 test(r.rolls.ann == 40 and r.rolls.bob == 99 and not r.rolls.zed, "first real roll per member only")
-test(r.choices.lead == "need" and r.manual.lead, "a plain /roll counts as Need, marked")
+test(r.choices.lead == "greed" and r.manual.lead, "a plain /roll counts as Greed, marked")
 local rank = LR.Ranking()
-test(rank[1].key == "ann" and rank[1].lead and not rank[3].lead and rank[3].key == "bob", "Need before Greed, then the highest roll")
+test(rank[1].key == "ann" and rank[1].lead and rank[2].key == "bob" and not rank[2].lead and rank[3].key == "lead",
+  "Need before Greed, then the highest roll")
+test(not LR.SetChoice("bob", "need"), "an answer given in Blacktide can't be changed by the master looter")
+test(LR.SetChoice("lead", "need") and r.choices.lead == "need", "the master looter can make a plain /roll Need")
+test(LR.Ranking()[1].key == "ann", "still Need 40 over Need 10")
 
 -- the winner, then the game's master loot hand-off
 test(LR.Close() and r.phase == "result" and r.winner.key == "ann", "winner picked")
@@ -128,6 +141,8 @@ fire("CHAT_MSG_SYSTEM", "Ann rolls 70 (1-100)")
 fire("CHAT_MSG_SYSTEM", "Bob rolls 70 (1-100)")
 test(LR.Close() and r.phase == "tie" and r.tie.ann and r.tie.bob, "tie detected")
 test(LR.Reroll() and last("MLR")[2] == "Ann;Bob", "re-roll between the tied players")
+comm.MLC("Ann", "RAID", "-", id, "pass")
+test(r.choices.ann == "need", "no passing out of a tie re-roll")
 fire("CHAT_MSG_SYSTEM", "Lead rolls 100 (1-100)")  -- not in the tie
 fire("CHAT_MSG_SYSTEM", "Ann rolls 20 (1-100)")
 fire("CHAT_MSG_SYSTEM", "Bob rolls 30 (1-100)")
@@ -166,6 +181,51 @@ comm.MLW("Bob", "RAID", "-", "abc123", "Bob", "need", 99)  -- not the master loo
 test(o.phase == "roll", "only the master looter announces the result")
 comm.MLW("Ann", "RAID", "-", "abc123", "Ann|Tfake|t", "need", 250)
 test(o.phase == "done" and o.winner == "AnnTfaket" and o.roll == nil, "result cleaned: no escapes, no impossible roll")
+
+-- the master looter on newer clients: C_PartyInfo.GetLootMethod (a number)
+GetLootMethod = nil
+C_PartyInfo = { GetLootMethod = function() return 2, nil, 1 end }
+test(BT.MasterLooterUnit() == "raid1", "C_PartyInfo.GetLootMethod: master loot as a number")
+Enum = { LootMethod = { Masterlooter = 2, Group = 3 } }
+C_PartyInfo.GetLootMethod = function() return 3, nil, 1 end
+test(BT.MasterLooterUnit() == nil, "group loot is not master loot")
+C_PartyInfo.GetLootMethod = function() return 2, nil, nil end
+GetRaidRosterInfo = function(i) return units["raid" .. i], 0, 1, 60, "Warrior", "WARRIOR", "", true, false, nil, i == 3 end
+test(BT.MasterLooterUnit() == "raid3", "no index from the game: the raid roster's master looter flag")
+C_PartyInfo, Enum, GetRaidRosterInfo = nil, nil, nil
+GetLootMethod = function() return "master", nil, 1 end
+test(BT.MasterLooterUnit() == "raid1", "older clients: the global GetLootMethod")
+
+-- Spoils of War: the round is decided there, never silently around it
+mlIndex = 1
+local realS = BT.RaidPointsSession
+local sv = { stage = "running", people = {}, round = { state = "rolling" } }
+BT.RealOfficerSelf = function() return true end
+BT.RaidPointsSession = setmetatable({
+  View = function() return sv end,
+  OpenRound = function() return true end,
+  Classify = function() return true end,
+  BeginRoll = function() return true end,
+  CancelRound = function() return false end,
+}, { __index = realS })
+local ok, why = LR.Open(1)
+test(not ok and why == "session_round" and not LR.Round(), "an open Spoils of War round blocks a new roll")
+sv.round = nil
+BT.RaidPointsSession.OpenRound = function() return false end
+ok, why = LR.Open(1)
+test(not ok and why == "session" and not LR.Round(), "no silent plain roll when the session refuses the item")
+BT.RaidPointsSession.OpenRound = function() sv.round = { state = "classify" } return true end
+test(LR.Open(1) and LR.Round().session, "the round goes to Spoils of War")
+sv.people = { { id = "ann", name = "Ann", present = true, tier = "main" }, { id = "bob", name = "Bob", present = true } }
+local why2, missing
+ok, why2, missing = LR.StartRolls()
+test(not ok and why2 == "unclassified" and missing == "Bob", "no silent pass: unclassified members are named")
+sv.people[2].tier = "pass"
+test(LR.StartRolls(), "rolls start once everyone is classified")
+sv.round.state = "rolling"
+ok, why = LR.Cancel()
+test(not ok and why == "session_cancel" and LR.Round(), "a delegated round in progress stays in Spoils of War")
+BT.RaidPointsSession = realS
 
 for k, v in pairs(saved) do _G[k] = v[1] end
 print("Loot roll checks done")

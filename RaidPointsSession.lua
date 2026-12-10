@@ -63,10 +63,17 @@ local function group(realm,guild)
   return out
 end
 local function master(s)
-  local method,_,raidIndex=call(GetLootMethod)
-  if method~="master" or not int(raidIndex,40) then return false end
+  -- the game's master looter (C_PartyInfo.GetLootMethod on newer clients,
+  -- the global GetLootMethod on older ones: see BT.MasterLooterUnit)
+  local unit
+  if BT.MasterLooterUnit then unit=BT.MasterLooterUnit()
+  else
+    local method,_,raidIndex=call(GetLootMethod)
+    unit=method=="master" and int(raidIndex,40) and "raid"..raidIndex or nil
+  end
+  if type(unit)~="string" or not unit:match("^raid%d+$") then return false end
   local guid=call(UnitGUID,"player")
-  return guid~=nil and guid==call(UnitGUID,"raid"..raidIndex)
+  return guid~=nil and guid==call(UnitGUID,unit)
 end
 local function inGroup(s,p)
   local g=group(s.realm,s.guild)

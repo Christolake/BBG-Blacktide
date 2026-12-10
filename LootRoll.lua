@@ -3,7 +3,7 @@ local ADDON, BT = ...
 -- ============================================================================
 --  Loot Roll: the game's master loot, with the rolls made in Blacktide
 --
---  * The master looter (the game says who: GetLootMethod) opens a roll on an
+--  * The master looter (the game says who: BT.MasterLooterUnit) opens a roll on an
 --    item of the loot window. Every group member with Blacktide gets a window:
 --    Need (main spec), Greed (off spec) or Pass.
 --  * When the master looter starts the rolling, Need / Greed players get a
@@ -36,7 +36,7 @@ BT.LootRoll = LR
 
 local TIER = { need = 1, greed = 2 }
 local CHOICES = { need = true, greed = true, pass = true }
-local OFFER_TTL = 600            -- an unanswered offer goes stale after 10 minutes
+local OFFER_TTL = 1800           -- an offer with no word from the master looter for 30 minutes is stale
 
 local function safe(v) return not (issecretvalue and issecretvalue(v)) end
 local function call(f, ...)
@@ -114,19 +114,10 @@ local function sameUnit(a, b)
   return a ~= nil and b ~= nil and (a == b or call(UnitIsUnit, a, b) == true)
 end
 
--- The master looter as the game reports it (nil = not master loot).
+-- The master looter as the game reports it (nil = not master loot): see
+-- BT.MasterLooterUnit (Core.lua) for the old and new loot method APIs.
 function LR.MasterLooterUnit()
-  local method, partyIndex, raidIndex = call(GetLootMethod)
-  if method ~= "master" then return nil end
-  if call(IsInRaid) then
-    raidIndex = tonumber(raidIndex)
-    if raidIndex and raidIndex >= 1 and raidIndex <= 40 then return "raid" .. raidIndex end
-    return nil
-  end
-  partyIndex = tonumber(partyIndex)
-  if partyIndex == 0 then return "player" end
-  if partyIndex and partyIndex >= 1 and partyIndex <= 4 then return "party" .. partyIndex end
-  return nil
+  return BT.MasterLooterUnit and BT.MasterLooterUnit() or nil
 end
 function LR.IAmMasterLooter() return sameUnit(LR.MasterLooterUnit(), "player") end
 local function isMasterLooter(who) return sameUnit(unitOf(who), LR.MasterLooterUnit()) end
@@ -265,6 +256,7 @@ local function recordChoice(unit, choice)
   local k = keyOf(unit)
   if not r or not k or r.rolls[k] then return false end          -- after a roll, the choice stands
   if r.phase ~= "choose" and not ((r.phase == "roll" or r.phase == "tie") and choice == "pass") then return false end
+  if r.restricted and choice == "pass" then return false end      -- a tie re-roll is settled by rolling
   r.choices[k], r.names[k] = choice, displayName(unit)
   if r.manual then r.manual[k] = nil end
   if r.session then sessionClassify(r, unit, choice) end
@@ -278,7 +270,7 @@ function LR.Offer() return offer end
 function LR.Choose(choice)
   local o = offer
   if not o or not CHOICES[choice] then return false end
-  if o.phase ~= "choose" and not (o.phase == "roll" and choice == "pass" and not o.rolled) then return false end
+  if o.phase ~= "choose" and not (o.phase == "roll" and choice == "pass" and not o.rolled and not o.tie) then return false end
   o.mine = choice
   if choice == "pass" then o.mayRoll = false end
   if round and round.id == o.id then recordChoice("player", choice)   -- I am the master looter
@@ -318,6 +310,7 @@ end)
 BT.Comms.On("MLR", function(sender, dist, gk, id, tied)
   if not groupDist(dist) or not freshOffer(sender, id) or not isMasterLooter(sender) then return end
   if type(tied) ~= "string" or #tied > 255 or not safe(tied) then tied = "" end
+  offer.opened = GetTime()                       -- the master looter is still at it
   startOffer(tied)
   changed()
   if LR.ShowOffer then LR.ShowOffer() end
@@ -371,18 +364,24 @@ function LR.Open(slot)
   local link = slot and call(GetLootSlotLink, slot)
   local str, item = itemString(link)
   if not str then return false, "item" end
+  -- a Spoils of War round still open (rolling, tie, result not recorded):
+  -- settle it first, or this roll would silently skip the raid point rules
+  local v, S = session()
+  if v and v.round then return false, "session_round" end
   seq = (seq + 1) % 4096
   local id = string.format("%x%03x", math.floor(BT.Now()) % 1048576, seq)
   round = { id = id, slot = slot, link = link, str = str, item = item, phase = "choose",
             choices = {}, rolls = {}, names = {}, manual = {}, opened = GetTime() }
-  local v, S = session()
-  if v and not v.round and BT.RealOfficerSelf and BT.RealOfficerSelf() then
+  if v then
+    -- my Spoils of War session is running: this round is decided there, or
+    -- not at all (never a silent plain roll in the middle of a DKP session)
     local ok, opened = pcall(S.OpenRound, item)
-    round.session = (ok and opened) and true or nil
+    if not (ok and opened) then round = nil return false, "session" end
+    round.session = true
   end
   offer = { id = id, ml = "player", mlName = displayName("player"), str = str, item = item, phase = "choose", opened = GetTime() }
   BT.Comms.Group("MLO", id, str)
-  announce(BT.Lf("loot_roll_announce", link))
+  announce(BT.Lf(round.session and "loot_roll_announce_session" or "loot_roll_announce", link))
   changed()
   if LR.ShowOffer then LR.ShowOffer() end
   return true
@@ -394,9 +393,15 @@ function LR.StartRolls()
   if r.session then
     local v, S = session()
     if not v or not v.round or v.round.state ~= "classify" then return false, "session" end
-    -- anyone who did not answer passes (the window said so)
+    -- Spoils of War never changes a priority silently: every present member
+    -- must be classified (here or in its window) before the rolls start
+    local missing = {}
     for _, p in ipairs(v.people) do
-      if p.present and not p.tier then pcall(S.Classify, p.id, "pass") end
+      if p.present and not p.tier then missing[#missing + 1] = p.name end
+    end
+    if #missing > 0 then
+      table.sort(missing)
+      return false, "unclassified", table.concat(missing, ", ")
     end
     local ok, started = pcall(S.BeginRoll)
     if not (ok and started) then return false, "session" end
@@ -404,7 +409,7 @@ function LR.StartRolls()
   r.phase, r.rollStarted, r.restricted = "roll", GetTime(), nil
   BT.Comms.Group("MLR", r.id, "")
   startOffer("")
-  announce(BT.Lf("loot_roll_now", r.link))
+  announce(BT.Lf(r.session and "loot_roll_now_session" or "loot_roll_now", r.link))
   changed()
   return true
 end
@@ -420,9 +425,22 @@ BT.On("CHAT_MSG_SYSTEM", function(_, msg)
   if not k or r.rolls[k] or r.choices[k] == "pass" then return end
   if r.restricted and not r.restricted[k] then return end
   r.rolls[k], r.names[k] = roll, displayName(unit)
-  if not r.choices[k] then r.choices[k], r.manual[k] = "need", true end   -- a plain /roll
+  -- a plain /roll without an answer: Greed (answering in Blacktide is never
+  -- worse than skipping it); the master looter may change it (LR.SetChoice)
+  if not r.choices[k] then r.choices[k], r.manual[k] = "greed", true end
   changed()
 end)
+
+-- The master looter sets Need / Greed for a plain /roll (someone without the
+-- addon says "need" in raid chat). Only for answers that came from a /roll.
+function LR.SetChoice(key, choice)
+  local r = round
+  if not r or r.session or (choice ~= "need" and choice ~= "greed") or not LR.IAmMasterLooter() then return false, "state" end
+  if type(key) ~= "string" or not r.manual[key] or (r.phase ~= "roll" and r.phase ~= "tie") then return false, "state" end
+  r.choices[key] = choice
+  changed()
+  return true
+end
 
 -- Need before Greed, then the highest roll. `lead` marks the best rolled
 -- entry (several = a tie). Passes are listed last.
@@ -609,9 +627,15 @@ end
 function LR.Cancel()
   local r = round
   if not r then return false end
-  if r.session and r.phase == "choose" then
-    local _, S = session()
-    if S then pcall(S.CancelRound) end
+  if r.session then
+    local v, S = session()
+    if v and v.round then
+      -- Spoils of War cancels a round only before the rolls; after that the
+      -- officer settles it (or aborts the session) in its own window
+      if r.phase ~= "choose" or not S then return false, "session_cancel" end
+      local ok, cancelled = pcall(S.CancelRound)
+      if not (ok and cancelled) then return false, "session_cancel" end
+    end
   end
   if r.phase ~= "given" and r.phase ~= "done" then BT.Comms.Group("MLW", r.id, "", "", 0) end
   if offer and offer.id == r.id then offer.phase, offer.winner, offer.closed = "done", nil, GetTime() end
@@ -630,17 +654,25 @@ function LR.View()
   if ok and type(view) == "table" then
     for _, m in ipairs(view.members or {}) do points[m.main:lower()] = m.balance end
   end
+  -- a member's balance under any of their names (the journal keeps main names)
+  local byKey = {}
+  for _, u in ipairs(groupUnits()) do
+    local k = keyOf(u)
+    for _, name in ipairs(k and unitKeys(u) or {}) do
+      local b = points[name:lower()] or points[(name:match("^([^%-]+)") or name):lower()]
+      if b and byKey[k] == nil then byKey[k] = b end
+    end
+  end
   local rows, seen = {}, {}
   for _, e in ipairs(LR.Ranking(r)) do
-    e.points = points[e.name:lower()]
+    e.points = byKey[e.key]
     rows[#rows + 1] = e
     seen[e.key] = true
   end
   for _, u in ipairs(groupUnits()) do
     local k = keyOf(u)
     if k and not seen[k] and not (r.restricted and not r.restricted[k]) then
-      local n = displayName(u)
-      rows[#rows + 1] = { key = k, name = n, points = points[n:lower()] }
+      rows[#rows + 1] = { key = k, name = displayName(u), points = byKey[k] }
     end
   end
   return { id = r.id, phase = r.phase, link = LR.ItemLink(r.str) or r.link, item = r.item, session = r.session,

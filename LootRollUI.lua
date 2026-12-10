@@ -13,14 +13,15 @@ local L = BT.L
 local W = {}
 BT.LootRollUI = W
 
-local function refused(why)
+local function refused(why, detail)
   local key = "loot_roll_err_" .. tostring(why or "")
   local text = L[key]
-  BT.Print(text ~= key and text or L.loot_roll_err_state)
+  if text == key then BT.Print(L.loot_roll_err_state) return end
+  BT.Print(detail and BT.Lf(key, detail) or text)
 end
 local function act(fn, ...)
-  local ok, why = fn(...)
-  if not ok then refused(why) end
+  local ok, why, detail = fn(...)
+  if not ok then refused(why, detail) end
   return ok
 end
 
@@ -221,6 +222,18 @@ local function buildMaster()
     row.cols[4]:SetText(e.points and tostring(e.points) or "")
     row.cols[5]:SetText(e.lead and L.loot_roll_leader or "")
   end
+  -- a plain /roll (no answer in Blacktide) counts as Greed: the master
+  -- looter can make it Need when that player asks in raid chat
+  local function rowMenu(e)
+    if not e or not e.manual then return end
+    UI.Menu(e.name, {
+      { text = L.loot_roll_need, onClick = function() act(LR.SetChoice, e.key, "need") end },
+      { text = L.loot_roll_greed, onClick = function() act(LR.SetChoice, e.key, "greed") end },
+      { text = L.cancel },
+    })
+  end
+  list.onActivate = rowMenu
+  list.onClick = rowMenu
   f.step = UI.Button(c, 300, 30, nil, nextStep)
   f.step:SetPoint("TOPLEFT", 0, -340)
   local more = UI.Button(c, 120, 30, "loot_roll_more", moreMenu)

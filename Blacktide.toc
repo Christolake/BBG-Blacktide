@@ -80,6 +80,7 @@ BugReport.lua
 RaidPoints.lua
 RaidPointsSession.lua
 DiceRolls.lua
+RaidPointsDemo.lua
 RaidPointsSessionUI.lua
 RaidPointsUI.lua
 RaidPointsAdministration.lua

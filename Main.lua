@@ -792,7 +792,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
       BT.Roleplay.OpenBoard()
     end
   elseif cmd == "raidpoints" or cmd == "spoils" then
-    if rest:lower()=="admin" then
+    if rest:lower()=="demo" then BT.RaidPointsDemo.Open()
+    elseif rest:lower()=="admin" then
       if BT.RealOfficerSelf() then BT.Main.OpenTab("announce");BT.RaidPointsAdministration.Open() end
     else M.OpenTab("spoils") end
   elseif cmd == "musters" or cmd == "muster" then

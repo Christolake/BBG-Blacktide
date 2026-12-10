@@ -321,7 +321,7 @@ function S.ConfirmDelivery(confirmed)
   local id=r.winners[1];local p=s.people[id]
   if not inGroup(s,p) or p.attendance~="present" then return false,"attendance" end
   local charge=s.phase==2 and r.tiers[id]=="wish" and r.contested and p.active
-  local debit=charge and math.min(20,p.balance) or 0
+  local debit=charge and R.AwardCost(p.balance) or 0
   local row
   if debit>0 then
     row=table.concat({"L",id,r.item,r.id},"|")

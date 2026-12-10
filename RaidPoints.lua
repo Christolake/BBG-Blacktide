@@ -6,6 +6,11 @@ BT.RaidPoints = R
 -- can authorize a credit. V1 accepts only complete GM-attested journals.
 local MAX_BYTES, MAX_ROWS = 131072, 4096
 R.MaxBytes = MAX_BYTES
+-- Pure rules shared by the signed journal, live session and isolated demo.
+function R.AwardCost(balance) return math.min(20,balance) end
+function R.AttendanceBalance(phase,balance)
+  return math.min(phase==1 and 40 or 60,balance+(phase==1 and 5 or 10))
+end
 local function token(s)
   return type(s) == "string" and #s <= 40 and s:match("^[a-z0-9][a-z0-9_-]*$") ~= nil
 end
@@ -62,7 +67,6 @@ function R.Replay(raw, domain, epoch)
         for who in pairs(active.delivered) do
           if active.attendance[who]~="present" then return nil,"attendance" end
         end
-        local cap,credit=state.phase==1 and 40 or 60,state.phase==1 and 5 or 10
         local attendees={}
         for who in pairs(active.attendance) do attendees[#attendees+1]=who end
         table.sort(attendees)
@@ -70,7 +74,7 @@ function R.Replay(raw, domain, epoch)
           local kind=active.attendance[who]
           local m=state.members[who]
           local before=m.balance
-          m.balance=math.min(cap,before+credit)
+          m.balance=R.AttendanceBalance(state.phase,before)
           state.history[#state.history+1]={raid=active.id,member=who,kind=kind,delta=m.balance-before}
         end
         state.raids[active.id]=true
@@ -104,7 +108,7 @@ function R.Replay(raw, domain, epoch)
             or m.crew~=active.crew or not number(item,99999999) or item=="0"
             or not token(award) or active.spent[award] or (state.bonusRules==1 and active.awards[winner])
             or m.balance==0 then return nil,"award" end
-          local debit=math.min(20,m.balance)
+          local debit=R.AwardCost(m.balance)
           m.balance=m.balance-debit
           active.awards[winner]=true
           active.delivered[winner]=true

@@ -120,3 +120,14 @@ provisional session evidence, not production Dad KP. Production BST policy is un
   necessary. Crew transfers, alt priority, cross-crew guests, phase transition
   by eight weeks, recovery/checkpoint/archives, Iron Lord delegation and
   Security Console GUI remain outstanding. Native client tests required.
+
+## Local demo
+
+Open /bt spoils demo (no rank, real raid, GoW, or signed policy required).
+Choose a fake group of 5, 10, 20 or 40 and either phase. Random rolls or a
+clearly labelled scripted victory exercise the shared pure calculator and
+simulated delivery. The scripted case demonstrates the remaining-balance
+60 -> 40 -> 20 -> 0 path. Every demo item is a contested Wishlist drop.
+A tie is discarded as a demo trial, not resolved using an unconfirmed rule.
+Dice preview is local; there are no synthetic game events, real rolls, game
+loot calls, Comms, signed drafts or SavedVariables. Closing discards the demo.

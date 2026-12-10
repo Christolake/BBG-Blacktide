@@ -81,6 +81,11 @@ local function animate(a,b)
     pcall(PlaySound,SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
   end
 end
+-- Explicit local preview: does not emit a game roll or synthetic system event.
+function D.Preview(base,total)
+  if not D.Tier(base) or not D.Tier(total) then return false end
+  return pcall(animate,base,total)
+end
 local lastAnimation=0
 local function mine(name)
   local me=BT.UnitFullName and BT.UnitFullName("player")

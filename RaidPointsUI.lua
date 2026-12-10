@@ -44,8 +44,11 @@ local function build(panel, content)
     refresh(true)
   end)
   history:SetPoint("TOPLEFT",0,-300)
+  local demo=UI.Button(content,210,26,"raid_demo_new",function() BT.RaidPointsDemo.Open() end)
+  demo:SetPoint("LEFT",history,"RIGHT",10,0)
   panel.onAction=function(action)
-    if action=="ALT2" then history:Click()
+    if action=="ALT" then demo:Click()
+    elseif action=="ALT2" then history:Click()
     else list:HandleAction(action) end
   end
   panel.hintKey="raid_points_read_hint"

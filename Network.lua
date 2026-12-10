@@ -1042,13 +1042,13 @@ local COMPANY_MIN = "1.3.0-beta3"           -- the first version that sends its 
 -- A version number is not evidence of a working BST channel. Heartbeats
 -- are guild-local, short-lived and bound to the current channel generation.
 local readyPeers={}
-local lastReadyGuild, cachedStamp, cachedDigest
+local readiness = {}
 local function readyStamp()
   if not BT.Fleet or not BT.Fleet.TrustStamp or not BT.Fleet.Id or not BT.Fleet.Id() then return nil end
   local stamp=BT.Fleet.TrustStamp()
   if not stamp then return nil end
-  if stamp~=cachedStamp then cachedStamp,cachedDigest=stamp,BT.Security.SHA256(stamp) end
-  return cachedDigest
+  if stamp~=readiness.stamp then readiness.stamp,readiness.digest=stamp,BT.Security.SHA256(stamp) end
+  return readiness.digest
 end
 function N.CompanyCapable(name)
   if BT.IsMe(name) then return true end
@@ -1073,15 +1073,15 @@ local function announceReady()
   if bstChat() and BT.InGuild() then BT.Comms.Broadcast("CG2",readyStamp() or "-") end
 end
 BT.On("PLAYER_LOGIN",function()
-  lastReadyGuild=BT.GuildName()
+  readiness.guild=BT.GuildName()
   BT.After(15,announceReady)
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(15,announceReady) end
 end)
 BT.On("PLAYER_GUILD_UPDATE",function()
   local guild=BT.GuildName()
-  if guild~=lastReadyGuild then
+  if guild~=readiness.guild then
     readyPeers={}
-    lastReadyGuild=guild
+    readiness.guild=guild
     BT.After(2,announceReady)
   end
 end)

@@ -747,12 +747,12 @@ Comms.On("H", function(sender, dist, gk, version)
   -- stable version, and the template asks users to verify the official release.
   if version:match("^%d+%.%d+%.%d+$") and versionNewer(version, BT.Config.version) then
     local officer=BT.IsOfficerName and BT.IsOfficerName(sender)==true
-    if officer and not exactWarned and BT.Alerts and BT.Alerts.UpdateNotice then
+    if officer and not exactWarned and type(BT.Alerts)=="table" and type(BT.Alerts.UpdateNotice)=="function" then
       warned,exactWarned=true,true
       BT.Alerts.UpdateNotice(version)
     elseif not warned then
       warned=true
-      if BT.Alerts and BT.Alerts.UpdateNotice then BT.Alerts.UpdateNotice() else BT.Print(BT.L.update_available) end
+      if type(BT.Alerts)=="table" and type(BT.Alerts.UpdateNotice)=="function" then BT.Alerts.UpdateNotice() else BT.Print(BT.L.update_available) end
     end
   end
 end)

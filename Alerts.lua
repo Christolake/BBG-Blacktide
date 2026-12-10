@@ -567,7 +567,12 @@ function A.Push(a)
   end
   if BT.db.alertChat or a.chatOnly then chatEcho(a) end
   if not BT.db.alerts or a.chatOnly then return end
-  if #queue >= 6 then table.remove(queue, 1) end
+  if #queue >= 6 then
+    local drop
+    for i,q in ipairs(queue) do if not q.update then drop=i;break end end
+    if not drop then return end
+    table.remove(queue,drop)
+  end
   a.at = GetTime()
   queue[#queue + 1] = a
   A.Next()

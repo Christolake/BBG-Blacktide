@@ -717,7 +717,7 @@ BT.Plates.MyTabard=function() error("no tabard API") end
 BT.UI.RefreshLabels()
 assert(book[7]:IsShown() and book[7].texture:match("blacktideHeraldry$"))
 BT.Plates=nil
-assert(grid.data[5].alert==2 and grid.data[8].alert==1)
+assert(grid.data[5].alert==0 and grid.data[8].alert==1,"retired recruitment badge absent; Handbook badge retained")
 assert(grid.cards[8].alertSwirl[1].tex:IsShown())
 assert(grid.cards[8].alertSwirl[1].tex.parent==grid.cards[8].artAnchor)
 BT.Quarterdeck.DismissNotice("handbook")

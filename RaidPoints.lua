@@ -32,7 +32,7 @@ function R.Replay(raw, domain, epoch)
   ep,seq = number(ep,999),number(seq,999999)
   if d ~= domain or not ep or ep ~= epoch or not seq or seq < 1 then return nil,"domain" end
   if raw ~= head .. (body ~= "" and "\n"..body or "") then return nil,"format" end
-  local state = { sequence=seq, body=body, phase=1, members={}, raids={}, history={}, phaseOneRaids=0 }
+  local state = { sequence=seq, body=body, phase=1, bonusRules=1, members={}, raids={}, history={}, phaseOneRaids=0 }
   local memberNames, active, rows = {},nil,0
   for line in body:gmatch("[^\n]+") do
     rows=rows+1
@@ -46,6 +46,11 @@ function R.Replay(raw, domain, epoch)
     elseif line=="P|2" then
       if active or state.phase~=1 then return nil,"phase" end
       state.phase=2
+    elseif line=="B|2" then
+      -- Explicit append-only rule change. Historical raids keep their original
+      -- one-win limit; old clients reject this marker rather than misaccount.
+      if active or state.phase~=2 or state.bonusRules~=1 then return nil,"bonus_rules" end
+      state.bonusRules=2
     else
       local raid, raidCrew=line:match("^R|([^|]+)|([^|]+)$")
       if raid then
@@ -87,7 +92,8 @@ function R.Replay(raw, domain, epoch)
           if not active or active.creditStarted or not m or m.crew~=active.crew
             or not number(item,99999999) or item=="0" or not token(award)
             or active.spent[award] or (reason~="other" and reason~="uncontested"
-              and (reason~="phase1" or state.phase~=1) and (reason~="zero" or state.phase~=2 or m.balance~=0)) then return nil,"receipt" end
+              and (reason~="phase1" or state.phase~=1) and (reason~="zero" or state.phase~=2 or m.balance~=0)
+              and (reason~="inactive" or state.phase~=2 or state.bonusRules~=2)) then return nil,"receipt" end
           active.delivered[who]=true
           active.spent[award]=true
           state.history[#state.history+1]={raid=active.id,member=who,kind="loot",item=tonumber(item),award=award,delta=0}
@@ -96,7 +102,7 @@ function R.Replay(raw, domain, epoch)
           local m=state.members[winner]
           if not winner or not active or active.creditStarted or state.phase~=2 or not m
             or m.crew~=active.crew or not number(item,99999999) or item=="0"
-            or not token(award) or active.spent[award] or active.awards[winner]
+            or not token(award) or active.spent[award] or (state.bonusRules==1 and active.awards[winner])
             or m.balance==0 then return nil,"award" end
           local debit=math.min(20,m.balance)
           m.balance=m.balance-debit
@@ -223,7 +229,7 @@ function R.View()
   end
   local raids={}
   for id in pairs(state.raids) do raids[id]=true end
-  return {phase=state.phase,sequence=state.sequence,members=rows,history=history,raids=raids,phaseOneRaids=state.phaseOneRaids}
+  return {phase=state.phase,bonusRules=state.bonusRules,sequence=state.sequence,members=rows,history=history,raids=raids,phaseOneRaids=state.phaseOneRaids}
 end
 
 -- Drafts are deliberately unsigned, never imported or broadcast. The signer

@@ -154,7 +154,7 @@ function P.Open()
       end
       status:SetText(line)
       local parts={line}
-      for _,p in ipairs(v.people) do parts[#parts+1]=table.concat({p.id,p.spec or "",p.attendance or "",tostring(p.active),tostring(p.spent),p.tier or "",p.roll or ""},":") end
+      for _,p in ipairs(v.people) do parts[#parts+1]=table.concat({p.id,p.spec or "",p.attendance or "",tostring(p.active),tostring(p.spent),tostring(p.balance),p.tier or "",p.roll or ""},":") end
       local key=table.concat(parts,"|")
       if last~=key then list:SetData(v.people,true);last=key end
     end

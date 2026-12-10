@@ -11,9 +11,14 @@ Phase I attendance +5, cap 40, at most eight scheduled raids; the signed
 phase transition retains balances. Phase II attendance or approved standby
 +10 after a closed raid, cap 60, no decay, absent members earn zero.
 A confirmed contested wishlist award with activated points deducts up to
-20 before attendance credit, and consumes the bonus for that raid.
-During the pilot, a win without activated points is not debited, an
-interpretation requiring leadership confirmation. The pure roll calculator
+20 before attendance credit. Provisional updated rule: activation stays locked
+for the raid and the entire remaining balance applies to every contested
+wishlist roll. Each confirmed win deducts min(20, remaining balance);
+losing, inactive and uncontested rolls never cost points. A signed append-only
+B|2 marker activates the updated rule for subsequent Phase II raids; historical
+entries retain their original one-win validation. Older clients cannot parse
+the new marker and must update before importing new journals. Leadership
+confirmation of full-balance vs. capped bonus is still pending. The pure roll calculator
 accepts an already validated candidate set, applies the full activated
 balance (unless spent), resolves priority before score and returns ties for
 a reroll. The pure calculator does not itself read real game rolls or authorize loot; the session controller records local evidence.
@@ -86,8 +91,9 @@ provisional session evidence, not production Dad KP. Production BST policy is un
   roll per round count. Phase I ties can be rerolled; phase II ties are blocked
   until leadership settles bonus treatment. Two participating wishlist rolls
   are treated as contested for provisional review, not an authoritative rule.
-  A contested win by an inactive or previously spent nonzero-balance member
-  is blocked pending policy confirmation. No automatic eligibility from RSVP.
+  A contested win by an inactive member produces an explicit no-charge receipt
+  under B|2. Activated winners use their reduced provisional balance in later
+  rounds. No automatic eligibility from RSVP.
 - An officer approves attendance and standby (leader-approved, reachable,
   joining within ten minutes); standby only in phase II. Partial attendance,
   late joins, actual availability and delivery remain human attestations.

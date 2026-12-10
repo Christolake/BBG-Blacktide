@@ -1,5 +1,7 @@
 # Changelog
 
+- Spoils of War (experimental): provisional recurring full-balance Dad KP bonus, deduct up to 20 on each confirmed contested activated wishlist win, and keep historical journal rules via an explicit signed B|2 transition.
+
 - Compact signed journals and lore use their own existing policy-bound routes. Chat manifests stop repeating after three advertisements.
 
 - Company chat: prioritize live traffic, repair missing recent messages, add compact chat frames with mixed-version default and explicit updated-client mode, and provide `/bt network` diagnostics.

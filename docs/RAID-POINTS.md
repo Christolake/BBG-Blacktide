@@ -131,3 +131,17 @@ simulated delivery. The scripted case demonstrates the remaining-balance
 A tie is discarded as a demo trial, not resolved using an unconfirmed rule.
 Dice preview is local; there are no synthetic game events, real rolls, game
 loot calls, Comms, signed drafts or SavedVariables. Closing discards the demo.
+
+## Iron Lord planning pilot
+
+`/bt spoils crew` opens a local planner for real
+officers. Choose a signed Crew or a scoped GoW Team, if the installed GoW
+build exposes GetGuildTeams and BuildRosterMemberSet. No private namespace or
+foreign writes. Wishlist counts are only indicative; absent data stays unknown.
+GoW members are not automatically enrolled or assigned Dad KP. The signed
+snapshot is joined by exact normalized name/realm, without guessing alts.
+Roles, RSVP intentions and groups are manually planned, not actual attendance.
+Group capacity is five and raid size 10/20/40. Event selection is local and
+CSV export is copyable. Draft stays in RAM until reload or rank/scope change;
+no synchronization or ledger writes. A changed signed revision hides balances.
+Real session preparation remains independent and requires original authority.

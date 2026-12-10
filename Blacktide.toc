@@ -78,6 +78,9 @@ FleetIntelligence.lua
 Quarterdeck.lua
 BugReport.lua
 RaidPoints.lua
+GoWBridge.lua
+RaidCrewPlanner.lua
+RaidCrewPlannerUI.lua
 RaidPointsSession.lua
 DiceRolls.lua
 RaidPointsDemo.lua

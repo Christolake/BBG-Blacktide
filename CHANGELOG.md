@@ -1,5 +1,7 @@
 # Changelog
 
+- Spoils of War: read-only GoW Teams/Wishlist adapter, local Crew Planner with signed-Crew fallback, manual roles and attendance intentions, 10/20/40 slots in groups of five, scoped Musters event selection and CSV export. No automatic membership, accounting or external writes.
+
 - Spoils of War: isolated local demo via /bt spoils demo or the Spoils panel, fake groups of 5/10/20/40, both phases, random or scripted rolls, dice preview, confirmed simulated loot and attendance settlement. No signed journal, game rolls, loot or network actions.
 
 - Spoils of War (experimental): provisional recurring full-balance Dad KP bonus, deduct up to 20 on each confirmed contested activated wishlist win, and keep historical journal rules via an explicit signed B|2 transition.

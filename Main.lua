@@ -793,6 +793,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     end
   elseif cmd == "raidpoints" or cmd == "spoils" then
     if rest:lower()=="demo" then BT.RaidPointsDemo.Open()
+    elseif rest:lower()=="crew" or rest:lower()=="planner" then BT.RaidCrewPlanner.Open()
     elseif rest:lower()=="admin" then
       if BT.RealOfficerSelf() then BT.Main.OpenTab("announce");BT.RaidPointsAdministration.Open() end
     else M.OpenTab("spoils") end

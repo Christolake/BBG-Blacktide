@@ -29,7 +29,7 @@ test(P.Assign("m6",8) and not P.SetSize(20),"size cannot orphan group")
 test(P.SetStatus("m6","standby") and P.SetSize(20) and P.View().assigned==5,"standby removes slot")
 test(P.Event("e") and P.Export():find("Raid",1,true),"event and CSV")
 v=P.View();v.people[1].balance=999;test(P.View().people[1].balance==5 and people[1].balance==5,"copy and no ledger mutation")
-seq=2;test(P.View().stale and not P.Export():find('"5","1"',1,true),"signed revision invalidates displayed balance")
+seq=2;test(P.View().stale and P.View().people[1].balance==nil and not P.Export():find('"5","1"',1,true),"signed revision invalidates displayed balance")
 officer=false;test(not P.View() and not P.New("signed","alpha"),"rank revocation discards plan")
 officer=true;guild="Other";test(#G.Teams()==0 and not P.New("gow","7"),"foreign guild rejected")
 guild="Blacktide";data.wishlists[1].wishlist[1].itemId=0

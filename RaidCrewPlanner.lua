@@ -127,6 +127,7 @@ function P.View()
   for i=1,p.size/5 do v.groups[i]=0 end
   for _,m in ipairs(p.people) do
     local row={};for k,x in pairs(m) do row[k]=x end
+    if v.stale then row.balance=nil end
     v.people[#v.people+1]=row
     v.counts[m.status]=v.counts[m.status]+1
     if m.status=="confirmed" then v.counts[m.role]=v.counts[m.role]+1 end

@@ -76,7 +76,17 @@ function G.Members(id)
   if not found then return nil,"unknown" end
   -- Preserve original numeric/string type for GoW's exact equality check.
   local original
-  for _,t in pairs(call(w,"GetGuildTeams") or {}) do if teamID(t.id)==id then original=t.id end end
+  local latest=call(w,"GetGuildTeams")
+  if type(latest)~="table" then return nil,"unsupported" end
+  local n=0
+  for _,t in pairs(latest) do
+    n=n+1
+    if n>200 or type(t)~="table" then return nil,"invalid" end
+    if teamID(t.id)==id then
+      if original~=nil then return nil,"invalid" end
+      original=t.id
+    end
+  end
   if original==nil then return nil,"unknown" end
   local raw=call(w,"BuildRosterMemberSet",original)
   if type(raw)~="table" then return nil,"unsupported" end

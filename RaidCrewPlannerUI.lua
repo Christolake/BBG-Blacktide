@@ -47,13 +47,13 @@ function P.Open()
     status:SetPoint("TOPLEFT",0,0);status:SetWidth(730);status:SetJustifyH("LEFT")
     local list=UI.VList(c,{rows=10,rowH=24,width=730,cols={{x=8,w=205},{x=215,w=95},{x=314,w=120},{x=438,w=60},{x=500,w=80},{x=584,w=130}}})
     list.frame:SetPoint("TOPLEFT",0,-100)
+    local stale,hadPlan
     list.render=function(row,m)
-      local v=P.View()
       row.cols[1]:SetText(m.name)
       row.cols[2]:SetText(L["raid_crew_"..m.role])
       row.cols[3]:SetText(L["raid_crew_"..m.status])
       row.cols[4]:SetText(m.group>0 and tostring(m.group) or "-")
-      row.cols[5]:SetText(v and not v.stale and m.balance~=nil and tostring(m.balance) or "?")
+      row.cols[5]:SetText(not stale and m.balance~=nil and tostring(m.balance) or "?")
       row.cols[6]:SetText(m.wishlist~=nil and tostring(m.wishlist) or "?")
     end
     list.onActivate=member;list.onClick=member
@@ -92,6 +92,7 @@ function P.Open()
     refresh=function()
       local v=P.View()
       entry:SetText("");entry:ClearFocus()
+      hadPlan=v~=nil;stale=v and v.stale
       if not v then status:SetText(L.raid_crew_empty);list:SetData({},true);return end
       local counts=v.counts
       local line=v.title.." / "..(v.kind=="gow" and "GoW" or L.raid_crew_signed).." / "..(v.event and v.event.title or L.raid_crew_no_event)
@@ -111,8 +112,15 @@ function P.Open()
     end
     win.hintFn=function() return L.raid_crew_hint end
     win:HookScript("OnHide",function() entry:SetText("");entry:ClearFocus() end)
-    win:SetScript("OnUpdate",function()
-      if not BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then P.Reset();win:Hide() end
+    local elapsed=0
+    win:SetScript("OnUpdate",function(_,dt)
+      if not BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then P.Reset();win:Hide();return end
+      elapsed=elapsed+dt
+      if elapsed>=2 then
+        elapsed=0
+        local v=P.View()
+        if hadPlan~=(v~=nil) or (v and v.stale~=stale) then refresh() end
+      end
     end)
   end
   refresh();win:Show()

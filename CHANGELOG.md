@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- Chat relay policy administration now permits Blacktide ranks 0-2 and The Tide Rises ranks 0-1. Both publishing and receiving enforce the same local guild roster permissions. Update all clients before using the expanded permissions.
+
 ## 1.3.0
 
 - Company security trust enabled by default, with offline BST policy signing, separately scoped GM update keys, optional officer delegates, protected leadership identities, and in-game setup and renewal.

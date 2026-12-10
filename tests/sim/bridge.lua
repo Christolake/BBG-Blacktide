@@ -312,9 +312,31 @@ local relay = BT.ChatRelay
 events.GUILD_ROSTER_UPDATE()
 check(relay.State() == "policy_wait" and not relay.Guard(), "relay stays off before the guild policy is received")
 local now = BT.Now()
+BT.roster.Third = {rankIndex = 3, online = false}
+BT.roster.First = {rankIndex = 1, online = false}
+handlers.RLP("Third", "GUILD", "x", localGuild, now, "forever", now)
+handlers.RLP("Officer", "WHISPER", "x", localGuild, now, "forever", now)
+check(not relay.Mode(), "Blacktide rank 3 and cross-transport relay policies are refused")
+for _, g in ipairs({"Blacktide", "The Tide Rises"}) do
+  localGuild = g
+  for r = 0, 7 do
+    rank = r
+    check(relay.CanSet() == (r <= (g == "Blacktide" and 2 or 1)), "relay local authorization: " .. g .. " rank " .. r)
+  end
+end
+localGuild = "The Tide Rises"
+events.GUILD_ROSTER_UPDATE()
 handlers.RLP("Officer", "GUILD", "x", localGuild, now, "forever", now)
-handlers.RLP("GuildMaster", "WHISPER", "x", localGuild, now, "forever", now)
-check(not relay.Mode(), "non-GM and cross-transport relay policies are refused")
+check(not relay.Mode(), "TTR rank 2 cannot publish relay policy")
+handlers.RLP("First", "GUILD", "x", localGuild, now, "hour", now)
+check(relay.Mode() == "hour", "TTR rank 1 can publish relay policy")
+BT.db.companyChatRelay[localGuild] = nil
+localGuild = "Blacktide"
+rank = 7
+events.GUILD_ROSTER_UPDATE()
+handlers.RLP("Officer", "GUILD", "x", localGuild, now, "hour", now)
+check(relay.Mode() == "hour", "Blacktide rank 2 can publish relay policy")
+BT.db.companyChatRelay[localGuild] = nil
 handlers.RLP("GuildMaster", "GUILD", "x", localGuild, now, "hour", now)
 local guard = relay.Guard()
 check(guard and guard(), "guild policy opens the relay with an officer on the roster")
@@ -331,7 +353,7 @@ events.CHAT_MSG_GUILD(nil, "A native member line", "NoAddon")
 check(#fleetSent == out, "expired policy does not relay native member chat")
 events.CHAT_MSG_GUILD(nil, "A direct addon line", me)
 check(#fleetSent > out, "expired relay policy preserves direct Company chat")
-check(not relay.SetMode("forever", true), "non-GM cannot set the relay policy")
+check(not relay.SetMode("forever", true), "unauthorized member cannot set the relay policy")
 rank = 0
 check(not relay.SetMode("forever") and relay.SetMode("forever", true), "Forever requires explicit assent")
 guard = relay.Guard()

@@ -18,11 +18,20 @@ local function policy()
   return name and policies and policies[BT.Identity(name)]
 end
 
+-- Relay administration is narrower than general officer authority.
+-- Use the current game's guild and rank, never a claimed or signed remote rank.
+local function canManageRank(name, rank)
+  if type(name) ~= "string" or type(rank) ~= "number" or rank < 0 or rank ~= math.floor(rank) then return false end
+  local key = name:lower()
+  local ceiling = key == "blacktide" and 2 or key == "the tide rises" and 1 or nil
+  return ceiling ~= nil and rank <= ceiling
+end
+
 function R.CanSet()
   if not guild() or not GetGuildInfo then return false end
   local name, _, rank = GetGuildInfo("player")
   if issecretvalue and (issecretvalue(name) or issecretvalue(rank)) then return false end
-  return name == BT.GuildName() and rank == 0
+  return name == BT.GuildName() and canManageRank(name, rank)
 end
 
 function R.Mode()
@@ -50,7 +59,7 @@ BT.Comms.On("RLP", function(sender, dist, _, identity, revision, mode, issued)
   local name = guild()
   local member = BT.roster[sender]
   if not name or dist ~= "GUILD" or identity ~= BT.Identity(name) or rosterGuild ~= identity
-    or not rosterAt or BT.Now() - rosterAt > ROSTER_FRESH or not member or member.rankIndex ~= 0 then return end
+    or not rosterAt or BT.Now() - rosterAt > ROSTER_FRESH or not member or not canManageRank(name, member.rankIndex) then return end
   revision, issued = tonumber(revision), tonumber(issued)
   local now = BT.Now()
   if not duration[mode] or not revision or not issued or revision ~= math.floor(revision) or issued ~= math.floor(issued)

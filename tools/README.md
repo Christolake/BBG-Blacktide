@@ -94,3 +94,5 @@ The `Console Windows real-key candidate` workflow builds an unsigned portable Wi
 ### Protected GM update keys
 
 New Console policies use BST3: the root signs the identity of both guild masters. Each must have a separate GM update public key, selected or generated in Set up / renew. An additional officer is optional in each guild. Use the corresponding private update key only for roster renewal; never put the root or recovery key in WoW. Older BST2 policies remain compatible for migration; replace them with BST3 to obtain GM identity protection. A protected policy cannot be downgraded within its recovery epoch.
+
+The Windows application is named BST (BST.exe). Blacktide may select Rank 0 or Rank 1 as GM update signer; TTR uses Rank 0. The native Rank 0 identity remains separately pinned, and both it and the selected leadership signer must retain their eligible ranks in every protected roster. The root key authorizes all designations.

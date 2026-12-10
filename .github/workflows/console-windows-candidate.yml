@@ -43,7 +43,7 @@ jobs:
         run: python tools/package_console_windows.py "${{ runner.temp }}/blacktide-console" "${{ runner.temp }}/console-candidate"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: BlacktideSecurityConsole-Windows-x64-Candidate
+          name: BST-Windows-x64-Candidate
           path: ${{ runner.temp }}/console-candidate/
           if-no-files-found: error
           retention-days: 7

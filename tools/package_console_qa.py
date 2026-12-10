@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-NAME = "BlacktideSecurityConsole"
+NAME = "BST"
 
 
 def package(build, out):
@@ -22,7 +22,7 @@ def package(build, out):
     out.mkdir(parents=True, exist_ok=False)
     if os_name == "Windows":
         (bundle / "Start-Practice.cmd").write_text(
-            '@echo off\nstart "" "%~dp0BlacktideSecurityConsole.exe" --practice\n', encoding="ascii")
+            '@echo off\nstart "" "%~dp0BST.exe" --practice\n', encoding="ascii")
     stem = out / f"BlacktideConsole-QA-{os_name}-{platform.machine()}"
     archive = Path(shutil.make_archive(str(stem), "zip" if os_name == "Windows" else "gztar",
                                       root_dir=dist, base_dir=bundle.name))

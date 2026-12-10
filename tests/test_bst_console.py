@@ -131,6 +131,18 @@ class ConsoleTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.bundle(previous_policy=policy)
         with self.assertRaises(ValueError): self.bundle(gm_updates={"blacktide":bt,"tiderises":bt},delegations={})
 
+    def test_rank_one_gm_update_signer(self):
+        _, bt, _ = pair(); _, ttr, _ = pair()
+        rosters = dict(self.rosters)
+        rosters["blacktide"] += "\n1|Example Leader"
+        updates = {"blacktide":bt,"tiderises":ttr}
+        signers = {"blacktide":"Example Leader","tiderises":"Other Warchief"}
+        _, docs = c.build_bundle(rosters,self.gm_d,gm_updates=updates,gm_signers=signers,delegations={},keys=self.keys,now=self.now)
+        self.assertIn("|Example Warchief|Other Warchief",docs["01-company-policy.txt"])
+        self.assertIn("gm-blacktide|officer-roster|blacktide|Example Leader|",docs["01-company-policy.txt"])
+        with self.assertRaises(ValueError):
+            c.build_bundle(rosters,self.gm_d,gm_updates=updates,gm_signers={"blacktide":"Example Guard","tiderises":"Other Warchief"},delegations={},keys=self.keys,now=self.now)
+
     def test_invalid_authority_and_tampering(self):
         with self.assertRaises(ValueError):
             self.bundle(private=self.backup_d)

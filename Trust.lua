@@ -111,11 +111,12 @@ local function parse(raw, domain)
   if doc.masters then
     for g,name in pairs(doc.masters) do
       local d=doc.delegates["gm-"..g]
-      if not d or d.guild~=g or d.subject~=name then return nil end
+      if not d or d.guild~=g or (g~="blacktide" and d.subject~=name) then return nil end
     end
     for id,d in pairs(doc.delegates) do
       local master=doc.masters[d.guild]
-      if not master or (id~="gm-"..d.guild and (id~="roster-"..d.guild or d.subject==master)) then return nil end
+      local gm=doc.delegates["gm-"..d.guild]
+      if not master or (id~="gm-"..d.guild and (id~="roster-"..d.guild or d.subject==master or d.subject==gm.subject)) then return nil end
     end
   end
   return doc
@@ -387,6 +388,8 @@ local function rosterPayload(record)
   local doc=domain and current(domain)
   local protectedMaster=doc and doc.masters and doc.masters[record.guild]
   local signerPresent=record.delegate=="root-roster"
+  local gmSigner=protectedMaster and doc.delegates["gm-"..record.guild]
+  local gmPresent=not gmSigner
   for line in raw:sub(9):gmatch("[^\n]+") do
     local rank,name = line:match("^(%d)|(.+)$")
     rank = tonumber(rank)
@@ -398,9 +401,13 @@ local function rosterPayload(record)
       if protectedMaster and name~=protectedMaster then return nil end
       masters = masters+1
     end
+    if gmSigner and name==gmSigner.subject then
+      if rank~=0 and not (record.guild=="blacktide" and rank==1) then return nil end
+      gmPresent=true
+    end
     if name==record.subject then signerPresent=true end
   end
-  if masters ~= 1 or (protectedMaster and not signerPresent) then return nil end
+  if masters ~= 1 or not gmPresent or (protectedMaster and not signerPresent) then return nil end
   return names
 end
 

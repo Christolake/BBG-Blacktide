@@ -19,7 +19,7 @@ class Console:
     def __init__(self, root, practice_keys=None):
         self.root = root
         self.practice_keys = practice_keys
-        root.title("Blacktide Security Console | PRACTICE ONLY" if practice_keys else "Blacktide Security Console | Offline")
+        root.title("BST | PRACTICE ONLY" if practice_keys else "BST | Offline")
         root.geometry(f"{min(900, root.winfo_screenwidth()-40)}x{min(870, root.winfo_screenheight()-100)}")
         root.minsize(710, 480)
         root.configure(bg=BG)
@@ -88,7 +88,7 @@ class Console:
         heading = ttk.Frame(head, style="Header.TFrame")
         heading.pack(side="left", fill="x", expand=True)
         ttk.Label(heading, text="BLACKTIDE  /  WAR COUNCIL", style="Header.TLabel", font=self.heading_font[:1]+(11,"bold")).pack(anchor="w")
-        ttk.Label(heading, text="Security Console", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(heading, text="BST", style="Title.TLabel").pack(anchor="w")
         ttk.Label(heading, text=("PRACTICE ONLY  •  Use fictional QA keys, never real keys." if practice_keys else "OFFLINE ONLY  •  Keep your private keys safe. Nothing is sent online."), style="Header.TLabel", foreground=(RED_TEXT if practice_keys else MUTED), wraplength=570).pack(anchor="w")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=12, pady=12)
@@ -154,8 +154,9 @@ class Console:
             box.pack(fill="both", expand=True)
             self.rosters[guild] = box
         self.section(p, "2. Choose who can update each list",
-                     "The Rank 0 character is selected automatically. Generate or load the GM update key for each guild. Optionally choose one additional officer; use × for no additional delegate.")
+                     "Choose Rank 0 or Rank 1 for Blacktide, Rank 0 for The Tide Rises. Generate or load the GM update key for each guild. Optionally choose one additional officer; use × for no additional delegate.")
         self.gm_public, self.gm_hint, self.gm_names = {}, {}, {}
+        self.gm_choices, self.gm_options = {}, {}
         self.delegate_names, self.delegate_public = {}, {}
         self.delegate_choices, self.delegate_options, self.delegate_hint = {}, {}, {}
         for guild, label in (("blacktide", "Blacktide"), ("tiderises", "The Tide Rises")):
@@ -163,6 +164,9 @@ class Console:
             self.gm_names[guild] = ""
             self.gm_hint[guild] = ttk.Label(p, text=label+" GM: paste roster first", foreground=GOLD)
             self.gm_hint[guild].pack(anchor="w")
+            self.gm_choices[guild] = ttk.Combobox(p, state="disabled")
+            self.gm_choices[guild].pack(fill="x", pady=3)
+            self.gm_choices[guild].bind("<<ComboboxSelected>>", lambda _, g=guild: self.select_gm(g))
             self.gm_public[guild] = self.file_row(p, "GM update public key", "Choose the existing GM update public file")
             ttk.Button(p, text="Generate "+label+" GM update key", command=self.guard(lambda g=guild: self.generate_gm_update(g))).pack(fill="x", pady=3)
             row = ttk.Frame(p); row.pack(fill="x", pady=2)
@@ -220,23 +224,39 @@ class Console:
             box.edit_modified(False)
             self.update_delegate_choices(guild)
 
+    def select_gm(self, guild):
+        name = self.gm_options[guild].get(self.gm_choices[guild].get())
+        if name and name != self.gm_names[guild]:
+            self.gm_names[guild] = name
+            self.gm_public[guild].set("")
+            if self.delegate_names[guild].get() == name:
+                self.clear_delegate(guild)
+        self.update_delegate_choices(guild)
+
     def update_delegate_choices(self, guild):
         picker = self.delegate_choices[guild]
         hint = self.delegate_hint[guild]
         raw = self.rosters[guild].get("1.0", "end-1c")
         master = ""
+        gm_options = {}
         try:
             parsed = roster(raw, guild)
             rows = [line.split("|", 1) for line in parsed.splitlines()[1:]]
             master = next(name for rank, name in rows if rank=="0")
+            gm_options = {f"{name}  (Rank {rank})": name for rank,name in rows if rank=="0" or (guild=="blacktide" and rank=="1")}
+            chosen = self.gm_names[guild] if self.gm_names[guild] in gm_options.values() else master
             options = {f"{name}  (Rank {rank})": name
-                       for rank, name in sorted(rows, key=lambda pair: (int(pair[0]), pair[1].casefold())) if rank!="0"}
+                       for rank, name in sorted(rows, key=lambda pair: (int(pair[0]), pair[1].casefold())) if rank!="0" and name!=chosen}
         except ValueError:
             options = {}
-        if self.gm_names[guild]!=master:
+        chosen = self.gm_names[guild] if self.gm_names[guild] in gm_options.values() else master
+        if self.gm_names[guild]!=chosen:
             self.gm_public[guild].set("")
-        self.gm_names[guild]=master
-        self.gm_hint[guild].configure(text="Guild Master: "+master if master else "Guild Master: paste a valid roster")
+        self.gm_names[guild]=chosen
+        self.gm_options[guild]=gm_options
+        self.gm_choices[guild].configure(values=tuple(gm_options), state="readonly" if gm_options else "disabled")
+        self.gm_choices[guild].set(next((label for label,name in gm_options.items() if name==chosen), ""))
+        self.gm_hint[guild].configure(text="Protected Rank 0: "+master if master else "Guild Master: paste a valid roster")
         self.delegate_options[guild] = options
         picker.configure(values=tuple(options), state="readonly" if options else "disabled")
         selected = self.delegate_names[guild].get()
@@ -378,7 +398,7 @@ class Console:
                 parent=self.root)
             return
         raw = {g: box.get("1.0", "end-1c") for g, box in self.rosters.items()}
-        parsed, delegates, gm_updates = {}, {}, {}
+        parsed, delegates, gm_updates, gm_signers = {}, {}, {}, {}
         for g in GUILDS:
             label = "Blacktide" if g == "blacktide" else "The Tide Rises"
             try:
@@ -390,6 +410,7 @@ class Console:
             try:
                 from bst_console_core import modulus
                 gm_updates[g] = modulus(read_text(self.gm_public[g].get(), 1024))
+                gm_signers[g] = self.gm_names[g]
                 name = self.delegate_names[g].get().strip()
                 if name:
                     if name not in [line.partition("|")[2] for line in parsed[g].splitlines()[1:] if not line.startswith("0|")]:
@@ -402,7 +423,7 @@ class Console:
                     "Select or generate the GM update public key. An additional officer and their public key are optional.",
                     parent=self.root)
                 return
-        counts = [f"{g}: {len(t.splitlines())-1} officers; GM {next(line[2:] for line in t.splitlines()[1:] if line.startswith('0|'))}; additional delegate: {delegates[g][0] if g in delegates else 'None'}" for g,t in parsed.items()]
+        counts = [f"{g}: {len(t.splitlines())-1} officers; GM update signer {gm_signers[g]}; additional delegate: {delegates[g][0] if g in delegates else 'None'}" for g,t in parsed.items()]
         if not messagebox.askyesno("Review before creating files",
             "\n".join(counts) + f"\n\nUpdate number {version}. Are these the latest officer lists? "
             "Confirm that you are using the current GM key and latest approval file.", parent=self.root):
@@ -416,7 +437,7 @@ class Console:
         try:
             if n and n != public:
                 raise ValueError("Incorrect authority.")
-            version, docs = build_bundle(raw, private, delegations=delegates, gm_updates=gm_updates, previous_policy=previous, recovery=recovery, keys=self.practice_keys)
+            version, docs = build_bundle(raw, private, delegations=delegates, gm_updates=gm_updates, gm_signers=gm_signers, previous_policy=previous, recovery=recovery, keys=self.practice_keys)
         finally:
             private = None
         target = write_bundle(parent, f"Company-Seal-{version}", docs)
@@ -560,7 +581,7 @@ def main(*, allow_frozen_real=False):
     elif mode != "real":
         root.destroy()
         return
-    if not practice_keys and not messagebox.askyesno("Blacktide Security Console",
+    if not practice_keys and not messagebox.askyesno("BST",
         "Use a trusted computer with the internet disconnected. Console works offline. "
         "Do not use it while streaming or screen sharing. Continue?", parent=root, default="no"):
         root.destroy()

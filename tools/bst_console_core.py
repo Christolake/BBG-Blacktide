@@ -89,7 +89,7 @@ def policy_version(document, epoch, root):
     return v + 1
 
 
-def build_bundle(rosters, private, *, delegations=None, gm_updates=None, previous_policy=None, recovery=None, keys=None, now=None):
+def build_bundle(rosters, private, *, delegations=None, gm_updates=None, gm_signers=None, previous_policy=None, recovery=None, keys=None, now=None):
     """Initial seal or renewal of BOTH guilds; sign every document before writing."""
     if set(rosters) != set(GUILDS):
         raise ValueError("Both Company guilds must provide rosters.")
@@ -112,14 +112,21 @@ def build_bundle(rosters, private, *, delegations=None, gm_updates=None, previou
         used.add(public)
         rows.append(f"{ident}|officer-roster|{guild}|{name}|{now}|{now+MAX_POLICY_DAYS*86400}|{public}")
     if gm_updates is not None:
+        signers = masters if gm_signers is None else gm_signers
+        if set(signers) != set(GUILDS):
+            raise ValueError("Select the GM update signer for each guild.")
+        for guild, name in signers.items():
+            ranks = {line[2:]: int(line[0]) for line in parsed[guild].splitlines()[1:]}
+            if ranks.get(name) not in ((0, 1) if guild == "blacktide" else (0,)):
+                raise ValueError("GM update signer must be an eligible leadership character.")
         if set(gm_updates) != set(GUILDS) or not set(delegations or {}).issubset(GUILDS):
             raise ValueError("Each guild master needs a separate update key.")
         policy = policy.replace("BST2|", "BST3|", 1) + "|" + "|".join(masters[g] for g in sorted(GUILDS))
         for guild in sorted(GUILDS):
-            add(guild, "gm-" + guild, masters[guild], gm_updates[guild])
+            add(guild, "gm-" + guild, signers[guild], gm_updates[guild])
             if guild in (delegations or {}):
                 name, public = delegations[guild]
-                if name == masters[guild]:
+                if name in (masters[guild], signers[guild]):
                     raise ValueError("Optional delegate must be a different officer.")
                 add(guild, "roster-" + guild, name, public)
     else:

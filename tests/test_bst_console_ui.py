@@ -31,7 +31,13 @@ class DesktopTests(unittest.TestCase):
         self.fixture = fixtures.ConsoleTests
         for guild, raw in self.fixture.rosters.items():
             self.app.rosters[guild].insert("1.0", raw)
-            name, public = self.fixture.delegates[guild]
+            self.root.update()
+            _, public, _ = fixtures.pair()
+            document = self.path / (guild + "-gm.txt")
+            document.write_text(public, encoding="ascii")
+            self.app.gm_public[guild].set(str(document))
+            name = "Example Guard" if guild=="blacktide" else "Example Officer"
+            public = self.fixture.delegates[guild][1]
             self.app.delegate_names[guild].set(name)
             document = self.path / (guild + ".txt")
             document.write_text(public, encoding="ascii")
@@ -112,17 +118,16 @@ class DesktopTests(unittest.TestCase):
         self.root.update()
         picker = self.app.delegate_choices[guild]
         options = self.app.delegate_options[guild]
-        self.assertEqual(set(options.values()), {"Example Warchief", "Example Guard"})
+        self.assertEqual(set(options.values()), {"Example Guard"})
         self.assertEqual(str(picker.cget("state")), "readonly")
-        self.assertIn("Example Warchief", picker.get())
+        self.assertIn("Example Guard", picker.get())
         old_public = self.app.delegate_public[guild].get()
         self.assertTrue(old_public)
         picker.set(next(label for label, name in options.items() if name == "Example Guard"))
         picker.event_generate("<<ComboboxSelected>>")
         self.root.update()
         self.assertEqual(self.app.delegate_names[guild].get(), "Example Guard")
-        self.assertEqual(self.app.delegate_public[guild].get(), "")
-        self.app.delegate_public[guild].set(old_public)
+        self.assertEqual(self.app.delegate_public[guild].get(), old_public)
         self.app.clear_delegate(guild)
         self.assertEqual(self.app.delegate_names[guild].get(), "")
         self.assertEqual(self.app.delegate_public[guild].get(), "")
@@ -134,7 +139,7 @@ class DesktopTests(unittest.TestCase):
         self.root.update()
         self.assertEqual(self.app.delegate_names[guild].get(), "")
         self.assertEqual(self.app.delegate_public[guild].get(), "")
-        self.assertEqual(set(self.app.delegate_options[guild].values()), {"Example Warchief"})
+        self.assertFalse(self.app.delegate_options[guild])
         self.app.rosters[guild].insert("end", "\n4|Invalid Officer")
         self.root.update()
         self.assertEqual(str(picker.cget("state")), "disabled")

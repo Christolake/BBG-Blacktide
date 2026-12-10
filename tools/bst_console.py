@@ -143,7 +143,7 @@ class Console:
         p = self.company
         self.caption(p, "Set up or renew Company access",
                      "Blacktide GM / Rank 1 only. Follow the steps below. "
-                     "First, each guild must choose one officer to make a key in the Create update key tab.")
+                     "Each guild master needs a separate update key. A second officer is optional.")
         self.section(p, "1. Paste both officer lists",
                      "In WoW, open Company Setup and click Copy officer list. Ask the other guild for its list too.")
         self.rosters = {}
@@ -154,12 +154,19 @@ class Console:
             box.pack(fill="both", expand=True)
             self.rosters[guild] = box
         self.section(p, "2. Choose who can update each list",
-                     "Choose one officer from each pasted list. Use × to remove your choice. Select the public key file that officer sent you.")
+                     "The Rank 0 character is selected automatically. Generate or load the GM update key for each guild. Optionally choose one additional officer; use × for no additional delegate.")
+        self.gm_public, self.gm_hint, self.gm_names = {}, {}, {}
         self.delegate_names, self.delegate_public = {}, {}
         self.delegate_choices, self.delegate_options, self.delegate_hint = {}, {}, {}
         for guild, label in (("blacktide", "Blacktide"), ("tiderises", "The Tide Rises")):
+            ttk.Separator(p).pack(fill="x", pady=6)
+            self.gm_names[guild] = ""
+            self.gm_hint[guild] = ttk.Label(p, text=label+" GM: paste roster first", foreground=GOLD)
+            self.gm_hint[guild].pack(anchor="w")
+            self.gm_public[guild] = self.file_row(p, "GM update public key", "Choose the existing GM update public file")
+            ttk.Button(p, text="Generate "+label+" GM update key", command=self.guard(lambda g=guild: self.generate_gm_update(g))).pack(fill="x", pady=3)
             row = ttk.Frame(p); row.pack(fill="x", pady=2)
-            ttk.Label(row, text=label+" officer", width=22).pack(side="left")
+            ttk.Label(row, text="Optional officer", width=22).pack(side="left")
             self.delegate_names[guild] = tk.StringVar()
             picker = ttk.Combobox(row, state="disabled", values=())
             picker.set("Paste an officer list first")
@@ -195,7 +202,7 @@ class Console:
         self.delegate_names[guild].set("")
         self.delegate_public[guild].set("")
         picker = self.delegate_choices[guild]
-        picker.set("Choose an officer" if self.delegate_options[guild] else "Paste a valid officer list")
+        picker.set("No additional delegate")
 
     def select_delegate(self, guild):
         label = self.delegate_choices[guild].get()
@@ -217,13 +224,19 @@ class Console:
         picker = self.delegate_choices[guild]
         hint = self.delegate_hint[guild]
         raw = self.rosters[guild].get("1.0", "end-1c")
+        master = ""
         try:
             parsed = roster(raw, guild)
             rows = [line.split("|", 1) for line in parsed.splitlines()[1:]]
+            master = next(name for rank, name in rows if rank=="0")
             options = {f"{name}  (Rank {rank})": name
-                       for rank, name in sorted(rows, key=lambda pair: (int(pair[0]), pair[1].casefold()))}
+                       for rank, name in sorted(rows, key=lambda pair: (int(pair[0]), pair[1].casefold())) if rank!="0"}
         except ValueError:
             options = {}
+        if self.gm_names[guild]!=master:
+            self.gm_public[guild].set("")
+        self.gm_names[guild]=master
+        self.gm_hint[guild].configure(text="Guild Master: "+master if master else "Guild Master: paste a valid roster")
         self.delegate_options[guild] = options
         picker.configure(values=tuple(options), state="readonly" if options else "disabled")
         selected = self.delegate_names[guild].get()
@@ -232,7 +245,7 @@ class Console:
             picker.set(current)
         else:
             self.clear_delegate(guild)
-        hint.configure(text=f"{len(options)} eligible officers — select one" if options else
+        hint.configure(text=f"{len(options)} eligible officers — optional" if options else
                        ("Invalid list — copy the full list from WoW" if raw.strip() else "Waiting for officer list"))
 
     def recovery_tab(self):
@@ -253,12 +266,20 @@ class Console:
 
     def delegate_tab(self):
         self.caption(self.delegates, "Make an officer-list update key",
-                     "Each guild chooses one officer to keep its officer list up to date. That officer creates a key here. "
+                     "The GM has a separate update key for each guild. An optional additional officer can create a key here. "
                      "Save the private key in your password manager. Send only the public file to Blacktide leadership. "
                      "Use the private update key in WoW under Officer List & Renewal. Never enter your GM, Officer or Backup key there.")
         ttk.Button(self.delegates, text="Create officer-list update key", style="Primary.TButton", command=self.guard(self.generate_delegate)).pack(fill="x", pady=12)
 
-    def generate_delegate(self):
+    def generate_gm_update(self, guild):
+        self.update_delegate_choices(guild)
+        if not self.gm_names[guild]:
+            raise ValueError("Paste a valid roster first.")
+        path = self.generate_delegate(label=guild+" GM — "+self.gm_names[guild])
+        if path:
+            self.gm_public[guild].set(path)
+
+    def generate_delegate(self, label="Officer update key"):
         if not messagebox.askyesno("Create update key", "Generate on a trusted offline computer. "
             "You will see your private update key once. Save it in your password manager. Share only the public file.",
             parent=self.root, default="no"):
@@ -273,7 +294,7 @@ class Console:
         numbers = key.private_numbers()
         public, secret = f"{numbers.public_numbers.n:0512x}", f"{numbers.d:x}"
         key = numbers = None
-        dlg = tk.Toplevel(self.root, bg=PANEL); dlg.title("Your update key — keep private")
+        dlg = tk.Toplevel(self.root, bg=PANEL); dlg.title(label+" — keep private")
         dlg.transient(self.root); dlg.grab_set()
         ttk.Label(dlg, text="Copy this private update key to your password manager. "
                   "Keep your screen private. No key is written to disk.", wraplength=500).pack(padx=16,pady=12)
@@ -298,7 +319,8 @@ class Console:
         secret = None
         if confirmed[0]:
             with Path(path).open("x",encoding="utf-8") as stream: stream.write(public)
-            messagebox.showinfo("Public key file saved", "Send only the public file to Blacktide leadership.", parent=self.root)
+            messagebox.showinfo("Public key file saved", "Keep your private key safe. Only the public file may be shared.", parent=self.root)
+            return path
 
     def guard(self, fn):
         def run():
@@ -356,7 +378,7 @@ class Console:
                 parent=self.root)
             return
         raw = {g: box.get("1.0", "end-1c") for g, box in self.rosters.items()}
-        parsed, delegates = {}, {}
+        parsed, delegates, gm_updates = {}, {}, {}
         for g in GUILDS:
             label = "Blacktide" if g == "blacktide" else "The Tide Rises"
             try:
@@ -367,16 +389,20 @@ class Console:
                 return
             try:
                 from bst_console_core import modulus
+                gm_updates[g] = modulus(read_text(self.gm_public[g].get(), 1024))
                 name = self.delegate_names[g].get().strip()
-                if name not in [line.partition("|")[2] for line in parsed[g].splitlines()[1:]]:
-                    raise ValueError("Officer not listed.")
-                delegates[g] = (name, modulus(read_text(self.delegate_public[g].get(), 1024)))
+                if name:
+                    if name not in [line.partition("|")[2] for line in parsed[g].splitlines()[1:] if not line.startswith("0|")]:
+                        raise ValueError("Officer not listed.")
+                    delegates[g] = (name, modulus(read_text(self.delegate_public[g].get(), 1024)))
+                elif self.delegate_public[g].get():
+                    raise ValueError("Clear unused optional key.")
             except (ValueError, OSError):
                 messagebox.showerror("Step 2: Check " + label,
-                    "Choose an officer from the list and select their public update key file.",
+                    "Select or generate the GM update public key. An additional officer and their public key are optional.",
                     parent=self.root)
                 return
-        counts = [f"{'Blacktide' if g == 'blacktide' else 'The Tide Rises'}: {len(t.splitlines())-1} officers; updates by {delegates[g][0]}" for g, t in parsed.items()]
+        counts = [f"{g}: {len(t.splitlines())-1} officers; GM {next(line[2:] for line in t.splitlines()[1:] if line.startswith('0|'))}; additional delegate: {delegates[g][0] if g in delegates else 'None'}" for g,t in parsed.items()]
         if not messagebox.askyesno("Review before creating files",
             "\n".join(counts) + f"\n\nUpdate number {version}. Are these the latest officer lists? "
             "Confirm that you are using the current GM key and latest approval file.", parent=self.root):
@@ -390,7 +416,7 @@ class Console:
         try:
             if n and n != public:
                 raise ValueError("Incorrect authority.")
-            version, docs = build_bundle(raw, private, delegations=delegates, previous_policy=previous, recovery=recovery, keys=self.practice_keys)
+            version, docs = build_bundle(raw, private, delegations=delegates, gm_updates=gm_updates, previous_policy=previous, recovery=recovery, keys=self.practice_keys)
         finally:
             private = None
         target = write_bundle(parent, f"Company-Seal-{version}", docs)

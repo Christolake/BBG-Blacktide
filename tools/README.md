@@ -90,3 +90,7 @@ Never enter real keys into practice or unsigned QA packages.
 ### Windows real-key candidate (separate from QA)
 
 The `Console Windows real-key candidate` workflow builds an unsigned portable Windows x64 candidate from `release/1.3.0`, runs disposable-key tests, checks native startup, and uploads a ZIP and SHA-256 checksum. No private keys enter the build. Unlike QA, this explicitly separate entry point can start real-key mode; `Start-Practice.cmd` still starts practice. QA builds stay practice-only. The candidate is not approved for real keys until leadership reviews the source, resolved dependencies, provenance and exact archive, tests it offline with disposable keys, and approves/signs the actual distribution. A checksum alone is not code signing. Do not bypass Windows security warnings. No CurseForge upload or release tag is created.
+
+### Protected GM update keys
+
+New Console policies use BST3: the root signs the identity of both guild masters. Each must have a separate GM update public key, selected or generated in Set up / renew. An additional officer is optional in each guild. Use the corresponding private update key only for roster renewal; never put the root or recovery key in WoW. Older BST2 policies remain compatible for migration; replace them with BST3 to obtain GM identity protection. A protected policy cannot be downgraded within its recovery epoch.

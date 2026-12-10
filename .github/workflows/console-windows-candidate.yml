@@ -5,6 +5,9 @@ on:
     branches: [release/1.3.0]
     paths:
       - '.github/workflows/console-windows-candidate.yml'
+      - 'tools/**'
+      - 'tests/test_bst_console*.py'
+      - 'Trust.lua'
   workflow_dispatch:
 
 permissions:

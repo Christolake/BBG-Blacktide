@@ -68,7 +68,9 @@ local function parse(raw, domain)
     or raw:sub(-1) == "\n" or raw:find("\n\n",1,true) then return nil end
   local first, tail = raw:match("^([^\n]+)\n?(.*)$")
   if not first then return nil end
-  local actual,version,issued,expires,members=first:match("^BST2|([^|]+)|(%d+)|(%d+)|(%d+)|([^|]+)$")
+  local actual,version,issued,expires,members,masterBT,masterTTR=first:match("^BST3|([^|]+)|(%d+)|(%d+)|(%d+)|([^|]+)|([^|]+)|([^|]+)$")
+  local protected=actual~=nil
+  if not actual then actual,version,issued,expires,members=first:match("^BST2|([^|]+)|(%d+)|(%d+)|(%d+)|([^|]+)$") end
   if not actual and not cfg().requireMembership then
     actual,version,issued,expires=first:match("^BST1|([^|]+)|(%d+)|(%d+)|(%d+)$")
   end
@@ -87,6 +89,10 @@ local function parse(raw, domain)
     end
     if table.concat(keys,",")~=members or not doc.members.blacktide then return nil end
   end
+  if protected then
+    if members~="blacktide,tiderises" or not subject(masterBT) or not subject(masterTTR) or masterBT==masterTTR then return nil end
+    doc.masters={blacktide=masterBT,tiderises=masterTTR}
+  end
   local last, count, delegateKeys = "", 0, {}
   for line in tail:gmatch("[^\n]+") do
     local id, scope, guild, who, from, untilAt, n =
@@ -101,6 +107,16 @@ local function parse(raw, domain)
     delegateKeys[n]=true
     last = id
     doc.delegates[id] = { scope=scope, guild=guild, subject=who, issued=from, expires=untilAt, n=n }
+  end
+  if doc.masters then
+    for g,name in pairs(doc.masters) do
+      local d=doc.delegates["gm-"..g]
+      if not d or d.guild~=g or d.subject~=name then return nil end
+    end
+    for id,d in pairs(doc.delegates) do
+      local master=doc.masters[d.guild]
+      if not master or (id~="gm-"..d.guild and (id~="roster-"..d.guild or d.subject==master)) then return nil end
+    end
   end
   return doc
 end
@@ -231,6 +247,7 @@ function T.InstallPolicy(raw, sig, rootId)
   end
   local old = current(domain)
   if old then
+    if old.masters and not doc.masters then return false,"unprotected_policy" end
     if doc.version < old.version then return false,"older_policy" end
     if doc.version == old.version then
       if stored(domain).raw ~= raw then return false,"conflicting_policy" end
@@ -366,6 +383,10 @@ local function rosterPayload(record)
   if raw:sub(1,8) ~= "ROSTER1\n" or raw:sub(-1) == "\n"
     or raw:find("\n\n",1,true) then return nil end
   local names,last,masters = {}, "", 0
+  local domain=T.Domain()
+  local doc=domain and current(domain)
+  local protectedMaster=doc and doc.masters and doc.masters[record.guild]
+  local signerPresent=record.delegate=="root-roster"
   for line in raw:sub(9):gmatch("[^\n]+") do
     local rank,name = line:match("^(%d)|(.+)$")
     rank = tonumber(rank)
@@ -373,9 +394,13 @@ local function rosterPayload(record)
       or name:lower() <= last or #names >= 40 then return nil end
     last = name:lower()
     names[#names+1] = name
-    if rank == 0 then masters = masters+1 end
+    if rank == 0 then
+      if protectedMaster and name~=protectedMaster then return nil end
+      masters = masters+1
+    end
+    if name==record.subject then signerPresent=true end
   end
-  if masters ~= 1 then return nil end
+  if masters ~= 1 or (protectedMaster and not signerPresent) then return nil end
   return names
 end
 

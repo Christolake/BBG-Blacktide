@@ -117,6 +117,20 @@ class ConsoleTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.bundle(delegations=bad)
         with self.assertRaises(ValueError): self.bundle(delegations=None)
 
+    def test_protected_gm_and_optional_delegate(self):
+        _, bt, _ = pair(); _, ttr, _ = pair()
+        updates={"blacktide":bt,"tiderises":ttr}
+        v,docs=self.bundle(gm_updates=updates,delegations={})
+        policy=docs["01-company-policy.txt"]
+        self.assertIn("BST3|",policy)
+        self.assertIn("|Example Warchief|Other Warchief",policy)
+        self.assertIn("gm-blacktide|officer-roster|blacktide|Example Warchief|",policy)
+        self.assertIn("gm-tiderises|officer-roster|tiderises|Other Warchief|",policy)
+        self.assertEqual(self.bundle(gm_updates=updates,delegations={"tiderises":self.delegates["tiderises"]},previous_policy=policy)[0],2)
+        with self.assertRaises(ValueError): self.bundle(gm_updates=updates,delegations={"blacktide":self.delegates["blacktide"]})
+        with self.assertRaises(ValueError): self.bundle(previous_policy=policy)
+        with self.assertRaises(ValueError): self.bundle(gm_updates={"blacktide":bt,"tiderises":bt},delegations={})
+
     def test_invalid_authority_and_tampering(self):
         with self.assertRaises(ValueError):
             self.bundle(private=self.backup_d)

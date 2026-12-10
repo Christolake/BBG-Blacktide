@@ -52,7 +52,6 @@ Bounty.lua
 BountyPay.lua
 Rivals.lua
 GrudgeLink.lua
-Recruit.lua
 Guild.lua
 Voyages.lua
 Lore.lua

@@ -2,6 +2,9 @@
 
 ## 1.3.12 (development)
 
+- Retire in-addon guild recruitment: applications now go through the official Discord. Remove request popup, officer queue, notices and obsolete wire messages. Existing guild/party tools remain unchanged.
+- Add localized Settings > Credits with the four approved character names and development roles.
+
 - Profession milestones: repair skill-up capture, unify local detection by profession ID, include gathering and secondary professions, localized category titles, and verified Company-wide announcements. Fix the same capture bug for Exalted reputation.
 
 - Priority maintenance banner: dark backing, red ATTENTION heading, yellow localized update text, login priority and Settings preview. Stable peer versions are hints; ordinary guildmates trigger generic notices, and only roster-confirmed officers may supply the explicitly reported version. No remote link or arbitrary text.

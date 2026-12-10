@@ -514,7 +514,7 @@ local function build()
   M.RefreshLocks = refreshLocks
 end
 
--- Not a member of Blacktide or an allied guild: only the join window.
+-- Non-members are directed to Discord; no in-game recruitment workflow.
 local function gate()
   if BT.InGuild() then return true end
   if BT.GuildLoading() then
@@ -523,7 +523,7 @@ local function gate()
     return false
   end
   if win and win:IsShown() then win:Hide() end
-  BT.Recruit.OpenAsk()
+  BT.Print(BT.L.not_in_guild)
   return false
 end
 
@@ -769,11 +769,11 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif v == "log" then BT.Bank.OpenLog()
     else BT.Bank.OpenBoard() end
   elseif cmd == "join" then
-    BT.Recruit.OpenAsk()
+    BT.Print(BT.L.not_in_guild)
   elseif cmd == "guild" or cmd == "gm" then
     BT.Guild.Open()
   elseif cmd == "requests" then
-    BT.Recruit.OpenRequests()
+    BT.Print(BT.L.recruitment_discord)
   elseif cmd == "ctest" then
     BT.Network.TestChat(nil, rest)
   elseif cmd == "bounty" or cmd == "bounties" then
@@ -867,7 +867,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_musters", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
       if k=="help_bst" then
         DEFAULT_CHAT_FRAME:AddMessage("  "..BT.TrustSetup.Help())

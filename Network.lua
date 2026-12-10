@@ -2273,5 +2273,4 @@ end
 -- Registry changes: refresh, banners, and unlock my guild when it gets in.
 BT.Registry.OnChange(function()
   changed()
-  if BT.Recruit and BT.Recruit.OnRegistry then BT.Recruit.OnRegistry() end
 end)

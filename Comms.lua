@@ -15,6 +15,7 @@ BT.Comms = Comms
 local PREFIX = BT.Config.addonPrefix
 local SEP = "^"
 local handlers = {}
+local RETIRED_RECRUIT={JR=true,JA=true,JQ=true,JD=true,JS=true}
 local queue = {}
 local ticker
 
@@ -242,6 +243,7 @@ end
 local function enqueue(dist,target,msg,protected,guard)
   guard=guard or guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
+  if RETIRED_RECRUIT[kind] then return end
   -- Signed/strict protocol fragments must be delivered intact or not at all.
   if #msg>MAX_MSG and (kind=="LDF" or kind=="LS2" or kind=="LD2" or (bstEnabled() and (chatPriority[kind] or bstPriority[kind] or kind=="RPA" or kind=="RPR" or kind=="RPD" or kind=="RPA2" or kind=="RPR2" or kind=="RPD2" or kind=="FC2" or kind=="FH2"))) then return end
   msg=fit(msg,protected or 2)
@@ -312,7 +314,7 @@ local function pacedPump()
   if #paced == 0 and pacedTicker then pacedTicker:Cancel(); pacedTicker = nil end
 end
 function Comms.Paced(target, prio, kind, ...)
-  if not target or #paced >= MAX_PACED or isGone(target) then return false end
+  if RETIRED_RECRUIT[kind] or not target or #paced >= MAX_PACED or isGone(target) then return false end
   pacedSeq = pacedSeq + 1
   local msg=build(kind,...)
   paced[#paced+1]={to=target,prio=prio or 3,seq=pacedSeq,msg=msg,guard=guardFor("WHISPER",target,msg)}
@@ -392,7 +394,6 @@ end
 local LOBBY_KINDS = {
   RV = true, RD = true,        -- the community list (signed, Registry.lua)
   OV = true, OD = true,        -- the company officers list (signed, Officers.lua)
-  JR = true,                   -- join request (player -> guild)
 }
 local COMMUNITY_KINDS = {
   BTA = true, BTR = true, BTD = true, BTA2=true,BTR2=true,BTD2=true, -- BST signed public documents for policy/channel recovery
@@ -415,7 +416,6 @@ local WHISPER_KINDS = {
   Q = true, G = true,          -- gear request / answer
   P = true, N = true,          -- professions / note sent to whoever asked (PS)
   X = true, Y = true,          -- recipe materials request / answer
-  JA = true,                   -- "your join request was received"
   -- (CK - the Armada channel - is GUILD only since 1.3.0-beta3: never by whisper)
   LS = true, LD = true, LS2 = true, LD2 = true,        -- the officers' bank ledger: summary / entries (Ledger.lua)
   LKR = true,                  -- main / alt claims passed on between officers (Links.lua)
@@ -601,6 +601,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
     kind,gk,rest=k,g,v
     wireStats.decoded=wireStats.decoded+1
   end
+  if RETIRED_RECRUIT[kind] then return end
   local fn = handlers[kind]
   if not fn then return end
   if BST_KINDS[kind] and (not bstEnabled() or not BT.Trust.Domain()) then return end

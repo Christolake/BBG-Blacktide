@@ -613,7 +613,7 @@ local savedMain=BT.Main
 local joins,bookCount
 BT.Main={SetCouncilAlerts=function(j,b) joins,bookCount=j,b end}
 BT.Quarterdeck.UpdateAlert()
-assert(joins==2 and bookCount==1)
+assert(joins==0 and bookCount==1,"legacy applications no longer raise notices")
 local oldRecruit,oldPending,oldTasks,oldRequests=BT.Recruit.Count,BT.Handbook.PendingCount,BT.Handbook.Pending,BT.db.joinReq
 BT.Recruit.Count=function() return 0 end
 BT.db.joinReq={}
@@ -1039,6 +1039,18 @@ do
   assert(settingsList.data[4].label()=="opt_bg_opacity" and not settingsList.rows[4].headBg:IsShown())
   for _, category in ipairs(settingsCategories.data) do
     if category.key=="opt_sec_alerts" then settingsCategories.onClick(category); break end
+  end
+  for _,category in ipairs(settingsCategories.data) do
+    if category.key=="opt_sec_credits" then
+      settingsCategories.onClick(category)
+      assert(#settingsList.data==14 and settingsList.data[2].label():find("Lakhae Sunblight",1,true))
+      assert(settingsList.data[8].label():find("Koffin Karl",1,true))
+      assert(settingsList.data[11].label():find("Reaves Ashenmoore",1,true))
+      break
+    end
+  end
+  for _,category in ipairs(settingsCategories.data) do
+    if category.key=="opt_sec_alerts" then settingsCategories.onClick(category);break end
   end
   local alertRow=settingsList.rows[2]
   assert(alertRow.example:IsShown())

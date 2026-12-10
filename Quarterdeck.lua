@@ -31,8 +31,7 @@ local ITEMS = {
       for _, m in pairs(BT.roster) do if m.online then online = online + 1 end end
       return BT.Lf("qd_stats_sub", total, online, users)
     end },
-  { key = "guild",    icon = ICON .. "warchiefsTent", heraldry = "warchiefsTent", title = "qd_guild",    sub = function(n) return BT.Lf("qd_guild_sub", n) end,
-    alert = function() return BT.Recruit.Count() end },              -- join requests waiting: the card badge
+  { key = "guild",    icon = ICON .. "warchiefsTent", heraldry = "warchiefsTent", title = "qd_guild",    sub = function() return L.qd_guild_sub end },
   { key = "bank",     icon = ICON .. "coffers", title = "qd_bank",     sub = function() return BT.Bank.Summary() end },
   { key = "intel", icon = ICON .. "companyIntelligence", title = "qd_intel", sub = function() return L.fi_hub end },
   -- the Officer's Handbook: how to do things, and what needs doing now (badge)
@@ -51,11 +50,7 @@ local split, contentFocus = false, false
 -- Prune resolved items, so a later recurrence raises a new notification.
 local function pendingKeys(section)
   local set={}
-  if section=="guild" then
-    for name,r in pairs(BT.db.joinReq or {}) do
-      set[name.."\031"..tostring(r.t or 0)]=true
-    end
-  elseif section=="handbook" then
+  if section=="handbook" then
     for _,p in ipairs(BT.Handbook.Pending(true)) do
       set[p.entry.."\031"..p.text]=true
     end
@@ -72,17 +67,17 @@ local function dismissed(section)
 end
 function Q.NoticeCount(section)
   if not BT.db or not BT.IsOfficerSelf() then return 0 end
-  if section~="guild" and section~="handbook" then return 0 end
+  if section~="handbook" then return 0 end
   local current,ack=pendingKeys(section),dismissed(section)
   local n=0
   for k in pairs(ack) do if not current[k] then ack[k]=nil end end
   for k in pairs(current) do if not ack[k] then n=n+1 end end
-  local pref=section=="guild" and "councilJoinNotices" or "councilBookNotices"
+  local pref="councilBookNotices"
   return BT.db[pref]~=false and n or 0
 end
 function Q.DismissNotice(section)
   if not BT.db or not BT.IsOfficerSelf() then return end
-  if section~="guild" and section~="handbook" then return end
+  if section~="handbook" then return end
   local ack=dismissed(section)
   for k in pairs(pendingKeys(section)) do ack[k]=true end
   Q.UpdateAlert()
@@ -120,7 +115,6 @@ local lastJoin,lastBook
 function Q.UpdateAlert()
   local joins,book=0,0
   if BT.db and BT.IsOfficerSelf() then
-    joins=BT.Recruit.Count()
     book=BT.Handbook.PendingCount()
   end
   if BT.Main and BT.Main.SetCouncilAlerts then
@@ -200,7 +194,6 @@ end
 function Q.Open(v) BT.Ranks.OpenView(v or "hub") end
 
 -- (from the start, window open or not: the minimap button glows too)
-BT.Recruit.OnChange(queueAlert)
 BT.On("GUILD_ROSTER_UPDATE",queueAlert)
 BT.On("PLAYER_GUILD_UPDATE",queueAlert)
 BT.On("PLAYER_LOGIN",function() BT.After(3,pollAlert) end)

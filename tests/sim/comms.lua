@@ -47,6 +47,17 @@ local function hear(kind, guild, sender, id)
   events.CHAT_MSG_ADDON(nil, "BLKT", kind .. "^x^" .. guild .. "^a^b", "CHANNEL", sender, "", 0, id, "")
   return got[1]
 end
+-- Retired recruitment wire is rejected even if a stale handler is registered.
+for _,k in ipairs({"JR","JA","JQ","JD","JS"}) do
+  BT.Comms.On(k,function() got[1]="retired" end)
+  check(hear(k,"Blacktide","Alice",6)==nil,"retired recruitment lobby: "..k)
+  got={}
+  events.CHAT_MSG_ADDON(nil,"BLKT",k.."^x^a","GUILD","Alice","",0,0,"")
+  check(not got[1],"retired recruitment guild: "..k)
+  got={}
+  events.CHAT_MSG_ADDON(nil,"BLKT",k.."^x^a","WHISPER","Alice","",0,0,"")
+  check(not got[1],"retired recruitment whisper: "..k)
+end
 -- BST traffic is gated even before the normal Company channel checks.
 BT.Comms.On("BTA",function() got[1]="BST" end)
 check(hear("BTA","Blacktide","Alice",7)==nil,"BST transport disabled by default")

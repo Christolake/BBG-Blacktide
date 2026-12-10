@@ -42,7 +42,6 @@ local function noticeOptions(includeCouncil)
   end
   local out={notice("bountyNotices","opt_bounty_notices")}
   if includeCouncil and BT.IsOfficerSelf() then
-    out[#out+1]=notice("councilJoinNotices","opt_notice_joins",true)
     out[#out+1]=notice("councilBookNotices","opt_notice_book",true)
   end
   return out
@@ -220,6 +219,18 @@ local function buildOptions()
 
   }
   for _, o in ipairs(rest) do options[#options + 1] = o end
+  options[#options+1]=header("opt_sec_credits")
+  local function credit(name,github,role,detail)
+    options[#options+1]={label=function() return "|cffb89a62"..name.."|r  ("..github..")" end,
+      value=function()return "" end,change=function()end,isReadOnly=true}
+    options[#options+1]={label=function()return L[role] end,value=function()return "" end,change=function()end,isReadOnly=true}
+    options[#options+1]={label=function()return L[detail] end,value=function()return "" end,change=function()end,isReadOnly=true}
+  end
+  credit("Lakhae Sunblight","Christolake","credits_lead","credits_lead_detail")
+  credit("Hack Hellfury","HackHellfury","credits_ui","credits_ui_detail")
+  credit("Koffin Karl","CyberM00","credits_security","credits_security_detail")
+  credit("Reaves Ashenmoore","joshreeves","credits_gamepad","credits_gamepad_detail")
+  options[#options+1]={label=function()return L.credits_thanks end,value=function()return "" end,change=function()end,isReadOnly=true}
 end
 
 local settingsPanel, settingsList, categoryList
@@ -311,7 +322,7 @@ function S.BuildSettings()
     row.cols[2]:SetText(o.value())
     row.cols[1]:ClearAllPoints()
     row.cols[1]:SetPoint("LEFT", 8, 0)
-    row.cols[1]:SetWidth((o.isHeader or o.isAction) and 495 or o.slider and 205
+    row.cols[1]:SetWidth((o.isHeader or o.isAction or o.isReadOnly) and 495 or o.slider and 205
       or o.preview and not o.noticeSample and 312 or 297)
     row.cols[2]:ClearAllPoints()
     row.cols[2]:SetPoint("LEFT", o.slider and 216 or o.preview and not o.noticeSample and 326 or 316, 0)
@@ -353,7 +364,7 @@ function S.BuildSettings()
     o.change(dir)
     settingsList:Refresh()
   end
-  settingsList.canSelect = function(o) return not o.isHeader end   -- (the cursor skips the headings)
+  settingsList.canSelect = function(o) return not o.isHeader and not o.isReadOnly end   -- headings and credits are read-only
   settingsList.onActivate = function(o) change(o, 1) end
   settingsList.onAlt = function(o) if o and o.preview then o.preview() end end
   settingsList.onClick = function(o, idx, btn)
@@ -408,7 +419,6 @@ local function annItems()
     if type(BT.ChatRelay) == "table" and BT.HasSisterGuild() then
       items[#items + 1] = { kind = "chatrelay" }
     end
-    items[#items + 1] = { kind = "requests" }
     items[#items + 1] = { kind = "glog", text = L.glog_item }
     items[#items + 1] = { kind = "unlinked", text = L.links_unlinked_item }
     items[#items + 1] = { kind = "header", text = L.opt_sec_notices }
@@ -562,8 +572,6 @@ function S.BuildAnnounce()
       return
     elseif it.kind == "notice" then
       t:SetText("   "..it.option.label().."  |cffe3d8c4< "..it.option.value().." >|r")
-    elseif it.kind == "requests" then
-      t:SetText("   " .. BT.Lf("join_requests_item", BT.Recruit.Count()))
     elseif it.kind == "target" then
       t:SetText("   " .. L.announce_target .. "  |cffe3d8c4< " .. (annCommunity and L.announce_to_community or L.announce_to_guild) .. " >|r")
     elseif it.kind == "channel" then
@@ -606,7 +614,6 @@ function S.BuildAnnounce()
     elseif it.kind == "notice" then it.option.change(); refreshAnnounce(); refreshSettings()
     elseif it.kind == "preset" then confirmSend(it.text)
     elseif it.kind == "custom" then confirmSend(annBox:GetText())
-    elseif it.kind == "requests" then BT.Recruit.OpenRequests()
     elseif it.kind == "bstsetup" then BT.TrustSetup.Open()
     elseif it.kind == "bstrenew" then BT.TrustRenewal.Open()
     elseif it.kind == "motd" then

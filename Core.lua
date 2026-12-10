@@ -98,7 +98,6 @@ BT.defaults = {
   guildMapConsent = false,
   grudgeLink = false,         -- work with Grudgekeeper (GrudgeLink.lua): off - the guild's bounties are Blacktide's own
   bountyNotices = true,       -- unread bounties and nearby-target minimap glow
-  councilJoinNotices = true,  -- personal: join-request badges
   councilBookNotices = true,  -- personal: Officer Handbook badges
   councilDismissed = {},      -- local acknowledgement snapshots by character/guild
   bountySay = true,
@@ -117,9 +116,6 @@ BT.defaults = {
   autoBounty = 3,            -- kills by the same player before offering a bounty (0 = off)
   bountyWarn = true,         -- chat warning when a wanted player is nearby
   bountyAlerts = true,       -- banner for new bounties / claimed bounties
-  joinReq = {},              -- join requests received for my guild (relayed to officers)
-  joinAskNever = false,      -- "don't ask me again" on the join popup
-  joinAskedAt = 0,
 
   -- BBG Community
   community = { rev = 0, by = "", allies = {} },   -- set by officers, synced to the guild
@@ -151,6 +147,11 @@ BT.On("ADDON_LOADED", function(_, name)
   merge(BlacktideDB, BT.defaults)
   if BlacktideDB.guildMapConsent ~= true then BlacktideDB.guildMap = false end
   BT.db = BlacktideDB
+  -- Recruitment moved to Discord: discard obsolete applications and badges.
+  BT.db.joinReq, BT.db.joinAskNever, BT.db.joinAskedAt, BT.db.councilJoinNotices=nil,nil,nil,nil
+  for _,scope in pairs(BT.db.councilDismissed or {}) do
+    if type(scope)=="table" then scope.guild=nil end
+  end
   BT.db.authorityKey = nil   -- never on disk (0.8.0 - 0.8.3 saved it here): see Security.lua
   -- 90 % is the new default opacity: who still had the old default (78) moves to it, once
   if not BT.db.opacity90 then

@@ -7,7 +7,7 @@ for _,f in ipairs({path.."/TestFactories.lua",path.."/TestFixtures.lua","develop
   assert(loadfile(f))("BlacktideDev",sentinel)
 end
 local E=sentinel.DevTestEngine
-local expected={ranks=42,credentials=16,sync=20}
+local expected={ranks=42,credentials=16,sync=21}
 local results={}
 for _,g in ipairs(E.Groups) do
   local r=E.Run(g)
@@ -20,7 +20,7 @@ end
 assert(sentinel.db==db and db.marker=="unchanged")
 assert(sentinel.Config==nil and sentinel.Security==nil)
 local report,p,f=E.Report(results)
-assert(p==78 and f==0)
+assert(p==79 and f==0)
 assert(not report:find("DO_NOT_EXPORT",1,true) and not report:find("Artissanus",1,true))
 assert(not report:find(sentinel.DevTestFixtures.bst_governance_fixture.root,1,true))
 assert(#E.Run("invalid")==0)
@@ -45,7 +45,7 @@ local callbacks,groupCount,done={},0,false
 local active=true
 E.RunAsync(E.Groups,function(_,fn) callbacks[#callbacks+1]=fn end,function() return active end,
   function(_,rows) assert(#rows>0);groupCount=groupCount+1 end,
-  function(rows) local _,p,f=E.Report(rows);assert(p==78 and f==0);done=true end)
+  function(rows) local _,p,f=E.Report(rows);assert(p==79 and f==0);done=true end)
 assert(#callbacks==1 and groupCount==0)
 for i=1,3 do
   table.remove(callbacks,1)()

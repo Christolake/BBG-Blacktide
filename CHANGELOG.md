@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.3.11
+
+- Company cross-chat reliability: compressed authenticated BST transfers, missing-fragment recovery, prioritized chat and recent-message repair. Update all Company clients for full benefit; compact-only chat remains opt-in.
+- BST live diagnostics are off by default for new installations; existing personal preferences are preserved. Enable from Settings > Chat or `/bt bst live`.
+- Spoils of War and Deeds remain experimental; automatic signed experimental synchronization stays disabled. The isolated Spoils demo does not use real raid data.
+
+- Spoils of War: read-only GoW Teams/Wishlist adapter, local Crew Planner with signed-Crew fallback, manual roles and attendance intentions, 10/20/40 slots in groups of five, scoped Musters event selection and CSV export. No automatic membership, accounting or external writes.
+
+- Spoils of War: isolated local demo via /bt spoils demo or the Spoils panel, fake groups of 5/10/20/40, both phases, random or scripted rolls, dice preview, confirmed simulated loot and attendance settlement. No signed journal, game rolls, loot or network actions.
+
+- Spoils of War (experimental): provisional recurring full-balance Dad KP bonus, deduct up to 20 on each confirmed contested activated wishlist win, and keep historical journal rules via an explicit signed B|2 transition.
+
+- Compact signed journals and lore use their own existing policy-bound routes. Chat manifests stop repeating after three advertisements.
+
+- Company chat: prioritize live traffic, repair missing recent messages, add compact chat frames with mixed-version default and explicit updated-client mode, and provide `/bt network` diagnostics.
+- Shared communications: retry explicit API failures, negotiate compact whispers and prefer compact BST offers.
+
+- BST transport: versioned compact signed-document transfers, bounded private LibDeflate, selective fragment repair, legacy fallback, and send diagnostics. No changes to signature authority.
+- Development: isolate Network factory locals from the Lua 5.1 local-variable limit.
+
+- Add local BST live diagnostics, four optional Chat settings, /bt bst live toggle, and bounded guild-local installation acknowledgments.
+- Separate actual relay-policy readiness from channel readiness using CR2 heartbeats; elect only policy-ready peers on the updated protocol.
+
+- Default to a compact clickable [ bridged ] chat marker, with a personal Settings > Chat option to show [ bridged by NAME ]. Applies to the addon chat display and Whisper Messenger panel; native guild relay copies retain their existing deduplication format.
+
+- Add /bt bst distribution for all members: recent diagnostic self-reports of policy, both signed rosters, channel and relay policy; distinguish unknown clients from missing credentials. No reports grant authority.
+- Align clickable relay marker regression expectation with the visible sender name.
+
+- Strip the trailing native chat markup `|0` before serialization and display (preserve literal `/0` typed by a player); display the relay name in the clickable provenance marker.
+- Permit bounded retries of interrupted public BST transfers and synchronize the MVP QA scenario count.
+
+- Allow every configured Company officer rank to manage local relay policy: Blacktide 0–3 and The Tide Rises 0–2; update all locales and authorization tests.
+- Update isolated Security Test Center expected scenario totals for the additional bootstrap regression test.
+
+- Request missing public BST documents directly on the guild channel, report transfer counters with /bt bst sync, and recheck Fleet connectivity after verified imports.
+- Request missing relay policy from authorized local officers; automatically restore chat-window channel subscriptions and avoid resetting relay peer state on unchanged guild updates.
+
+- Avoid repeated SHA-256 and parsing of identical verified BST roster documents while retaining live scope, expiry, revision and key checks.
+- Index local guild roster names and signed officer membership; preserve immediate rank checks and deny ambiguous identities.
+- Coalesce redundant Fleet and officer-capture timers on guild roster updates.
+
 ## 1.3.1
 
 - Chat relay policy administration now permits Blacktide ranks 0-2 and The Tide Rises ranks 0-1. Both publishing and receiving enforce the same local guild roster permissions. Update all clients before using the expanded permissions.

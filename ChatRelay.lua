@@ -6,6 +6,8 @@ R.modes = { "off", "online", "hour", "six", "day", "forever" }
 local duration = { off = 0, online = 0, hour = 3600, six = 21600, day = 86400, forever = math.huge }
 local POLICY_TTL, ROSTER_FRESH = 7 * 86400, 90
 local rosterGuild, rosterAt, officerAt
+local lastAsk, lastReply = -math.huge, -math.huge
+local replyPending = false
 
 local function guild()
   if not BT.db or not BT.InGuild() or not BT.HasSisterGuild() then return end
@@ -23,7 +25,7 @@ end
 local function canManageRank(name, rank)
   if type(name) ~= "string" or type(rank) ~= "number" or rank < 0 or rank ~= math.floor(rank) then return false end
   local key = name:lower()
-  local ceiling = key == "blacktide" and 2 or key == "the tide rises" and 1 or nil
+  local ceiling = key == "blacktide" and 3 or key == "the tide rises" and 2 or nil
   return ceiling ~= nil and rank <= ceiling
 end
 
@@ -70,6 +72,32 @@ BT.Comms.On("RLP", function(sender, dist, _, identity, revision, mode, issued)
   BT.db.companyChatRelay = BT.db.companyChatRelay or {}
   BT.db.companyChatRelay[identity] = { mode = mode, revision = revision, issued = issued,
     lastOfficer = math.max(math.min(issued, now), officerAt or 0, old and old.lastOfficer or 0) }
+end)
+
+function R.Ask()
+  local name = guild()
+  local p = policy()
+  if not name or (p and BT.Now()-p.issued<POLICY_TTL) or GetTime()-lastAsk<45 then return end
+  lastAsk=GetTime()
+  BT.Comms.Broadcast("RLQ",BT.Identity(name))
+end
+
+BT.Comms.On("RLQ",function(sender,dist,gk,identity,...)
+  local name = guild()
+  if not name or dist~="GUILD" or select("#",...)~=0 or identity~=BT.Identity(name)
+    or rosterGuild~=identity or not rosterAt or BT.Now()-rosterAt>ROSTER_FRESH
+    or not BT.roster[sender] or not R.CanSet() or not policy()
+    or replyPending or GetTime()-lastReply<30 then return end
+  replyPending=true
+  BT.After(1+math.random()*3,function()
+    replyPending=false
+    if BT.Identity()~=identity or not R.CanSet() or not BT.roster[sender] or GetTime()-lastReply<30 then return end
+    local p=policy()
+    if not p or BT.Now()-p.issued>=POLICY_TTL then return end
+    lastReply=GetTime()
+    p.issued=BT.Now()
+    publish(p)
+  end)
 end)
 
 local function observeRoster()
@@ -134,15 +162,17 @@ end
 
 BT.On("GUILD_ROSTER_UPDATE", observeRoster)
 BT.On("PLAYER_GUILD_UPDATE", function()
-  if rosterGuild ~= BT.Identity(guild()) then rosterGuild, rosterAt, officerAt = nil, nil, nil end
+  if rosterGuild ~= BT.Identity(guild()) then rosterGuild, rosterAt, officerAt = nil, nil, nil; lastAsk,lastReply=-math.huge,-math.huge end
   BT.RequestRoster()
 end)
 
 BT.On("PLAYER_LOGIN", function()
   if not C_Timer or not C_Timer.NewTicker then return end
+  BT.After(20,R.Ask)
   C_Timer.NewTicker(45, function()
     if not guild() then return end
     BT.RequestRoster()
+    R.Ask()
     local p = policy()
     if R.CanSet() and p and BT.Now() - p.issued >= 120 then
       p.issued = BT.Now()

@@ -15,7 +15,7 @@
 ## Notes-frFR: Addon officiel de la guilde Blacktide : logo dans le clavardage, alertes, joueurs, métiers, avis de recherche, annonces des officiers et prise en charge complète de la manette.
 ## Notes-ptBR: Addon oficial da guilda Blacktide: logo no chat, alertas, jogadores, profissões, Procura-se, avisos dos oficiais e suporte completo a controle.
 ## Author: Blacktide
-## Version: 1.3.1
+## Version: 1.3.11
 ## X-Curse-Project-ID: 1835715
 ## SavedVariables: BlacktideDB
 ## IconTexture: Interface\AddOns\Blacktide\Media\BlacktideIcon
@@ -28,6 +28,8 @@ Core.lua
 Skins.lua
 Fonts.lua
 Security.lua
+LibDeflate.lua
+Compression.lua
 Trust.lua
 Comms.lua
 Registry.lua
@@ -44,6 +46,7 @@ Alerts.lua
 Players.lua
 Professions.lua
 Network.lua
+ChatTransport.lua
 Nameplates.lua
 Bounty.lua
 BountyPay.lua
@@ -75,8 +78,12 @@ FleetIntelligence.lua
 Quarterdeck.lua
 BugReport.lua
 RaidPoints.lua
+GoWBridge.lua
+RaidCrewPlanner.lua
+RaidCrewPlannerUI.lua
 RaidPointsSession.lua
 DiceRolls.lua
+RaidPointsDemo.lua
 RaidPointsSessionUI.lua
 RaidPointsUI.lua
 RaidPointsAdministration.lua

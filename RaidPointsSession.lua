@@ -135,7 +135,7 @@ function S.Prepare(eventId,crew)
   if not event or event.t<BT.Now() or view.raids[event.id] or (view.phase==1 and view.phaseOneRaids>=8) then return false,"event" end
   local g=group(event.realm,event.guild)
   if not g then return false,"group" end
-  local s={domain=domain,epoch=epoch,key=key,sequence=view.sequence,phase=view.phase,policy=BT.Trust.Status().version,
+  local s={domain=domain,epoch=epoch,key=key,sequence=view.sequence,phase=view.phase,bonusRules=view.bonusRules,policy=BT.Trust.Status().version,
     id=event.id,title=event.title,sourceId=event.sourceId,t=event.t,scheduled=event.scheduled or event.t,guild=event.guild,realm=event.realm,region=event.region,
     crew=crew,people={},phaseOneRaids=view.phaseOneRaids,stage="prepare",receipts={},audit={},roundNo=0}
   local count=0
@@ -144,7 +144,7 @@ function S.Prepare(eventId,crew)
       local k=nameKey(m.main,s.realm,s.realm)
       if not k then return false,"identity" end
       local p=g[k]
-      s.people[m.id]={id=m.id,name=m.main,nameKey=k,balance=m.balance,guid=p and p.guid,active=false}
+      s.people[m.id]={id=m.id,name=m.main,nameKey=k,balance=m.balance,initialBalance=m.balance,guid=p and p.guid,active=false}
       if p and p.online then count=count+1 end
     end
   end
@@ -285,7 +285,7 @@ function S.CloseRoll()
     if not inGroup(s,p) then return false end
     if t=="wish" then wishesCount=wishesCount+1 end
     candidates[#candidates+1]={member=id,roll=roll,priority=t=="wish" and 1 or t=="main" and 2 or 3,
-      balance=p.balance,activated=s.phase==2 and t=="wish" and p.active,spent=p.spent==true}
+      balance=p.balance,activated=s.phase==2 and t=="wish" and p.active,spent=false}
   end
   if #candidates==0 then return false end
   -- A classified wish who has not rolled must explicitly pass or roll; don't
@@ -327,21 +327,22 @@ function S.ConfirmDelivery(confirmed)
   if not r or r.state~="result" or confirmed~=true or not master(s) or not groupMatches(s) then return false end
   local id=r.winners[1];local p=s.people[id]
   if not inGroup(s,p) or p.attendance~="present" then return false,"attendance" end
-  local debit=s.phase==2 and r.tiers[id]=="wish" and r.contested and p.balance>0
-  -- The rules don't fully settle deductions for non-activated or subsequent
-  -- wins. Fail closed; no unsigned exception can override this.
-  if debit and (not p.active or p.spent) then return false,"policy" end
+  local charge=s.phase==2 and r.tiers[id]=="wish" and r.contested and p.active
+  local debit=charge and R.AwardCost(p.balance) or 0
   local row
-  if debit then
+  if debit>0 then
     row=table.concat({"L",id,r.item,r.id},"|")
-    p.spent=true
   else
     row=table.concat({"W",id,r.item,r.id,s.phase==1 and "phase1" or
-      r.tiers[id]=="wish" and (r.contested and "zero" or "uncontested") or "other"},"|")
+      r.tiers[id]=="wish" and (r.contested and (p.active and "zero" or "inactive") or "uncontested") or "other"},"|")
   end
-  -- Full balance stays frozen for scoring; spent prevents its reuse.
+  -- Only confirmed delivery charges the provisional balance; losing a roll
+  -- never charges. Subsequent rounds use the entire remaining balance.
+  p.balance=p.balance-debit
   s.receipts[#s.receipts+1]=row
   s.audit[#s.audit].delivered=true
+  s.audit[#s.audit].debit=debit
+  s.audit[#s.audit].remaining=p.balance
   s.round=nil
   return true
 end
@@ -356,7 +357,9 @@ function S.Draft()
   local s=current()
   if not s or (s.stage~="running" and s.stage~="closed") or s.round then return nil end
   if s.stage=="closed" then return s.draft end
-  local lines={"R|"..s.id.."|"..s.crew}
+  local lines={}
+  if s.phase==2 and s.bonusRules~=2 then lines[#lines+1]="B|2" end
+  lines[#lines+1]="R|"..s.id.."|"..s.crew
   for _,row in ipairs(s.receipts) do lines[#lines+1]=row end
   local ids={}
   for id,p in pairs(s.people) do if p.attendance then ids[#ids+1]=id end end
@@ -378,14 +381,15 @@ function S.Review()
   local participants={}
   for id,p in pairs(s.people) do
     if p.guid or p.attendance then
-      participants[#participants+1]=p.name.." | "..id.." | "..(p.spec or "-").." | "..(p.active and "activated" or "inactive").." | "..p.balance.." | "..(p.attendance or "not credited")
+      participants[#participants+1]=p.name.." | "..id.." | "..(p.spec or "-").." | "..(p.active and "activated" or "inactive").." | "..p.initialBalance.." -> "..p.balance.." | "..(p.attendance or "not credited")
     end
   end
   table.sort(participants)
   for _,line in ipairs(participants) do rows[#rows+1]=line end
   for _,r in ipairs(s.audit) do
     rows[#rows+1]=r.drop.." item #"..r.item.." | contested: "..tostring(r.contested).." | winners: "..r.winners..
-      " | score: "..r.score.." | delivered: "..tostring(r.delivered==true)
+      " | score: "..r.score.." | delivered: "..tostring(r.delivered==true)..
+      (r.delivered and (" | DKP debit: "..r.debit.." | remaining: "..r.remaining) or "")
     for _,line in ipairs(r.scores) do rows[#rows+1]=line end
   end
   local out=table.concat(rows,"\n")
@@ -404,7 +408,7 @@ function S.View()
     for _,id in ipairs(r.winners or {}) do v.round.winners[#v.round.winners+1]=s.people[id].name end
   end
   for id,p in pairs(s.people) do
-    v.people[#v.people+1]={id=id,name=p.name,balance=p.balance,active=p.active,spent=p.spent,
+    v.people[#v.people+1]={id=id,name=p.name,balance=p.balance,active=p.active,spent=p.balance==0,
       present=p.guid~=nil,spec=p.spec,attendance=p.attendance,tier=r and r.tiers[id],
       roll=r and r.rolls[id],wish=r and p.wishlist and p.wishlist[r.item] or false}
   end

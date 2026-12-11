@@ -683,6 +683,42 @@ BT.OfficerMaxRank = maxRank
 function BT.DevOfficer() return false end
 function BT.ToggleDevOfficer() return false end
 
+-- The group's master looter as the game reports it: a unit token ("player",
+-- "partyN", "raidN"), or nil when the loot method is not master loot.
+-- Newer clients only have C_PartyInfo.GetLootMethod (an Enum.LootMethod
+-- number); older ones the global GetLootMethod ("master"). When the game
+-- gives no index, the raid roster's master looter flag is used.
+function BT.MasterLooterUnit()
+  local function call(f, ...)
+    if type(f) ~= "function" then return nil end
+    local ok, a, b, c = pcall(f, ...)
+    if ok and not (issecretvalue and (issecretvalue(a) or issecretvalue(b) or issecretvalue(c))) then return a, b, c end
+  end
+  local method, partyIndex, raidIndex
+  if C_PartyInfo and C_PartyInfo.GetLootMethod then
+    method, partyIndex, raidIndex = call(C_PartyInfo.GetLootMethod)
+  end
+  if method == nil then method, partyIndex, raidIndex = call(GetLootMethod) end
+  local masterEnum = Enum and Enum.LootMethod and (Enum.LootMethod.Masterlooter or Enum.LootMethod.MasterLooter)
+  if not (method == "master" or (masterEnum ~= nil and method == masterEnum) or (masterEnum == nil and method == 2)) then return nil end
+  if call(IsInRaid) then
+    raidIndex = tonumber(raidIndex)
+    if raidIndex and raidIndex >= 1 and raidIndex <= 40 and raidIndex == math.floor(raidIndex) then return "raid" .. raidIndex end
+    local n = tonumber(call(GetNumGroupMembers)) or 0
+    if type(GetRaidRosterInfo) == "function" then
+      for i = 1, math.min(n, 40) do
+        local r = { pcall(GetRaidRosterInfo, i) }       -- ok, name, rank, ..., isML (11th value)
+        if r[1] and (r[12] == true or r[12] == 1) then return "raid" .. i end
+      end
+    end
+    return nil
+  end
+  partyIndex = tonumber(partyIndex)
+  if partyIndex == 0 then return "player" end
+  if partyIndex and partyIndex >= 1 and partyIndex <= 4 and partyIndex == math.floor(partyIndex) then return "party" .. partyIndex end
+  return nil
+end
+
 -- Officer by the real guild rank alone (never test mode).
 function BT.RealOfficerSelf()
   if not BT.InGuild() then return false end

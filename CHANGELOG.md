@@ -2,6 +2,8 @@
 
 ## 1.3.12 (development)
 
+- Riding milestones: silently record passive spellbook and skill refreshes, including late discovery of existing Warlock/Paladin riding; announce only explicit Riding training or skill milestone events. Deduplicate basic and epic milestones.
+
 - Retire in-addon guild recruitment: applications now go through the official Discord. Remove request popup, officer queue, notices and obsolete wire messages. Existing guild/party tools remain unchanged.
 - Add localized Settings > Credits with the four approved character names and development roles.
 

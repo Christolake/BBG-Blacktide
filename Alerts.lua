@@ -947,42 +947,64 @@ function A.RidingDebug()
   end
 end
 
-local function checkMount(silent)
-  local cfg = BT.MyGuildCfg()
-  if not cfg or not cfg.ridingSpells then return end
-  local an = myAnn()
-  -- the Riding skill (if the list shows it), else the spell ids of Config
-  local skill = ridingSkill()
-  local epic = (skill and skill >= 150) or anyKnown(cfg.ridingSpells.epicmount)
-  local basic = (skill and skill >= 75) or anyKnown(cfg.ridingSpells.mount)
-  if epic and not an.epicmount then
-    an.epicmount = true
-    an.mount = true
-    if not silent then
-      A.Push({ title = BT.L.alert_t_mount, text = BT.L.alert_epicmount_self, sound = "mount", kind = "mount" })
-      if broadcastAllowed() then BT.Comms.Broadcast("M", "epic") end
-    end
-  elseif basic and not an.mount then
-    an.mount = true
-    if not silent then
-      A.Push({ title = BT.L.alert_t_mount, text = BT.L.alert_mount_self, sound = "mount", kind = "mount" })
-      if broadcastAllowed() then BT.Comms.Broadcast("M", "basic") end
-    end
+-- Passive spell/skill refreshes are observations, not evidence of learning.
+-- In particular, summoning an existing class mount may populate the spellbook
+-- or skill list long after login. Never announce from a passive observation.
+local function recordRiding(tier, announce)
+  if not BT.db or not BT.me or not BT.MyGuildCfg() then return end
+  local an=myAnn()
+  if tier=="epic" then
+    if an.epicmount then return end
+    an.epicmount,an.mount=true,true
+  elseif tier=="basic" then
+    if an.mount or an.epicmount then return end
+    an.mount=true
+  else return end
+  if announce then
+    A.Push({title=BT.L.alert_t_mount,text=tier=="epic" and BT.L.alert_epicmount_self or BT.L.alert_mount_self,
+      sound="mount",kind="mount"})
+    if broadcastAllowed() then BT.Comms.Broadcast("M",tier) end
+  end
+end
+
+local function checkMount()
+  local cfg=BT.MyGuildCfg()
+  if not BT.db or not BT.me or not cfg or not cfg.ridingSpells then return end
+  local skill=ridingSkill()
+  if (skill and skill>=150) or anyKnown(cfg.ridingSpells.epicmount) then
+    recordRiding("epic",false)
+  elseif (skill and skill>=75) or anyKnown(cfg.ridingSpells.mount) then
+    recordRiding("basic",false)
   end
 end
 
 local mountTimer
 local function queueMountCheck()
-  if mountTimer or not BT.db or not BT.db.seeded[BT.me or ""] then return end
-  mountTimer = true
-  BT.After(2, function()
-    mountTimer = nil
-    checkMount(false)
-  end)
+  if mountTimer or not BT.db or not BT.me then return end
+  mountTimer=true
+  BT.After(2,function() mountTimer=nil;checkMount() end)
 end
-BT.On("SPELLS_CHANGED", queueMountCheck)
-BT.On("LEARNED_SPELL_IN_SKILL_LINE", queueMountCheck)
-BT.On("SKILL_LINES_CHANGED", queueMountCheck)        -- (the Riding skill line appeared / went up)
+BT.On("PLAYER_LOGIN",function() queueMountCheck() end)
+BT.On("SPELLS_CHANGED",queueMountCheck)
+BT.On("SKILL_LINES_CHANGED",queueMountCheck)
+-- Explicit server learning event only. Do not mistake Felsteed/Dreadsteed
+-- or Warhorse/Charger summon spell IDs for Riding training.
+BT.On("LEARNED_SPELL_IN_SKILL_LINE",function(_,spellID)
+  if not BT.db or not BT.me then return end
+  if issecretvalue and issecretvalue(spellID) then return end
+  local cfg=BT.MyGuildCfg()
+  if not cfg or not cfg.ridingSpells then return end
+  spellID=tonumber(spellID)
+  for _,kind in ipairs({"epicmount","mount"}) do
+    for _,id in ipairs(cfg.ridingSpells[kind] or {}) do
+      if spellID==id then
+        recordRiding(kind=="epicmount" and "epic" or "basic",BT.db.seeded[BT.me]==true)
+        return
+      end
+    end
+  end
+  queueMountCheck()
+end)
 
 BT.Comms.On("M", function(sender, dist, gk, kind)
   if dist ~= "GUILD" then return end
@@ -1000,7 +1022,7 @@ BT.On("PLAYER_LOGIN", function()
     local hasEpic, hasLeg = scanEquipment()
     if hasEpic or hasLeg then an.epic = true end
     if hasLeg then an.legendary = true end
-    checkMount(true)
+    checkMount()
     local lvl = UnitLevel("player")
     local cfg = BT.MyGuildCfg()
     if cfg then
@@ -1351,6 +1373,10 @@ BT.On("CHAT_MSG_SKILL", function(_, msg)
   if not skillPattern then return end
   local skill,rank=msg:match(skillPattern)
   rank=tonumber(rank)
+  if skill and RIDING_NAMES[skill:lower()] and (rank==75 or rank==150) then
+    if BT.db and BT.me then recordRiding(rank==150 and "epic" or "basic",BT.db.seeded[BT.me]==true) end
+    return
+  end
   if not skill or rank~=A.PROF_MASTER or not isProfession(skill) then return end
   A.ProfessionReached(A.ProfessionId(skill),rank)
 end)

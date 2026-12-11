@@ -131,3 +131,32 @@ handlers.PM("OtherMiner","CHANNEL","x","Mining",300,186)
 check(prof=="prof_186","verified sister milestone accepted")
 prof=nil;handlers.PM("Outsider","GUILD","x","Mining",300,186)
 check(not prof,"non-roster guild milestone rejected")
+
+-- Riding observations are silent even after a delayed skill/spell refresh.
+BT.me="LateWarlock";BT.db.seeded={LateWarlock=true,NewRider=true,Paladin=true}
+BT.Config.guilds.blacktide.ridingSpells={mount={33388},epicmount={33391}}
+local known={}
+IsPlayerSpell=function(id)return known[id]==true end
+C_SpellBook=nil
+BT.After=function(_,fn)fn()end
+local initial=#pushed
+local sentInitial=#sent
+events.SPELLS_CHANGED()
+known[33388]=true
+events.SPELLS_CHANGED()
+check(#pushed==initial and #sent==sentInitial and BT.db.announced.LateWarlock.mount,"late Warlock Riding observation silent")
+events.LEARNED_SPELL_IN_SKILL_LINE(nil,5784)
+check(#pushed==initial,"Felsteed spell does not announce Riding")
+BT.me="Paladin";known[33391]=true
+events.SKILL_LINES_CHANGED()
+events.LEARNED_SPELL_IN_SKILL_LINE(nil,23214)
+check(#pushed==initial and BT.db.announced.Paladin.epicmount,"existing Paladin epic riding silent")
+BT.me="NewRider";known={}
+events.LEARNED_SPELL_IN_SKILL_LINE(nil,33388)
+check(#pushed==initial+1 and #sent==sentInitial+1 and sent[#sent][2]=="basic","explicit basic riding training announces")
+events.LEARNED_SPELL_IN_SKILL_LINE(nil,33388)
+check(#pushed==initial+1,"duplicate riding learning suppressed")
+events.CHAT_MSG_SKILL(nil,"Your skill in Riding has increased to 150.")
+check(#pushed==initial+2 and sent[#sent][2]=="epic","explicit epic riding skill milestone announces")
+events.LEARNED_SPELL_IN_SKILL_LINE(nil,33391)
+check(#pushed==initial+2,"epic training and skill event deduplicated")

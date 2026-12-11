@@ -492,6 +492,27 @@ end
 -- already in the chat line, so it is dropped instead of flashing minutes later.
 local MAX_AGE = 90
 
+-- With other banners waiting, the one showing plays for half its time, so a busy
+-- moment (login welcome, a few level-ups, a bounty) doesn't push the last banner
+-- a minute back. Never under SHORT_MIN seconds or the time to read its text,
+-- never longer than planned, and only when that saves at least a second.
+-- Officer announcements always play in full (banners behind one wait for it; they
+-- are rate limited, so rarely); a test banner never cuts a real one.
+local SHORT_MIN = T_IN + T_OUT + 2
+local function hurry()
+  if not current or current.hurried or current.keep then return end
+  local waiting = false
+  for _, q in ipairs(queue) do
+    if current.test or not q.test then waiting = true break end
+  end
+  if not waiting then return end
+  local short = math.max(SHORT_MIN, current.dur * 0.5, 2 + current.len / 40)
+  local target = math.max(current.t + T_OUT, short)
+  if target > current.dur - 1 then return end
+  current.hurried = true
+  current.dur = target
+end
+
 function A.Next()
   if current or A.unlocked or not BT.db then return end
   if BT.db.alertHideCombat and InCombatLockdown() then return end
@@ -504,7 +525,9 @@ function A.Next()
   place()
   local theme = layout(a)
   local len = #(a.text or "")
-  current = { t = 0, test = a.test, big = theme.big, dur = (BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0) }
+  current = { t = 0, test = a.test, big = theme.big, dur = (BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0),
+              len = len, keep = (a.sound == "officer") }
+  hurry()
   f:SetAlpha(0)
   f:Show()
   if BT.db.alertSound then BT.PlaySound(a.sound) end
@@ -559,6 +582,7 @@ function A.Push(a)
   a.at = GetTime()
   queue[#queue + 1] = a
   A.Next()
+  hurry()                                       -- (a banner already showing: cut it short)
 end
 
 -- runs fn with the alerts it pushes marked as tests

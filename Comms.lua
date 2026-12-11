@@ -52,6 +52,16 @@ local bstPriority={BTQ=true,BTQ2=true,BTA=true,BTA2=true,BTR=true,BTR2=true,BTD=
 Comms.BSTTransportStats={submitted=0,confirmed=0,errors=0,retries=0,dropped=0}
 local bstBackoff=0
 local chatPriority={GP=true,GP2=true,GP3=true,GH3=true,GR3=true,CG2=true,CR2=true,FC2=true,FH2=true,FQ2=true,FS2=true}
+-- Guild banners (level, first epic, mount, member count, profession, exalted)
+-- and officer announcements (A guild, AP Company, AC allies): rare, small, rate
+-- limited, and meant to show for everyone at the same moment. They go ahead of
+-- bulk syncs (bank ledger, crew roster, alt links), behind chat and trust.
+local alertPriority={L=true,E=true,M=true,S=true,PM=true,XF=true,A=true,AP=true,AC=true}
+-- queue priority: 0 chat, 1 trust, 2 banners and announcements, 3 everything else
+local function priorityOf(kind)
+  return chatPriority[kind] and 0 or bstPriority[kind] and 1 or alertPriority[kind] and 2 or 3
+end
+Comms.PriorityOf=priorityOf
 local wireStats={submitted=0,confirmed=0,errors=0,retries=0,dropped=0,compressed=0,saved=0,decoded=0}
 Comms.TransportStats=wireStats
 local codecPeers={}
@@ -169,8 +179,10 @@ local function pump()
   while #queue>0 and n<2 do
     if GetTime()<bstBackoff then break end
     local index,best,normal
+    -- normal: the best non-urgent item (guild banners before bulk syncs), which
+    -- gets every 9th slot while chat and trust traffic keep the queue busy
     for i,m in ipairs(queue) do
-      if m.priority==2 and not normal then normal=i end
+      if m.priority>=2 and (not normal or m.priority<queue[normal].priority) then normal=i end
       if not index or m.priority<best then index,best=i,m.priority end
     end
     if urgentRun>=8 and normal then index=normal end
@@ -259,7 +271,7 @@ local function enqueue(dist,target,msg,protected,guard)
   end
   if #queue>=6000 then wireStats.dropped=wireStats.dropped+1;return end
   queue[#queue+1]={dist=dist,target=target,msg=msg,guard=guard,bst=bstPriority[kind],chat=chatPriority[kind],
-    priority=chatPriority[kind] and 0 or bstPriority[kind] and 1 or 2,at=GetTime()}
+    priority=priorityOf(kind),at=GetTime()}
   if not ticker then
     ticker = C_Timer.NewTicker(0.25, pump)
   end

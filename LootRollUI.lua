@@ -213,7 +213,7 @@ local function buildMaster()
     cols = { { x = 8, w = 190 }, { x = 202, w = 150 }, { x = 356, w = 60 }, { x = 420, w = 60 }, { x = 484, w = 90 } } })
   list.frame:SetPoint("TOPLEFT", 0, -62)
   list.render = function(row, e)
-    row.cols[1]:SetText(e.lead and ("|cff66dd66" .. e.name .. "|r") or e.name)
+    row.cols[1]:SetText(e.lead and ("|cff6fae8f" .. e.name .. "|r") or e.name)
     local choice = e.choice and L["loot_roll_" .. e.choice] or "-"
     if e.manual then choice = choice .. " " .. L.loot_roll_manual end
     if e.unsettled then choice = choice .. " *" end

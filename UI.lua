@@ -1898,8 +1898,12 @@ local function buildMenu()
     s:SetScale((BT.GamePad and BT.GamePad.UIActive()) and 1.1 or 1)
     BT.GamePad.Push(s.ctx)
     s.hint:SetText((BT.GamePad.UIActive()) and UI.PadText(BT.L.hint_menu, 16) or "")
+    if BT.Main and BT.Main.ChildShown then BT.Main.ChildShown(s) end
   end)
-  menu:SetScript("OnHide", function(s) BT.GamePad.Pop(s.ctx) end)
+  menu:SetScript("OnHide", function(s)
+    BT.GamePad.Pop(s.ctx)
+    if BT.Main and BT.Main.ChildHidden then BT.Main.ChildHidden(s) end
+  end)
   menu.ctx.frame = menu
   addGlow(menu, 2, 0.4, "gamepad-uiframediamondmetal-focus-small")   -- (the thin menu border: the small glow)
   if not cursor then buildCursor() end

@@ -823,7 +823,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     if BT.Trust.Enabled() then BT.Trust.OpenImport() else BT.Security.OpenKeyWindow() end
   elseif cmd == "chat" then
     local sub = rest:lower():match("^%s*(%S*)")
-    if sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
+    if sub == "status" then BT.Print(BT.Network.ChatDiagnostics())
+    elseif sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
   elseif cmd == "guide" or cmd == "handbook" then
     BT.Handbook.Open(true)                      -- officers: the Officer's Handbook; everyone else: the Crew Guide
   elseif cmd == "grudges" or cmd == "grudgekeeper" then

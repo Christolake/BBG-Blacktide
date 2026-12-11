@@ -388,5 +388,22 @@ check(relay.State() == "policy_wait", "relay policy is isolated by guild")
 localGuild = "Blacktide"
 clock = clock + 7 * 86400
 check(relay.State() == "policy_wait", "an unrefreshed guild policy stops relaying after its lease")
+-- Default is officer-published, delayed, guild-local and subordinate to
+-- previously selected explicit policies, including Off.
+localGuild="The Tide Rises";rank=0
+BT.db.companyChatRelay[localGuild]=nil
+events.GUILD_ROSTER_UPDATE()
+check(not relay.EnsureDefault() and not relay.Mode(),"default waits for policy discovery")
+clock=clock+91
+check(relay.EnsureDefault() and relay.Mode()=="day","real officer bootstraps 24-hour default")
+local explicit=BT.Now()-20
+events.GUILD_ROSTER_UPDATE()
+handlers.RLP("Officer","GUILD","x",localGuild,explicit,"off",explicit)
+check(relay.Mode()=="off","older explicit Off replaces provisional default")
+handlers.RLP("Officer","GUILD","x",localGuild,1,"day",BT.Now())
+check(relay.Mode()=="off" and not relay.EnsureDefault(),"default never overrides explicit Off")
+BT.db.companyChatRelay[localGuild]=nil
+rank=7
+check(not relay.EnsureDefault() and not relay.Mode(),"member cannot bootstrap policy")
 GetGuildInfo = oldGuildInfo
 BT = nil

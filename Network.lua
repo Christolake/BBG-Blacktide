@@ -1374,6 +1374,28 @@ function N.IBridge()
   return needed and best ~= nil and BT.IsMe(best)
 end
 
+-- Officer-only presence on the current private channel. This never grants
+-- membership, policy, or authorization, and old clients simply ignore CHP.
+local remotePresence
+BT.Comms.On("CHP",function(sender,dist,gk,...)
+  if select("#",...)~=0 or dist~="CHANNEL" or BT.Comms.fromChannel~="fleet"
+    or BT.Comms.fromOwn or BT.Comms.fromVerified~=true or not BT.IsSisterGuild(BT.Comms.fromGuild)
+    or not BT.Officers or not BT.Officers.CompanyOfficerGuild
+    or not BT.SameGuild(BT.Officers.CompanyOfficerGuild(sender),BT.Comms.fromGuild) then return end
+  local stamp=BT.Fleet.RelayStamp()
+  if not stamp or not BT.Security.Allow("company_presence",sender,45) then return end
+  remotePresence={stamp=stamp,at=GetTime(),guild=BT.GuildName()}
+end)
+BT.On("PLAYER_LOGIN",function()
+  if not C_Timer or not C_Timer.NewTicker then return end
+  local function pulse()
+    if BT.RealOfficerSelf() and BT.HasSisterGuild() and BT.Fleet.RelayStamp() then
+      BT.Comms.Fleet("CHP")
+    end
+  end
+  BT.After(35,pulse)
+  C_Timer.NewTicker(60,pulse)
+end)
 function N.CompanyChatStatus()
   if not BT.InGuild() or not BT.HasSisterGuild() then
     return "unlinked", "unknown", "unknown", "unknown"
@@ -1384,6 +1406,8 @@ function N.CompanyChatStatus()
   local traffic = N.lastRemoteChat
   local remote = joined and traffic and traffic.guild == BT.GuildName() and GetTime() - traffic.at <= 300
     and (traffic.verified and "verified" or "unverified") or "unknown"
+  if joined and remotePresence and remotePresence.guild==BT.GuildName()
+    and remotePresence.stamp==F.RelayStamp() and GetTime()-remotePresence.at<=180 then remote="verified" end
   if not joined then return channel, remote, "unknown", "unknown" end
   local relay = relayCandidate()
   local best, needed = bridgeCandidate()
@@ -1599,6 +1623,16 @@ end
 if ChatFrame_AddMessageEventFilter then pcall(ChatFrame_AddMessageEventFilter, "CHAT_MSG_GUILD", N.BridgeFilter) end
 
 -- /bt bridge: why the other ship's chat is (not) reaching guildmates without the addon
+function N.ChatDiagnostics()
+  local c,r,o,i=N.CompanyChatStatus()
+  local result="channel="..c.." | remote="..r.." | outbound="..o.." | inbound="..i
+  if type(BT.ChatRelay)=="table" and BT.ChatRelay.Diagnostics then result=result.." | "..BT.ChatRelay.Diagnostics() end
+  if type(BT.Trust)=="table" and BT.Trust.Enabled() then
+    local t=BT.Trust.Status()
+    result=result.." | BST="..(t.active and "active" or tostring(t.reason or "pending"))
+  end
+  return result
+end
 function N.BridgeStatus()
   local P = function(s) BT.Print(s) end
   local red, green, grey = "|cffd8423f", "|cff6fae8f", "|cffddd6cc"

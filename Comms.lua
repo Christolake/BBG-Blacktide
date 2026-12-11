@@ -428,6 +428,7 @@ local WHISPER_KINDS = {
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
 local BST_KINDS = { CR2=true,BTK=true,BTM=true,BTQ=true,BTQ2=true,BTA2=true,BTR2=true,BTD2=true,LDF=true,RPA=true,RPR=true,RPD=true,RPA2=true,RPR2=true,RPD2=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true,GP3=true,GH3=true,GR3=true }
 local FLEET_KINDS = {
+  CHP=true, -- officer presence only; no credentials or authority
   BTM = true, -- non-authoritative status reports
   RPA=true,RPR=true,RPD=true,RPA2=true,RPR2=true,RPD2=true, -- Signed public raid and lore documents, never bootstrap routes
   BTA = true, BTR = true, BTD = true, BTA2=true,BTR2=true,BTD2=true, -- signed BST public credential synchronization

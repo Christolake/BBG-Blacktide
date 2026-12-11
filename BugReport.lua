@@ -85,6 +85,10 @@ function BR.Text(description)
     "",
     "**Recent addon errors**",
   }
+  if type(BT.Network)=="table" and BT.Network.ChatDiagnostics then
+    local ok,info=pcall(BT.Network.ChatDiagnostics)
+    if ok and type(info)=="string" then table.insert(lines,#lines-1,"- Company status: "..info) end
+  end
   local errs = errorLines()
   if #errs == 0 then lines[#lines + 1] = "(none recorded)" end
   for _, e in ipairs(errs) do lines[#lines + 1] = "    " .. e end

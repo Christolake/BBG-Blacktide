@@ -108,6 +108,14 @@ check(S.SHA256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
   "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "sha256 of the 56-byte vector")
 check(S.SHA256(string.rep("a", 64)) == "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb", "sha256 of 64 x a")
 check(S.SHA256(string.rep("a", 1000)) == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3", "sha256 of 1000 x a")
+local sliced=coroutine.create(function() return S.SHA256(string.rep("a",1000),coroutine.yield) end)
+local slices,digest=0,nil
+repeat
+  local ok,v=coroutine.resume(sliced)
+  assert(ok,v)
+  slices=slices+1;digest=v
+until coroutine.status(sliced)=="dead"
+check(slices>1 and digest==S.SHA256(string.rep("a",1000)), "cooperative SHA preserves digest across yields")
 
 -- ---------------------------------------------------------------------------
 --  Signature checking (RSA PKCS#1 v1.5 + SHA-256)

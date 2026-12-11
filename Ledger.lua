@@ -72,9 +72,9 @@ local function queue(to, kind, ...) BT.Comms.Paced(to, 3, kind, ...) end
 -- approximate date ("3 months ago"), so two PCs put it in different weeks and
 -- the same weeks were re-sent at every meeting
 local MONTH, RECENT = 30 * 86400, 20 * 86400
-local function weekKey(log, t)
+local function weekKey(log, t, now)
   t = t or 0
-  if BT.Now() - t > RECENT then return (log == "money" and "M" or "I") .. math.floor(t / MONTH) end
+  if (now or BT.Now()) - t > RECENT then return (log == "money" and "M" or "I") .. math.floor(t / MONTH) end
   return (log == "money" and "m" or "i") .. math.floor(t / WEEK)
 end
 
@@ -191,56 +191,80 @@ end
 -- ---------------------------------------------------------------------------
 -- Reconcile content, including multiplicity, rather than only period totals.
 -- The canonical fingerprint excludes observer/provenance fields.
-local function grouped(bank)
+-- One bounded cooperative worker for all peers, with per-period exact-content
+-- hash reuse. No synchronous SHA over a large bank in a receive callback.
+local jobs, pending, active, scheduled = {}, {}, nil, false
+local cache, cursors = {}, {}
+local function authorized(j)
+  return iAmOfficer() and BT.SameGuild(BT.GuildName(),j.guild)
+    and K.IsCompanyBank(j.bank) and BT.SameGuild(Lg.OfficerGuildOf(j.sender),j.peerGuild)
+    and BT.Officers.Expected(j.sender)
+end
+local function checkpoint() coroutine.yield() end
+local function grouped(bank, now)
   local buckets={}
   local d=K.Data(bank)
+  local n=0
   for _,log in ipairs({"money","items"}) do
     for _,r in ipairs(d and d[log] or {}) do
       local wire=encode(log,r)
       if wire then
         local canonical=wire:gsub(",[^,]*$","")
-        local wk=weekKey(log,r.t)
+        local wk=weekKey(log,r.t,now)
         local b=buckets[wk] or {};buckets[wk]=b
         local item=b[canonical]
         if item then item.n=item.n+1
         else b[canonical]={n=1,wire=wire,log=log} end
       end
+      n=n+1
+      if n%100==0 then checkpoint() end
     end
   end
-  local hashes={}
+  local hashes, nextCache={},{}
+  local key=bank:lower()
+  local old=cache[key] or {}
   for wk,b in pairs(buckets) do
     local keys={}
-    for k,v in pairs(b) do keys[#keys+1]=k..":"..v.n end
+    for k,v in pairs(b) do
+      keys[#keys+1]=k..":"..v.n
+      if #keys%100==0 then checkpoint() end
+    end
     table.sort(keys)
-    hashes[wk]=Sec.SHA256(table.concat(keys,";"))
+    local canonical=table.concat(keys,";")
+    local previous=old[wk]
+    local hash=previous and previous.text==canonical and previous.hash
+    if not hash then hash=Sec.SHA256(canonical,checkpoint) end
+    hashes[wk]=hash
+    nextCache[wk]={text=canonical,hash=hash}
+    checkpoint()
   end
-  return buckets,hashes
+  return buckets,hashes,nextCache
 end
-local function summary2(to,bank,reply)
-  local _,hashes=grouped(bank)
+local function summary2(to,bank,reply,hashes)
   local tokens={}
   for k,h in pairs(hashes) do tokens[#tokens+1]=k.."="..h end
   table.sort(tokens)
   local chunks=pack(tokens,",")
   for i,c in ipairs(chunks) do queue(to,"LS2",reply,bank,i,#chunks,c) end
 end
-local cursors={}
-local function missing2(to,bank,theirs)
-  if BT.Comms.PacedTo(to,"LD2",bank)>0 then return end
-  local buckets,hashes=grouped(bank)
+local function missingRows(buckets,hashes,theirs)
   local rows={}
   for wk,b in pairs(buckets) do
     if hashes[wk]~=theirs[wk] then
-      for k,v in pairs(b) do rows[#rows+1]={key=wk..":"..k,v=v} end
+      for k,v in pairs(b) do
+        rows[#rows+1]={key=wk..":"..k,v=v}
+        if #rows%100==0 then checkpoint() end
+      end
     end
   end
   table.sort(rows,function(a,b) return a.key<b.key end)
-  if #rows==0 then return end
+  return rows
+end
+local function sendRows(to,bank,rows)
+  if #rows==0 or BT.Comms.PacedTo(to,"LD2",bank)>0 then return end
   local id=to.."|"..bank
   local cursor=cursors[id] or 0
   if cursor>=#rows then cursor=0 end
-  -- Cycle through large divergent histories rather than forever sending the
-  -- first page. Each item is independently idempotent.
   local last=math.min(cursor+MAX_SEND,#rows)
   for i=cursor+1,last do
     local v=rows[i].v
@@ -248,6 +272,63 @@ local function missing2(to,bank,theirs)
   end
   cursors[id]=last<#rows and last or nil
   stats.sent=stats.sent+last-cursor
+end
+local function work(j)
+  local buckets,hashes,nextCache=grouped(j.bank,j.now)
+  local rows=j.theirs and missingRows(buckets,hashes,j.theirs)
+  return {rows=rows,hashes=hashes,cache=nextCache}
+end
+local function schedule()
+  if scheduled then return end
+  scheduled=true
+  BT.After(0.01,function()
+    scheduled=false
+    if not active then
+      active=table.remove(jobs,1)
+      if active then
+        active.data,active.rev=K.Revision(active.bank)
+        active.now=BT.Now()
+        active.co=coroutine.create(work)
+      end
+    end
+    local j=active
+    if j then
+      local d,rev=K.Revision(j.bank)
+      if not authorized(j) or GetTime()-j.at>180 then
+        pending[j.key]=nil;active=nil
+      elseif d~=j.data or rev~=j.rev then
+        -- No mixed snapshot: restart at most twice, then let the next hello retry.
+        j.retries=(j.retries or 0)+1
+        active=nil
+        if j.retries<=2 then jobs[#jobs+1]=j else pending[j.key]=nil end
+      else
+        local ok,result=coroutine.resume(j.co,j)
+        if not ok then
+          pending[j.key]=nil;active=nil
+          BT.Err("ledger snapshot",result)
+        elseif coroutine.status(j.co)=="dead" then
+          pending[j.key]=nil;active=nil
+          if authorized(j) then
+            cache[j.bank:lower()]=result.cache
+            local to=target(j.sender)
+            if result.rows then sendRows(to,j.bank,result.rows) end
+            if j.reply then summary2(to,j.bank,j.reply,result.hashes) end
+          end
+        end
+      end
+    end
+    if active or #jobs>0 then schedule() end
+  end)
+end
+local function submit(sender,bank,reply,theirs)
+  local peerGuild=Lg.OfficerGuildOf(sender)
+  if not peerGuild or #jobs>=20 then return end
+  local key=sender.."|"..bank:lower().."|"..(theirs and "receive" or "hello")
+  if pending[key] then return end
+  local j={key=key,sender=sender,bank=bank,reply=reply,theirs=theirs,
+    guild=BT.GuildName(),peerGuild=peerGuild,at=GetTime()}
+  if not authorized(j) then return end
+  pending[key]=true;jobs[#jobs+1]=j;schedule()
 end
 local ls2Buf,ld2Quota={},{}
 local function bstLedger() return type(BT.Trust)=="table" and BT.Trust.Enabled() end
@@ -272,8 +353,7 @@ BT.Comms.On("LS2",function(sender,dist,gk,reply,bank,part,total,payload)
     if #h==64 then theirs[k]=h end
   end
   stats.peers[sender]=GetTime()
-  missing2(target(sender),bank,theirs)
-  if reply=="0" then summary2(target(sender),bank,"1") end
+  submit(sender,bank,reply=="0" and "1" or nil,theirs)
 end)
 BT.Comms.On("LD2",function(sender,dist,gk,bank,log,count,payload)
   if dist~="WHISPER" or not iAmOfficer() or not Lg.OfficerGuildOf(sender)
@@ -326,7 +406,7 @@ BT.Comms.On("LH", function(sender, dist, gk, capability)
   BT.After(1 + math.random() * 5, function()
     if not iAmOfficer() or not BT.SameGuild(Lg.OfficerGuildOf(sender),g) then return end
     for _, bank in ipairs(K.CompanyBanks()) do
-      if capability=="2" then summary2(target(sender),bank,"0")
+      if capability=="2" then submit(sender,bank,"0")
       elseif not bstLedger() then sendSummary(target(sender),bank,"0") end
     end
     -- officers of the two guilds also swap the main / alt claims they heard (Links.lua)

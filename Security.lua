@@ -192,7 +192,7 @@ local K = {
 }
 
 -- hex SHA-256 of a string (bytes)
-function S.SHA256(msg)
+function S.SHA256(msg, checkpoint)
   local len = #msg
   msg = msg .. "\128" .. string.rep("\0", (55 - len) % 64)
   local bits = len * 8
@@ -228,6 +228,7 @@ function S.SHA256(msg)
     end
     h0, h1, h2, h3 = u(h0 + a), u(h1 + b), u(h2 + c), u(h3 + d)
     h4, h5, h6, h7 = u(h4 + e), u(h5 + f), u(h6 + g), u(h7 + h)
+    if checkpoint and ((chunk-1)/64+1)%4==0 then checkpoint() end
   end
   -- each word as two 16-bit halves: %x on numbers above 2^31 is not safe in every Lua build
   local out = {}

@@ -614,6 +614,74 @@ function BT.RPName(name)
   return v
 end
 
+-- Optional local profile data never supplies the hyperlink target.
+function BT.ChatProfile(name)
+  local realm=realmSuffix()
+  local id=name:find("-",1,true) and name or (realm and name.."-"..realm or name)
+  local rp,hex,race,sex
+  pcall(function()
+    local util=TRP3_NameUtil
+    if util and util.GetQualifiedNameFromString then id=util.GetQualifiedNameFromString(name) or id end
+    local api=AddOn_TotalRP3 and AddOn_TotalRP3.Player
+    local player=api and api.CreateFromCharacterID(id)
+    if not player then return end
+    local n=player:GetRoleplayingName()
+    if type(n)=="string" then rp=stripCodes(n) end
+    local color=player:GetCustomColorForDisplay()
+    if color then hex=color:WrapTextInColorCode("x"):match("^|c%x%x(%x%x%x%x%x%x)") end
+  end)
+  pcall(function()
+    local reg=TRP3_API and TRP3_API.register
+    local c=reg and reg.isUnitIDKnown(id) and reg.getUnitIDCharacter(id)
+    if c then race,sex=c.race,c.gender end
+  end)
+  pcall(function()
+    local mine=BT.IsMe(name)
+    local c=msp and msp.char and (msp.char[id] or msp.char[name])
+    local f=msp and (mine and msp.my or (c and c.field))
+    if f and type(f.NA)=="string" then
+      if not rp or rp=="" or rp==BT.Short(name) then rp=stripCodes(f.NA) end
+      hex=hex or f.NA:match("^|c%x%x(%x%x%x%x%x%x)")
+    end
+    if mine and KinshipRP and not hex then
+      local r,g,b=KinshipRP.NameColorOf(KinshipRP:Profile())
+      if r and g and b then hex=string.format("%02x%02x%02x",r*255+.5,g*255+.5,b*255+.5) end
+    end
+  end)
+  pcall(function()
+    local m=BT.roster and BT.roster[name]
+    if BT.IsMe(name) then
+      race=select(2,UnitRace("player"));sex=UnitSex("player")
+    elseif m and m.guid and GetPlayerInfoByGUID then
+      local _,_,_,file,gender=GetPlayerInfoByGUID(m.guid)
+      race,sex=file or race,gender or sex
+    end
+    local seen=BT.db and BT.db.seen and BT.db.seen[name]
+    if seen then race,sex=race or seen.race,sex or seen.sex end
+  end)
+  if rp=="" or rp==BT.Short(name) then rp=nil end
+  return rp,hex,race,sex
+end
+
+function BT.ChatIcons(class,race,sex)
+  local icons=""
+  if type(race)=="string" and race:match("^%a+$") and #race<=24 and (sex==2 or sex==3) then
+    local token=race=="Scourge" and "undead" or race:lower()
+    local suffix=token..(sex==3 and "-female" or "-male")
+    for _,prefix in ipairs({"raceicon128-","raceicon-"}) do
+      local atlas=prefix..suffix
+      if C_Texture and BT.U(C_Texture.GetAtlasInfo,atlas) then
+        icons="|A:"..atlas..":17:17|a "
+        break
+      end
+    end
+  end
+  if CLASS_FILES[class] then
+    icons=icons.."|TInterface\\AddOns\\Blacktide\\Media\\classes\\"..CLASS_FILES[class]..":17:17|t "
+  end
+  return icons
+end
+
 -- Full roleplay profile (MSP fields: Kinship RP, MRP, XRP; Total RP 3 shares
 -- them too with MSP users). Unknown fields are left out.
 local RP_FIELDS = { "NA", "NT", "NI", "AG", "RA", "RC", "AH", "AW", "AE", "HH", "HB", "MO", "CU", "DE" }

@@ -92,7 +92,8 @@ check(S.CleanChat(safe)==safe, "rebuilt link survives a second sanitizer pass")
 ITEM_QUALITY_COLORS[1] = {hex="|cnIQ1:",r=0.25,g=0.75,b=1}
 check(S.CleanChat(modern):match("^|cff40bfff|Hitem:"), "named local quality color falls back to trusted RGB")
 ITEM_QUALITY_COLORS[1] = {hex="|cffffffff"}
-check(S.CleanChat("|cnIQ1:|Hitem:12345:|h[Unknown item]|h|r")=="[Unknown item]", "uncached item is readable plain text")
+check(S.CleanChat("|cnIQ1:|Hitem:12345:|h[Unknown item]|h|r"):find("|Hitem:12345|h[#12345]|h",1,true), "uncached item retains only the ID")
+check(S.CleanChat("|Hitem:15846|h[Fake]|h"):find("|Hitem:15846|h[Salt Shaker]|h",1,true),"bare links rebuilt from local data")
 check(S.CleanChat("|cnIQ1:|Hitem:15846:INVALID:|h[Item]|h|r")=="[Item]", "malformed payload cannot create a link")
 check(S.CleanChat("|cnIQ1:|Hplayer:Someone|h[Someone]|h|r")=="[Someone]", "disallowed links stay plain")
 check(not S.CleanChat("|cnIQ1:|Hitem:15846::::"):find("15846",1,true), "truncated item does not leak serialization")

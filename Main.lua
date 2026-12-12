@@ -10,6 +10,7 @@ local M = {}
 BT.Main = M
 
 local win
+local MAIN_WIDTH = 892 -- midpoint of the old 780 and 1004 layouts
 local tabs = {}
 local tabAlerts = {}
 local current = 1
@@ -75,11 +76,12 @@ local function selectTab(idx)
   if not tabs[idx] then return end
   current = idx
   if BT.Skins.Current().councilLayout == "list" then
-    local width=idx==1 and 1004 or 780
-    win:SetWidth(width)
+    local width=MAIN_WIDTH
     local desired=BT.GamePad.UIActive() and 1.1 or 1
     local screen=UIParent and UIParent:GetWidth()
     if type(screen)=="number" and screen>24 then desired=math.min(desired,(screen-24)/width) end
+    local height=UIParent and UIParent:GetHeight()
+    if type(height)=="number" and height>24 then desired=math.min(desired,(height-24)/600) end
     win:SetScale(desired)
   end
   closeChildren(TAB_DEFS[idx] and TAB_DEFS[idx].key)      -- (the windows of the tab being left)
@@ -361,17 +363,28 @@ UI.OnRefresh(function() M.UpdateTitle(); M.UpdateHint() end)
 local function build()
   -- contentTop 84: room under the big crest (the top rows no longer touch it)
   local horizontal = BT.Skins.Current().navigation == "horizontal"
-  win = UI.Window("BlacktideMainFrame", 780, 600, "title",
+  local width=horizontal and MAIN_WIDTH or 780
+  win = UI.Window("BlacktideMainFrame", width, 600, "title",
     { crest = not horizontal, topTabs = horizontal, contentTop = 84, plaqueW = 300, main = true })
   local tabBar = horizontal and UI.TopTabBar(win)
   local x = 26 -- reserve the ends of the row for the controller shoulder hints
-  local available = 780 - 2 - 52
+  local available = width - 2 - 52
   local regularWidth = math.floor((available - 186) / (#TAB_DEFS - 1))
 
   for i, d in ipairs(TAB_DEFS) do
     local panel = d.build()
     panel:SetParent(win.content)
-    panel:SetAllPoints(win.content)
+    if horizontal and i==1 then
+      -- Keep the sidebar and fixed-width tools together inside the new frame.
+      panel:SetScale((width-40)/(1004-40))
+      panel:SetAllPoints(win.content)
+    elseif horizontal then
+      panel:SetPoint("TOP",win.content,"TOP",0,0)
+      panel:SetPoint("BOTTOM",win.content,"BOTTOM",0,0)
+      panel:SetWidth(740)
+    else
+      panel:SetAllPoints(win.content)
+    end
     panel:Hide()
     local function click()
       if isLocked(i) then return end

@@ -965,12 +965,27 @@ function N.RelayMarker(via)
   return " |cff978f9a|Hplayer:" .. via .. "|h" .. label .. "|h|r"
 end
 
+-- Keep the game identity in the link. Only the visible label is cosmetic.
+function N.ChatAuthor(sender,class,full,unverified,icons)
+  if type(sender)~="string" or #sender>80 or sender=="" or sender:find("[|%c:%[%]]") then return "?" end
+  local rp,hex,race,sex
+  if not unverified and BT.ChatProfile then
+    rp,hex,race,sex=BT.ChatProfile(sender)
+  end
+  local label=not unverified and (rp or full)
+  if type(label)=="string" then
+    label=BT.Trim(BT.Clip(label:gsub("[|%c%[%]:]",""),40))
+  end
+  if not label or label=="" then label=sender end
+  local color=type(hex)=="string" and hex:match("^%x%x%x%x%x%x$") and ("|cff"..hex) or BT.ClassHex(class)
+  local prefix=icons and BT.ChatIcons and BT.ChatIcons(class,race,sex) or ""
+  return prefix..color.."|Hplayer:"..sender.."|h["..label.."]|h|r"
+end
+
 function N.ShowChat(gname, sender, class, full, text, via, unverified)
   N.MarkShown(gname, sender, text)
-  if BT.IsSisterGuild(gname) then N.AddFleetLine(gname, sender, class, text, unverified, via) end
-  local link = "|Hplayer:" .. sender .. "|h[" .. BT.ClassHex(class) .. sender .. "|r]|h"
-  if not unverified and full and full ~= "" and full ~= sender then link = link .. " |cffddd6cc\"" .. full .. "\"|r" end
-  if not unverified and BT.Links then link = link .. BT.Links.Tag(sender) end        -- an alt: its main beside it
+  if BT.IsSisterGuild(gname) then N.AddFleetLine(gname,sender,class,text,unverified,via,full) end
+  local link=N.ChatAuthor(sender,class,full,unverified)
   -- Provenance stays visible, but the relay player's name lives in a
   -- standard clickable player link instead of taking a full extra name.
   if via then link = link .. N.RelayMarker(via) end
@@ -1029,11 +1044,11 @@ function N.CompanyChatScope()
   return "legacy:" .. BT.Identity(company)
 end
 function N.OnFleetLog(fn) logListeners[#logListeners + 1] = fn end
-function N.AddFleetLine(g, author, class, text, unverified, via)
+function N.AddFleetLine(g, author, class, text, unverified, via, full)
   if not BT.HasSisterGuild() or type(text) ~= "string" or text == "" then return end
   local log = N.fleetLog
   log[#log + 1] = { t = GetTime(), at = BT.Now(), g = g, author = author, class = class, text = text,
-    unverified = unverified and true or nil, via = via, scope = N.CompanyChatScope() }
+    unverified = unverified and true or nil, via = via, full = not unverified and full or nil, scope = N.CompanyChatScope() }
   if #log > 200 then table.remove(log, 1) end
   for _, fn in ipairs(logListeners) do pcall(fn, log[#log]) end
 end
@@ -1138,7 +1153,7 @@ local function sendCompany(text, author, class, full, relayed)
     author=BT.Officers.Full(author)
     if not author then return end
     local role=BT.Clip((full or ""):gsub("[%c|%^]"," "),40)
-    local body=table.concat({author,class or "",role,relayed and "1" or "0",BT.Clip(text,450):gsub("%^"," ")},"|")
+    local body=table.concat({author,class or "",role,relayed and "1" or "0",(BT.Clip(text,450):gsub("%^"," "))},"|")
     local parts={}
     while #body>0 do
       local p=BT.Clip(body,120)
@@ -1161,11 +1176,13 @@ BT.On("CHAT_MSG_GUILD", function(_, text, author)
   if type(text) ~= "string" or (issecretvalue and (issecretvalue(text) or issecretvalue(author))) then return end
   text = text:gsub("|0$", "")
   local who = BT.Short(author)
-  if BT.HasSisterGuild() and not (N.IsRelayCopy and N.IsRelayCopy(text, who)) then
+  local copy=N.IsRelayCopy and N.IsRelayCopy(text,who)
+  if BT.HasSisterGuild() and not copy then
     local m = BT.roster[who]
     N.AddFleetLine(BT.GuildName(), who, m and m.class, BT.Security.CleanChat(text), false)
   end
   if BT.IsMe(who) and N.BridgedByMe(text) then return end      -- (a line I wrote for the other ship's members)
+  if copy then return end
   if BT.IsMe(who) then
     local _, class = UnitClass("player")
     local full = BT.MyFullName()
@@ -1340,7 +1357,7 @@ BT.Comms.On("GP2",N.ReceiveCompanyFrame)
 --    the Fleet's chat) is online; ONE bridge: the online member with a
 --    version that bridges whose name sorts first; a line another bridge
 --    already wrote is not written again;
---  * plain text only (links become [Name]), at most 255 bytes, one line a
+--  * plain text and local game item links, at most 255 bytes, one line a
 --    second, at most 20 waiting;
 --  * members WITH the addon don't see it twice: the copy is hidden when they
 --    already showed the line (if their Fleet channel is out of date, the copy
@@ -1350,6 +1367,7 @@ BT.Comms.On("GP2",N.ReceiveCompanyFrame)
 -- ---------------------------------------------------------------------------
 local BRIDGE_MIN = "1.3.0-beta4"            -- the first version that bridges (and hides the copies)
 local function bridges(name)
+  if bstChat() and readyPeer(name) then return true end
   if BT.IsMe(name) then return true end
   local v = (BT.db.versions or {})[BT.Short(name)]
   return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, BRIDGE_MIN)
@@ -1464,7 +1482,9 @@ local function clipUtf8(s, n)
 end
 
 local function lineKey(g, who, body)
-  return (g or ""):lower() .. "|" .. BT.Short(who or ""):lower() .. "|" .. (body or ""):sub(1, 80)
+  local author=BT.Short(who or ""):lower():gsub("%s+"," ")
+  local message=(body or ""):gsub("%s+"," ")
+  return (g or ""):lower() .. "|" .. author .. "|" .. message:sub(1,80)
 end
 
 local shownPlain, bridgeSeen, bridgedOut = {}, {}, {}
@@ -1498,6 +1518,30 @@ local function pump()
   BT.After(1, pump)
 end
 
+-- Native guild copies may contain game-generated item links only. Never
+-- pass sender-supplied escapes to SendChatMessage or truncate a hyperlink.
+local function guildCopy(head,text,plain)
+  local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo
+  if get and text:find("|Hitem:",1,true) then
+    local chunks,from={},1
+    for a,id,label,b in text:gmatch("()|c%x%x%x%x%x%x%x%x|Hitem:(%d+)[%d:%-]*|h%[([^|%[%]]*)%]|h|r()") do
+      local prefix=text:sub(from,a-1)
+      local ok,name,link=pcall(get,tonumber(id))
+      if prefix:find("[|%c]") or not ok or type(link)~="string" or name~=label
+        or link:find("%c") or link:match("|Hitem:(%d+)")~=id then return clipUtf8(head..plain,255) end
+      chunks[#chunks+1]=prefix
+      chunks[#chunks+1]=link
+      from=b
+    end
+    local tail=text:sub(from)
+    if from>1 and not tail:find("[|%c]") then
+      local rich=head..table.concat(chunks)..tail
+      if #rich<=255 then return rich end
+    end
+  end
+  return clipUtf8(head..plain,255)
+end
+
 -- a line of the other ship (kind "ann": a signed officer's announcement)
 function N.Bridge(g, who, text, kind, via, id)
   N.bridgeStats.asked = N.bridgeStats.asked + 1
@@ -1511,7 +1555,7 @@ function N.Bridge(g, who, text, kind, via, id)
   if body == "" then return end
   local name = bstChat() and (who or "?") or BT.Short(who or "?")
   local head = "[" .. tagOf(g) .. "] " .. name .. (via and (" "..BT.Lf("chat_via",via)) or "") .. (kind == "ann" and (" (" .. L.bridge_ann .. ")") or "") .. ": "
-  local line = clipUtf8(head .. body, 255)
+  local line = kind=="ann" and clipUtf8(head..body,255) or guildCopy(head,text,body)
   if #bridgeQ >= 20 then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
   -- (one person of the other ship can never make the bridge flood our chat:
   -- 6 lines a minute each, 20 a minute in all - more are simply not bridged)
@@ -1589,31 +1633,39 @@ function N.SayBounty(b, kind)
   end
 end
 
+-- Compare visible text even if another chat filter already added a crest.
+-- Never alter the actual message shown when the original was missed.
+local function bridgeParts(text)
+  local plain=N.PlainText((text:gsub("|0$","")))
+  local tag,who,body=plain:match("^%[([^%]]+)%]%s+([^:]-):%s+(.*)$")
+  if not tag then return end
+  local guild=guildOfTag(BT.Trim(tag))
+  if not guild then return end
+  return guild,BT.Trim((who:gsub(" %(.*%)$",""))),body
+end
+
 -- a line in my guild chat that the addon wrote (a bridge copy, a bounty line):
 -- not a guildmate's own words
 function N.IsRelayCopy(text, author)
   if type(text) ~= "string" or not bridges(author or "") then return false end
   if text:sub(1, #BOUNTY_TAG) == BOUNTY_TAG then return true end
-  local tag = text:match("^%[([^%]]+)%] [^:]-: ")
-  return tag ~= nil and guildOfTag(tag) ~= nil
+  return bridgeParts(text)~=nil
 end
 
 -- what a member with the addon sees: a bridged copy of a line already shown
 -- is hidden; anything else (a person typing, a copy of a line I missed) shows
 function N.BridgeFilter(_, _, text, author)
   if type(text) ~= "string" or type(author) ~= "string" then return false end
+  if issecretvalue and (issecretvalue(text) or issecretvalue(author)) then return false end
   -- a bounty line for guildmates without the addon: I had the banner
   if text:sub(1, #BOUNTY_TAG) == BOUNTY_TAG and bridges(BT.Short(author)) then
     bridgeSeen[text] = GetTime()                               -- (said: nobody says it again)
     return true
   end
-  local tag, who, body = text:match("^%[([^%]]+)%] ([^:]-): (.*)$")
-  if not tag then return false end
-  local g = guildOfTag(tag)
+  local g,who,body=bridgeParts(text)
   if not g then return false end
   local s = BT.Short(author)
   if not bridges(s) then return false end                     -- (typed by a person: shown as typed)
-  who = who:gsub(" %(.*%)$", "")
   local key = lineKey(g, who, body)
   bridgeSeen[key] = GetTime()
   prune(bridgeSeen, 120)

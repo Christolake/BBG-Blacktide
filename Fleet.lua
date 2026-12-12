@@ -80,6 +80,19 @@ function F.Id()
   return nil
 end
 
+-- Roster changes and the BST monitor can observe the same outage.
+local disconnected = false
+function F.ChatNotice(connected)
+  if connected then
+    if not disconnected or not F.Id() then return end
+    disconnected, warned = false, false
+    BT.Print(L.fleet_restored)
+  elseif not disconnected then
+    disconnected = true
+    BT.Print(L.fleet_reconnecting)
+  end
+end
+
 local function validName(n) return type(n) == "string" and #n >= 6 and #n <= 24 and n:match("^BBGF%w+$") ~= nil end
 local function validPw(p) return type(p) == "string" and #p >= 8 and #p <= 24 and p:match("^%w+$") ~= nil end
 
@@ -462,6 +475,7 @@ end
 -- ---------------------------------------------------------------------------
 local ROTATE_MIN = "1.3.0-beta4"      -- the first version that replaces the channel when someone leaves
 local ROTATE_ANYONE = 600
+local LOCAL_PAIR_AFTER, SOLO_AFTER = 600, 1800
 local ROTATE_WAIT_MAX = 24 * 3600     -- the other ship never reachable: replaced anyway after a day
 local TOUCH_FOR = 300                 -- an officer of the other ship heard this recently = reachable
 local loginAt = 0
@@ -514,7 +528,7 @@ function F.Rotate()
       end
     end
   end
-  BT.Print(L.fleet_rotated)
+  if not bst() then BT.Print(L.fleet_rotated) end
   return true
 end
 
@@ -523,10 +537,33 @@ end
 -- left on different channels until two officers happen to meet. Waiting, the
 -- officer says hello (the other ship's officers online answer it), and looks
 -- again in a couple of minutes; after a day it is replaced anyway.
+-- The local officer counts as one. Remote presence must come from recent
+-- contact with a signed officer, not a cached roster or a claimed rank.
+local function pairReady(age)
+  if age >= SOLO_AFTER then return true end
+  if #BT.Officers.SisterInTouch(75) > 0 then return true end
+  if age >= LOCAL_PAIR_AFTER then
+    for name,m in pairs(BT.roster) do
+      if m.online and not BT.IsMe(name) and BT.IsOfficerName(name) and canRotate(name) then return true end
+    end
+  end
+  return false
+end
+
 local waitingTimer = false
 local function maybeRotate()
   local d = data()
-  if not d or not d.due or not BT.RealOfficerSelf() then return end
+  if not d or not BT.RealOfficerSelf() or not BT.HasSisterGuild() then return end
+  if bst() and not d.due and d.rotationRequested then
+    local age=BT.Now()-d.rotationRequested
+    if not pairReady(age) then return end
+    local elected=F.Rotator()
+    -- Do not let a peer that missed the departure block the deadline.
+    if elected and not BT.IsMe(elected) and age<SOLO_AFTER then return end
+    if age>=SOLO_AFTER then d.due=d.rotationRequested end
+    d.due=d.due or BT.Now()
+  end
+  if not d.due then return end
   local best = F.Rotator()
   if not (best == nil or BT.IsMe(best) or BT.Now() - d.due >= ROTATE_ANYONE) then return end
   if bst() then F.Rotate();return end
@@ -565,7 +602,10 @@ function F.WaitingOther() local d = data(); return d ~= nil and d.due ~= nil and
 local function rosterSet()
   local set, master = {}, false
   for name, m in pairs(BT.roster or {}) do
-    set[name] = true
+    -- Old saves use true for everyone. Only an observed non-officer rank
+    -- qualifies for a delayed change.
+    set[name] = bst() and type(m.rankIndex)=="number" and m.rankIndex>=0
+      and not BT.IsOfficerName(name) and "member" or true
     if m.rankIndex == 0 then master = true end
   end
   if not master then return nil end
@@ -585,6 +625,32 @@ function F.HeldChannel(name)
   return true
 end
 
+-- Only an explicit recent voluntary leave can delay a rotation. Missing
+-- events (including offline departures), kicks and unknown ranks fail closed.
+local voluntary = {}
+local scheduledRotation
+local function scheduleRotation(d)
+  if scheduledRotation==d then return end
+  scheduledRotation=d
+  BT.After(3,function()
+    if scheduledRotation~=d then return end
+    scheduledRotation=nil
+    if data()==d then maybeRotate() end
+  end)
+end
+BT.On("CHAT_MSG_SYSTEM",function(_,msg)
+  local fmt=ERR_GUILD_LEAVE_S
+  if not bst() or type(fmt)~="string" or type(msg)~="string" or (issecretvalue and issecretvalue(msg)) then return end
+  local pattern=fmt:gsub("%%1%$s","%%s"):gsub("([%(%)%.%+%-%*%?%[%]%^%$])","%%%1"):gsub("%%s","(.+)")
+  local name=msg:match("^"..pattern.."$")
+  if not name then return end
+  name=name:match("|Hplayer:([^:|]+)") or name
+  local key=BT.Short(name)
+  local entry={at=GetTime(),guild=BT.GuildName()}
+  voluntary[key]=entry
+  BT.After(30,function() if voluntary[key]==entry then voluntary[key]=nil end end)
+end)
+
 function F.CheckCrew()
   local d, g = data(), BT.GuildName()
   if not d or not d.name or not g or not BT.HasSisterGuild() or not BT.InGuild() then return end
@@ -594,18 +660,33 @@ function F.CheckCrew()
   local key = g:lower()
   local seen = d.seen[key]
   if seen then
-    for name in pairs(seen) do
-      if not now[name] and F.HeldChannel(name) then d.due = d.due or BT.Now(); break end
+    for name,role in pairs(seen) do
+      if not now[name] and F.HeldChannel(name) then
+        local event=voluntary[name]
+        voluntary[name]=nil
+        if bst() and role=="member" and event and event.guild==g and GetTime()-event.at<=30 then
+          d.rotationRequested=d.rotationRequested or BT.Now()
+        else
+          d.due=d.due or BT.Now()
+        end
+      end
     end
   end
   d.seen[key] = now                                 -- (newcomers count from now on)
+  if bst() and d.rotationRequested and not d.due and BT.RealOfficerSelf() then
+    if not d.rotationNotified and not pairReady(BT.Now()-d.rotationRequested) then
+      d.rotationNotified=true
+      BT.Print(L.fleet_rotation_pending)
+    end
+    scheduleRotation(d)
+  end
   -- (just logged in: first let FKQ bring a channel someone else already replaced)
   if d.due then
     if bst() then
       F.Join()
+      F.ChatNotice(false)
       if not BT.RealOfficerSelf() then
         waiting=true
-        if not warned then warned=true;BT.Print(L.fleet_stale_known) end
         F.Ask()
       end
     end
@@ -680,7 +761,7 @@ function F.Ask(manual)
       end
       BT.After(300 + math.random() * 60, again)
     end
-    if warned then return end
+    if warned or disconnected then return end
     if newerSeen then
       warned = true
       BT.Print(L.fleet_stale_known)
@@ -695,6 +776,7 @@ end
 -- an officer's channel arrived
 function F.Updated()
   waiting = false
+  if disconnected then return end
   if warned then warned = false; BT.Print(L.fleet_back) end
 end
 
@@ -759,6 +841,8 @@ BT.On("PLAYER_GUILD_UPDATE", function()
   if guild ~= lastGuild then
     lastGuild = guild
     guildEpoch = guildEpoch + 1
+    disconnected = false
+    voluntary = {}
     askedAt, waiting, warned, newerSeen = nil, false, false, false
     fkSeen, mineSeen = -math.huge, -math.huge
     BT.After(3, F.Join) -- also leave when membership no longer permits the channel
@@ -776,6 +860,8 @@ if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(60,function()
     F.Join() -- also leaves a stale generation when policy expires
     if trustContext() then
       F.Discover()
+      local current=data()
+      if current and (current.rotationRequested or current.due) then maybeRotate() end
       if not data() then
         F.Ask()
         if BT.RealOfficerSelf() and BT.GuildCfgByName(BT.GuildName()).key=="blacktide"

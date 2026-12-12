@@ -103,16 +103,16 @@ local SAFE_LINKS = { item = true, spell = true, enchant = true, quest = true }
 -- write, so a forged link could read like a system or officer line. Each
 -- link is REBUILT from the game's own data: the item's real name and quality
 -- color, the spell's real name, the quest's real title. When the game doesn't
--- know it (yet), the link is dropped and only its text stays, as plain text.
+-- know an item yet, use a numeric label until the client can load it.
 local function rebuildLink(kind, data)
   local id = tonumber(data:match("^:(%-?%d+)"))
-  if not id then return nil end
+  if not id or id<1 or id>2147483647 then return nil end
   if kind == "item" then
     local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     local ok, name, _, quality = pcall(get, id)
     if not ok or type(name) ~= "string" or name == "" then
       if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
-      return nil
+      return "|cffffffff|Hitem:"..id.."|h[#"..id.."]|h|r"
     end
     local hex = "ffffffff"
     local qc = _G.ITEM_QUALITY_COLORS and quality and _G.ITEM_QUALITY_COLORS[quality]
@@ -143,8 +143,10 @@ function S.CleanChat(s)
   local keep = {}
   -- Modern clients use named colors (|cnIQ1:) and item links may include
   -- a Player GUID. Neither the remote color nor the remote label is trusted.
-  s = s:gsub("|cn[%w_]+:(|H)", "|cffffffff%1")
-  s = s:gsub("|c(%x%x%x%x%x%x%x%x)|H(%a+)(:[^|]*)|h(%[[^|%[%]]*%])|h|r", function(_, kind, data, text)
+  -- Some clients remove the surrounding color when relaying a link.
+  s = s:gsub("|cn[%w_]+:(|H)", "%1"):gsub("|c%x%x%x%x%x%x%x%x(|H)", "%1")
+  s = s:gsub("(|h)|r", "%1")
+  s = s:gsub("|H(%a+)(:[^|]*)|h(%[[^|%[%]]*%])|h", function(kind, data, text)
     if not SAFE_LINKS[kind] then return text end
     if #data > 240 then return text end
     -- Allow only numeric fields and, for items, a complete Player GUID field.
@@ -160,8 +162,6 @@ function S.CleanChat(s)
     return "\1" .. #keep .. "\2"
   end)
   -- A link cut by transport limits must not expose its serialized payload.
-  s = s:gsub("|cn[%w_]+:(|H)", "%1")
-  s = s:gsub("|c%x%x%x%x%x%x%x%x(|H)", "%1")
   s = s:gsub("|H[^|]*|h(%[[^|%[%]]*%])|h", "%1")
   s = s:gsub("|H[^|]*|h", "")
   s = s:gsub("|H[^|]*$", "")

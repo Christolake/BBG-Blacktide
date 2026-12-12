@@ -1291,9 +1291,9 @@ do
       if b:IsShown() then
         count=count+1
         if not useHorde then
-          local x = expected==4 and 26+(count-1)*181 or (count==1 and 26 or 26+186+(count-2)*108)
+          local x = expected==4 and 26+(count-1)*209 or (count==1 and 26 or 26+186+(count-2)*130)
           assert(b.tabX==x, "horizontal tabs reflow without gaps")
-          assert(b:GetWidth()==(expected==6 and i==1 and 186 or expected==6 and 108 or 181))
+          assert(b:GetWidth()==(expected==6 and i==1 and 186 or expected==6 and 130 or 209))
         else
           assert(b.baseY==-54-(count-1)*52,"side tabs reflow without gaps")
         end
@@ -1369,7 +1369,10 @@ do
     assert(bar.indicatorX==buttons[3].tabX+3 and not bar:GetScript("OnUpdate"))
     buttons[1]:Click()
     bar:GetScript("OnUpdate")(bar,.16)
-    assert(main:GetWidth()==1004)
+    assert(main:GetWidth()==892)
+    buttons[2]:Click()
+    assert(main:GetWidth()==892,"switching away from War Council preserves width")
+    buttons[1]:Click()
     assert(buttons[1].badge:IsShown() and buttons[1].badge:GetText()=="3")
     BT.Main.SetTabAlert("announce",0)
     assert(not buttons[1].badge:IsShown())
@@ -1382,7 +1385,7 @@ do
       assert(b.point[2]>=right)
       right=b.point[2]+b:GetWidth()
     end
-    assert(right<=754,"tabs remain inside the bar with LB/RB space")
+    assert(right<=866,"tabs remain inside the bar with LB/RB space")
   else
     assert(main.crest:GetWidth()==118 and not main.sectionTitle)
     assert(buttons[1].icon and buttons[1].active)

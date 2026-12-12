@@ -5,6 +5,23 @@ CreateFrame=function() return {RegisterEvent=function() end,SetScript=function()
 local b={}
 assert(loadfile("Config.lua"))("Blacktide",b)
 assert(loadfile("Core.lua"))("Blacktide",b)
+do
+  local oldRP,oldUtil,oldApi,oldTexture=AddOn_TotalRP3,TRP3_NameUtil,TRP3_API,C_Texture
+  TRP3_NameUtil={GetQualifiedNameFromString=function(n)return n end}
+  AddOn_TotalRP3={Player={CreateFromCharacterID=function(id)
+    assert(id=="Example")
+    return {GetRoleplayingName=function()return "River Song" end,
+      GetCustomColorForDisplay=function()return {WrapTextInColorCode=function()return "|cffabcdefx|r" end} end}
+  end}}
+  TRP3_API={register={isUnitIDKnown=function()return true end,getUnitIDCharacter=function()return {race="Orc",gender=3} end}}
+  C_Texture={GetAtlasInfo=function(k)return k=="raceicon128-orc-female" end}
+  local rp,hex,race,sex=b.ChatProfile("Example")
+  check(rp=="River Song" and hex=="abcdef" and race=="Orc" and sex==3,"TRP name, display color and race on a realm-free client")
+  local icons=b.ChatIcons("MAGE",race,sex)
+  check(icons:find("|A:raceicon128-orc-female",1,true)==1 and icons:find("mage:17:17",1,true),"race then class in Messenger")
+  check(b.ChatIcons("INVALID","Bad|T",3)=="","no icon markup from arbitrary input")
+  AddOn_TotalRP3,TRP3_NameUtil,TRP3_API,C_Texture=oldRP,oldUtil,oldApi,oldTexture
+end
 local oldUnitName, oldUnitGUID, oldInfo, oldSecret = UnitName, UnitGUID, GetPlayerInfoByGUID, issecretvalue
 local guid, resolved = "visible GUID", "restricted full name"
 local lookups = 0

@@ -53,7 +53,7 @@ local function saveLine(e)
   local id = history.next
   history.next = id + 1
   local lines = history.lines
-  lines[#lines + 1] = { id = id, at = e.at, g = e.g, author = e.author, class = e.class, text = e.text, via = e.via }
+  lines[#lines + 1] = { id = id, at = e.at, g = e.g, author = e.author, class = e.class, text = e.text, via = e.via, full = e.full }
   if #lines > HISTORY_LIMIT then table.remove(lines, 1) end
   if shown then history.read = id end
 end
@@ -63,7 +63,8 @@ local function lineText(e, archived)
   local cfg = BT.GuildCfgByName and BT.GuildCfgByName(e.g)
   if cfg and cfg.chatTag then tag = cfg.chatTag end
   local color = (BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(e.g)) or "ffd100"
-  local name = (e.class and BT.ClassHex and BT.ClassHex(e.class) or "|cffffffff") .. (e.author or "?") .. "|r"
+  local name = BT.Network.ChatAuthor and BT.Network.ChatAuthor(e.author,e.class,e.full,e.unverified,true)
+    or (e.author or "?")
   local when = date and date(archived and "%x %H:%M" or "%H:%M", e.at or 0) or ""
   return "|cff978f9a" .. when .. "|r |cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name ..
     (e.via and BT.Network.RelayMarker(e.via) or "") ..
@@ -98,7 +99,7 @@ local function build(parent)
   smf = CreateFrame("ScrollingMessageFrame", nil, surface)
   smf:SetPoint("TOPLEFT", chatStatus, "BOTTOMLEFT", 10, -4)
   smf:SetPoint("BOTTOMRIGHT", -16, 16)
-  smf:SetFontObject(_G[BT.Font("GameFontHighlight")] or ChatFontNormal or GameFontHighlightSmall)
+  smf:SetFontObject(_G[BT.Font("GameFontHighlightLarge")] or GameFontHighlightLarge or ChatFontNormal or GameFontHighlight)
   if smf.SetSpacing then smf:SetSpacing(4) end
   smf:SetJustifyH("LEFT")
   smf:SetFading(false)

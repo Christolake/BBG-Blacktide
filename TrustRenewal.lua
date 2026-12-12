@@ -62,45 +62,64 @@ local function changeText(change)
   return not change and l.waiting or change=="revocation" and l.revoke or change=="changed" and l.changed
     or (change=="renewal" or change=="missing") and l.renew or l.current
 end
--- Once per warning threshold per character per signed version; no secrets.
-local function notice(key,stage,title,msg)
-  if stage==nil or not BT.db then return end
-  local k=(T.Domain() or "").."|"..(BT.me or "").."|"..key
+-- Expired and missing are one outage even if sync replaces the local record.
+-- Keep normal renewal thresholds separate from urgent access changes.
+local function due(key,version,stage,now)
+  if stage==nil or not BT.db then return false end
+  local scope=T.Domain().."|"..(BT.me or "").."|"..key
+  local k=scope..":"..(stage==0 and "unavailable" or tostring(version))
   local all=BT.db.bstRenewalNotices
   if type(all)~="table" then all={};BT.db.bstRenewalNotices=all end
   local old=all[k]
-  if old==stage then return end
+  if stage==0 then
+    if type(old)=="number" and now>=old and now-old<DAY then return false end
+  elseif old==stage then return false end
   local n=0
   for _ in pairs(all) do n=n+1 end
-  if n>200 then all={};BT.db.bstRenewalNotices=all end
-  all[k]=stage
-  BT.Print(title..": "..msg)
-  if BT.Alerts and BT.Alerts.Push then BT.Alerts.Push({title=title,text=msg,kind="bst",sound="officer"}) end
+  if n>200 then
+    for id in pairs(all) do
+      if not id:match(":unavailable$") then all[id]=nil end
+    end
+  end
+  all[k]=stage==0 and now or stage
+  return true
 end
-local lastChange, lastChangeAt
+local function notify(title,msg)
+  local push=BT.Alerts and BT.Alerts.Push
+  if not push or not BT.db.alertChat then BT.Print(title..": "..msg) end
+  if push then push({title=title,text=msg,kind="bst",sound="officer"}) end
+end
+local lastChange,lastChangeAt
 function W.Check()
-  if not eligible() then return end
-  local l=L()
-  local now=BT.Now()
+  if not eligible() or not BT.db then return end
+  local l,now=L(),BT.Now()
+  local messages={}
+  local function inspect(key,version,label,state)
+    local stage=0
+    if state.active then stage=W.Stage(state.expires,now) end
+    if due(key,version,stage,now) then
+      messages[#messages+1]=label..": "..remaining(state)
+    end
+  end
   local s=T.Status()
-  notice("policy:"..tostring(s.version),s.active and W.Stage(s.expires,now) or (not s.active and 0 or nil),l.title,l.policy..": "..remaining(s))
+  inspect("policy",s.version,l.policy,s)
   if s.active then
     for _,c in pairs(BT.Config.guilds) do
       if c.company=="blacktide" and T.IsAdmitted(c.displayName) then
         local r=T.RosterStatus(c.displayName)
-        notice("roster:"..c.key..":"..tostring(r.expires),r.active and W.Stage(r.expires,now) or (not r.active and 0 or nil),
-          l.title,c.displayName..": "..remaining(r))
+        inspect("roster:"..c.key,r.expires,c.displayName,r)
       end
     end
     local change=T.LocalRosterChange()
     if change=="current" then lastChange=nil
-    elseif change and change~="renewal" and (lastChange~=change or not lastChangeAt or now-lastChangeAt>=DAY) then
+    elseif (change=="changed" or change=="revocation") and
+      (lastChange~=change or not lastChangeAt or now-lastChangeAt>=DAY) then
       lastChange,lastChangeAt=change,now
-      local title=change=="revocation" and l.broken or l.title
-      BT.Print(title..": "..changeText(change))
-      if BT.Alerts and BT.Alerts.Push then BT.Alerts.Push({title=title,text=changeText(change),kind="bst",sound="officer"}) end
+      if change=="revocation" then notify(l.broken,l.revoke)
+      else messages[#messages+1]=l.changed end
     end
   end
+  if #messages>0 then notify(l.title,table.concat(messages," / ")) end
 end
 local win,body,field,action,status,busy,refresh,close
 local function clear() if field then field:SetText("");field:ClearFocus() end end
@@ -167,10 +186,12 @@ function W.Open()
   if not win then build() end
   clear();status:SetText("");render();win:Show()
 end
-local queued=false
+-- TrustSync performs the first automatic check after the login sync window.
+local queued,started=false,false
+BT.On("PLAYER_LOGIN",function() BT.After(90,function() started=true end) end)
 local function changed()
   if win and win:IsShown() and not eligible() then win:Hide() end
-  if queued or not eligible() then return end
+  if queued or not eligible() or (not started and not (win and win:IsShown())) then return end
   queued=true;BT.After(2,function()
     queued=false;W.Check()
     if win and win:IsShown() then clear();render() end

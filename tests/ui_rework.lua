@@ -588,6 +588,7 @@ BT.ChatRelay = {
   State = function() return connected and "active" or "unavailable" end,
   OfficerOnline = function() return officerOnline end,
 }
+local realBuildChatStatus=BT.Quarterdeck.BuildChatStatus   -- (the shared Company chat strip, kept for a later test)
 local council=BT.Quarterdeck.Build()
 council.OnShowTab()
 local statusTexts = {}
@@ -1872,3 +1873,24 @@ do
   BT.Print = savedPrint
 end
 print("Combat: windows step aside and come back OK")
+
+-- The Company chat strip is the same one in the War Council, Settings and the
+-- Whisper Messenger panel: everyone sees who relays and who bridges, by name
+do
+  local savedStatus, savedRoles, savedRelay = BT.Network.CompanyChatStatus, BT.Network.CompanyChatRoles, BT.ChatRelay
+  BT.Network.CompanyChatStatus = function() return "joined", "seen", "self", "peer" end
+  BT.Network.CompanyChatRoles = function() return "Relay Keeper", "Bridge Keeper" end
+  BT.ChatRelay = nil
+  for _, where in ipairs({ "settings", "messenger" }) do
+    local host = make("Frame")
+    local strip, refresh = realBuildChatStatus(host)
+    refresh()
+    local seen = {}
+    for _, frame in ipairs(frames) do
+      if frame.kind == "FontString" and frame.parent == strip then seen[frame:GetText() or ""] = true end
+    end
+    assert(seen["Relay Keeper"] and seen["Bridge Keeper"], where .. ": the strip names the relay and the bridge")
+  end
+  BT.Network.CompanyChatStatus, BT.Network.CompanyChatRoles, BT.ChatRelay = savedStatus, savedRoles, savedRelay
+end
+print("Company chat strip: relay and bridge named in Settings and Whisper Messenger OK")

@@ -250,6 +250,10 @@ function Q.BuildChatStatus(parent)
       officer = BT.ChatRelay.OfficerOnline and BT.ChatRelay.OfficerOnline()
     end
     states[5] = window or "unknown"
+    -- Relay and Bridge: the character doing it, by name, in place of
+    -- "This client" / "Local guildmate".
+    local names = {}
+    if BT.Network.CompanyChatRoles then names[3], names[4] = BT.Network.CompanyChatRoles() end
     for i, state in ipairs(states) do
       local offset = (i - 1) * width + 8
       local labelWidth = math.min(width * .42, (labels[i].GetStringWidth and labels[i]:GetStringWidth() or 40) + 4)
@@ -259,6 +263,7 @@ function Q.BuildChatStatus(parent)
       values[i]:SetPoint("TOPLEFT", offset + labelWidth + 9, -6)
       values[i]:SetWidth(math.max(1, width - labelWidth - 15))
       values[i]:SetText(i == 5 and remaining and BT.Lf("company_status_minutes", math.ceil(remaining / 60))
+        or ((state == "self" or state == "peer") and names[i] and BT.Short(names[i]))
         or L["company_status_" .. state])
       local color = "red"
       if states[1] == "joined" or (i == 1 and uncertain[state]) then

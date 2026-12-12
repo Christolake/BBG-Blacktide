@@ -1711,7 +1711,7 @@ function N.BridgeStatus()
   if bstChat() then
     relay, best = N.CompanyChatRoles()
     local state = type(BT.ChatRelay) == "table" and BT.ChatRelay.State()
-    if state and state ~= "active" and state ~= "forever" then held = red .. "paused by the relay policy (" .. state .. ")|r" end
+    if state == "off" or state == "paused" or state == "policy_wait" then held = red .. "paused by the relay policy (" .. state .. ")|r" end
   end
   local fleetOk = BT.Fleet and BT.Fleet.Id and BT.Fleet.Id()
   P("  the relay here (lines of guildmates without the addon -> the other guild): " .. (relay and (BT.IsMe(relay) and (green .. "ME|r") or relay) or held or (red .. "nobody|r"))

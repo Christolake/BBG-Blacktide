@@ -23,7 +23,7 @@ local ADDON, BT = ...
 --     without the addon) shows as an UNCONFIRMED link.
 --  7. NO HIDDEN ALTS: there is no option to hide or unlink a character. The
 --     unlinked list (officers) shows every character of the alt guild with
---     no confirmed main; Remind prepares a whisper. Nobody is removed,
+--     no assigned or noted main; Remind prepares a whisper. Nobody is removed,
 --     demoted or restricted for being unlinked.
 --
 --  Wire (names are "Name-Realm"):
@@ -302,7 +302,8 @@ local function groups()
 end
 
 -- "alt of X" in a guild note (my guild's roster only): unconfirmed
-local NOTE_PATTERNS = { "[Aa][Ll][Tt]%s+[Oo][Ff]%s+([^,;%.%)]+)", "[Aa][Ll][Tt]%s+[Dd][Ee]%s+([^,;%.%)]+)",
+local NOTE_PATTERNS = { "^[Mm][Aa][Ii][Nn]%s*[:=]%s*([^,;%.%)]+)",
+                        "[Aa][Ll][Tt]%s+[Oo][Ff]%s+([^,;%.%)]+)", "[Aa][Ll][Tt]%s+[Dd][Ee]%s+([^,;%.%)]+)",
                         "[Aa][Ll][Tt]%s*:%s*([^,;%.%)]+)", "([^,;%.%(]+)'s%s+[Aa][Ll][Tt]" }   -- (names may have a space)
 -- The company's own habit: the note IS the main's name, "Lakhae" or
 -- "Lakhae Sunblight" (character name first, maybe a roleplay surname): one
@@ -692,19 +693,20 @@ function Lk.Ask()
 end
 
 -- ---------------------------------------------------------------------------
---  The unlinked list (officers): characters of the alt guild with no
---  confirmed main. Nothing can be hidden from it: a character whose player
---  stops naming it (or never installs the addon) simply shows up here.
+--  A visible main note satisfies the reminder, not two-way confirmation.
 -- ---------------------------------------------------------------------------
+local function needsMain(name)
+  local main = Lk.MainOf(name)
+  return not main
+end
+
 function Lk.Unlinked()
   local out = {}
   if not isAltGuild(BT.GuildName()) then return out end
   for short, m in pairs(BT.roster) do
     local name = full(m.full or short) or short
-    local main, status = Lk.MainOf(name)
-    if status ~= "confirmed" and status ~= "main" then
-      local _, noteText = noteMain(name)
-      out[#out + 1] = { name = name, short = short, m = m, status = status, note = (status == "note") and (noteText or main) or nil }
+    if needsMain(name) then
+      out[#out + 1] = { name = name, short = short, m = m }
     end
   end
   table.sort(out, function(a, b) return a.name:lower() < b.name:lower() end)
@@ -713,6 +715,7 @@ end
 
 -- Remind: a whisper ready to send (the officer presses Enter)
 function Lk.Remind(short)
+  if not needsMain(short) then return end
   local target = BT.WhisperTarget(short)
   if ChatFrame_OpenChat then
     ChatFrame_OpenChat("/w " .. target .. " " .. L.links_remind_text)
@@ -865,9 +868,9 @@ function Lk.OpenUnlinked()
     uList.render = function(row, r)
       local m = r.m
       row.cols[1]:SetText(BT.ClassHex(m.class) .. r.short .. "|r" .. (m.level and (" |cff978f9a(" .. m.level .. ")|r") or ""))
-      row.cols[2]:SetText(m.rank or "")
+      row.cols[2]:SetText(UI.RankLabel(m.rank,m.rankIndex))
       row.cols[3]:SetText(m.online and ("|cff6fae8f" .. L.links_online .. "|r") or "|cff978f9a" .. (m.offHours and BT.Lf("links_off_days", math.floor(m.offHours / 24)) or "") .. "|r")
-      row.cols[4]:SetText(r.note and ("|cffb89a62" .. BT.Lf("links_note_says", r.note) .. "|r") or "|cffd8423f" .. L.links_none .. "|r")
+      row.cols[4]:SetText("|cffd8423f" .. L.links_none .. "|r")
     end
     uList.onActivate = function(r) Lk.Remind(r.short) end
     uList.onClick = function(r, _, button) if button == "LeftButton" then Lk.Remind(r.short) end end
@@ -919,8 +922,7 @@ BT.On("PLAYER_LOGIN", function()
   BT.After(60, function()
     if not BT.db or not isAltGuild(BT.GuildName()) then return end
     local me = myFullName()
-    local _, status = Lk.MainOf(me)
-    if status == "confirmed" or status == "main" then return end
+    if not needsMain(me) then return end
     local main = Lk.MyMain()
     if main and main:lower() ~= (me or ""):lower() then
       BT.Print(BT.Lf("links_reminder_login_main", main))       -- (the main has to log in once with the addon)

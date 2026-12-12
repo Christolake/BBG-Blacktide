@@ -966,7 +966,7 @@ function N.RelayMarker(via)
 end
 
 -- Keep the game identity in the link. Only the visible label is cosmetic.
-function N.ChatAuthor(sender,class,full,unverified,icons)
+function N.ChatAuthor(sender,class,full,unverified,icons,remoteRace,remoteSex)
   if type(sender)~="string" or #sender>80 or sender=="" or sender:find("[|%c:%[%]]") then return "?" end
   local rp,hex,race,sex
   if not unverified and BT.ChatProfile then
@@ -974,22 +974,17 @@ function N.ChatAuthor(sender,class,full,unverified,icons)
   end
   local label=not unverified and (rp or full)
   if type(label)=="string" then
-    label=BT.Trim(BT.Clip(label:gsub("[|%c%[%]:]",""),40))
+    label=BT.Trim(BT.Clip(label:gsub("[|%c%[%]:]",""),rp and 120 or 40))
   end
   if not label or label=="" then label=sender end
   local color=type(hex)=="string" and hex:match("^%x%x%x%x%x%x$") and ("|cff"..hex) or BT.ClassHex(class)
+  if not unverified and remoteRace and remoteSex then race,sex=remoteRace,remoteSex end
   local prefix=icons and BT.ChatIcons and BT.ChatIcons(class,race,sex) or ""
   return prefix..color.."|Hplayer:"..sender.."|h["..label.."]|h|r"
 end
 
-function N.ShowChat(gname, sender, class, full, text, via, unverified)
-  N.MarkShown(gname, sender, text)
-  if BT.IsSisterGuild(gname) then N.AddFleetLine(gname,sender,class,text,unverified,via,full) end
-  local link=N.ChatAuthor(sender,class,full,unverified)
-  -- Provenance stays visible, but the relay player's name lives in a
-  -- standard clickable player link instead of taking a full extra name.
-  if via then link = link .. N.RelayMarker(via) end
-  if unverified then link = link .. " |cffb89a62(?)|r" end
+do
+local function printChat(gname,link,text)
   local ok, processed = pcall(BT.Emblem.Process, text)
   if ok and processed then text = processed end
   local line = "|cff" .. N.AllyColor(gname) .. "[" .. gname .. "]|r " .. link .. ": " .. text
@@ -1003,6 +998,44 @@ function N.ShowChat(gname, sender, class, full, text, via, unverified)
     end
   end
   if not shown and DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(line, r, g, b) end
+end
+
+-- Native chat cannot replace a printed line. Briefly hold display only,
+-- preserving order without delaying receipt, deduplication or forwarding.
+local waiting = {}
+local function flushChat()
+  while waiting[1] do
+    local msg=waiting[1]
+    if msg.scope==N.CompanyChatScope() and msg.guild==BT.GuildName() then
+      local text,missing=BT.Security.RefreshChatItems(msg.text)
+      if missing and GetTime()<msg.deadline then
+        BT.After(.2,flushChat)
+        return
+      end
+      if text~=msg.text then N.MarkShown(msg.g,msg.sender,text) end
+      printChat(msg.g,msg.link,text)
+    end
+    table.remove(waiting,1)
+  end
+end
+
+function N.ShowChat(gname, sender, class, full, text, via, unverified, race, sex)
+  N.MarkShown(gname, sender, text)
+  if BT.IsSisterGuild(gname) then N.AddFleetLine(gname,sender,class,text,unverified,via,full,race,sex) end
+  local link=N.ChatAuthor(sender,class,full,unverified)
+  if via then link = link .. N.RelayMarker(via) end
+  if unverified then link = link .. " |cffb89a62(?)|r" end
+  if #waiting==0 and not text:find("|h[#",1,true) then return printChat(gname,link,text) end
+  waiting[#waiting+1]={g=gname,sender=sender,link=link,text=text,scope=N.CompanyChatScope(),
+    guild=BT.GuildName(),deadline=GetTime()+3}
+  if #waiting==1 then BT.After(.1,flushChat)
+  elseif #waiting>=32 then
+    local first=table.remove(waiting,1)
+    if first.scope==N.CompanyChatScope() and first.guild==BT.GuildName() then
+      printChat(first.g,first.link,first.text)
+    end
+  end
+end
 end
 
 local MAXPART = 150
@@ -1044,11 +1077,11 @@ function N.CompanyChatScope()
   return "legacy:" .. BT.Identity(company)
 end
 function N.OnFleetLog(fn) logListeners[#logListeners + 1] = fn end
-function N.AddFleetLine(g, author, class, text, unverified, via, full)
+function N.AddFleetLine(g, author, class, text, unverified, via, full, race, sex)
   if not BT.HasSisterGuild() or type(text) ~= "string" or text == "" then return end
   local log = N.fleetLog
   log[#log + 1] = { t = GetTime(), at = BT.Now(), g = g, author = author, class = class, text = text,
-    unverified = unverified and true or nil, via = via, full = not unverified and full or nil, scope = N.CompanyChatScope() }
+    race = race, sex = sex, unverified = unverified and true or nil, via = via, full = not unverified and full or nil, scope = N.CompanyChatScope() }
   if #log > 200 then table.remove(log, 1) end
   for _, fn in ipairs(logListeners) do pcall(fn, log[#log]) end
 end
@@ -1145,11 +1178,32 @@ local function iRelay()
 end
 
 local msgSeq=0
-local function sendCompany(text, author, class, full, relayed)
+-- Older GP2 receivers discard the RP field on relays. Only use it for
+-- cosmetic data, never for a relayed name or a player identifier.
+local function relayPortrait(author,guid)
+  local race,sex
+  if guid and GetPlayerInfoByGUID then
+    local ok,_,_,_,file,gender=pcall(GetPlayerInfoByGUID,guid)
+    if ok and not (issecretvalue and (issecretvalue(file) or issecretvalue(gender))) then
+      race,sex=file,gender
+    end
+  end
+  if (not race or not sex) and BT.ChatProfile then
+    local _,_,file,gender=BT.ChatProfile(author)
+    race,sex=file,gender
+  end
+  if type(race)=="string" and #race<=24 and race:match("^%a+$") and (sex==2 or sex==3) then
+    return "R1:"..race..":"..sex
+  end
+  return ""
+end
+
+local function sendCompany(text, author, class, full, relayed, guid)
   local send = BT.Comms.Fleet
   if relayed and type(BT.ChatRelay) == "table" then send = BT.Comms.FleetRelayed end
   if bstChat() then
     if not BT.Fleet.TrustStamp() then return end
+    if relayed then full=relayPortrait(author,guid) end
     author=BT.Officers.Full(author)
     if not author then return end
     local role=BT.Clip((full or ""):gsub("[%c|%^]"," "),40)
@@ -1172,7 +1226,7 @@ local function sendCompany(text, author, class, full, relayed)
   end
 end
 
-BT.On("CHAT_MSG_GUILD", function(_, text, author)
+BT.On("CHAT_MSG_GUILD", function(_, text, author, ...)
   if type(text) ~= "string" or (issecretvalue and (issecretvalue(text) or issecretvalue(author))) then return end
   text = text:gsub("|0$", "")
   local who = BT.Short(author)
@@ -1194,7 +1248,9 @@ BT.On("CHAT_MSG_GUILD", function(_, text, author)
   -- a guildmate without a 1.3 addon: passed on to my company's other guild by one of us
   if BT.HasSisterGuild() and BT.roster[who] and not sendsOwnGP(who) and iRelay() then
     if type(BT.ChatRelay) == "table" and not BT.ChatRelay.Guard() then return end
-    sendCompany(text, who, BT.roster[who].class, "", true)
+    local guid=select(10,...) -- CHAT_MSG_GUILD argument 12
+    if issecretvalue and issecretvalue(guid) then guid=nil end
+    sendCompany(text, who, BT.roster[who].class, "", true, guid or BT.roster[who].guid)
     N.relayStats.sent, N.relayStats.at = N.relayStats.sent + 1, GetTime()
   end
 end)
@@ -1308,7 +1364,7 @@ function N.ReceiveCompanyFrame(sender,dist,gk,id,part,total,payload,...)
   if not author or #author>60 or BT.Officers.Full(author)~=author
     or #class>16 or (class~="" and not class:match("^[A-Z]+$"))
     or #full>40 or full:find("[%c|%^]") or #text>450 then return end
-  local via
+  local via,race,sex
   if relayed=="1" then
     if not b.verified then
       if type(BT.ChatTransport)=="table" then BT.ChatTransport.Drop("relay_unverified") end
@@ -1320,6 +1376,10 @@ function N.ReceiveCompanyFrame(sender,dist,gk,id,part,total,payload,...)
       return
     end
     b.verified=m==true
+    if b.verified and #full<=29 then
+      race,sex=full:match("^R1:(%a+):([23])$")
+      sex=tonumber(sex)
+    end
     via=sender;full=""
   else
     author=sender
@@ -1341,7 +1401,7 @@ function N.ReceiveCompanyFrame(sender,dist,gk,id,part,total,payload,...)
   if show then
     N.lastRemoteChat = {guild = BT.GuildName(), at = now, verified = b.verified}
     if b.verified then N.gpStats.verified=N.gpStats.verified+1 else N.gpStats.unverified=N.gpStats.unverified+1 end
-    N.ShowChat(g,author,class,full,text,via,not b.verified)
+    N.ShowChat(g,author,class,full,text,via,not b.verified,race,sex)
     if b.verified then N.Bridge(g,author,text,nil,via,id) end
   end
 end
@@ -1488,12 +1548,60 @@ local function lineKey(g, who, body)
 end
 
 local shownPlain, bridgeSeen, bridgedOut = {}, {}, {}
+-- A bridge client can have a different locale or item cache. Compare links
+-- by ID as well as visible text without changing either displayed copy.
+local function itemKeyText(text)
+  return N.PlainText((text:gsub("|Hitem:(%d+)[%d:%-]*|h%[[^|%[%]]*%]|h","[#%1]")))
+end
 local function fresh(tbl, key, secs) local t = tbl[key]; return t ~= nil and GetTime() - t < secs end
 local function prune(tbl, secs) for k, t in pairs(tbl) do if GetTime() - t > secs then tbl[k] = nil end end end
 
+-- A bridge can flatten an item link to [localized name] while our client
+-- still has [#id]. Match only those slots, with the full surrounding text.
+local pendingLabels = {}
+local function rememberLabels(g,who,text)
+  if not text:find("|h[#",1,true) then return end
+  local plain=N.PlainText(text):gsub("%s+"," ")
+  local slot,items=0,{}
+  local template=plain:gsub("%[([^%[%]]+)%]",function(label)
+    slot=slot+1
+    local id=label:match("^#(%d+)$")
+    if id and text:find("|Hitem:"..id.."|h[#"..id.."]|h",1,true) then
+      items[slot]=true
+      return "\1"
+    end
+  end)
+  if not next(items) or #BT.Trim((template:gsub("\1","")))<6 then return end
+  pendingLabels[#pendingLabels+1]={at=GetTime(),author=lineKey(g,who,""),scope=N.CompanyChatScope(),
+    template=template,items=items}
+  if #pendingLabels>32 then table.remove(pendingLabels,1) end
+end
+
+local function flatItemCopy(g,who,body,sender)
+  if #pendingLabels==0 or not body:find("[",1,true) then return false end
+  local author=lineKey(g,who,"")
+  local normalized=body:gsub("%s+"," ")
+  for i=#pendingLabels,1,-1 do
+    local p=pendingLabels[i]
+    if GetTime()-p.at>12 then
+      table.remove(pendingLabels,i)
+    elseif p.author==author then
+      local slot=0
+      local template=normalized:gsub("%[([^%[%]]+)%]",function(label)
+        slot=slot+1
+        if p.items[slot] and not label:match("^#") then return "\1" end
+      end)
+      if template==p.template and p.scope==N.CompanyChatScope() then return bridgeCandidate()==sender end
+    end
+  end
+  return false
+end
+
 function N.MarkShown(g, who, text)
   if not g or not BT.IsSisterGuild(g) then return end
+  rememberLabels(g,who,text)
   shownPlain[lineKey(g, who, N.PlainText(text))] = GetTime()
+  if text:find("|Hitem:",1,true) then shownPlain[lineKey(g,who,itemKeyText(text))]=GetTime() end
   prune(shownPlain, 120)
 end
 
@@ -1509,6 +1617,7 @@ local function pump()
   if not item then bridgeBusy = false return end
   if (not item.relayGuard or item.relayGuard()) and (not item.stamp or readyStamp()==item.stamp)
     and (item.unique or not fresh(bridgeSeen, item.key, 60)) and (item.check or N.IBridge)() and SendChatMessage then
+    if item.refresh then item.line=item.refresh() end
     bridgedOut[item.line] = GetTime()
     prune(bridgedOut, 120)
     local ok, err = pcall(SendChatMessage, item.line, "GUILD")
@@ -1556,11 +1665,18 @@ function N.Bridge(g, who, text, kind, via, id)
   local name = bstChat() and (who or "?") or BT.Short(who or "?")
   local head = "[" .. tagOf(g) .. "] " .. name .. (via and (" "..BT.Lf("chat_via",via)) or "") .. (kind == "ann" and (" (" .. L.bridge_ann .. ")") or "") .. ": "
   local line = kind=="ann" and clipUtf8(head..body,255) or guildCopy(head,text,body)
+  local refresh
+  if kind~="ann" and text:find("|h[#",1,true) then
+    refresh=function()
+      local resolved=BT.Security.RefreshChatItems(text)
+      return guildCopy(head,resolved,N.PlainText(resolved))
+    end
+  end
   if #bridgeQ >= 20 then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
   -- (one person of the other ship can never make the bridge flood our chat:
   -- 6 lines a minute each, 20 a minute in all - more are simply not bridged)
   if not BT.Security.Budget("bridge:" .. name:lower(), 6, 60) or not BT.Security.Budget("bridge_all", 20, 60) then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
-  bridgeQ[#bridgeQ + 1] = { line = line, key = lineKey(g, name, body), stamp=bstChat() and readyStamp() or nil,
+  bridgeQ[#bridgeQ + 1] = { line = line, refresh=refresh, key = lineKey(g, name, itemKeyText(text)), stamp=bstChat() and readyStamp() or nil,
     unique=bstChat() and id~=nil, relayGuard=relayGuard }
   if not bridgeBusy then
     bridgeBusy = true
@@ -1635,8 +1751,8 @@ end
 
 -- Compare visible text even if another chat filter already added a crest.
 -- Never alter the actual message shown when the original was missed.
-local function bridgeParts(text)
-  local plain=N.PlainText((text:gsub("|0$","")))
+local function bridgeParts(text,byID)
+  local plain=(byID and itemKeyText or N.PlainText)((text:gsub("|0$","")))
   local tag,who,body=plain:match("^%[([^%]]+)%]%s+([^:]-):%s+(.*)$")
   if not tag then return end
   local guild=guildOfTag(BT.Trim(tag))
@@ -1668,9 +1784,18 @@ function N.BridgeFilter(_, _, text, author)
   if not bridges(s) then return false end                     -- (typed by a person: shown as typed)
   local key = lineKey(g, who, body)
   bridgeSeen[key] = GetTime()
+  local idKey
+  if text:find("|Hitem:",1,true) then
+    local _,_,ids=bridgeParts(text,true)
+    if ids then
+      idKey=lineKey(g,who,ids)
+      bridgeSeen[idKey]=GetTime()
+    end
+  end
   prune(bridgeSeen, 120)
   if BT.IsMe(s) then return true end                          -- (mine: I showed the original)
-  return fresh(shownPlain, key, 120)
+  if idKey then return fresh(shownPlain,idKey,120) end
+  return fresh(shownPlain,key,120) or flatItemCopy(g,who,body,s)
 end
 if ChatFrame_AddMessageEventFilter then pcall(ChatFrame_AddMessageEventFilter, "CHAT_MSG_GUILD", N.BridgeFilter) end
 
@@ -2306,7 +2431,7 @@ function N.OpenAllyRoster(guild)
     arList.frame:SetPoint("TOPLEFT", 0, -32)
     arList.render = function(row, m)
       if BT.SetClassIcon(row.cIcon, m.class) then row.cIcon:Show() else row.cIcon:Hide() end
-      row.cols[1]:SetText(BT.ClassHex(m.class) .. BT.FullName(m.name) .. "|r")
+      row.cols[1]:SetText(BT.FullName(m.name,BT.ClassHex(m.class)))
       row.cols[2]:SetText(m.level > 0 and m.level or "")
       row.cols[3]:SetText(m.addon and ("|cff6fae8f" .. L.has_addon .. "|r") or "|cff978f9a-|r")
     end

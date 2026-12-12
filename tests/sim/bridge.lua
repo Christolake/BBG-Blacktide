@@ -107,7 +107,8 @@ run(5)
 check(#sent == before, "bridge: a line marked (?) is never bridged")
 check(select(2, N.CompanyChatStatus()) == "unverified", "Company status distinguishes unverified traffic")
 -- 3. Never relay remote markup. Only local game links can be sent intact.
-local priorItem=C_Item
+local priorItem,priorGet=C_Item,GetItemInfo
+GetItemInfo=nil -- base.lua also provides a fully populated legacy item cache
 C_Item={GetItemInfo=function() return nil end}
 gp("Tess", true, "mirá |cffa335ee|Hitem:19019::::::::60:::::|h[Thunderfury]|h|r ya |TInterface\\Icons\\x:0|t")
 run(5)
@@ -121,7 +122,7 @@ check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"native link copy matches the or
 gp("Rin",true,string.rep("b",218).." |Hitem:19019:0|h[Wrong]|h")
 run(5)
 check(#last()<=255 and not last():find("|",1,true),"long bridge uses plain text instead of cutting a link")
-C_Item=priorItem
+C_Item,GetItemInfo=priorItem,priorGet
 gp("Tess", true, string.rep("á", 200))
 run(5)
 local l = last()
@@ -164,6 +165,22 @@ check(#sent == before, "bridge: nobody online without the addon: nothing is writ
 BT.roster.NoAddon.online = true
 BT.roster.Ana = { rankIndex = 7, online = true }
 BT.db.versions.Ana = "1.3.0-beta4"
+do
+  local prefix="[TTR |TInterface\\Icons\\crest:12|t] Test Mage (via Relay Name): "
+  local message="just dropped [Tome of Arcane Brilliance] in the guild bank if any mage needs =)"
+  local original="just dropped |cffffffff|Hitem:18600|h[#18600]|h|r in the guild bank if any mage needs =)"
+  local function hidden(body,author) return filter(nil,"CHAT_MSG_GUILD",prefix..body,author or "Ana") end
+  check(not hidden(message),"show elected bridge copy if the original was missed")
+  N.MarkShown("The Tide Rises","Test Mage",original)
+  check(hidden(message),"elected bridge: plain localized item matches uncached clickable original")
+  check(not hidden(message,"Zed"),"no fuzzy matching for another addon user")
+  check(not hidden(message.."!"),"different surrounding text remains visible")
+  check(not hidden((message:gsub("%[.-%]","[#18601]"))),"different numeric item remains visible")
+  check(not hidden((message:gsub("%[.-%]","|Hitem:18601|h[Tome of Arcane Brilliance]|h"))),"never ignore a different item ID")
+  check(hidden((message:gsub("%[.-%]","|Hitem:18600|h[Libro]|h"))),"localized rich link matches by ID")
+  run(13)
+  check(not hidden(message),"plain item matching expires promptly")
+end
 gp("Tess", true, "Ana va primero")
 before = #sent
 run(5)
@@ -237,7 +254,7 @@ _G.WhisperMessengerAPI = { Connect = function(who) return {
   RefreshPanelBadge = function() refreshed = refreshed + 1 return true end } end }
 local lines = {}
 CreateFrame = function(kind) local f = setmetatable({CreateTexture=stub,CreateFontString=stub}, { __index = function() return noop end })
-  if kind == "ScrollingMessageFrame" then f.AddMessage = function(_, t) lines[#lines + 1] = t end; f.Clear = function() lines = {} end end
+  if kind == "ScrollingMessageFrame" then f.AddMessage = function(_, t) lines[#lines + 1] = t end end
   return f end
 BT.UI.colors={bg={0,0,0,1},accent={1,1,1},dim={.5,.5,.5},tabOnBorder={.7,.1,.1,1}}
 BT.Quarterdeck = { BuildChatStatus = function(parent) return CreateFrame("Frame", nil, parent), noop end }
@@ -260,6 +277,26 @@ BT.ChatIcons=function(class,race,sex) return race=="Orc" and sex==3 and class=="
 N.AddFleetLine("The Tide Rises","Tess","MAGE","profile check",false)
 check(lines[#lines]:find("ICONS |cff123abc|Hplayer:Tess|h[Moonlight]|h",1,true),"Messenger uses icons and clickable RP name")
 BT.ChatProfile,BT.ChatIcons=nil,nil
+do
+  local oldItem,oldPrint,oldGet=C_Item,DEFAULT_CHAT_FRAME.AddMessage,GetItemInfo
+  GetItemInfo=nil
+  local printed={}
+  DEFAULT_CHAT_FRAME.AddMessage=function(_,s) printed[#printed+1]=s end
+  C_Item={GetItemInfo=function()return nil end}
+  local text=BT.Security.CleanChat("loot |Hitem:19257|h[Fake]|h|Hitem:19287|h[Wrong]|h")
+  N.ShowChat("The Tide Rises","Tess","MAGE",nil,text)
+  check(#printed==0 and lines[#lines]:find("[#19257]",1,true),"wait for uncached native chat items")
+  C_Item.GetItemInfo=function(id) return id==19257 and "Uno" or "Dos",nil,3 end
+  events.GET_ITEM_INFO_RECEIVED(nil,19257,true)
+  run(.4)
+  for _,line in ipairs({printed[1] or "",lines[#lines]}) do
+    check(line:find("|Hitem:19257|h[Uno]|h",1,true) and line:find("|Hitem:19287|h[Dos]|h",1,true),
+      "both localized links appear in native and Messenger chat")
+  end
+  check(#printed==1 and filter(nil,"CHAT_MSG_GUILD","[TTR] Tess: loot |Hitem:19257|h[One]|h|Hitem:19287|h[Two]|h","Zed"),
+    "different bridge languages do not duplicate native lines")
+  C_Item,DEFAULT_CHAT_FRAME.AddMessage,GetItemInfo=oldItem,oldPrint,oldGet
+end
 _G.WhisperMessengerAPI = nil
 
 -- After officers log out, an ordinary member can take over on a valid channel.
@@ -290,7 +327,12 @@ BT.Officers.Full=function(n) return n end
 BT.roster.Aaron={rankIndex=7,online=true}
 BT.db.versions.Aaron="1.3.0-beta4"
 local before=#fleetSent
+local oldInfo=GetPlayerInfoByGUID
+GetPlayerInfoByGUID=function(id) if id=="test-guid" then return nil,nil,nil,"Orc",3 end end
+BT.roster.Aaron.guid="test-guid"
 events.CHAT_MSG_GUILD(nil,"legacy member message","Aaron")
+GetPlayerInfoByGUID=oldInfo
+check(fleetSent[#fleetSent][5]:find("|R1:Orc:3|1|",1,true),"GP2 sends portrait token for original author")
 check(#fleetSent>before and fleetSent[#fleetSent][1]=="GP2","BST old-version client is relayed")
 check(fleetSent[#fleetSent][5]:match("legacy member message$"),"GP2 body has no trailing substitution count")
 handlers.CG2("Aaron","GUILD","x","-")

@@ -41,6 +41,36 @@ local function hex(h, a)
   return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255, a }
 end
 UI.BLOOD = "b3141a"
+
+-- Presentation only. Roster records, permission checks and rules keep the
+-- game's unformatted rank names and guild-specific indices.
+local rankColors = {
+  ["guild master"]="ffdf32", gm="ffdf32", warchief="ffdf32",
+  warlord="af83ff", ["blood guard"]="ff5138", ["stone guard"]="e6b79c",
+  ["iron lord"]="9bafc4", warsworn="89e7a1", ravager="44cbd4",
+}
+local officerRanks = {
+  blacktide = { "warchief", "warlord", "blood guard" },
+  tiderises = { "warlord", "blood guard" },
+}
+function UI.RankColor(rank,index,guildKey)
+  local key=(rank or ""):lower()
+  if index==0 or key=="guild master" or key=="gm" then
+    return guildKey=="blacktide" and "66d6ef" or rankColors.gm,true
+  end
+  local order=officerRanks[guildKey]
+  if not rankColors[key] and order then key=order[index] end
+  return rankColors[key], key=="warchief" or key=="warlord" or key=="blood guard" or key=="warsworn" or key=="ravager"
+end
+
+-- Entry ranks get distinct labels but keep their normal message text in chat.
+local labelColors={ initiate="ced4df", grunt="ffffff" }
+function UI.RankLabel(rank,index,guild)
+  if type(rank)~="string" or rank=="" then return "" end
+  local cfg=BT.GuildCfgByName and BT.GuildCfgByName(guild or BT.GuildName())
+  local color=labelColors[rank:lower()] or UI.RankColor(rank,index,cfg and cfg.key)
+  return color and ("|cff"..color..rank.."|r") or rank
+end
 local C = BT.Skins.Palette()
 UI.colors = C
 UI.WHITE = WHITE
@@ -939,6 +969,18 @@ end
 local VList = {}
 VList.__index = VList
 
+function UI.DismissRow(row,text)
+  if not row.dismissBg then
+    local bg=row:CreateTexture(nil,"BORDER",nil,1)
+    bg:SetAllPoints(row)
+    bg:SetColorTexture(179/255,20/255,26/255,1)
+    row.dismissBg=bg
+  end
+  row.dismissBg:Show()
+  row.cols[1]:SetTextColor(1,1,1)
+  row.cols[1]:SetText(text)
+end
+
 function UI.VList(parent, opt)
   local self = setmetatable({}, VList)
   self.rowH = opt.rowH or 24
@@ -968,6 +1010,7 @@ function UI.VList(parent, opt)
     r.headBg:SetAllPoints()
     r.headBg:SetColorTexture(unpack(C.head))
     r.headBg:Hide()
+    r.dismissBg=false
     r.selTex = r:CreateTexture(nil, "BORDER")
     r.selTex:SetAllPoints()
     r.selTex:SetColorTexture(unpack(C.sel))
@@ -1151,6 +1194,7 @@ function VList:Refresh()
       r:Show()
       r.icon:Hide()
       r.headBg:Hide()
+      if r.dismissBg then r.dismissBg:Hide() end
       for _, fs in ipairs(r.cols) do
         fs:SetText("")
         fs:SetAlpha(1)

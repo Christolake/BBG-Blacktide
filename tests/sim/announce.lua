@@ -43,6 +43,35 @@ local productionConfig = {}
 assert(loadfile("Config.lua"))("Blacktide", productionConfig)
 BT.CompanyOfficerMaxRank = productionConfig.CompanyOfficerMaxRank
 load("Security.lua"); load("Officers.lua"); load("Alerts.lua")
+do
+  local A = BT.Alerts
+  local oldCfg, oldTag = BT.MyGuildCfg, BT.PlayerTag
+  local oldChat, oldNext = DEFAULT_CHAT_FRAME, A.Next
+  local shown, echoes = 0, 0
+  DEFAULT_CHAT_FRAME = {AddMessage=function() echoes=echoes+1 end}
+  BT.MyGuildCfg = function() return BT.Config.guilds.blacktide end
+  BT.PlayerTag = function(who) return who end
+  BT.BannerIcon = function() return "icon" end
+  BT.db.alerts, BT.db.alertChat = true, true
+  A.Next = function() shown=shown+1 end
+  check(A.KindOn("crafting") and A.KindOn("gathering") and A.KindOn("secondary"), "profession defaults")
+  BT.db.alertKinds={profession=false}
+  A.SetKind("gathering",true)
+  check(not A.KindOn("crafting") and A.KindOn("gathering") and not A.KindOn("secondary"), "legacy mute with one override")
+  for _,id in ipairs({164,186,182,393,185,356,129}) do
+    A.AnnounceProfession("Member"..id,A.ProfessionName(id),300,id)
+  end
+  check(shown==3 and echoes==3,"only gathering banners and local echoes")
+  A.SetKind("gathering",false)
+  A.SetKind("secondary",true)
+  for _,id in ipairs({171,186,185,356,129}) do
+    A.AnnounceProfession("Other"..id,A.ProfessionName(id),300,id)
+  end
+  check(shown==6 and echoes==6,"cooking, fishing and first aid are secondary")
+  BT.db.alertKinds, BT.db.alerts, BT.db.alertChat = nil,nil,nil
+  DEFAULT_CHAT_FRAME, A.Next = oldChat, oldNext
+  BT.MyGuildCfg, BT.PlayerTag = oldCfg, oldTag
+end
 BT.Alerts.Push = function(a) pushed[#pushed + 1] = a end
 BT.Alerts.GuildColor = function() return { 1, 0, 0 } end
 
@@ -153,10 +182,40 @@ events.LEARNED_SPELL_IN_SKILL_LINE(nil,23214)
 check(#pushed==initial and BT.db.announced.Paladin.epicmount,"existing Paladin epic riding silent")
 BT.me="NewRider";known={}
 events.LEARNED_SPELL_IN_SKILL_LINE(nil,33388)
-check(#pushed==initial+1 and #sent==sentInitial+1 and sent[#sent][2]=="basic","explicit basic riding training announces")
+check(#pushed==initial+1 and #sent==sentInitial+2 and sent[#sent-1][1]=="M" and sent[#sent][1]=="M" and sent[#sent][2]=="basic","explicit basic riding training announces, to the guild and the Company")
 events.LEARNED_SPELL_IN_SKILL_LINE(nil,33388)
 check(#pushed==initial+1,"duplicate riding learning suppressed")
 events.CHAT_MSG_SKILL(nil,"Your skill in Riding has increased to 150.")
 check(#pushed==initial+2 and sent[#sent][2]=="epic","explicit epic riding skill milestone announces")
 events.LEARNED_SPELL_IN_SKILL_LINE(nil,33391)
 check(#pushed==initial+2,"epic training and skill event deduplicated")
+-- The Company's other guild: level, riding and exalted milestones as one chat line, never a banner
+do
+  local before = #pushed
+  BT.Config.guilds.tiderises.milestones = { levels = { 10, 60 } }
+  BT.Comms.fromChannel, BT.Comms.fromOwn, BT.Comms.fromGuild, BT.Comms.fromVerified = "fleet", false, "The Tide Rises", true
+  handlers.L("TideMember", "CHANNEL", "x", 60)
+  local p = pushed[#pushed]
+  check(#pushed == before + 1 and p.chatOnly and p.guild == "The Tide Rises" and p.kind == "level", "company level milestone: a chat line tagged with the other guild")
+  handlers.L("TideMember", "CHANNEL", "x", 60)
+  check(#pushed == before + 1, "company level milestone: once per member and level")
+  handlers.L("TideMember", "CHANNEL", "x", 37)
+  check(#pushed == before + 1, "company level: only the other guild's milestone levels")
+  handlers.M("TideRider", "CHANNEL", "x", "epic")
+  check(#pushed == before + 2 and pushed[#pushed].chatOnly and pushed[#pushed].guild == "The Tide Rises", "company riding: chat line")
+  handlers.M("TideRider", "CHANNEL", "x", "<script>")
+  check(#pushed == before + 2, "company riding: unknown kind dropped")
+  BT.Comms.fromVerified = false
+  handlers.L("Fake", "CHANNEL", "x", 10)
+  handlers.M("Fake", "CHANNEL", "x", "basic")
+  check(#pushed == before + 2, "company milestones: an unverified sender is dropped")
+  BT.Comms.fromVerified, BT.Comms.fromOwn = true, true
+  handlers.L("Echo", "CHANNEL", "x", 10)
+  check(#pushed == before + 2, "company milestones: our own guild's echo on the channel is dropped")
+  BT.Comms.fromOwn, BT.Comms.fromGuild = false, "Sea Wolves"
+  handlers.M("Wolf", "CHANNEL", "x", "basic")
+  check(#pushed == before + 2, "company milestones: a guild outside the Company is dropped")
+  BT.Comms.fromChannel, BT.Comms.fromGuild = "community", "The Tide Rises"
+  handlers.M("Ally", "CHANNEL", "x", "basic")
+  check(#pushed == before + 2, "company milestones: only on the Company channel")
+end

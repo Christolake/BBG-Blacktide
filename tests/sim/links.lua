@@ -85,7 +85,7 @@ check(m == "Bob" and st == "note", "'alt of Bob' in a guild note: an unconfirmed
 local names = {}
 for _, r in ipairs(Tia.BT.Links.Unlinked()) do names[#names + 1] = r.name end
 local list = table.concat(names, ",")
-check(not list:find("Ali,") and list:find("Lost") and list:find("Mallory") and list:find("Quiet"), "unlinked: every Tide Rises character with no confirmed main (" .. list .. ")")
+check(not list:find("Ali,") and list:find("Lost") and list:find("Mallory") and not list:find("Quiet"), "unlinked: omit mains recorded in notes (" .. list .. ")")
 check(#Bob.BT.Links.Unlinked() == 0, "the list is for the alt guild only")
 
 -- 6. the main must be in Blacktide
@@ -153,6 +153,18 @@ m, st = Tia.BT.Links.MainOf("Noted")
 check(m == "Lakhae Sunblight" and st == "note", "note 'Lakhae Sunblight': unconfirmed alt of Lakhae Sunblight")
 m, st = Tia.BT.Links.MainOf("Healer")
 check(st == nil, "note 'Healer main' is not taken for a name")
+do
+  local function pending(short)
+    for _,r in ipairs(Tia.BT.Links.Unlinked()) do if r.short==short then return true end end
+    return false
+  end
+  check(not pending("Noted") and pending("Healer"),"a name note clears the task, a role comment does not")
+  ttrRoster.Healer.onote="Main: River Song"
+  local who,status=Tia.BT.Links.MainOf("Healer")
+  check(who=="River Song" and status=="note" and not pending("Healer"),"officer note suffices without granting confirmed status")
+  ttrRoster.Healer.onote=nil
+  check(pending("Healer"),"removing the only main note restores the task")
+end
 
 -- 10. one account, logged in Lakhae first (Lakynn unknown yet), then Lakynn
 btRoster.Lakhae = { rankIndex = 3 }
@@ -217,7 +229,7 @@ m, st = Tia.BT.Links.MainOf("Noted Two")
 check(m == "Hushed Horace" and st == "note", "a note with a two-word name: the whole name")
 
 -- ===== after launch: Departures and rank by main =====
-local RANKS_TTR = { "Guild Master", "Warlord", "Blood Guard", "Stone Guard", "Grunt", "Initiate" }
+local RANKS_TTR = { "Guild Master", "Warlord", "Blood Guard", "Stone Guard", "Grunt", "Initiate", "Warsworn" }
 local bt2 = { ["Main Two"] = { name = "Main Two", full = "Main Two", rankIndex = 7, rank = "Grunt" },
               ["Old Main"] = { name = "Old Main", full = "Old Main", rankIndex = 2, rank = "Warlord" },
               ["Big Main"] = { name = "Big Main", full = "Big Main", rankIndex = 1, rank = "Warchief" },
@@ -285,10 +297,24 @@ if ok then
   check(K.Planned(ttr2["Old Alt"]) == nil, "an alt whose main left (or is only in a note) is never moved")
   local bidx = K.MainRankIndex(ttr2["Boss Alt"])
   check(bidx == 1 and K.Planned(ttr2["Boss Alt"]) == nil, "main is a Warlord -> Warlord here is an officer rank: never by the rule")
+  local boss=ttr2["Boss Alt"]
+  for _,index in ipairs({5,4,6}) do
+    boss.rankIndex,boss.rank=index,RANKS_TTR[index+1]
+    check(#K.MainRankReviews()==0 and not K.OpenMainRankReview("Boss Alt"),
+      "local alt rank excluded from Handbook: "..boss.rank)
+  end
+  boss.rankIndex,boss.rank=2,"Blood Guard"
+  local originalStatus=T2.BT.Links.MainStatus
+  for _,rank in ipairs({"Warsworn","Grunt","Initiate","Warsong","Warsworne"}) do
+    T2.BT.Links.MainStatus=function()return {present=true,rank=rank} end
+    check(#K.MainRankReviews()==0 and not K.OpenMainRankReview("Boss Alt"),
+      "local main rank excluded even for a Blood Guard alt: "..rank)
+  end
+  T2.BT.Links.MainStatus=originalStatus
   local reviews = K.MainRankReviews()
-  check(#reviews == 2 and reviews[1].name == "Alt Two" and reviews[2].name == "Boss Alt"
-    and reviews[2].main == "Boss Main" and reviews[2].expected == "Warlord",
-    "rank review includes confirmed mismatches, including officer ranks for manual review only")
+  check(#reviews == 1 and reviews[1].name == "Boss Alt" and reviews[1].current=="Blood Guard"
+    and reviews[1].main == "Boss Main" and reviews[1].expected == "Warlord",
+    "other mismatches remain available for manual review")
   local view, focused
   K.OpenView = function(key, focus) view, focused = key, focus end
   check(K.OpenMainRankReview("Boss Alt") and view == "crew" and focused and #K.queue == 0,

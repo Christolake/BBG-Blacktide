@@ -19,7 +19,7 @@ BT.WhisperLink = W
 local L = BT.L
 
 local PANEL = "blacktide_fleet"
-local api, conn, frame, smf
+local api, conn, frame
 local unread, shown, empty = 0, false, true
 local statusText, surface, refreshChatStatus
 local firstInSession = {}
@@ -53,23 +53,271 @@ local function saveLine(e)
   local id = history.next
   history.next = id + 1
   local lines = history.lines
-  lines[#lines + 1] = { id = id, at = e.at, g = e.g, author = e.author, class = e.class, text = e.text, via = e.via, full = e.full }
+  lines[#lines + 1] = { id = id, at = e.at, g = e.g, author = e.author, class = e.class, text = e.text, via = e.via, full = e.full, race = e.race, sex = e.sex }
   if #lines > HISTORY_LIMIT then table.remove(lines, 1) end
   if shown then history.read = id end
 end
 
-local function lineText(e, archived)
-  local tag = e.g
+-- The original author and item links stay intact. Rank is presentation only.
+local function lineText(e,body)
   local cfg = BT.GuildCfgByName and BT.GuildCfgByName(e.g)
-  if cfg and cfg.chatTag then tag = cfg.chatTag end
-  local color = (BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(e.g)) or "ffd100"
-  local name = BT.Network.ChatAuthor and BT.Network.ChatAuthor(e.author,e.class,e.full,e.unverified,true)
+  local tag = cfg and cfg.chatTag or e.g
+  local color = (BT.Network.AllyColor and BT.Network.AllyColor(e.g)) or "ffd100"
+  local name = BT.Network.ChatAuthor and BT.Network.ChatAuthor(e.author,e.class,e.full,e.unverified,true,e.race,e.sex)
     or (e.author or "?")
-  local when = date and date(archived and "%x %H:%M" or "%H:%M", e.at or 0) or ""
+  local tint, highlight
+  if not e.unverified and BT.Fleet and BT.Fleet.ChatRank then
+    local rank,index = BT.Fleet.ChatRank(e.g,e.author)
+    tint,highlight = BT.UI.RankColor(rank,index,cfg and cfg.key)
+  end
+  if tint then
+    body = "|cff"..tint..body:gsub("|r", "|r|cff"..tint).."|r"
+  end
+  local when = date and date("%H:%M", e.at or 0) or ""
   return "|cff978f9a" .. when .. "|r |cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name ..
     (e.via and BT.Network.RelayMarker(e.via) or "") ..
-    (e.unverified and " |cffb89a62(?)|r" or "") .. ": " .. (e.text or "")
+    (e.unverified and " |cffb89a62(?)|r" or "") .. ": " .. body, highlight and tint
 end
+
+-- Fade away from the speaker's edge without inserting markup into links.
+local function shadeLine(tex,row)
+  local hex = row.shade
+  if not hex or not CreateColor then
+    tex:Hide()
+    return
+  end
+  local r,g,b = tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255
+  local edge,clear = CreateColor(r,g,b,.16),CreateColor(r,g,b,0)
+  tex:SetColorTexture(1,1,1,1)
+  if tex.SetGradient and pcall(tex.SetGradient,tex,"HORIZONTAL",row.mine and clear or edge,row.mine and edge or clear) then
+    tex:Show()
+  else
+    tex:Hide()
+  end
+end
+
+local viewport, content, bar, stamp, jump, measure, font
+local rows, pool = {}, {}
+local offset, limit, syncing = 0, 0, false
+local stick, captured = 0, false
+local padR, driver, bound, returnToLatest
+
+-- Rounded ends drawn with short horizontal strips, independent of UI scale.
+local function pill(kind, label, r,g,b)
+  local f = CreateFrame(kind, nil, surface)
+  local text = f:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlight"))
+  text:SetPoint("CENTER")
+  f.label = text
+  local function strip(top, bottom, inset)
+    local t = f:CreateTexture(nil, "BACKGROUND")
+    t:SetPoint("TOPLEFT", inset, -top)
+    t:SetPoint("BOTTOMRIGHT", -inset, bottom)
+    t:SetColorTexture(r,g,b,1)
+  end
+  strip(12,12,0)
+  for i=0,11 do
+    local inset = 12 - math.sqrt(144 - (11.5-i)^2)
+    strip(i,25-i,inset)
+    strip(25-i,i,inset)
+  end
+  text:SetText(label)
+  f:SetSize(math.max(96,(text:GetStringWidth() or 0)+32),26)
+  return f
+end
+
+local function updateDate()
+  if not date then return end
+  local at
+  for _,row in ipairs(rows) do
+    if row.bottom > offset and row.at then at = row.at; break end
+  end
+  if not at then stamp:Hide(); return end
+  local day = date("%x",at)
+  stamp.label:SetText(day == date("%x",BT.Now()) and L.wm_today or day)
+  stamp:SetWidth(math.max(96,(stamp.label:GetStringWidth() or 0)+30))
+  stamp:Show()
+end
+
+-- Override only Y while browsing history. Combat releases the binding even
+-- if the host panel disappears before the next update.
+local function bindJump(enable)
+  if not SetOverrideBindingClick or not RegisterStateDriver or not ClearOverrideBindings then return end
+  if InCombatLockdown and InCombatLockdown() then enable = false end
+  if enable == bound then return end
+  if enable then
+    if not driver then
+      driver = CreateFrame("Frame","BlacktideMessengerDriver",UIParent,"SecureHandlerStateTemplate")
+      driver:SetAttribute("_onstate-btcombat",[[if newstate == "c" then self:ClearBindings() end]])
+      RegisterStateDriver(driver,"btcombat","[combat] c; n")
+      local button = CreateFrame("Button","BlacktideMessengerLatest",UIParent)
+      button:RegisterForClicks("AnyUp")
+      button:SetScript("OnClick",function()
+        if shown and captured and bound and jump:IsShown() then returnToLatest() end
+      end)
+    end
+    enable = pcall(SetOverrideBindingClick,driver,true,"PAD4","BlacktideMessengerLatest")
+  elseif driver and not (InCombatLockdown and InCombatLockdown()) then
+    ClearOverrideBindings(driver)
+  end
+  bound = enable
+  local icon = bound and BT.UI.PadIcon and BT.UI.PadIcon("PAD4",20,"Y")
+  jump.label:SetText(icon and (icon.." "..L.wm_present) or L.wm_present)
+  jump:SetWidth(math.max(96,(jump.label:GetStringWidth() or 0)+32))
+end
+
+local function scroll(y)
+  offset = math.max(0,math.min(limit,y))
+  viewport:SetVerticalScroll(offset)
+  syncing = true
+  bar:SetValue(offset)
+  syncing = false
+  if offset < limit-1 then jump:Show() else jump:Hide() end
+  bindJump(captured and offset < limit-1)
+  updateDate()
+end
+
+returnToLatest = function()
+  stick = 0
+  scroll(limit)
+end
+
+local function capture(enable)
+  if not viewport.EnableGamePadStick or captured == enable then return end
+  if enable and InCombatLockdown and InCombatLockdown() then return end
+  stick = 0
+  if pcall(viewport.EnableGamePadStick,viewport,enable) then captured = enable end
+  local atlas = captured and BT.UI.StickAtlas and BT.UI.StickAtlas()
+  if atlas then padR:SetAtlas(atlas); padR:Show() else padR:Hide() end
+  bindJump(captured and offset < limit-1)
+end
+
+local function updateCapture()
+  local gp = BT.GamePad
+  capture(shown and on() and limit>0 and type(gp)=="table" and gp.UIActive and gp.UIActive()
+    and not (InCombatLockdown and InCombatLockdown())
+    and not (gp.Top and gp.Top()) and true or false)
+end
+
+local function newLine()
+  local f = CreateFrame("ScrollingMessageFrame",nil,content)
+  f.wmShade = f:CreateTexture(nil,"BACKGROUND")
+  f.wmShade:SetAllPoints(f)
+  f:SetFontObject(font)
+  f:SetFading(false)
+  f:SetMaxLines(1)
+  f:SetHyperlinksEnabled(true)
+  f:SetScript("OnHyperlinkClick", function(_,link,text,button)
+    if SetItemRef then pcall(SetItemRef,link,text,button) end
+  end)
+  f:EnableMouseWheel(true)
+  f:SetScript("OnMouseWheel",function(_,delta) scroll(offset-delta*72) end)
+  return f
+end
+
+-- Keep the first visible message in place across wrapping changes and
+-- arrivals, even when an older row falls out of the bounded history.
+local function readerPosition()
+  if offset >= limit-1 then return true end
+  for _,row in ipairs(rows) do
+    if row.bottom > offset then return false,row,offset-row.top end
+  end
+  return false
+end
+
+local function layout(follow, anchor, inset)
+  local width = math.max(1,viewport:GetWidth() or 1)
+  local height = math.max(1,viewport:GetHeight() or 1)
+  content:SetWidth(width)
+  local y = 0
+  for i,row in ipairs(rows) do
+    local f = pool[i] or newLine()
+    pool[i] = f
+    local w = row.heading and width or math.max(1,math.floor(width*.88))
+    if row.width ~= w then
+      measure:SetWidth(w)
+      measure:SetText(row.text)
+      row.height = math.max(20,math.ceil(measure:GetStringHeight() or 0)+3)
+      row.width = w
+    end
+    if row.dirty or row ~= f.entry or row.top ~= y or f:GetWidth() ~= w then
+      local side = row.mine and "TOPRIGHT" or "TOPLEFT"
+      f:ClearAllPoints()
+      f:SetPoint(side,content,side,0,-y)
+      f:SetSize(w,row.height)
+      f:SetJustifyH(row.heading and "CENTER" or row.mine and "RIGHT" or "LEFT")
+      if row.dirty or row ~= f.entry then
+        shadeLine(f.wmShade,row)
+        f:Clear()
+        f:AddMessage(row.text)
+        f.entry = row
+        row.dirty = nil
+      end
+      f:Show()
+    end
+    if row == anchor then offset = y+math.min(inset,row.height-1) end
+    row.top, row.bottom = y, y+row.height+5
+    y = row.bottom
+  end
+  for i=#rows+1,#pool do
+    local f=pool[i]
+    if f.entry then f:Clear(); f.entry=nil; f:Hide() end
+  end
+  content:SetHeight(math.max(height,y))
+  limit = math.max(0,y-height)
+  syncing = true
+  bar:SetMinMaxValues(0,math.max(1,limit))
+  syncing = false
+  if limit>0 then bar:Show() else bar:Hide() end
+  scroll(follow and limit or offset)
+  updateCapture()
+end
+
+local function append(e, heading)
+  local mine = e and not e.unverified and BT.IsMe and BT.IsMe(e.author)
+    and BT.SameGuild(e.g,BT.GuildName())
+  local text, shade, missing = heading, nil, false
+  if e then
+    local body=e.text or ""
+    if body:find("|Hitem:",1,true) then body,missing=BT.Security.RefreshChatItems(body,true) end
+    text,shade = lineText(e,body)
+  end
+  rows[#rows+1] = { text=text, shade=shade, at=e and e.at, mine=mine, heading=heading, pending=missing and e }
+  if #rows > HISTORY_LIMIT+3 then table.remove(rows,1) end
+end
+
+-- Rebuild from the sanitized body, never from the rank-colored display line.
+-- Coalesce item events and retain the reader's anchor across new line wraps.
+local refreshScheduled=false
+local function itemLoaded(_,id)
+  if not shown or refreshScheduled or not id then return end
+  local needle="|Hitem:"..tostring(id).."|h"
+  for _,line in ipairs(rows) do
+    if line.pending and line.text:find(needle,1,true) then
+      refreshScheduled=true
+      BT.After(.05,function()
+        refreshScheduled=false
+        if not shown then return end
+        local changed=false
+        for _,row in ipairs(rows) do
+          local e=row.pending
+          if e then
+            local body,missing=BT.Security.RefreshChatItems(e.text)
+            local text,shade=lineText(e,body)
+            if text~=row.text then
+              row.text,row.shade,row.width,row.dirty=text,shade,nil,true
+              changed=true
+            end
+            if not missing then row.pending=nil end
+          end
+        end
+        if changed then layout(readerPosition()) end
+      end)
+      return
+    end
+  end
+end
+BT.On("GET_ITEM_INFO_RECEIVED",itemLoaded)
+BT.On("ITEM_DATA_LOAD_RESULT",itemLoaded)
 
 local function build(parent)
   frame = parent
@@ -96,31 +344,77 @@ local function build(parent)
   chatStatus:ClearAllPoints()
   chatStatus:SetPoint("TOPLEFT", 6, -47)
   chatStatus:SetPoint("TOPRIGHT", -6, -47)
-  smf = CreateFrame("ScrollingMessageFrame", nil, surface)
-  smf:SetPoint("TOPLEFT", chatStatus, "BOTTOMLEFT", 10, -4)
-  smf:SetPoint("BOTTOMRIGHT", -16, 16)
-  smf:SetFontObject(_G[BT.Font("GameFontHighlightLarge")] or GameFontHighlightLarge or ChatFontNormal or GameFontHighlight)
-  if smf.SetSpacing then smf:SetSpacing(4) end
-  smf:SetJustifyH("LEFT")
-  smf:SetFading(false)
-  smf:SetMaxLines(HISTORY_LIMIT + 3)
-  smf:SetHyperlinksEnabled(true)
-  smf:EnableMouseWheel(true)
-  smf:SetScript("OnMouseWheel", function(self, d)
-    if d > 0 then self:ScrollUp() else self:ScrollDown() end
+  stamp = pill("Frame",L.wm_today,.19,.17,.21)
+  stamp:SetPoint("TOP",chatStatus,"BOTTOM",0,-5)
+  jump = pill("Button",L.wm_present,.48,.09,.12)
+  jump:SetPoint("BOTTOM",0,8)
+  jump:SetScript("OnClick",returnToLatest)
+  jump:SetScript("OnEnter",function() jump.label:SetTextColor(unpack(C.accent)) end)
+  jump:SetScript("OnLeave",function() jump.label:SetTextColor(1,1,1) end)
+
+  viewport = CreateFrame("ScrollFrame",nil,surface)
+  viewport:SetPoint("TOPLEFT",chatStatus,"BOTTOMLEFT",10,-36)
+  viewport:SetPoint("BOTTOMRIGHT",-32,40)
+  content = CreateFrame("Frame",nil,viewport)
+  content:SetSize(1,1)
+  viewport:SetScrollChild(content)
+  font = _G[BT.Font("GameFontHighlightLarge")] or GameFontHighlightLarge or ChatFontNormal or GameFontHighlight
+  measure = content:CreateFontString(nil,"ARTWORK")
+  measure:SetFontObject(font)
+  measure:SetWordWrap(true)
+  if measure.SetNonSpaceWrap then measure:SetNonSpaceWrap(true) end
+  measure:Hide()
+
+  bar = CreateFrame("Slider",nil,surface)
+  bar:SetOrientation("VERTICAL")
+  bar:SetWidth(16)
+  bar:SetPoint("TOPRIGHT",viewport,"TOPRIGHT",22,0)
+  bar:SetPoint("BOTTOMRIGHT",viewport,"BOTTOMRIGHT",22,0)
+  local track = bar:CreateTexture(nil,"BACKGROUND")
+  track:SetPoint("TOP",0,0)
+  track:SetPoint("BOTTOM",0,0)
+  track:SetWidth(4)
+  track:SetColorTexture(.22,.20,.24,1)
+  local thumb = bar:CreateTexture(nil,"ARTWORK")
+  thumb:SetSize(8,32)
+  thumb:SetColorTexture(unpack(C.accent))
+  bar:SetThumbTexture(thumb)
+  padR = bar:CreateTexture(nil,"OVERLAY")
+  padR:SetSize(26,26)
+  padR:SetPoint("CENTER",thumb,"CENTER")
+  padR:Hide()
+  bar:SetScript("OnValueChanged",function(_,v) if not syncing then scroll(v) end end)
+  viewport:EnableMouseWheel(true)
+  viewport:SetScript("OnMouseWheel",function(_,delta) scroll(offset-delta*72) end)
+  viewport:SetScript("OnSizeChanged",function() layout(readerPosition()) end)
+  viewport:SetScript("OnGamePadStick",function(_,axis,x,y)
+    if not captured or (axis~="Right" and axis~="Camera") then return true end
+    stick = tonumber(y) or 0
+    return false
   end)
-  smf:SetScript("OnHyperlinkClick", function(_, link, text, button)
-    if SetItemRef then pcall(SetItemRef, link, text, button) end
+  if viewport.EnableGamePadStick then viewport:EnableGamePadStick(false) end
+  viewport:SetScript("OnHide",function() capture(false) end)
+  local elapsed, clock = 0, 0
+  viewport:SetScript("OnUpdate",function(_,dt)
+    if not shown then return end
+    elapsed,clock = elapsed+dt,clock+dt
+    if elapsed>=.2 then updateCapture(); elapsed=0 end
+    if clock>=30 then updateDate(); clock=0 end
+    if captured and math.abs(stick)>.15 then
+      local tilt = math.min(1,(math.abs(stick)-.15)/.85)
+      local speed = 100+850*tilt+1600*tilt*tilt
+      scroll(offset+(stick>0 and -1 or 1)*speed*math.min(dt,.1))
+    end
   end)
 end
 
 local function fill()
-  if not smf then return end
+  if not viewport then return end
   refreshChatStatus()
-  smf:Clear()
+  rows = {}
   statusText:SetText(not on() and L.off or (notify() and L.wm_notify_on or L.wm_quiet))
   empty = true
-  if not on() or not BT.HasSisterGuild() then return end
+  if not on() or not BT.HasSisterGuild() then layout(true); return end
   local id = scope()
   local history
   if BT.db.wmHistory and id then
@@ -132,22 +426,23 @@ local function fill()
     local heading, unreadHeading
     for _, e in ipairs(history.lines) do
       if e.id < first and (BT.SameGuild(e.g, BT.GuildName()) or BT.IsSisterGuild(e.g)) then
-        if not heading then smf:AddMessage("|cff978f9a" .. L.wm_history_saved .. "|r"); heading = true end
+        if not heading then append(nil,"|cff978f9a" .. L.wm_history_saved .. "|r"); heading = true end
         if e.id > history.read and not unreadHeading then
-          smf:AddMessage("|cff978f9a" .. L.wm_history_unread .. "|r")
+          append(nil,"|cff978f9a" .. L.wm_history_unread .. "|r")
           unreadHeading = true
         end
-        smf:AddMessage(lineText(e, true))
+        append(e)
         empty = false
       end
     end
-    if not empty then smf:AddMessage("|cff978f9a" .. L.wm_history_current .. "|r") end
+    if not empty then append(nil,"|cff978f9a" .. L.wm_history_current .. "|r") end
     history.read = history.next - 1
   end
   for _, e in ipairs(BT.Network.fleetLog or {}) do
-    if e.scope == id then smf:AddMessage(lineText(e)); empty = false end
+    if e.scope == id then append(e); empty = false end
   end
-  if empty then smf:AddMessage("|cff978f9a" .. L.wm_fleet_empty .. "|r") end
+  if empty then append(nil,"|cff978f9a" .. L.wm_fleet_empty .. "|r") end
+  layout(true)
 end
 
 local function refreshBadge()
@@ -158,9 +453,12 @@ end
 local function onLine(e)
   saveLine(e)
   if not conn or not on() then return end
-  if shown and smf then
-    if empty then smf:Clear(); empty = false end
-    smf:AddMessage(lineText(e))
+  if shown and viewport then
+    if e.scope ~= scope() then return end
+    if empty then rows = {}; empty = false end
+    local follow, anchor, inset = readerPosition()
+    append(e)
+    layout(follow,anchor,inset)
   elseif notify() then
     -- At most one notification while the Company tab is unread.
     if unread == 0 then unread = 1; refreshBadge() end
@@ -190,14 +488,14 @@ function W.Setup()
   local okReg, done = pcall(c.RegisterPanel, PANEL, {
     title = L.wm_fleet_title,
     onShow = function(f)
-      if not smf then build(f)
+      if not viewport then build(f)
       elseif frame ~= f then frame = f; surface:SetParent(f); surface:ClearAllPoints(); surface:SetAllPoints(f) end
       local hadUnread = unread > 0
       shown, unread = true, 0
       fill()
       if hadUnread then refreshBadge() end
     end,
-    onHide = function() shown = false end,
+    onHide = function() shown = false; capture(false) end,
     badge = function() return notify() and unread or 0 end,
     onMarkAllRead = function() if unread > 0 then unread = 0; refreshBadge() end end,
   })

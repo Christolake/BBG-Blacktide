@@ -94,6 +94,15 @@ check(S.CleanChat(modern):match("^|cff40bfff|Hitem:"), "named local quality colo
 ITEM_QUALITY_COLORS[1] = {hex="|cffffffff"}
 check(S.CleanChat("|cnIQ1:|Hitem:12345:|h[Unknown item]|h|r"):find("|Hitem:12345|h[#12345]|h",1,true), "uncached item retains only the ID")
 check(S.CleanChat("|Hitem:15846|h[Fake]|h"):find("|Hitem:15846|h[Salt Shaker]|h",1,true),"bare links rebuilt from local data")
+local pending=S.CleanChat("|Hitem:19257|h[Fake]|h |Hitem:19287|h[Fake]|h [#19257]")
+C_Item.GetItemNameByID=function(id) if id==19257 then return "Objeto local" end end
+local partly,missing=S.RefreshChatItems(pending)
+check(missing and partly:find("[Objeto local]",1,true) and partly:find("[#19287]",1,true),"partial local item cache")
+C_Item.GetItemNameByID=function(id) return id==19257 and "Objet local" or "Deuxième objet" end
+local translated,waiting=S.RefreshChatItems(partly)
+check(not waiting and translated:find("[Objet local]",1,true) and translated:find("[Deuxième objet]",1,true)
+  and translated:sub(-8)=="[#19257]","saved links follow client locale without rewriting plain text")
+C_Item.GetItemNameByID=nil
 check(S.CleanChat("|cnIQ1:|Hitem:15846:INVALID:|h[Item]|h|r")=="[Item]", "malformed payload cannot create a link")
 check(S.CleanChat("|cnIQ1:|Hplayer:Someone|h[Someone]|h|r")=="[Someone]", "disallowed links stay plain")
 check(not S.CleanChat("|cnIQ1:|Hitem:15846::::"):find("15846",1,true), "truncated item does not leak serialization")

@@ -135,11 +135,20 @@ function K.MainRankIndex(m)
   return nil, st.rank
 end
 
+-- Entry, level and raid participation are local to each character.
+-- This filter applies only to Handbook reviews, not configured rank rules.
+local localRanks = { initiate=true, grunt=true, warsworn=true, warsong=true, warsworne=true }
+local function localRank(name)
+  return localRanks[lower(name):gsub("%s+", "")]
+end
+
 local function mainRankReview(member)
   if not member or type(member.rankIndex) ~= "number" then return end
+  local current = K.RankName(member.rankIndex)
+  if localRank(current) then return end
   local rank, rankName, main = K.MainRankIndex(member)
-  if rank and rank ~= member.rankIndex then
-    return { name = member.name, main = main, current = K.RankName(member.rankIndex), expected = rankName }
+  if rank and rank ~= member.rankIndex and not localRank(rankName) then
+    return { name = member.name, main = main, current = current, expected = rankName }
   end
 end
 
@@ -181,6 +190,10 @@ function K.Matches(r, m)
   return true
 end
 
+local function rankLabel(index)
+  return UI.RankLabel(K.RankName(index),index)
+end
+
 local function className(c)
   local t = _G.LOCALIZED_CLASS_NAMES_MALE
   return (t and t[c]) or (c:sub(1, 1) .. c:sub(2):lower())
@@ -191,7 +204,7 @@ function K.Conditions(r)
   local t = {}
   if r.min or r.max then t[#t + 1] = BT.Lf("rk_c_level", r.min or 1, r.max or LEVEL_MAX) end
   if r.class then t[#t + 1] = className(r.class) end
-  if r.fromRank ~= nil then t[#t + 1] = BT.Lf("rk_c_from", K.RankName(r.fromRank)) end
+  if r.fromRank ~= nil then t[#t + 1] = BT.Lf("rk_c_from", rankLabel(r.fromRank)) end
   if r.sinceMin and r.sinceMin > 0 then t[#t + 1] = BT.Lf("rk_c_since", r.sinceMin) end
   if r.offDays and r.offDays > 0 then t[#t + 1] = BT.Lf("rk_c_off", r.offDays) end
   if r.note and r.note ~= "" then t[#t + 1] = BT.Lf("rk_c_note", r.note) end
@@ -293,9 +306,9 @@ local function reconcile()
       job.tries = (job.tries or 0) + 1
       if job.tries < 2 and job.to ~= m.rankIndex then
         table.insert(K.queue, 1, job)
-        BT.Print(BT.Lf("rk_retry", name, K.RankName(m.rankIndex)))
+        BT.Print(BT.Lf("rk_retry", name, rankLabel(m.rankIndex)))
       else
-        BT.Print(BT.Lf("rk_failed", name, K.RankName(m.rankIndex)))
+        BT.Print(BT.Lf("rk_failed", name, rankLabel(m.rankIndex)))
       end
       log("not confirmed: " .. name .. " is " .. K.RankName(m.rankIndex))
     else
@@ -372,7 +385,8 @@ local function preClick(self, _, down)
   local step = (j.to < m.rankIndex) and (m.rankIndex - 1) or (m.rankIndex + 1)   -- one step, never past
   self:SetAttribute("macrotext", cmd)
   pressedAt = GetTime()
-  log(string.format("%s: %s -> %s (%s)", m.name, K.RankName(m.rankIndex), K.RankName(step), j.why or ""))
+  local reason=(j.why or ""):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+  log(string.format("%s: %s -> %s (%s)", m.name, K.RankName(m.rankIndex), K.RankName(step), reason))
   expect[m.name] = { rank = step, from = m.rankIndex, t = GetTime(), job = { name = j.name, to = j.to, why = j.why, tries = j.tries } }
   m.rankIndex, m.rank, m.pending = step, K.RankName(step), true
   if step == j.to then table.remove(K.queue, 1) end
@@ -482,7 +496,7 @@ end
 
 local function filterLabel()
   local parts = {}
-  parts[#parts + 1] = F.rank >= 0 and K.RankName(F.rank) or L.rk_all_ranks
+  parts[#parts + 1] = F.rank >= 0 and rankLabel(F.rank) or L.rk_all_ranks
   parts[#parts + 1] = F.band > 0 and BT.Lf("rk_level_band", bandName(F.band)) or L.rk_all_levels
   if F.class then parts[#parts + 1] = className(F.class) end
   if F.online then parts[#parts + 1] = L.rk_online end
@@ -496,21 +510,21 @@ function K.RefreshCrew()
   crew.list:SetData(crewData(), true)
   crew.filters:SetText(filterLabel())
   local n = #selectedNames()
-  local t = target and K.RankName(target) or L.rk_pick_rank
+  local t = target and rankLabel(target) or L.rk_pick_rank
   crew.rankBtn:SetLabel(t .. "  ...")
   crew.queueBtn:SetLabel(BT.Lf("rk_queue_sel_short", n))
   local plan = #K.Plan()
   crew.planBtn:SetLabel(BT.Lf("rk_queue_rules_short", plan))
   crew.apply:SetLabel(K.UsesHelper() and BT.Lf("rk_apply_helper", #K.queue) or BT.Lf("rk_apply_next", #K.queue))
   local nxt = K.queue[1]
-  crew.status:SetText(nxt and BT.Lf("rk_next_is", nxt.name, K.RankName(nxt.to), nxt.why or "") or L.rk_queue_empty)
+  crew.status:SetText(nxt and BT.Lf("rk_next_is", nxt.name, rankLabel(nxt.to), nxt.why or "") or L.rk_queue_empty)
 end
 
 local function pickTarget()
   local items = {}
   for rank = (myRank() or -1) + 1, K.NumRanks() - 1 do
     items[#items + 1] = {
-      text = K.RankName(rank),
+      text = rankLabel(rank),
       onClick = function()
         target = rank
         K.RefreshCrew()
@@ -539,13 +553,13 @@ end
 local function memberTip(row, m)
   GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
   GameTooltip:SetText(BT.ClassHex(m.class) .. m.name .. "|r")
-  GameTooltip:AddLine(BT.Lf("rk_tip_rank", K.RankName(m.rankIndex), m.level or 0), 1, 1, 1)
+  GameTooltip:AddLine(BT.Lf("rk_tip_rank", rankLabel(m.rankIndex), m.level or 0), 1, 1, 1)
   if m.note ~= "" then GameTooltip:AddLine(BT.Lf("rk_tip_note", m.note), 0.9, 0.9, 0.8, true) end
   if m.onote ~= "" then GameTooltip:AddLine(BT.Lf("rk_tip_onote", m.onote), 0.6, 0.9, 1, true) end
   GameTooltip:AddLine(BT.Lf("rk_tip_since", sinceText(m)), 0.8, 0.8, 0.8)
   if BT.HasAddon(m.name) then GameTooltip:AddLine("Blacktide " .. ((BT.db.versions or {})[m.name] or ""), 0.4, 1, 0.4) end
   local to, why = K.Planned(m)
-  if to then GameTooltip:AddLine(BT.Lf("rk_tip_rule", K.RankName(to), why), 1, 0.6, 0.2, true) end
+  if to then GameTooltip:AddLine(BT.Lf("rk_tip_rule", rankLabel(to), why), 1, 0.6, 0.2, true) end
   local gone = BT.Links and BT.Links.Departed(BT.Links.Full(m.full or m.name) or m.name)
   if gone then
     GameTooltip:AddLine(BT.Lf("rk_tip_departed", BT.Short(gone.main), date("%d/%m/%Y", gone.lastSeen or 0)), 1, 0.33, 0.33, true)
@@ -563,10 +577,10 @@ function K.CrewMenu()
     { text = "|cffe3d8c4" .. BT.Lf("rk_queue_rules", #K.Plan()) .. "|r", onClick = function() BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end },
     { text = "|cffe3d8c4" .. BT.Lf("rk_see_queue", #K.queue) .. "|r", onClick = function() K.OpenQueue() end },
     { text = L.rk_m_search, onClick = function() crew.search:SetFocus() end },
-    { text = BT.Lf("rk_m_rank", F.rank >= 0 and K.RankName(F.rank) or L.rk_all_ranks), keepOpen = false, onClick = function()
+    { text = BT.Lf("rk_m_rank", F.rank >= 0 and rankLabel(F.rank) or L.rk_all_ranks), keepOpen = false, onClick = function()
         local menu = { { text = L.rk_all_ranks, onClick = function() F.rank = -1; K.RefreshCrew() end } }
         for r = 0, K.NumRanks() - 1 do
-          menu[#menu + 1] = { text = (r + 1) .. ". " .. K.RankName(r), onClick = function() F.rank = r; K.RefreshCrew() end }
+          menu[#menu + 1] = { text = (r + 1) .. ". " .. rankLabel(r), onClick = function() F.rank = r; K.RefreshCrew() end }
         end
         UI.Menu(L.rk_f_rank, menu)
       end },
@@ -595,7 +609,14 @@ function K.PrintLog()
   local d = gdb()
   BT.Print("|cffe3d8c4" .. L.rk_log_title .. "|r")
   for i = 1, math.min(15, d and #d.log or 0) do
-    BT.Print(date("%d/%m %H:%M", d.log[i].t) .. "  " .. d.log[i].text)
+    local text=d.log[i].text
+    local name,from,to,reason=text:match("^(.-): (.-) %-> (.-) (%(.*%))$")
+    if name then
+      text=name..": "..UI.RankLabel(from).." -> "..UI.RankLabel(to).." "..reason
+    else
+      text=text:gsub("^(not confirmed: .- is )(.+)$",function(prefix,rank) return prefix..UI.RankLabel(rank) end)
+    end
+    BT.Print(date("%d/%m %H:%M", d.log[i].t) .. "  " .. text)
   end
 end
 
@@ -648,7 +669,7 @@ function K.BuildCrew(parent)
     local gone = BT.Links and BT.Links.Departed(BT.Links.Full(m.full or m.name) or m.name)
     row.cols[1]:SetText(BT.ClassHex(m.class) .. m.name .. "|r" .. (planned and " |cffb89a62*|r" or "") ..
       (BT.HasAddon(m.name) and " |cff6fae8f+|r" or "") .. (gone and " |cffd8423f!|r" or ""))
-    row.cols[2]:SetText(((m.rankIndex or 0) + 1) .. ". " .. (m.rank or "") .. (m.pending and " |cffe3d8c4...|r" or ""))
+    row.cols[2]:SetText(((m.rankIndex or 0) + 1) .. ". " .. UI.RankLabel(m.rank,m.rankIndex) .. (m.pending and " |cffe3d8c4...|r" or ""))
     row.cols[3]:SetText(m.level)
     row.cols[4]:SetText(agoText(m))
     row.cols[5]:SetText(sinceText(m))
@@ -760,7 +781,7 @@ function K.OpenQueue()
       local j, m = it.job, BT.roster[it.job.name]
       row.cols[1]:SetText(it.i .. ". " .. (m and BT.ClassHex(m.class) or "") .. j.name .. (m and "|r" or ""))
       local now = m and m.rankIndex
-      row.cols[2]:SetText((now and (K.RankName(now) .. "  ->  ") or "") .. "|cffe3d8c4" .. K.RankName(j.to) .. "|r")
+      row.cols[2]:SetText((now and (rankLabel(now) .. "  ->  ") or "") .. rankLabel(j.to))
       row.cols[3]:SetText(j.why or "")
       row.cols[3]:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
     end
@@ -894,7 +915,7 @@ end
 
 local function protectedText(d)
   local t = {}
-  for r = 0, K.NumRanks() - 1 do if d.protected[r] then t[#t + 1] = K.RankName(r) end end
+  for r = 0, K.NumRanks() - 1 do if d.protected[r] then t[#t + 1] = rankLabel(r) end end
   return #t > 0 and table.concat(t, ", ") or L.rk_none
 end
 
@@ -902,8 +923,8 @@ local function protectedMenu()
   local d = gdb()
   local items = {}
   for r = 0, K.NumRanks() - 1 do
-    items[#items + 1] = { text = (d.protected[r] and "[x] " or "[  ] ") .. (r + 1) .. ". " .. K.RankName(r), keepOpen = true,
-      getText = function() return (d.protected[r] and "[x] " or "[  ] ") .. (r + 1) .. ". " .. K.RankName(r) end,
+    items[#items + 1] = { text = (d.protected[r] and "[x] " or "[  ] ") .. (r + 1) .. ". " .. rankLabel(r), keepOpen = true,
+      getText = function() return (d.protected[r] and "[x] " or "[  ] ") .. (r + 1) .. ". " .. rankLabel(r) end,
       onClick = function() d.protected[r] = (not d.protected[r]) or nil; K.RefreshRules() end }
   end
   items[#items + 1] = { text = L.rk_done }
@@ -951,7 +972,7 @@ function K.BuildRules(parent)
       local r = it.r
       a:SetText(it.i .. ".  " .. K.Conditions(r))
       a:SetAlpha(r.on and 1 or 0.45)
-      b:SetText((r.on and "" or ("|cff978f9a" .. L.rk_off .. "|r  ")) .. "-> |cffe3d8c4" .. K.RankName(r.rank) .. "|r")
+      b:SetText((r.on and "" or ("|cff978f9a" .. L.rk_off .. "|r  ")) .. "-> " .. rankLabel(r.rank))
     elseif it.kind == "new" then a:SetText("+  " .. L.rk_new_rule); a:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
     elseif it.kind == "protected" then a:SetText(L.rk_protected); b:SetText(protectedText(d))
     elseif it.kind == "demote" then a:SetText(L.rk_allow_demote); b:SetText(d.allowDemote and L.on or L.off)
@@ -994,7 +1015,7 @@ end
 local function formRows()
   local any = L.rk_any
   return {
-    { key = "rank", label = "rk_f_target", show = function() if fr.byMain then return L.rk_target_bymain end return fr.rank and K.RankName(fr.rank) or "?" end,
+    { key = "rank", label = "rk_f_target", show = function() if fr.byMain then return L.rk_target_bymain end return fr.rank and rankLabel(fr.rank) or "?" end,
       step = function(d) local n = K.NumRanks(); fr.rank = ((fr.rank or 0) + d) % math.max(1, n) end },
     { key = "min", label = "rk_f_min", show = function() return fr.min or any end,
       step = function(d) local v = (fr.min or 0) + d; fr.min = (v >= 1 and v <= LEVEL_MAX) and v or nil end, fast = 5 },
@@ -1003,7 +1024,7 @@ local function formRows()
     { key = "class", label = "rk_f_class", show = function() return fr.class and className(fr.class) or any end,
       step = function(d) local list = { false }; for _, c in ipairs(CLASSES) do list[#list + 1] = c end
         fr.class = stepIn(list, fr.class or false, d) or nil end },
-    { key = "from", label = "rk_f_from", show = function() return fr.fromRank and K.RankName(fr.fromRank) or any end,
+    { key = "from", label = "rk_f_from", show = function() return fr.fromRank and rankLabel(fr.fromRank) or any end,
       step = function(d) local list = { -1 }; for r = 0, K.NumRanks() - 1 do list[#list + 1] = r end
         local v = stepIn(list, fr.fromRank or -1, d); fr.fromRank = v >= 0 and v or nil end },
     { key = "since", label = "rk_f_since", show = function() return (fr.sinceMin or 0) > 0 and BT.Lf("rk_days", fr.sinceMin) or any end,
@@ -1180,7 +1201,7 @@ local function statsItems()
   head(L.rk_st_level)
   for i = 1, #BANDS do bar(bandName(i), byBand[i] or 0, { band = i }) end
   head(L.rk_st_rank)
-  for r = 0, K.NumRanks() - 1 do bar((r + 1) .. ". " .. K.RankName(r), byRank[r] or 0, { rank = r }) end
+  for r = 0, K.NumRanks() - 1 do bar((r + 1) .. ". " .. rankLabel(r), byRank[r] or 0, { rank = r }) end
   return out
 end
 

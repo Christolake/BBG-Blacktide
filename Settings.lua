@@ -70,8 +70,11 @@ end
 
 -- a number on a horizontal slider (mouse: drag / click / wheel; controller:
 -- Left / Right step it)
-local function slider(key, labelKey, min, max, step, default, after)
-  local function get() return tonumber(BT.db[key]) or default end
+local function slider(key, labelKey, min, max, step, default, after, suffix)
+  local function get()
+    local fallback = type(default)=="function" and default() or default
+    return math.max(min,math.min(max,tonumber(BT.db[key]) or fallback))
+  end
   local function set(v)
     v = math.max(min, math.min(max, v))
     if v == get() then return end
@@ -80,7 +83,7 @@ local function slider(key, labelKey, min, max, step, default, after)
   end
   return {
     label = function() return L[labelKey] end,
-    value = function() return tostring(get()) .. "%" end,
+    value = function() return tostring(get()) .. (suffix or "%") end,
     change = function(dir) set(get() + (dir or 1) * step) end,
     slider = { min = min, max = max, step = step, get = get, set = set },
   }
@@ -110,6 +113,11 @@ local function langFlag(v)
 end
 
 local options
+local plateSample
+local function refreshPlates()
+  if plateSample then plateSample:Refresh() end
+  BT.Plates.RefreshAll()
+end
 local EMBLEM_SIZES = { "shield", 1, 2, 3 }
 
 local function buildOptions()
@@ -205,6 +213,31 @@ local function buildOptions()
     cycle("plateGuilds", "opt_plate_guilds", { "all", "allies", "own" }, function(v) return L["plate_guilds_" .. (v or "allies")] end,
       function() if BT.Plates then BT.Plates.RefreshAll() end end),
 
+  }
+  for _, o in ipairs(rest) do options[#options + 1] = o end
+  if BT.Plates and BT.Plates.crestOptions then
+    for _,spec in ipairs(BT.Plates.crestOptions) do
+      local visible=spec[1]=="plateCrestVisible"
+      local default=spec[5]
+      if visible then
+        default=function()
+          local t=BT.Plates.MyTabard()
+          return t and t.style and 100 or 60
+        end
+      end
+      options[#options+1]=slider(spec[1],spec[2],spec[3],spec[4],1,default,refreshPlates,visible and "%" or " px")
+    end
+    options[#options+1]=cycle("plateCrestColor","opt_crest_color",{"white","tabard"},
+      function(v) return v=="tabard" and L.crest_tabard or L.crest_white end,refreshPlates)
+    local reset=action("opt_crest_reset",function()
+      for _,spec in ipairs(BT.Plates.crestOptions) do BT.db[spec[1]]=nil end
+      BT.db.plateCrestColor=nil
+      refreshPlates()
+    end)
+    reset.besideSample=true
+    options[#options+1]=reset
+  end
+  local bounties = {
     header("opt_sec_bounty"),
     toggle("bountyBoard", "opt_bounty_board", function() if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end end),
     toggle("voyagesOn", "opt_voyages", function() if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end end),
@@ -218,7 +251,7 @@ local function buildOptions()
     action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
 
   }
-  for _, o in ipairs(rest) do options[#options + 1] = o end
+  for _, o in ipairs(bounties) do options[#options + 1] = o end
   options[#options+1]=header("opt_sec_credits")
   local function credit(name,github,role,detail)
     options[#options+1]={label=function() return "|cffb89a62"..name.."|r  ("..github..")" end,
@@ -239,6 +272,10 @@ local categories, categoryKey, detailFocus
 local function showCategory(category, keepPosition)
   categoryKey = category.key
   settingsList:SetData(category.options, keepPosition)
+  if plateSample then
+    plateSample:SetShown(categoryKey=="opt_sec_plates")
+    if categoryKey=="opt_sec_plates" then plateSample:Refresh() end
+  end
 end
 
 local function focusDetails(active)
@@ -315,6 +352,7 @@ function S.BuildSettings()
     end,
   })
   settingsList.frame:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 200, 0)
+  if BT.Plates and BT.Plates.BuildPreview then plateSample=BT.Plates.BuildPreview(settingsList.frame) end
   local noticeSample = BT.Main and BT.Main.BuildNoticeSample and BT.Main.BuildNoticeSample(settingsList.frame)
   if noticeSample then noticeSample:Hide() end
   settingsList.render = function(row, o)
@@ -322,11 +360,11 @@ function S.BuildSettings()
     row.cols[2]:SetText(o.value())
     row.cols[1]:ClearAllPoints()
     row.cols[1]:SetPoint("LEFT", 8, 0)
-    row.cols[1]:SetWidth((o.isHeader or o.isAction or o.isReadOnly) and 495 or o.slider and 205
-      or o.preview and not o.noticeSample and 312 or 297)
+    row.cols[1]:SetWidth(o.besideSample and 205 or (o.isHeader or o.isAction or o.isReadOnly) and 495 or o.slider and 205
+      or o.preview and not o.noticeSample and 282 or 297)
     row.cols[2]:ClearAllPoints()
-    row.cols[2]:SetPoint("LEFT", o.slider and 216 or o.preview and not o.noticeSample and 326 or 316, 0)
-    row.cols[2]:SetWidth(o.slider and 90 or o.preview and not o.noticeSample and 57 or 142)
+    row.cols[2]:SetPoint("LEFT", o.slider and 216 or o.preview and not o.noticeSample and 302 or 316, 0)
+    row.cols[2]:SetWidth(o.slider and 76 or o.preview and not o.noticeSample and 60 or 142)
     if o.isAction then row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end
     if o.featured then row.headBg:Show() end
     row.cols[2]:SetTextColor(unpack(UI.colors.accent))
@@ -570,6 +608,9 @@ function S.BuildAnnounce()
     if it.kind == "header" then
       t:SetText("|cffe3d8c4" .. it.text .. "|r")
       return
+    elseif it.kind == "dismiss" then
+      UI.DismissRow(row,it.text)
+      return
     elseif it.kind == "notice" then
       t:SetText("   "..it.option.label().."  |cffe3d8c4< "..it.option.value().." >|r")
     elseif it.kind == "target" then
@@ -593,7 +634,7 @@ function S.BuildAnnounce()
     elseif it.kind == "orank" then
       local N = BT.Network
       local max = BT.OfficerMaxRank()
-      local txt = N.RankName(0) .. " - " .. N.RankName(max)
+      local txt = UI.RankLabel(N.RankName(0),0) .. " - " .. UI.RankLabel(N.RankName(max),max)
       if N.CanSetOfficerRank() then
         t:SetText("   " .. L.off_orank .. "  |cffe3d8c4<|r " .. txt .. " |cffe3d8c4>|r")
       else
@@ -644,7 +685,7 @@ function S.BuildAnnounce()
       local N = BT.Network
       local items = {}
       for i = 1, N.OfficerRankCap() do
-        items[#items + 1] = { text = N.RankName(0) .. " - " .. N.RankName(i), onClick = function()
+        items[#items + 1] = { text = UI.RankLabel(N.RankName(0),0) .. " - " .. UI.RankLabel(N.RankName(i),i), onClick = function()
           N.SetOfficerRank(i); annList:Refresh()
         end }
       end

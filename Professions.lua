@@ -515,7 +515,7 @@ local function buildDetail()
       row.cols[1]:SetPoint("LEFT", 32, 0)
       row.cols[1]:SetWidth(270)
       local m = BT.roster[e.name]
-      row.cols[1]:SetText(BT.ClassHex(m and m.class) .. BT.FullName(e.name) .. "|r")
+      row.cols[1]:SetText(BT.FullName(e.name,BT.ClassHex(m and m.class)))
       row.cols[2]:SetText((e.rank and e.rank > 0) and tostring(e.rank) or "")
       row.cols[1]:SetAlpha((m and m.online) and 1 or 0.45)
     end
@@ -759,7 +759,7 @@ function P.Build()
     row.skillBg:Show(); row.skillFill:Show()
     local max = e.d.max or 0
     row.skillFill:SetWidth(math.max(1,(row.cols[2]:GetWidth()-2)*(max>0 and math.min(1,(e.d.rank or 0)/max) or 0)))
-    row.cols[1]:SetText((BT.db.favoriteCrafters[e.who] and "|cffe3d8c4*|r " or "") .. BT.ClassHex(m and m.class) .. BT.FullName(e.who) .. "|r")
+    row.cols[1]:SetText((BT.db.favoriteCrafters[e.who] and "|cffe3d8c4*|r " or "") .. BT.FullName(e.who,BT.ClassHex(m and m.class)))
     row.cols[2]:SetText(tostring(e.d.rank or 0))
   end
   local function recipeText(row, e)
@@ -871,7 +871,7 @@ function P.Build()
       local selected = selectIndex(middle, members, "who", chosenCrafter)
       chosenCrafter = selected and selected.who
       if selected then
-        profile:SetText(BT.ClassHex(BT.roster[selected.who] and BT.roster[selected.who].class) .. BT.FullName(selected.who) .. "|r  " .. (selected.d.rank or 0) .. "/" .. (selected.d.max or 0))
+        profile:SetText(BT.FullName(selected.who,BT.ClassHex(BT.roster[selected.who] and BT.roster[selected.who].class)) .. "  " .. (selected.d.rank or 0) .. "/" .. (selected.d.max or 0))
         profileNote:SetText(BT.db.notes[selected.who] or "")
         local q = view.search
         local profMatch = q ~= "" and g.name:lower():find(q,1,true) ~= nil

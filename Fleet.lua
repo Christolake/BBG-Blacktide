@@ -454,6 +454,18 @@ function F.Vouch(who, claimed)
 end
 
 -- the author of a relayed line (a guildmate of the relayer without the addon):
+-- Cosmetic only. Reuse the same freshness and trust checks as Member.
+function F.ChatRank(g, name)
+  local member
+  if BT.SameGuild(g, BT.GuildName()) then
+    member = BT.roster[name]
+  elseif BT.IsSisterGuild(g) then
+    local r = sisterRoster(g)
+    member = r and r.members[bst() and name or BT.Short(name)]
+  end
+  if type(member) == "table" then return member.rank, member.rankIndex end
+end
+
 -- on that ship's roster when it is known
 function F.Member(g, name)
   if BT.SameGuild(g, BT.GuildName()) then return BT.roster[name] ~= nil end

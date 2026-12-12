@@ -473,7 +473,7 @@ end
 
 -- the rank name; a character written down before 1.3.0-beta1 kept only its number
 local function rankText(c)
-  if c.rank and c.rank ~= "" then return c.rank end
+  if c.rank and c.rank ~= "" then return UI.RankLabel(c.rank,c.rankIndex,c.guild) end
   return c.rankIndex and BT.Lf("crew_rank_n", c.rankIndex) or ""
 end
 

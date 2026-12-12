@@ -159,8 +159,64 @@ function M.PreviewNotice()
   noticePreviewUntil = GetTime() + 5
 end
 
+local function krakenArm(parent)
+  local arm=CreateFrame("Frame",nil,parent)
+  arm:EnableMouse(false)
+  arm.skin=arm:CreateTexture(nil,"ARTWORK")
+  arm.skin:SetTexture(noticeMedia.."alerts\\krakenArm")
+  arm.skin:SetAllPoints()
+  -- Two recessed suckers with a warm lip and a dark centre.
+  local disc="Interface\\CharacterFrame\\TempPortraitAlphaMask"
+  arm.cups={}
+  for i=1,2 do
+    local rim=arm:CreateTexture(nil,"ARTWORK",nil,1)
+    rim:SetTexture(disc)
+    rim:SetVertexColor(.95,.52,.25)
+    local hole=arm:CreateTexture(nil,"ARTWORK",nil,2)
+    hole:SetTexture(disc)
+    hole:SetVertexColor(.09,.025,.018)
+    hole:SetPoint("CENTER",rim,"CENTER")
+    arm.cups[i]={rim=rim,hole=hole}
+  end
+  arm.tip=arm:CreateTexture(nil,"ARTWORK",nil,3)
+  arm.tip:SetTexture("Interface\\Cooldown\\star4")
+  arm.tip:SetBlendMode("ADD")
+  arm.tip:SetVertexColor(1,.39,.13)
+  return arm
+end
+
+-- Rotate the details around the same pivot as the square arm texture.
+local function armPoint(tex,arm,size,s,c,x,y)
+  tex:ClearAllPoints()
+  tex:SetPoint("CENTER",arm,"CENTER",size*(x*c+y*s),size*(y*c-x*s))
+end
+
+local function moveArm(arm,frame,time,i,reach)
+  local beat=time*(3.7+i*.32)+i*2.4
+  local angle=time*1.45+(i-1)*math.pi/2+.26*math.sin(beat)+.12*math.sin(beat*2.37)
+  local radius=frame:GetWidth()*reach*(.255+.022*math.sin(beat*1.63))
+  local size=radius*2.26
+  arm:ClearAllPoints()
+  arm:SetPoint("CENTER",frame,"CENTER",math.sin(angle)*radius,math.cos(angle)*radius)
+  arm:SetSize(size,size)
+  arm:SetAlpha(reach)
+  local bend=angle+.33*math.sin(beat*1.17)+.12*math.sin(beat*2.9)
+  local s,c=math.sin(bend),math.cos(bend)
+  arm.skin:SetRotation(-bend)
+  for j,cup in ipairs(arm.cups) do
+    local width=size*(j==1 and .118 or .092)
+    cup.rim:SetSize(width,width)
+    cup.hole:SetSize(width*.68,width*.68)
+    armPoint(cup.rim,arm,size,s,c,j==1 and .065 or .145,j==1 and .01 or .145)
+  end
+  armPoint(arm.tip,arm,size,s,c,.16,.432)
+  arm.tip:SetSize(size*.50,size*.50)
+  arm.tip:SetAlpha(.74+.26*math.sin(beat*2))
+end
+
 local function buildSwirl(parent)
   local swirl = CreateFrame("Frame", nil, parent)
+  swirl.elapsed=0
   swirl:EnableMouse(false)
   swirl.tex = swirl:CreateTexture(nil, "BACKGROUND")
   swirl.tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\swirl")
@@ -194,16 +250,14 @@ local function buildSwirl(parent)
   swirl.halo:SetVertexColor(.85, .23, .23)
   swirl.arms = {}
   for i = 1, 4 do
-    local arm = swirl:CreateTexture(nil, "ARTWORK")
-    arm:SetTexture(noticeMedia .. "alerts\\krakenArm")
-    swirl.arms[i] = arm
+    swirl.arms[i] = krakenArm(swirl)
   end
   local shieldGlow = swirl:CreateTexture(nil, "ARTWORK", nil, 1)
   shieldGlow:SetTexture(noticeMedia .. "alerts\\shieldGlow")
   shieldGlow:SetBlendMode("ADD")
   shieldGlow:SetPoint("CENTER")
   swirl:SetScript("OnUpdate", function(frame, dt)
-    frame.elapsed = (frame.elapsed or 0) + dt
+    frame.elapsed = frame.elapsed + dt
     local time = frame.elapsed
     local effect = BT.db.noticeEffect or "tentacles"
     local tentacles = effect == "tentacles"
@@ -218,17 +272,11 @@ local function buildSwirl(parent)
       shieldGlow:SetAlpha(.66 + .26 * math.cos(time * 5))
     elseif glow then frame.halo:SetAlpha(.5 + .3 * math.cos(time * 5)) end
     for i, arm in ipairs(frame.arms) do
-      local phase = (time - (i - 1) * .34) % 3.4
-      local reach = math.max(0, math.min(1, phase / .28, (2.75 - phase) / .42))
+      local phase = (time - (i - 1) * .34) % (3.1+i*.17)
+      local reach = math.max(0, math.min(1, phase / .24, (2.87 - phase) / .38))
       arm:SetShown(tentacles and reach > 0)
       if tentacles and reach > 0 then
-        local angle = time * 1.5 + (i - 1) * math.pi / 2 + .13 * math.sin(time * 7 + i)
-        local radius = frame:GetWidth() * .21 * reach
-        arm:ClearAllPoints()
-        arm:SetPoint("CENTER", frame, "CENTER", math.sin(angle) * radius, math.cos(angle) * radius)
-        arm:SetSize(radius * 1.55, radius * 1.9)
-        arm:SetAlpha(reach)
-        arm:SetRotation(-angle)
+        moveArm(arm,frame,time,i,reach)
       end
     end
   end)
@@ -244,7 +292,10 @@ function M.BuildNoticeSample(parent)
   effect:SetAllPoints()
   effect.shieldSize = 20
   effect:Show()
-  local shield = effect:CreateTexture(nil, "OVERLAY")
+  local face=CreateFrame("Frame",nil,effect)
+  face:SetAllPoints()
+  face:SetFrameLevel(effect:GetFrameLevel()+2)
+  local shield = face:CreateTexture(nil, "OVERLAY")
   shield:SetSize(20, 20)
   shield:SetPoint("CENTER")
   shield:SetTexture(BT.Config.icon)
@@ -282,6 +333,7 @@ swirlWatch:SetScript("OnUpdate", function(_, e)
     swirl:SetSize(s, s)
     swirl:SetFrameStrata(t:GetFrameStrata())
     swirl:SetFrameLevel(math.max(0, t:GetFrameLevel() - 1))   -- behind it
+    for _,arm in ipairs(swirl.arms) do arm:SetFrameLevel(swirl:GetFrameLevel()) end
   end
   swirl:Show()
 end)

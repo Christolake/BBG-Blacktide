@@ -146,7 +146,7 @@ check(N.SeenGuildOf("Wolf") == "Sea Wolves", "armada: seen in the world: the gam
 BT.IsSisterGuild = function(g) return g == "The Tide Rises" end
 BT.Security.CleanChat = BT.Security.CleanChat or function(t) return t end
 local shown
-N.ShowChat = function(g, author, class, full, text, via, unverified) shown = { g = g, author = author, full = full, text = text, via = via, unverified = unverified } end
+N.ShowChat = function(g, author, class, full, text, via, unverified, race, sex) shown = { g = g, author = author, full = full, text = text, via = via, unverified = unverified, race=race, sex=sex } end
 local roster
 BT.Fleet = { Member = function(g, name) if not roster then return nil end; return roster[name] ~= nil end }
 local n = 0
@@ -220,6 +220,10 @@ check(shown and shown.text=="repeat","BST direct message shown")
 shown=nil
 gp2("Tess",true,"7",1,1,"Tess|MAGE||0|repeat")
 check(shown and shown.text=="repeat","BST distinct direct event with same text is not discarded")
+gp2("Tess",true,"8",1,1,"Tmem|MAGE|R1:Orc:3|1|portrait")
+check(shown and shown.race=="Orc" and shown.sex==3 and shown.full=="","verified relay portrait separated from RP name")
+gp2("Tess",true,"9",1,1,"Tmem|MAGE|R1:Orc:9|1|invalid portrait")
+check(shown and shown.text=="invalid portrait" and not shown.race and not shown.sex and shown.full=="","invalid portrait ignored")
 BT.Trust=nil
 -- joining a channel: never a burst ("You are doing that too fast")
 local joins = 0

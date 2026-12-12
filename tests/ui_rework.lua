@@ -1023,6 +1023,10 @@ do
     settingsList=listFactory(...)
     return settingsList
   end
+  local oldPlates=BT.Plates
+  assert(loadfile("Nameplates.lua"))("Blacktide",BT)
+  BT.Plates.MyTabard=function()return {style=10,ec="ffccaa"} end
+  BT.Plates.RefreshAll=noop
   assert(loadfile("Settings.lua"))("Blacktide",BT)
   local settings=BT.Settings.BuildSettings()
   settings.OnShowTab()
@@ -1055,7 +1059,34 @@ do
   local alertRow=settingsList.rows[2]
   assert(alertRow.example:IsShown())
   assert(alertRow.cols[1].point[2]+alertRow.cols[1]:GetWidth()<alertRow.cols[2].point[2])
-  assert(alertRow.cols[2].point[2]+alertRow.cols[2]:GetWidth()<530-8-alertRow.example:GetWidth())
+  assert(alertRow.cols[2].point[2]+alertRow.cols[2]:GetWidth()+16<=530-12-8-alertRow.example:GetWidth())
+  for _,category in ipairs(settingsCategories.data) do
+    if category.key=="opt_sec_plates" then settingsCategories.onClick(category);break end
+  end
+  local sample
+  for _,f in ipairs(frames) do if rawget(f,"deco") then sample=f end end
+  assert(sample and sample:IsShown() and #settingsList.data==9)
+  local deco=sample.deco
+  assert(deco.icon:GetFrameLevel()>sample:GetFrameLevel())
+  assert(deco.emblem.vertexColor[2]==1 and deco.emblem.vertexColor[3]==1)
+  assert(deco.icon:GetHeight()==76 and deco.emblem:GetWidth()==76*7/8)
+  settingsList.data[4].slider.set(80)
+  settingsList.data[5].slider.set(50)
+  settingsList.data[6].change(-1)
+  settingsList.data[7].change(1)
+  assert(deco.icon:GetHeight()==40 and deco.emblem:GetHeight()==80)
+  assert(deco.icon.point[4]==-1 and deco.icon.point[5]==3)
+  settingsList.data[8].change(1)
+  assert(deco.emblem.vertexColor[2]==204/255 and deco.emblem.vertexColor[3]==170/255)
+  settingsList.data[4].slider.set(250)
+  assert(deco.icon:GetHeight()==100 and deco.emblem:GetHeight()==200 and deco.icon.point[4]==-1)
+  settingsList.data[9].change()
+  assert(deco.emblem.vertexColor[2]==1 and not BT.db.plateCrestColor)
+  assert(deco.icon:GetHeight()==76 and deco.icon.point[5]==2)
+  for _,category in ipairs(settingsCategories.data) do
+    if category.key=="opt_sec_alerts" then settingsCategories.onClick(category);break end
+  end
+  assert(not sample:IsShown())
   local optionsList=settingsList
   local function option(key)
     for _,o in ipairs(optionsList.data) do if o.label()==key then return o end end
@@ -1097,7 +1128,15 @@ do
   BT.OfficerMaxRank=function()return 3 end
   local ann=BT.Settings.BuildAnnounce()
   BT.Settings.ShowSection("guild")
+  BT.Plates=oldPlates
   local annOptions=settingsList
+  do
+    local row=annOptions.rows[1]
+    annOptions.render(row,{kind="dismiss",text="Dismiss"})
+    assert(row.dismissBg:IsShown() and row.dismissBg.colorTexture[1]==179/255 and row.cols[1]:GetText()=="Dismiss")
+    annOptions:Refresh()
+    assert(not row.dismissBg:IsShown(),"recycled notification row retains no red background")
+  end
   local oldRelay, oldSister, oldIdentity, oldMenu = BT.ChatRelay, BT.HasSisterGuild, BT.Identity, BT.UI.Menu
   local mode, menu, heading, updates = "day", nil, nil, 0
   BT.HasSisterGuild = function() return true end
@@ -1173,7 +1212,7 @@ do
   definition.onShow(messengerPanel)
   local messengerChat
   for _, f in ipairs(frames) do
-    if f.kind=="ScrollingMessageFrame" and f.parent.parent==messengerPanel then messengerChat=f end
+    if f.kind=="ScrollFrame" and f.parent.parent==messengerPanel then messengerChat=f end
   end
   assert(messengerChat and messengerChat.points[1][3]=="BOTTOMLEFT")
   local messengerStatus=messengerChat.points[1][2]
@@ -1201,27 +1240,177 @@ do
   BT.Network.fleetLog = {}
   assert(loadfile("WhisperLink.lua"))("Blacktide",BT)
   BT.WhisperLink.Setup()
-  definition.onShow(make("Frame"))
-  local historyFrame
-  for _, f in ipairs(frames) do
-    if f.kind == "ScrollingMessageFrame" then historyFrame = f end
+  local historyPanel=make("Frame")
+  definition.onShow(historyPanel)
+  local historyContent
+  for _,f in ipairs(frames) do
+    if f.kind=="ScrollingMessageFrame" and f.parent.parent.parent.parent==historyPanel then historyContent=f.parent end
   end
-  local historyText = table.concat(historyFrame.messages, "\n")
+  assert(historyContent)
+  local function displayed()
+    local lines={}
+    for _,f in ipairs(frames) do
+      if f.kind=="ScrollingMessageFrame" and f.parent==historyContent and f:IsShown() then
+        lines[#lines+1]=f.messages[1]
+      end
+    end
+    return table.concat(lines,"\n")
+  end
+  local historyText = displayed()
   assert(historyText:find("Sent locally",1,true) and historyText:find("Received remotely",1,true)
     and historyText:find("wm_history_unread",1,true) and not historyText:find("Unverified line",1,true))
   id = "other-company"
   definition.onShow(make("Frame"))
-  assert(not table.concat(historyFrame.messages,"\n"):find("Sent locally",1,true))
+  assert(not displayed():find("Sent locally",1,true))
   id, now = "fixture-company", now + 8 * 86400
   definition.onShow(make("Frame"))
   assert(not BT.db.wmCompanyHistory[id], "local Company history expires")
   BT.db.wmHistory=false
   BT.WhisperLink.UpdateHistory()
   assert(not BT.db.wmCompanyHistory)
+  local oldMe,oldFleet,oldPad,oldDate=BT.IsMe,BT.Fleet,BT.GamePad,date
+  local oldBind,oldClear,oldRegister=SetOverrideBindingClick,ClearOverrideBindings,RegisterStateDriver
+  local binding,shortcut
+  RegisterStateDriver=noop
+  SetOverrideBindingClick=function(_,_,key,target)
+    assert(target=="BlacktideMessengerLatest" and key=="PAD4")
+    binding=key
+    shortcut=shortcut or frames[#frames]
+  end
+  ClearOverrideBindings=function() binding=nil end
+  BT.Network.ChatAuthor=function(name)
+    return "|cff123abc|Hplayer:"..name.."|h[RP]|h|r"
+  end
+  BT.IsMe=function(name) return name=="Mine" end
+  BT.Fleet={ChatRank=function(_,name)
+    if name=="Mine" then return "Warlord",1 end
+    return "Blood Guard",2
+  end}
+  BT.GamePad={UIActive=function() return true end}
+  date=function(_,t) return t==now and "today" or "earlier" end
+  local view=historyContent.parent
+  local jump,stamp,slider
+  for _,f in ipairs(frames) do
+    if f.parent==view.parent then
+      if f.kind=="Slider" then slider=f end
+      if rawget(f,"label") and f.kind=="Button" then jump=f end
+      if rawget(f,"label") and f.kind=="Frame" then stamp=f end
+    end
+  end
+  view:SetSize(600,100)
+  emit({author="Friend",g=guild,text="first",scope=id,at=now-86400})
+  emit({author="Mine",g=guild,text="second",scope=id,at=now})
+  emit({author="Mine",g="Blacktide",text="third",scope=id,at=now,unverified=true})
+  local sides={}
+  for _,f in ipairs(frames) do
+    if f.parent==historyContent and f.kind=="ScrollingMessageFrame" and f:IsShown() then
+      sides[#sides+1]=f.point[1]
+      assert(f.wmShade:IsShown()==(#sides<3))
+    end
+  end
+  assert(table.concat(sides,",")=="TOPLEFT,TOPRIGHT,TOPLEFT")
+  assert(displayed():find("|cff123abc|Hplayer:Mine|h[RP]|h|r: |cffaf83ffsecond",1,true))
+  assert(displayed():find("|cffaf83ffsecond",1,true) and displayed():find("|cffff5138first",1,true))
+  assert(not displayed():find("|cffaf83ffthird",1,true))
+  assert(slider:IsShown() and not jump:IsShown() and stamp.label.value=="wm_today")
+  view:GetScript("OnMouseWheel")(view,4)
+  assert(binding=="PAD4" and shortcut:GetScript("OnClick"))
+  assert(view:GetVerticalScroll()==0 and jump:IsShown() and stamp.label.value=="earlier")
+  emit({author="Friend",g=guild,text="new",scope=id,at=now})
+  assert(view:GetVerticalScroll()==0)
+  slider:GetScript("OnValueChanged")(slider,50)
+  view:SetSize(420,115)
+  view:GetScript("OnSizeChanged")(view)
+  assert(view:GetVerticalScroll()==50 and jump:IsShown())
+  local axis=view:GetScript("OnGamePadStick")
+  assert(axis(view,"Left",0,1) and not axis(view,"Camera",0,.3))
+  view:GetScript("OnUpdate")(view,.03)
+  assert(view:GetVerticalScroll()<50 and view:GetVerticalScroll()>35)
+  axis(view,"Right",0,1)
+  view:GetScript("OnUpdate")(view,.03)
+  assert(view:GetVerticalScroll()==0)
+  shortcut:GetScript("OnClick")(shortcut)
+  assert(not jump:IsShown() and not binding)
+  view:GetScript("OnMouseWheel")(view,1)
+  jump:GetScript("OnClick")(jump)
+  assert(not jump:IsShown() and stamp.label.value=="wm_today")
+  local oldCfg=BT.GuildCfgByName
+  BT.GuildCfgByName=function(g) return {key=g=="Blacktide" and "blacktide" or "tiderises"} end
+  do
+    local oldBook,oldLf,oldShort=BT.Handbook,BT.Lf,BT.Short
+    assert(loadfile("Handbook.lua"))("Blacktide",BT)
+    BT.Lf=function(_,...) return string.format("%s (%s) - main: %s (%s)",...) end
+    BT.Short=function(n) return n end
+    local text=BT.Handbook.ReviewText({name="Alt",current="Blood Guard",main="Main",expected="Warlord"})
+    assert(text=="Alt (|cffff5138Blood Guard|r) - main: Main (|cffaf83ffWarlord|r)")
+    BT.Handbook,BT.Lf,BT.Short=oldBook,oldLf,oldShort
+  end
+  BT.Fleet.ChatRank=function(_,name) return name,name=="GM" and 0 or nil end
+  for _,sample in ipairs({
+    {"Blacktide","GM","66d6ef"}, {"The Tide Rises","GM","ffdf32"},
+    {"Blacktide","Warchief","ffdf32"}, {"Blacktide","Iron Lord","9bafc4"},
+    {"Blacktide","Warsworn","89e7a1"}, {"Blacktide","Stone Guard","e6b79c"},
+  }) do
+    local body=sample[1]..sample[2]
+    emit({author=sample[2],g=sample[1],text=body,scope=id,at=now})
+    assert(displayed():find("|cff"..sample[3]..body,1,true))
+  end
+  BT.GuildCfgByName=oldCfg
+  view:GetScript("OnMouseWheel")(view,1)
+  assert(binding=="PAD4")
+  definition.onHide()
+  assert(not binding)
+  SetOverrideBindingClick,ClearOverrideBindings,RegisterStateDriver=oldBind,oldClear,oldRegister
+  assert(axis(view,"Camera",0,1))
+  BT.IsMe,BT.Fleet,BT.GamePad,date=oldMe,oldFleet,oldPad,oldDate
   BT.Network.CompanyChatScope, BT.SameGuild, BT.IsSisterGuild, BT.GuildName, BT.Now = oldScope, oldSame, oldRemote, oldGuild, oldNow
   _G.WhisperMessengerAPI,BT.Network,BT.HasSisterGuild=oldAPI,oldNet,oldHas
 end
 print("Whisper Messenger: quiet default, coalesced unread badge, safe panel lifecycle OK")
+
+do
+  local oldPlayers,oldFields,oldRequest,oldWindow=BT.Players,BT.RPFields,BT.RequestRP,BT.UI.Window
+  local win,requested
+  BT.UI.Window=function(...) win=oldWindow(...);return win end
+  BT.RPFields=function() return {NA="River",NT="Captain",DE=string.rep("a",1800),HI="Voyage",PS="Quiet"} end
+  BT.RequestRP=function(name) requested=name end
+  assert(loadfile("Players.lua"))("Blacktide",BT)
+  do
+    local oldList,oldRoles,oldIcon,oldCfg=BT.UI.VList,BT.db.roles,BT.SetRoleIcon,BT.GuildCfgByName
+    local roster
+    BT.UI.VList=function(...) roster=oldList(...);return roster end
+    BT.db.roles={Member="THDY"}
+    BT.SetRoleIcon=noop
+    BT.GuildCfgByName=function(g) return {key=g=="Blacktide" and "blacktide" or "tiderises"} end
+    local oldSister=BT.HasSisterGuild
+    BT.HasSisterGuild=function() return false end
+    local panel=BT.Players.Build()
+    BT.HasSisterGuild=oldSister
+    local row=roster.rows[1]
+    local m={name="Member",level=60,online=true,rank="Iron Lord",zone="Dustwallow Marsh"}
+    roster.render(row,m)
+    assert(row.cols[1]:GetText()=="Member" and row.cols[2]:GetText()==60)
+    assert(row.cols[3]:GetText()=="|cff9bafc4Iron Lord|r" and row.cols[4]:GetText()==m.zone)
+    assert(row.rIcons[4].point[2]+16<row.cols[3].point[2])
+    assert(row.cols[3].point[2]+row.cols[3]:GetWidth()<row.cols[4].point[2])
+    assert(BT.UI.RankLabel("Guild Master",0,"Blacktide")=="|cff66d6efGuild Master|r")
+    assert(BT.UI.RankLabel("Guild Master",0,"The Tide Rises")=="|cffffdf32Guild Master|r")
+    assert(BT.UI.RankLabel("Grunt")=="|cffffffffGrunt|r" and BT.UI.RankLabel("Initiate")=="|cffced4dfInitiate|r")
+    assert(BT.UI.RankLabel("Ravager")=="|cff44cbd4Ravager|r")
+    m.rank=nil
+    roster.render(row,m)
+    assert(row.cols[3]:GetText()=="" and row.cols[4]:GetText()==m.zone)
+    panel:Hide()
+    BT.UI.VList,BT.db.roles,BT.SetRoleIcon,BT.GuildCfgByName=oldList,oldRoles,oldIcon,oldCfg
+  end
+  BT.Players.ShowProfile("Member")
+  assert(requested=="Member" and win.titleLine:GetText()=="Member")
+  assert(win.body:GetText():find("Voyage",1,true) and win.body:GetText():find("Quiet",1,true))
+  assert(#win.body:GetText()>1800 and win.bodyFrame:GetHeight()>=win.body:GetStringHeight())
+  win.ctx.onAction("BACK")
+  assert(not win:IsShown())
+  BT.Players,BT.RPFields,BT.RequestRP,BT.UI.Window=oldPlayers,oldFields,oldRequest,oldWindow
+end
 
 -- Main navigation: run the real dispatcher and tab widgets against the same
 -- frame stand-ins. No actual guild or account data is accessed.
@@ -1261,6 +1450,29 @@ do
     return w
   end
   assert(loadfile("Main.lua"))("Blacktide",BT)
+  do
+    local old=BT.db.noticeEffect
+    BT.db.noticeEffect="tentacles"
+    local sample=BT.Main.BuildNoticeSample(UIParent)
+    local effect
+    for _,f in ipairs(frames) do if f.parent==sample and rawget(f,"arms") then effect=f end end
+    assert(effect and #effect.arms==4)
+    effect:SetSize(44,44)
+    local tick=effect:GetScript("OnUpdate")
+    tick(effect,1.6)
+    for _,arm in ipairs(effect.arms) do
+      assert(arm:IsShown() and #arm.cups==2 and arm:GetWidth()>20)
+      assert(arm.cups[1].rim:GetWidth()>arm.cups[1].hole:GetWidth() and arm.tip.alpha>=.47)
+    end
+    local x=effect.arms[1].tip.point[4]
+    tick(effect,.1)
+    assert(effect.arms[1].tip.point[4]~=x)
+    BT.db.noticeEffect="glow"
+    tick(effect,.1)
+    assert(not effect.arms[1]:IsShown())
+    sample:Hide()
+    BT.db.noticeEffect=old
+  end
   local selectedSkin, savedPrint = BT.db.skin, BT.Print
   local skinNotice
   BT.Print=function(msg) skinNotice=msg end

@@ -104,14 +104,26 @@ local SAFE_LINKS = { item = true, spell = true, enchant = true, quest = true }
 -- link is REBUILT from the game's own data: the item's real name and quality
 -- color, the spell's real name, the quest's real title. When the game doesn't
 -- know an item yet, use a numeric label until the client can load it.
-local function rebuildLink(kind, data)
+local function itemInfo(id)
+  local api = C_Item
+  local function lookup(get)
+    if not get then return end
+    local ok,name,_,quality=pcall(get,id)
+    if ok and type(name)=="string" and name~="" and not name:find("[|%c]") then return name,quality end
+  end
+  local name,quality=lookup(api and api.GetItemInfo)
+  if not name and (not api or api.GetItemInfo~=GetItemInfo) then name,quality=lookup(GetItemInfo) end
+  if not name and api then name=lookup(api.GetItemNameByID) end
+  return name,quality
+end
+
+local function rebuildLink(kind, data, request)
   local id = tonumber(data:match("^:(%-?%d+)"))
   if not id or id<1 or id>2147483647 then return nil end
   if kind == "item" then
-    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    local ok, name, _, quality = pcall(get, id)
-    if not ok or type(name) ~= "string" or name == "" then
-      if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    local name,quality=itemInfo(id)
+    if not name then
+      if request~=false and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
       return "|cffffffff|Hitem:"..id.."|h[#"..id.."]|h|r"
     end
     local hex = "ffffffff"
@@ -135,6 +147,19 @@ local function rebuildLink(kind, data)
     if type(title) ~= "string" or title == "" then return nil end
     return "|cffffff00|Hquest" .. data .. "|h[" .. title .. "]|h|r"
   end
+end
+
+-- Only replace item links already sanitized by CleanChat. This also relabels
+-- saved links after a client language change, leaving ordinary [#123] alone.
+function S.RefreshChatItems(text,request)
+  local missing=false
+  local result=text:gsub("|c%x%x%x%x%x%x%x%x|Hitem(:%d+[:%-%d]*)|h%[[^|%[%]]*%]|h|r",function(data)
+    if #data>240 then return end
+    local link=rebuildLink("item",data,request==true)
+    if link and link:find("|h[#",1,true) then missing=true end
+    return link
+  end)
+  return result,missing
 end
 
 function S.CleanChat(s)

@@ -187,7 +187,7 @@ end
 local function rankLabel(idx)
   if idx < 0 then return L.gm_all_ranks end
   local names = rankNames()
-  return BT.Lf("gm_rank_n", idx + 1, names[idx] or "?")
+  return BT.Lf("gm_rank_n", idx + 1, UI.RankLabel(names[idx] or "?",idx))
 end
 
 local function data()
@@ -315,8 +315,8 @@ local function build()
     row.box:SetColorTexture(unpack(UI.colors.field))
     UI.CheckMark(row.mark)
     row.mark:SetShown(sel[m.name] == true)
-    row.cols[1]:SetText(BT.ClassHex(m.class) .. BT.FullName(m.name) .. "|r")
-    row.cols[2]:SetText(((m.rankIndex or 0) + 1) .. ". " .. (m.rank or ""))
+    row.cols[1]:SetText(BT.FullName(m.name,BT.ClassHex(m.class)))
+    row.cols[2]:SetText(((m.rankIndex or 0) + 1) .. ". " .. UI.RankLabel(m.rank,m.rankIndex))
     row.cols[3]:SetText(m.level)
     row.cols[4]:SetText(m.online and (m.zone or "") or ("|cff978f9a" .. L.offline .. "|r"))
     row.cols[1]:SetAlpha(m.online and 1 or 0.6)

@@ -1378,6 +1378,53 @@ end
 --        contentTop = n     distance from the top edge to the content (default 36)
 --        plaqueW = n        width of the title plaque
 -- ---------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------
+--  Combat: the addon steps aside. Every open Blacktide window (and menu) is
+--  hidden when a fight starts - before the game locks anything, so the
+--  controller and the screen are the player's again - and the windows come
+--  back as they were when it ends. A window opened during a fight waits for
+--  the end of it.
+-- ---------------------------------------------------------------------------
+UI.windows = {}
+local inFight = InCombatLockdown and InCombatLockdown() or false
+local combatHidden = {}
+local toldFight = false
+local function holdForFight(f)
+  for _, w in ipairs(combatHidden) do if w == f then return end end
+  combatHidden[#combatHidden + 1] = f
+end
+function UI.InFight() return inFight end
+local function stepAside()
+  inFight = true
+  local open = {}
+  for _, f in ipairs(UI.windows) do if f:IsShown() then open[#open + 1] = f end end
+  for _, f in ipairs(open) do holdForFight(f) end
+  for _, f in ipairs(open) do if f:IsShown() then f:Hide() end end
+  if BlacktideMenu and BlacktideMenu:IsShown() then BlacktideMenu:Hide() end   -- (a menu is not brought back)
+  if #open > 0 and not toldFight then
+    toldFight = true
+    BT.Print(BT.L.combat_hidden)
+  end
+end
+local function comeBack()
+  inFight = false
+  toldFight = false
+  local list = combatHidden
+  combatHidden = {}
+  -- the main window first: its tabs' windows come back as its children
+  table.sort(list, function(a, b) return (a == BlacktideMainFrame) and b ~= BlacktideMainFrame end)
+  for _, f in ipairs(list) do if not f:IsShown() then f:Show() end end
+end
+UI.StepAside, UI.ComeBack = stepAside, comeBack
+do
+  local ev = CreateFrame("Frame")
+  ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+  ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+  ev:SetScript("OnEvent", function(_, e)
+    if e == "PLAYER_REGEN_DISABLED" then stepAside() else comeBack() end
+  end)
+end
+
 function UI.Window(name, w, h, titleKey, opts)
   opts = opts or {}
   local f = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
@@ -1580,7 +1627,15 @@ function UI.Window(name, w, h, titleKey, opts)
   addGlow(f)
   if not cursor then buildCursor() end
 
+  UI.windows[#UI.windows + 1] = f
   f:SetScript("OnShow", function(s)
+    if inFight then
+      -- opened during a fight: it opens when the fight ends
+      holdForFight(s)
+      if not toldFight then toldFight = true; BT.Print(BT.L.combat_wait) end
+      s:Hide()
+      return
+    end
     s:SetScale((BT.GamePad and BT.GamePad.UIActive()) and 1.1 or 1)
     BT.GamePad.Push(s.ctx)
     s:UpdateHint()

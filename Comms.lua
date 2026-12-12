@@ -437,6 +437,7 @@ local FLEET_KINDS = {
   GP = true,                   -- guild chat shared across the Fleet
   PM = true,                   -- verified member profession milestone (not officer authority)
   L = true, M = true, XF = true, -- a member's own level milestone / riding / exalted: one chat line in the other guild (Alerts.lua)
+  PS = true,                   -- "who crafts what?": the other guild's members answer me by whisper (Professions.lua)
   AP = true,                   -- officer announcement to the rest of the Fleet
   LK = true,                   -- a character's main / alt claim (Links.lua)
   LH = true,                   -- "an officer is here" (Ledger.lua)

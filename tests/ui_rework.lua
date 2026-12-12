@@ -1837,3 +1837,27 @@ do
   BT.LoreUI,BT.Lore,BT.LoreArt=nil,nil,nil
 end
 print("Deeds: signed chronicle list, native map and silhouette, fallback, gamepad paging and close OK")
+
+-- Combat: open windows step aside when a fight starts and come back after it;
+-- a window opened during the fight waits for its end
+do
+  local U = BT.UI
+  assert(#U.windows >= 2, "windows are registered")
+  local a, b = U.windows[1], U.windows[2]
+  for _, f in ipairs(U.windows) do f:Hide() end
+  local said, savedPrint = {}, BT.Print
+  BT.Print = function(msg) said[#said + 1] = msg end
+  a:Show()
+  U.StepAside()
+  assert(U.InFight() and not a:IsShown() and not b:IsShown(), "combat hides open windows")
+  assert(#said == 1, "the player is told once")
+  b:Show(); b.scripts.OnShow(b)
+  assert(not b:IsShown(), "a window opened in combat waits")
+  U.ComeBack()
+  assert(not U.InFight() and a:IsShown() and b:IsShown(), "after combat both windows are back")
+  a:Hide(); b:Hide()
+  U.StepAside(); U.ComeBack()
+  assert(not a:IsShown() and not b:IsShown(), "closed windows stay closed after a fight")
+  BT.Print = savedPrint
+end
+print("Combat: windows step aside and come back OK")

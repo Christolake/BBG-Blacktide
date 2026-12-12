@@ -2,6 +2,10 @@
 
 ## 1.3.12 (development)
 
+- Combat: Blacktide no longer gets in the way of a fight. Every open Blacktide window (and menu) is hidden when combat starts, so the screen and the controller are free, and the windows come back as they were when it ends. A window opened during a fight opens when it ends. One chat line says so.
+
+- Workshop keeps its list: crafters were erased whenever you logged in on a character of the Company's other guild (the saved data is shared by the account). Each crafter is now kept with their guild and forgotten only when that guild's roster no longer has them; their recipes update when they come back online. The Workshop also lists the Company's other guild, tagged: asked on the Company channel when the Workshop opens (at most every 10 minutes) and on Refresh, answered by whisper, taken only from members on the roster its officers shared.
+
 - Company milestones in chat: a member's level milestone, riding and Exalted now reach the other guild of the Company as one chat line tagged with their guild (no full-screen banner). Only from a verified member of the other guild on the Company channel; once per member and milestone; each kind follows its own Settings > Guild alerts switch.
 
 - Company relay defaults to 24 hours through authorized local officers after policy discovery; explicit policies take precedence. Add verified officer presence on the current channel and redacted `/bt chat status` / bug-report diagnostics.

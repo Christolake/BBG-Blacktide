@@ -608,6 +608,17 @@ connected=false
 statusDots[1].parent.scripts.OnUpdate(nil, 2)
 for _, dot in ipairs(statusDots) do assert(dot.textColor[1]==0.95) end
 connected=true
+BT.Network.CompanyChatRoles=function() return "Hack Hellfury", nil end
+statusDots[1].parent.scripts.OnUpdate(nil, 2)
+local relayNamed, selfShown
+for _, frame in ipairs(frames) do
+  if frame.kind=="FontString" and frame.parent==statusDots[1].parent then
+    if frame:GetText()=="Hack Hellfury" then relayNamed=true end
+    if frame:GetText()=="company_status_self" then selfShown=true end
+  end
+end
+assert(relayNamed and not selfShown, "the status strip names the relay instead of This client")
+BT.Network.CompanyChatRoles=nil
 BT.ChatRelay=savedRelay
 local savedMain=BT.Main
 local joins,bookCount

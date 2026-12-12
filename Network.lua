@@ -1452,6 +1452,17 @@ function N.IBridge()
   return needed and best ~= nil and BT.IsMe(best)
 end
 
+-- Who relays and who bridges right now, chosen exactly as the sending code
+-- chooses (for display only: the status strip and /bt bridge). Each is a
+-- character name, or nil when nobody does it.
+function N.CompanyChatRoles()
+  local relay = relayCandidate()
+  if not relay and iRelay() then relay = BT.me end
+  local bridge, needed = bridgeCandidate()
+  if BT.Config.fleetChatBridge == false or not needed then bridge = nil end
+  return relay, bridge
+end
+
 -- Officer-only presence on the current private channel. This never grants
 -- membership, policy, or authorization, and old clients simply ignore CHP.
 local remotePresence
@@ -1871,13 +1882,21 @@ function N.BridgeStatus()
   for name, m in pairs(BT.roster or {}) do
     if (m.online or BT.IsMe(name)) and sendsOwnGP(name) and (not relay or name < relay) then relay = name end
   end
+  -- With BST the sending code also needs a live relay policy: name whom it
+  -- really chose, and say so when the policy is what holds it back.
+  local held
+  if bstChat() then
+    relay, best = N.CompanyChatRoles()
+    local state = type(BT.ChatRelay) == "table" and BT.ChatRelay.State()
+    if state == "off" or state == "paused" or state == "policy_wait" then held = red .. "paused by the relay policy (" .. state .. ")|r" end
+  end
   local fleetOk = BT.Fleet and BT.Fleet.Id and BT.Fleet.Id()
-  P("  the relay here (lines of guildmates without the addon -> the other guild): " .. (relay and (BT.IsMe(relay) and (green .. "ME|r") or relay) or (red .. "nobody|r"))
+  P("  the relay here (lines of guildmates without the addon -> the other guild): " .. (relay and (BT.IsMe(relay) and (green .. "ME|r") or relay) or held or (red .. "nobody|r"))
     .. string.format("  | relayed by me this session: %d%s", N.relayStats.sent, N.relayStats.at and (", last " .. math.floor(GetTime() - N.relayStats.at) .. "s ago") or "")
     .. ((relay and BT.IsMe(relay) and not fleetOk) and (red .. "  | but I am NOT on the Company channel|r") or ""))
   P("  the bridge here: " .. (BT.Config.fleetChatBridge == false and (red .. "off in Config.lua|r")
     or not need and (grey .. "not needed (nobody online without the addon)|r")
-    or (best and (BT.IsMe(best) and (green .. "ME|r") or best) or red .. "nobody|r")))
+    or (best and (BT.IsMe(best) and (green .. "ME|r") or best) or held or red .. "nobody|r")))
   local b = N.bridgeStats
   if bstChat() then P("  BST: live compatible relay required; rate/queue drops: "..b.dropped) end
   P(string.format("  bridged by me this session: %d (of %d verified lines)%s%s", b.sent, b.asked,

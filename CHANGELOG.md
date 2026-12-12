@@ -8,6 +8,8 @@
 
 - Company milestones in chat: a member's level milestone, riding and Exalted now reach the other guild of the Company as one chat line tagged with their guild (no full-screen banner). Only from a verified member of the other guild on the Company channel; once per member and milestone; each kind follows its own Settings > Guild alerts switch.
 
+- Company chat status: the War Council strip names the guildmate relaying and bridging Company chat, and `/bt bridge` names the same players the add-on actually chose, or says when the relay policy has paused them (credit: Hack Hellfury, #45).
+
 - Company relay defaults to 24 hours through authorized local officers after policy discovery; explicit policies take precedence. Add verified officer presence on the current channel and redacted `/bt chat status` / bug-report diagnostics.
 
 - Ledger LS2: cooperative SHA-256 and reconciliation worker, exact per-period hash reuse, bounded jobs and authorization rechecks; avoid script timeout on large bank histories without changing wire fingerprints.

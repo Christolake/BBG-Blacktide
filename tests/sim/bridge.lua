@@ -80,6 +80,16 @@ BT.Fleet = { Member = function() return true end, Id = function() return joined 
 local channel, remote, outgoing, incoming = N.CompanyChatStatus()
 check(channel == "joined" and remote == "unknown" and outgoing == "self" and incoming == "self",
   "Company status distinguishes local relay election from unconfirmed remote traffic")
+local relayName, bridgeName = N.CompanyChatRoles()
+check(relayName == "Bridger" and bridgeName == "Bridger", "Company roles name this client when it relays and bridges")
+BT.db.versions.Aaron, BT.roster.Aaron = "1.3.0-beta4", { rankIndex = 7, online = true }
+relayName, bridgeName = N.CompanyChatRoles()
+check(select(3, N.CompanyChatStatus()) == "peer" and relayName == "Aaron" and bridgeName == "Aaron",
+  "Company roles name the guildmate the sending code elects")
+BT.db.versions.Aaron, BT.roster.Aaron = nil, nil
+BT.roster.NoAddon.online = false
+check(select(2, N.CompanyChatRoles()) == nil, "Company roles name no bridge when nobody online needs one")
+BT.roster.NoAddon.online = true
 joined = false
 channel, remote, outgoing, incoming = N.CompanyChatStatus()
 check(channel == "joining" and outgoing == "unknown" and incoming == "unknown",

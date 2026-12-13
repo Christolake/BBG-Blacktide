@@ -13,8 +13,9 @@ BT.eventFrame = frame
 local seenErrors = {}
 -- Errors are shown once, and the last ones are kept for bug reports
 -- (/bt bug): session list + the last 15 in the saved data.
+-- quiet: record for /bt bug only, without the chat line (non-fatal diagnostics).
 BT.errors = {}
-function BT.Err(where, err)
+function BT.Err(where, err, quiet)
   local key = tostring(where) .. tostring(err)
   if seenErrors[key] then return end
   seenErrors[key] = true
@@ -25,7 +26,7 @@ function BT.Err(where, err)
     table.insert(BT.db.errorLog, { t = time and time() or 0, v = BT.Config.version, e = line:sub(1, 300) })
     while #BT.db.errorLog > 15 do table.remove(BT.db.errorLog, 1) end
   end
-  if DEFAULT_CHAT_FRAME then
+  if DEFAULT_CHAT_FRAME and not quiet then
     DEFAULT_CHAT_FRAME:AddMessage("|cffd8423fBlacktide error (" .. tostring(where) .. "):|r " .. tostring(err) ..
       "  |cffddd6cc(/bt bug)|r")
   end

@@ -940,7 +940,12 @@ local function respondMenu()
   -- an officer checks a member's Guilds of WoW event (it becomes an officer's voyage), or removes it
   if e.unchecked and BT.IsOfficerSelf() then
     items[#items + 1] = { text = "|cff6fae8f" .. L.voy_check .. "|r", onClick = function() V.Save(e.id, e.t, e.kind, e.title, e.desc, "gow") end }
-    items[#items + 1] = { text = L.voy_remove_unchecked, onClick = function() V.Delete(e.id) end }
+    items[#items + 1] = { text = L.voy_remove_unchecked, onClick = function()
+        UI.Menu(L.voy_delete_q, {
+          { text = L.yes, onClick = function() V.Delete(e.id) end },
+          { text = L.no },
+        })
+      end }
   end
   if BT.RealOfficerSelf() and BT.RaidPointsSessionUI then
     items[#items+1]={text=L.raid_session_title,onClick=function() BT.RaidPointsSessionUI.Open() end}

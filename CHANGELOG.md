@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.12 (development)
+## 1.3.12
 
 - Clearer wording everywhere: about 250 texts rewritten in all four languages to read like the game's own UI (short, say what happens, who it affects and what to do), with a single glossary: Company approval, officer list, relayed chat, Dad KP. Confirmations before irreversible actions (deleting a rank rule, clearing the rank queue, removing unchecked musters, voiding Rivals reports); the "message shortened" notice is no longer shown to players as a red error. New writing guide in docs/WRITING-STYLE.md for anyone adding text (credit: Koffin Karl).
 

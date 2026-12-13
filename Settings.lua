@@ -257,8 +257,7 @@ local function buildOptions()
   options[#options+1]=header("opt_sec_credits")
 end
 
--- Credits, top to bottom: a heading (locale key) and its names; one name
--- is centred, three are spread from wall to wall
+-- Credits, top to bottom: a heading (locale key) and its names, centred
 S.CREDITS = {
   { "credits_h_lead",    { "Lakhae Sunblight" } },
   { "credits_h_devs",    { "Koffin Karl", "Hack Hellfury", "Reaves Ashenmoore" } },
@@ -321,28 +320,15 @@ local function buildCredits(parent)
     h:SetJustifyH("CENTER")
     p.headings[g] = h
     y = y - lineH
-    p.names[g] = {}
-    local n = #group[2]
-    for i = 1, n do
-      local fs = UI.Text(box, BT.Font("GameFontHighlightLarge"))
-      smaller(fs)
-      fs:SetWordWrap(false)
-      if n == 1 then
-        fs:SetPoint("TOP", 0, y)
-        fs:SetWidth(inner)
-        fs:SetJustifyH("CENTER")
-      else
-        -- spread: the first against the left wall, the last against the right.
-        -- Each may reach a little past its third (justified to its own side,
-        -- so a long name never needs "...")
-        local w = inner * 0.4
-        fs:SetWidth(w)
-        if i == 1 then fs:SetPoint("TOPLEFT", 12, y); fs:SetJustifyH("LEFT")
-        elseif i == n then fs:SetPoint("TOPRIGHT", -12, y); fs:SetJustifyH("RIGHT")
-        else fs:SetPoint("TOP", 0, y); fs:SetJustifyH("CENTER") end
-      end
-      p.names[g][i] = fs
-    end
+    -- the names: one centred line, the same gap and a dot between each
+    -- (equal spacing whatever the names' lengths)
+    local fs = UI.Text(box, BT.Font("GameFontHighlightLarge"))
+    smaller(fs)
+    fs:SetWordWrap(false)
+    fs:SetPoint("TOP", 0, y)
+    fs:SetWidth(inner)
+    fs:SetJustifyH("CENTER")
+    p.names[g] = fs
     y = y - lineH - 4 - (g < #S.CREDITS and 6 or 0)
   end
   box:SetHeight(-y + 8)
@@ -360,7 +346,9 @@ local function buildCredits(parent)
   function p:Refresh()
     for g, group in ipairs(S.CREDITS) do
       self.headings[g]:SetText("|cffe3d8c4" .. L[group[1]] .. "|r")
-      for i, name in ipairs(group[2]) do self.names[g][i]:SetText("|cffb89a62" .. name .. "|r") end
+      local parts = {}
+      for i, name in ipairs(group[2]) do parts[i] = "|cffb89a62" .. name .. "|r" end
+      self.names[g]:SetText(table.concat(parts, "  |cff978f9a·|r  "))
     end
     self.thanks:SetText(L.credits_thanks)
     self.version:SetText(S.VersionLine())

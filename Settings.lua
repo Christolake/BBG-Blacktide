@@ -252,26 +252,136 @@ local function buildOptions()
 
   }
   for _, o in ipairs(bounties) do options[#options + 1] = o end
+  -- Credits: its own page (picture, names, thanks, version), plain text with
+  -- nothing to select: see buildCredits below
   options[#options+1]=header("opt_sec_credits")
-  local function credit(name,github,role,detail)
-    options[#options+1]={label=function() return "|cffb89a62"..name.."|r  ("..github..")" end,
-      value=function()return "" end,change=function()end,isReadOnly=true}
-    options[#options+1]={label=function()return L[role] end,value=function()return "" end,change=function()end,isReadOnly=true}
-    options[#options+1]={label=function()return L[detail] end,value=function()return "" end,change=function()end,isReadOnly=true}
-  end
-  credit("Lakhae Sunblight","Christolake","credits_lead","credits_lead_detail")
-  credit("Hack Hellfury","HackHellfury","credits_ui","credits_ui_detail")
-  credit("Koffin Karl","CyberM00","credits_security","credits_security_detail")
-  credit("Reaves Ashenmoore","joshreeves","credits_gamepad","credits_gamepad_detail")
-  options[#options+1]={label=function()return L.credits_thanks end,value=function()return "" end,change=function()end,isReadOnly=true}
 end
 
-local settingsPanel, settingsList, categoryList
+-- Credits, top to bottom: a heading (locale key) and its names; one name
+-- is centred, three are spread from wall to wall
+S.CREDITS = {
+  { "credits_h_lead",    { "Lakhae Sunblight" } },
+  { "credits_h_devs",    { "Koffin Karl", "Hack Hellfury", "Reaves Ashenmoore" } },
+  { "credits_h_testers", { "Thraxus Bloodrayne", "Tyjin Gravespeaker", "Hux Blackhorn" } },
+}
+S.REPOSITORY = "github.com/Christolake/BBG-Blacktide"
+local CREDITS_KEY = "opt_sec_credits"
+
+-- the addon's version and date (Blacktide.toc: ## Version, ## X-Date)
+function S.VersionLine()
+  local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  local v = get and get(ADDON, "Version")
+  local d = get and get(ADDON, "X-Date")
+  v = (type(v) == "string" and v ~= "") and v or "?"
+  if type(d) == "string" and d:match("^%d%d%d%d%-%d%d%-%d%d$") then
+    return BT.Lf("credits_version_date", v, d) .. "  ·  " .. S.REPOSITORY
+  end
+  return BT.Lf("credits_version", v) .. "  ·  " .. S.REPOSITORY
+end
+
+local function framedBox(parent)
+  local box = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  if box.SetBackdrop then
+    box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    box:SetBackdropColor(0.08, 0.07, 0.09, 0.85)
+    box:SetBackdropBorderColor(0.42, 0.36, 0.30, 0.9)
+  end
+  return box
+end
+
+-- The Credits page: the creators' picture fading into one box with everyone
+-- who made the addon (each heading centred, its names under it), the thanks
+-- and, at the bottom right, the version and the repository. Text only: the
+-- controller never steps into it.
+local function buildCredits(parent)
+  local p = CreateFrame("Frame", nil, parent)
+  p:SetSize(530, 451)
+  local art = p:CreateTexture(nil, "ARTWORK")
+  art:SetTexture("Interface\\AddOns\\" .. ADDON .. "\\Media\\credits.tga")
+  art:SetSize(520, 293)                        -- (the picture is the top 512x288 of a 512x512 texture)
+  art:SetTexCoord(0, 1, 0, 288 / 512)
+  art:SetPoint("TOP", 0, 0)
+  p.art = art
+  local box = framedBox(p)
+  box:SetPoint("TOPLEFT", 24, -232)            -- (under the picture: all of it shows)
+  box:SetPoint("TOPRIGHT", -24, -232)
+  p.box = box
+  local inner, lineH, y = 458, 19, -8
+  -- one point smaller than the font object (names and headings)
+  local function smaller(fs)
+    local file, size, flags = fs:GetFont()
+    if file and size then fs:SetFont(file, size - 1, flags or "") end
+  end
+  p.headings, p.names = {}, {}
+  for g, group in ipairs(S.CREDITS) do
+    local h = UI.Text(box, BT.Font("GameFontHighlightSmall"))
+    smaller(h)
+    h:SetPoint("TOP", 0, y)
+    h:SetWidth(inner)
+    h:SetJustifyH("CENTER")
+    p.headings[g] = h
+    y = y - lineH
+    p.names[g] = {}
+    local n = #group[2]
+    for i = 1, n do
+      local fs = UI.Text(box, BT.Font("GameFontHighlightLarge"))
+      smaller(fs)
+      fs:SetWordWrap(false)
+      if n == 1 then
+        fs:SetPoint("TOP", 0, y)
+        fs:SetWidth(inner)
+        fs:SetJustifyH("CENTER")
+      else
+        -- spread: the first against the left wall, the last against the right.
+        -- Each may reach a little past its third (justified to its own side,
+        -- so a long name never needs "...")
+        local w = inner * 0.4
+        fs:SetWidth(w)
+        if i == 1 then fs:SetPoint("TOPLEFT", 12, y); fs:SetJustifyH("LEFT")
+        elseif i == n then fs:SetPoint("TOPRIGHT", -12, y); fs:SetJustifyH("RIGHT")
+        else fs:SetPoint("TOP", 0, y); fs:SetJustifyH("CENTER") end
+      end
+      p.names[g][i] = fs
+    end
+    y = y - lineH - 4 - (g < #S.CREDITS and 6 or 0)
+  end
+  box:SetHeight(-y + 8)
+  -- one thanks, as plain text, whole
+  local thanks = UI.Text(p, BT.Font("GameFontHighlightSmall"))
+  thanks:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 4, -10)
+  thanks:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", -4, -10)
+  thanks:SetJustifyH("CENTER")
+  thanks:SetWordWrap(true)
+  p.thanks = thanks
+  local version = UI.Text(p, BT.Font("GameFontDisableSmall"))
+  version:SetPoint("BOTTOMRIGHT", -8, 4)
+  version:SetJustifyH("RIGHT")
+  p.version = version
+  function p:Refresh()
+    for g, group in ipairs(S.CREDITS) do
+      self.headings[g]:SetText("|cffe3d8c4" .. L[group[1]] .. "|r")
+      for i, name in ipairs(group[2]) do self.names[g][i]:SetText("|cffb89a62" .. name .. "|r") end
+    end
+    self.thanks:SetText(L.credits_thanks)
+    self.version:SetText(S.VersionLine())
+  end
+  p:Hide()
+  return p
+end
+
+local settingsPanel, settingsList, categoryList, creditsPage
 local categories, categoryKey, detailFocus
 
 local function showCategory(category, keepPosition)
   categoryKey = category.key
   settingsList:SetData(category.options, keepPosition)
+  -- Credits: its own page in place of the list
+  local credits = categoryKey == CREDITS_KEY and creditsPage ~= nil
+  settingsList.frame:SetShown(not credits)
+  if creditsPage then
+    creditsPage:SetShown(credits)
+    if credits then creditsPage:Refresh() end
+  end
   if plateSample then
     plateSample:SetShown(categoryKey=="opt_sec_plates")
     if categoryKey=="opt_sec_plates" then plateSample:Refresh() end
@@ -279,6 +389,7 @@ local function showCategory(category, keepPosition)
 end
 
 local function focusDetails(active)
+  if active and categoryKey == CREDITS_KEY then active = false end   -- (Credits: nothing to step into)
   detailFocus = active
   categoryList.showSel = not active
   settingsList.showSel = active
@@ -312,7 +423,7 @@ function S.BuildSettings()
   settingsPanel = CreateFrame("Frame")
   local status, refreshStatus = BT.Quarterdeck.BuildChatStatus(settingsPanel)
   categoryList = UI.VList(settingsPanel, {
-    rows = 9, rowH = 36, width = 190, sidebarSelection = true, persistentSelection = true,
+    rows = 10, rowH = 36, width = 190, sidebarSelection = true, persistentSelection = true,
     cols = { { x = 8, w = 169, font = BT.Font("GameFontHighlightSmall") } },
     buildRow = function(row) row.cols[1]:SetWordWrap(false) end,
   })
@@ -352,6 +463,9 @@ function S.BuildSettings()
     end,
   })
   settingsList.frame:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 200, 0)
+  creditsPage = buildCredits(settingsPanel)
+  creditsPage:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 200, 0)
+  S.CreditsPage = creditsPage
   if BT.Plates and BT.Plates.BuildPreview then plateSample=BT.Plates.BuildPreview(settingsList.frame) end
   local noticeSample = BT.Main and BT.Main.BuildNoticeSample and BT.Main.BuildNoticeSample(settingsList.frame)
   if noticeSample then noticeSample:Hide() end

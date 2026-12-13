@@ -1059,9 +1059,22 @@ do
   for _,category in ipairs(settingsCategories.data) do
     if category.key=="opt_sec_credits" then
       settingsCategories.onClick(category)
-      assert(#settingsList.data==14 and settingsList.data[2].label():find("Lakhae Sunblight",1,true))
-      assert(settingsList.data[8].label():find("Koffin Karl",1,true))
-      assert(settingsList.data[11].label():find("Reaves Ashenmoore",1,true))
+      local page=BT.Settings.CreditsPage
+      assert(page and page:IsShown() and not settingsList.frame:IsShown(), "Credits shows its own page in place of the list")
+      assert(page.art.texture:find("credits.tga",1,true), "the creators' picture")
+      assert(#page.headings==3 and page.headings[1]:GetText():find("credits_h_lead",1,true), "Creator and Lead first")
+      assert(page.headings[2]:GetText():find("credits_h_devs",1,true) and page.headings[3]:GetText():find("credits_h_testers",1,true))
+      assert(#page.names[1]==1 and page.names[1][1]:GetText():find("Lakhae Sunblight",1,true), "the lead, alone and centred")
+      local devs, testers = page.names[2], page.names[3]
+      assert(#devs==3 and devs[1]:GetText():find("Koffin Karl",1,true) and devs[2]:GetText():find("Hack Hellfury",1,true) and devs[3]:GetText():find("Reaves Ashenmoore",1,true), "Hack in the middle")
+      assert(#testers==3 and testers[1]:GetText():find("Thraxus Bloodrayne",1,true) and testers[2]:GetText():find("Tyjin Gravespeaker",1,true) and testers[3]:GetText():find("Hux Blackhorn",1,true), "Tyjin in the middle")
+      assert(devs[1].point[1]=="TOPLEFT" and devs[2].point[1]=="TOP" and devs[3].point[1]=="TOPRIGHT", "three names spread from wall to wall")
+      for _,g in ipairs(page.names) do for _,fs in ipairs(g) do assert(fs.parent==page.box, "everyone in one box") end end
+      assert(page.thanks.parent==page and page.thanks:GetText()=="credits_thanks", "one thanks, plain text")
+      assert(page.version.point[1]=="BOTTOMRIGHT" and page.version:GetText():find("github.com/Christolake/BBG%-Blacktide"), "version, date and repository at the bottom right")
+      settingsCategories.onActivate(category)
+      assert(not settingsList.showSel, "the controller never steps into Credits")
+      assert(#settingsCategories.rows>=#settingsCategories.data, "every Settings category, Credits included, is visible without scrolling")
       break
     end
   end

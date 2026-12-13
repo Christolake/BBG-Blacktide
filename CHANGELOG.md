@@ -2,6 +2,10 @@
 
 ## 1.3.12 (development)
 
+- Guild banners show for everyone at about the same time: banner messages are sent ahead of officers' bulk syncs, and a banner showing while others wait plays for half its time (never under about 3 seconds; officer announcements always in full) (credit: Koffin Karl, #44).
+
+- Settings > Credits has its own page: the creators' picture fading into one box with everyone who made the addon, by heading (Creator and Lead; UI, Security and Systems Development; Direction and Testing), now including Tyjin Gravespeaker, Thraxus Bloodrayne and Hux Blackhorn; one thanks to the officers and to the BigBillyGames community; the addon's version, date and repository at the bottom right. Plain text: the controller no longer steps through it. The Settings sections list also had room for only 9 of its 10 sections, which hid Credits.
+
 - Combat: Blacktide no longer gets in the way of a fight. Every open Blacktide window (and menu) is hidden when combat starts, so the screen and the controller are free, and the windows come back as they were when it ends. A window opened during a fight opens when it ends. One chat line says so.
 
 - Workshop keeps its list: crafters were erased whenever you logged in on a character of the Company's other guild (the saved data is shared by the account). Each crafter is now kept with their guild and forgotten only when that guild's roster no longer has them; their recipes update when they come back online. The Workshop also lists the Company's other guild, tagged: asked on the Company channel when the Workshop opens (at most every 10 minutes) and on Refresh, answered by whisper, taken only from members on the roster its officers shared.

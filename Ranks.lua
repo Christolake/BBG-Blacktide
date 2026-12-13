@@ -583,7 +583,13 @@ function K.CrewMenu()
         crew.search:SetText(""); K.RefreshCrew() end },
     { text = L.rk_select_shown, onClick = function() for _, m in ipairs(crewData()) do sel[m.name] = true end; K.RefreshCrew() end },
     { text = L.rk_select_none, onClick = function() sel = {}; K.RefreshCrew() end },
-    { text = L.rk_clear_queue, onClick = function() K.ClearQueue() end },
+    { text = L.rk_clear_queue, onClick = function()
+        if #K.queue == 0 then return end
+        UI.Menu(L.rk_clear_q, {
+          { text = L.yes, onClick = function() K.ClearQueue() end },
+          { text = L.no },
+        })
+      end },
     { text = L.rk_show_log, onClick = K.PrintLog },
   }
   if K.UsesHelper() then items[#items + 1] = { text = L.rk_try_direct, onClick = K.ResetHelper } end
@@ -926,7 +932,17 @@ local function ruleMenu(i)
     { text = r.on and L.rk_turn_off or L.rk_turn_on, onClick = function() r.on = not r.on; K.RefreshRules() end },
     { text = L.rk_move_up, onClick = function() moveRule(i, -1) end },
     { text = L.rk_move_down, onClick = function() moveRule(i, 1) end },
-    { text = L.rk_delete, onClick = function() table.remove(d.rules, i); K.RefreshRules() end },
+    { text = L.rk_delete, onClick = function()
+        UI.Menu(BT.Lf("rk_delete_q", i), {
+          { text = L.yes, onClick = function()
+              for idx, rule in ipairs(gdb().rules) do
+                if rule == r then table.remove(gdb().rules, idx); break end
+              end
+              K.RefreshRules()
+            end },
+          { text = L.no },
+        })
+      end },
     { text = L.cancel },
   })
 end

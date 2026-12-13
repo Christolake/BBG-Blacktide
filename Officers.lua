@@ -34,6 +34,10 @@ local O = {}
 BT.Officers = O
 local Sec = BT.Security
 local function bst() return type(BT.Trust) == "table" and BT.Trust.Enabled() end
+local function reasonText(code)
+  if type(BT.Trust) == "table" and BT.Trust.ReasonText then return BT.Trust.ReasonText(code) end
+  return tostring(code)
+end
 
 local PREFIX = "BBG-OFFICERS-1|"
 local CHUNK = 170
@@ -538,7 +542,7 @@ function O.Publish(done)
       t and (date and date("%Y-%m-%d %H:%M", t) or "?") or BT.L.officers_from_signed, table.concat(s.names, ", ")))
   end
   for _, n in ipairs(notes) do BT.Print(n) end
-  if #guilds == 0 then BT.Print(BT.Lf("officers_failed", "empty")) done(false, "empty") return end
+  if #guilds == 0 then BT.Print(BT.Lf("officers_failed", reasonText("empty"))) done(false, "empty") return end
   -- the leader confirms what was printed above (skipped only by tests)
   if not O.noConfirm and BT.UI and BT.UI.Menu then
     BT.UI.Menu(BT.L.officers_confirm, {
@@ -561,7 +565,7 @@ function sign(guilds, done)
     busy = false
     if bst() then done(false,"bst_enabled") return end
     if not sig or not Sec.VerifyAuthority(text, sig) then
-      BT.Print(BT.Lf("officers_failed", tostring(err or "sign_failed")))
+      BT.Print(BT.Lf("officers_failed", reasonText(err or "sign_failed")))
       done(false, err or "sign_failed")
       return
     end
@@ -577,7 +581,7 @@ end
 function O.Status()
   if bst() then
     local state = BT.Trust.Status()
-    BT.Print("BST: " .. state.reason)
+    BT.Print(BT.Lf("officers_bst_status", reasonText(state.reason)))
     for _,c in ipairs(companyCfgs()) do
       local names = BT.Trust.RosterNames(c.displayName)
       if names then BT.Print(BT.Lf("officers_guild",c.displayName,table.concat(names,", "))) end

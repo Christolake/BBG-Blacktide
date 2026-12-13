@@ -439,7 +439,8 @@ end
 
 local function confirmSend(text)
   if not text or text:gsub("%s", "") == "" then BT.Print(L.off_box_empty) return end
-  UI.Menu(L.announce_confirm, {
+  local linked = BT.RealOfficerSelf() and BT.HasSisterGuild()
+  UI.Menu(linked and L.announce_confirm_all or L.announce_confirm, {
     { text = L.yes, onClick = function()
         if BT.Alerts.SendAnnouncement(text, false) then BT.Print(L.announce_sent) end
       end },
@@ -509,7 +510,7 @@ local function channelMenu()
         })
       end }
   end
-  items[#items + 1] = { text = L.no }
+  items[#items + 1] = { text = L.cancel }
   UI.Menu(L.off_chan_title, items)
 end
 

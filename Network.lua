@@ -960,8 +960,8 @@ function N.RelayMarker(via)
   if type(via) ~= "string" or via == "" then return "" end
   -- The transport sender is normally a game-provided name. Never build
   -- hyperlink markup from a value with separators or control characters.
-  if #via > 80 or via:find("[|%c:%[%]]") then return " |cff978f9a[ bridged ]|r" end
-  local label = BT.db and BT.db.chatBridgeFullName == true and ("[ bridged by " .. via .. " ]") or "[ bridged ]"
+  if #via > 80 or via:find("[|%c:%[%]]") then return " |cff978f9a" .. L.chat_relayed .. "|r" end
+  local label = BT.db and BT.db.chatBridgeFullName == true and BT.Lf("chat_relayed_by", via) or L.chat_relayed
   return " |cff978f9a|Hplayer:" .. via .. "|h" .. label .. "|h|r"
 end
 
@@ -1703,7 +1703,7 @@ function N.BridgeStatus()
     or (best and (BT.IsMe(best) and (green .. "ME|r") or best) or red .. "nobody|r")))
   local b = N.bridgeStats
   if bstChat() then P("  BST: live compatible relay required; rate/queue drops: "..b.dropped) end
-  P(string.format("  bridged by me this session: %d (of %d verified lines)%s%s", b.sent, b.asked,
+  P(string.format("  relayed by me this session: %d (of %d verified lines)%s%s", b.sent, b.asked,
     b.at and (", last " .. math.floor(GetTime() - b.at) .. "s ago") or "", b.err and (red .. "  | the game refused: " .. b.err .. "|r") or ""))
 end
 

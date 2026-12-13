@@ -790,17 +790,29 @@ function T.RosterStatus(guild)
   local names=T.RosterNames(guild)
   return {active=names~=nil,reason=names and "active" or "invalid_or_expired",expires=x.record.expires}
 end
+-- internal reason code -> plain player text (unknown codes stay as they are)
+local REASON_KEYS={
+  active="reason_active",not_admitted="reason_not_admitted",
+  not_current="reason_expired",invalid_or_expired="reason_expired",
+  missing="reason_missing",missing_policy="reason_missing",inactive="reason_inactive",
+  not_authority="reason_not_authority",bst_offline_signing="reason_bst_offline_signing",
+  sign_failed="reason_sign_failed",empty="reason_empty",busy="reason_busy",
+}
+function T.ReasonText(code)
+  local key=REASON_KEYS[code]
+  return key and BT.L[key] or tostring(code)
+end
 local function validity(state)
-  if type(state.expires)~="number" then return state.reason end
-  return state.reason.." | "..math.max(0,math.floor((state.expires-BT.Now())/3600)).."h"
+  if type(state.expires)~="number" then return T.ReasonText(state.reason) end
+  return T.ReasonText(state.reason).." | "..BT.Lf("bst_hours_left",math.max(0,math.floor((state.expires-BT.Now())/3600)))
 end
 function T.PrintStatus()
   local state=T.Status()
-  BT.Print("BST | "..(T.Domain() or "identity unavailable").." | "..validity(state))
+  BT.Print(BT.Lf("bst_status_line",T.Domain() or BT.L.bst_identity_unavailable,validity(state)))
   if not T.Enabled() or not T.Domain() then return end
   for _,c in pairs(BT.Config.guilds) do
     if c.company=="blacktide" and T.IsAdmitted(c.displayName) then
-      BT.Print("BST | "..c.displayName.." | "..validity(T.RosterStatus(c.displayName)))
+      BT.Print(BT.Lf("bst_status_line",c.displayName,validity(T.RosterStatus(c.displayName))))
     end
   end
 end

@@ -236,7 +236,7 @@ local function fit(msg, protected)
     local pos = cut:match("^.*()%^")
     msg = pos and cut:sub(1, pos - 1) or BT.Clip(msg, MAX_MSG)
   end
-  BT.Err("comms", "message " .. kind .. " was over " .. MAX_MSG .. " bytes and its longest fields were shortened")
+  BT.Err("comms", "message " .. kind .. " was over " .. MAX_MSG .. " bytes and its longest fields were shortened", true)
   return msg
 end
 

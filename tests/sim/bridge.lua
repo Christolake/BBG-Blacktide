@@ -37,7 +37,11 @@ BT = setmetatable({
     guilds = { blacktide = { displayName = "Blacktide", chatTag = "Blacktide", nameMatch = { "blacktide" } },
                tiderises = { displayName = "The Tide Rises", chatTag = "TTR", nameMatch = { "the tide rises" } } } },
   L = setmetatable({}, { __index = function(_, k) return k end }),
-  Lf = function(k, name) return k == "chat_via" and ("(via " .. name .. ")") or k end,
+  Lf = function(k, name)
+    if k == "chat_via" then return "(via " .. name .. ")" end
+    if k == "chat_relayed_by" then return "[relayed by " .. name .. "]" end
+    return k
+  end,
   Now = function() return 1800000000 end,
   Clip = function(s, n) s = tostring(s or ""); return s:sub(1, n) end,
   Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
@@ -68,9 +72,9 @@ assert(loadfile("Security.lua"))("Blacktide", BT)
 BT.Registry = stub()
 assert(loadfile("Network.lua"))("Blacktide", BT)
 local N = BT.Network
-check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[ bridged ]|h",1,true) ~= nil,"relay marker defaults to compact clickable provenance")
+check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|hchat_relayed|h",1,true) ~= nil,"relay marker defaults to compact clickable provenance")
 BT.db.chatBridgeFullName=true
-check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[ bridged by Relay-Realm ]|h",1,true) ~= nil,"relay marker optionally displays full sender")
+check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[relayed by Relay-Realm]|h",1,true) ~= nil,"relay marker optionally displays full sender")
 BT.db.chatBridgeFullName=false
 check(not N.RelayMarker("bad|Hitem:1"):find("|H",1,true),"relay marker rejects injected link syntax")
 BT.Links = false                                       -- (no alt tags here)
@@ -175,7 +179,7 @@ BT.Crew = { SisterGuilds = function() return { "The Tide Rises" } end, SyncedAt 
 BT.Fleet.Id = function() return 7 end
 N.BridgeStatus()
 local all = table.concat(said, " / ")
-check(all:find("joined", 1, true) and all:find("heard", 1, true) and all:find("bridged by me", 1, true) and all:find("not received", 1, true), "bridge: /bt bridge reports channel, lines heard, roster and the bridge")
+check(all:find("joined", 1, true) and all:find("heard", 1, true) and all:find("verified lines", 1, true) and all:find("not received", 1, true), "bridge: /bt bridge reports channel, lines heard, roster and the bridge")
 
 -- 13. bounties in guild chat for guildmates without the addon
 BT.Bounty = {}

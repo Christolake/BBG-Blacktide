@@ -1898,7 +1898,7 @@ function N.BridgeStatus()
     or not need and (grey .. "not needed (nobody online without the addon)|r")
     or (best and (BT.IsMe(best) and (green .. "ME|r") or best) or held or red .. "nobody|r")))
   local b = N.bridgeStats
-  if bstChat() then P("  BST: live compatible relay required; rate/queue drops: "..b.dropped) end
+  if bstChat() then P("  Company approval: a live compatible relay is required; dropped (rate/queue): "..b.dropped) end
   P(string.format("  relayed by me this session: %d (of %d verified lines)%s%s", b.sent, b.asked,
     b.at and (", last " .. math.floor(GetTime() - b.at) .. "s ago") or "", b.err and (red .. "  | the game refused: " .. b.err .. "|r") or ""))
 end

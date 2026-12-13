@@ -5,7 +5,7 @@ BT.TrustSetup = W
 -- Presentation only. Neither the wizard nor its saved reminder grants authority.
 local words = {
   en = {
-    title="Company Setup", label="Set up Company access", step="Step %d of 5",
+    title="Company Setup", label="Set Up Company Access", step="Step %d of 5",
     primary="Blacktide leader", officer="Officer", denied="This guide is for eligible Company officers.",
     combat="Open this guide when you are out of combat.", disabled="Preview only: Company access isn't switched on in this version.",
     back="Back", next="Next", later="Finish Later", done="Close", export="Select Officer List", import="Add Pasted File", refresh="Check Status",

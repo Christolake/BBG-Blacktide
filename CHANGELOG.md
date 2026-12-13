@@ -2,6 +2,8 @@
 
 ## 1.3.12 (development)
 
+- Clearer wording everywhere: about 250 texts rewritten in all four languages to read like the game's own UI (short, say what happens, who it affects and what to do), with a single glossary: Company approval, officer list, relayed chat, Dad KP. Confirmations before irreversible actions (deleting a rank rule, clearing the rank queue, removing unchecked musters, voiding Rivals reports); the "message shortened" notice is no longer shown to players as a red error. New writing guide in docs/WRITING-STYLE.md for anyone adding text (credit: Koffin Karl).
+
 - Guild banners show for everyone at about the same time: banner messages are sent ahead of officers' bulk syncs, and a banner showing while others wait plays for half its time (never under about 3 seconds; officer announcements always in full) (credit: Koffin Karl, #44).
 
 - Settings > Credits has its own page: the creators' picture fading into one box with everyone who made the addon, by heading (Creator and Lead; UI, Security and Systems Development; Direction and Testing), now including Tyjin Gravespeaker, Thraxus Bloodrayne and Hux Blackhorn; one thanks to the officers and to the BigBillyGames community; the addon's version, date and repository at the bottom right. Plain text: the controller no longer steps through it. The Settings sections list also had room for only 9 of its 10 sections, which hid Credits.

@@ -598,7 +598,7 @@ function K.CrewMenu()
     { text = L.rk_select_shown, onClick = function() for _, m in ipairs(crewData()) do sel[m.name] = true end; K.RefreshCrew() end },
     { text = L.rk_select_none, onClick = function() sel = {}; K.RefreshCrew() end },
     { text = L.rk_clear_queue, onClick = function()
-        if #K.queue == 0 then return end
+        if #K.queue == 0 then BT.Print(L.rk_queue_empty) return end   -- (nothing to confirm)
         UI.Menu(L.rk_clear_q, {
           { text = L.yes, onClick = function() K.ClearQueue() end },
           { text = L.no },

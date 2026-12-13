@@ -832,7 +832,7 @@ function T.CheckRenewal()
   end
   if warn and (not lastWarning or BT.Now()-lastWarning>=86400) then
     lastWarning=BT.Now()
-    BT.Print(BT.L.bst_renewal_warning or "BST: check credentials with /bt bst status.")
+    BT.Print(BT.L.bst_renewal_warning or "Company approval expiring or invalid. Type /bt bst status.")
     T.PrintStatus()
   end
 end

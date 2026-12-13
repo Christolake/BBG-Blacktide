@@ -5,6 +5,94 @@ CreateFrame=function() return {RegisterEvent=function() end,SetScript=function()
 local b={}
 assert(loadfile("Config.lua"))("Blacktide",b)
 assert(loadfile("Core.lua"))("Blacktide",b)
+do
+  local oldRP,oldUtil,oldApi,oldTexture=AddOn_TotalRP3,TRP3_NameUtil,TRP3_API,C_Texture
+  TRP3_NameUtil={GetQualifiedNameFromString=function(n)return n end}
+  AddOn_TotalRP3={Player={CreateFromCharacterID=function(id)
+    assert(id=="Example")
+    return {GetRoleplayingName=function()return "River Song" end,
+      GetCustomColorForDisplay=function()return {WrapTextInColorCode=function()return "|cffabcdefx|r" end} end}
+  end}}
+  TRP3_API={register={isUnitIDKnown=function()return true end,getUnitIDCharacter=function()return {race="Orc",gender=3} end}}
+  C_Texture={GetAtlasInfo=function(k)return k=="raceicon128-orc-female" end}
+  local rp,hex,race,sex=b.ChatProfile("Example")
+  check(rp=="River Song" and hex=="abcdef" and race=="Orc" and sex==3,"TRP name, display color and race on a realm-free client")
+  local icons=b.ChatIcons("MAGE",race,sex)
+  check(icons:find("|A:raceicon128-orc-female",1,true)==1 and icons:find("mage:17:17",1,true),"race then class in Messenger")
+  check(b.ChatIcons("INVALID","Bad|T",3)=="","no icon markup from arbitrary input")
+  local oldRoster,oldKinship=b.roster,KinshipRP
+  b.roster={Example={guid="fixture"}}
+  TRP3_NameUtil.GetQualifiedNameByGUID=function(guid) if guid=="fixture" then return "Example-Realm" end end
+  TRP3_API.chat={getFullnameForUnitUsingChatMethod=function(id)
+    if id=="Example-Realm" then return "Captain River Song" end
+  end}
+  AddOn_TotalRP3.Player={static={CreateFromCharacterID=function(id)
+    if id=="Example-Realm" then return {GetCustomColorForDisplay=function()
+      return {WrapTextInColorCode=function()return "|cffabcdefx|r" end}
+    end} end
+  end}}
+  rp,hex=b.ChatProfile("Example")
+  check(rp=="Captain River Song" and hex=="abcdef","Messenger uses TRP chat titles and GUID-based color")
+  local oldClock,oldMSP=GetTime,msp
+  GetTime=function()return 100 end
+  local about={TE=3,T3={PH={TX=string.rep("x",1800)},PS={TX="Quiet"},HI={TX="|cffff0000Voyage|r"}}}
+  local create=AddOn_TotalRP3.Player.static.CreateFromCharacterID
+  AddOn_TotalRP3.Player.static.CreateFromCharacterID=function(id)
+    local p=create(id)
+    if p then p.GetProfile=function()
+      return {characteristics={RA="Orc",FT="Captain"},about=about,notes="private"}
+    end end
+    return p
+  end
+  local fields=b.RPFields("Example")
+  check(fields.RA=="Orc" and fields.NT=="Captain" and fields.PS=="Quiet" and fields.HI=="Voyage"
+    and #fields.DE==1800 and not fields.notes,"TRP shared fields, long descriptions and no notes")
+  check(b.RPName("Example")==rp and b.FullName("Example","|cffffffff")=="|cffabcdef"..rp.."|r",
+    "shared display name and custom color")
+  about.TE,about.T1=1,{TX="Single"}
+  check(b.RPFields("Example").DE=="Single","TRP active template only")
+  about.TE,about.T2=2,{{TX="First"},{TX="Next"}}
+  check(b.RPFields("Example").DE=="First\n\nNext","TRP multiple sections")
+  local opened
+  TRP3_API.slash={openProfile=function(id)opened=id end}
+  b.OpenTRPProfile("Example")
+  check(opened=="Example-Realm","native profile opens by game identity")
+  KinshipRP={ProfileOf=function(_,n) if n=="Friend" then return {profile={rpName="Captain Ember",history="North",personality="Warm"}} end end,
+    NameHexOf=function()return "fc9876" end}
+  rp,hex=b.ChatProfile("Friend")
+  check(rp=="Captain Ember" and hex=="fc9876","Messenger reads other Kinship profiles locally")
+  fields=b.RPFields("Friend")
+  check(fields.HI=="North" and fields.PS=="Warm" and fields.hex==hex,"Kinship roster profile")
+  msp={char={Guest={field={NA="|cffabc123Reader|r",HI="Guest story"}}}}
+  fields=b.RPFields("Guest")
+  check(fields.HI=="Guest story" and fields.NA=="Reader" and fields.hex=="abc123","MSP without realm")
+  check(b.FullName("Unknown","|cff112233")=="|cff112233Unknown|r","class color and real name fallback")
+  local oldMe=b.me
+  b.me="Example"
+  TRP3_API.profile={getData=function(path)
+    if path=="player/characteristics" then return {TI="Justicar"} end
+  end}
+  local formatted="Example"
+  TRP3_API.chat.getFullnameForUnitUsingChatMethod=function(id)
+    if id=="Example-Realm" then return formatted end
+  end
+  rp,hex=b.ChatProfile("Example")
+  check(rp=="Justicar Example" and hex=="abcdef","active short title with real name and existing profile color")
+  formatted="Justicar Example"
+  check(b.ChatProfile("Example")==formatted,"already formatted title appears once")
+  check(b.ChatProfile("Friend")=="Captain Ember","own title never applied to other players")
+  TRP3_API.profile=nil
+  formatted="Example"
+  KinshipRP.Profile=function()return {prefix="Keeper",rpName="Ember"} end
+  check(b.ChatProfile("Example")=="Keeper Ember","own Kinship prefix")
+  KinshipRP=nil
+  msp.my={NA="Ember",PX="Marshal"}
+  check(b.ChatProfile("Example")=="Marshal Ember","own MSP prefix")
+  b.me=oldMe
+  GetTime,msp=oldClock,oldMSP
+  b.roster,KinshipRP=oldRoster,oldKinship
+  AddOn_TotalRP3,TRP3_NameUtil,TRP3_API,C_Texture=oldRP,oldUtil,oldApi,oldTexture
+end
 local oldUnitName, oldUnitGUID, oldInfo, oldSecret = UnitName, UnitGUID, GetPlayerInfoByGUID, issecretvalue
 local guid, resolved = "visible GUID", "restricted full name"
 local lookups = 0

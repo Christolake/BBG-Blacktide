@@ -36,7 +36,7 @@ BT.Fleet.Id, BT.Fleet.ChannelName = function() return 7 end, function() return "
 BT.Crew = { SisterGuilds = function() return { "The Tide Rises" } end }
 BT.Officers = { GuildOf = function() return nil end }
 local observeProvenance, verified
-for _, k in ipairs({ "GP", "AP", "LK", "LH", "AC", "B1", "RV" }) do
+for _, k in ipairs({ "GP", "AP", "PM", "LK", "LH", "AC", "B1", "RV" }) do
   BT.Comms.On(k, function(sender, dist)
     if k == "GP" and observeProvenance then verified = BT.Comms.fromVerified; got[1] = BT.Comms.fromGuild
     else got[#got + 1] = k .. "@" .. tostring(BT.Comms.fromChannel) .. ":" .. tostring(BT.Comms.fromGuild) end
@@ -46,6 +46,17 @@ local function hear(kind, guild, sender, id)
   got = {}
   events.CHAT_MSG_ADDON(nil, "BLKT", kind .. "^x^" .. guild .. "^a^b", "CHANNEL", sender, "", 0, id, "")
   return got[1]
+end
+-- Retired recruitment wire is rejected even if a stale handler is registered.
+for _,k in ipairs({"JR","JA","JQ","JD","JS"}) do
+  BT.Comms.On(k,function() got[1]="retired" end)
+  check(hear(k,"Blacktide","Alice",6)==nil,"retired recruitment lobby: "..k)
+  got={}
+  events.CHAT_MSG_ADDON(nil,"BLKT",k.."^x^a","GUILD","Alice","",0,0,"")
+  check(not got[1],"retired recruitment guild: "..k)
+  got={}
+  events.CHAT_MSG_ADDON(nil,"BLKT",k.."^x^a","WHISPER","Alice","",0,0,"")
+  check(not got[1],"retired recruitment whisper: "..k)
 end
 -- BST traffic is gated even before the normal Company channel checks.
 BT.Comms.On("BTA",function() got[1]="BST" end)
@@ -58,7 +69,7 @@ for _,k in ipairs({"BTA","BTR","BTD"}) do
 end
 BT.Trust=nil
 -- the Fleet's own kinds never come over the Armada channel or the lobby
-for _, k in ipairs({ "GP", "AP", "LK" }) do
+for _, k in ipairs({ "GP", "AP", "PM", "LK" }) do
   check(hear(k, "Blacktide", "Alice", 5) == nil, "comms: " .. k .. " on the Armada channel is dropped")
   check(hear(k, "Blacktide", "Alice", 6) == nil, "comms: " .. k .. " on the lobby is dropped")
   check(hear(k, "Blacktide", "Alice", 7) == k .. "@fleet:Blacktide", "comms: " .. k .. " on the Fleet channel from a guildmate is heard")
@@ -137,4 +148,13 @@ hello("Alice", "9.9.9")
 check(BT.db.versions.Alice=="9.9.9" and #notices==1 and notices[1]==BT.L.update_available, "version: known guildmate, generic notice only")
 hello("Alice", "9.9.9|Tbad")
 check(BT.db.versions.Alice=="9.9.9" and #notices==1, "version: malformed payload ignored")
+local updateVersions={}
+BT.Alerts={UpdateNotice=function(v) updateVersions[#updateVersions+1]=v or "generic" end}
+BT.IsOfficerName=function(n) return n=="Alice" end
+hello("Alice","9.9.10-beta1")
+check(#updateVersions==0,"version: prerelease does not trigger maintenance banner")
+hello("Alice","1.3.1")
+check(#updateVersions==1 and updateVersions[1]=="1.3.1","version: officer stable version reported")
+hello("Alice","9.9.10")
+check(#updateVersions==1,"version: exact banner deduped")
 BT = nil

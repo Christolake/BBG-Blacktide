@@ -21,10 +21,17 @@ local ADDON, BT = ...
 local P = {}
 BT.Plates = P
 
--- the crest over the name: the top of the guild's tabard, this wide, and this
--- much of its height (0.6: a bit more than half, so the tentacles show)
-local CREST = 76
-local CREST_SHOWN = 0.6
+-- Shared bounds for the live plates and the settings sample.
+P.crestOptions = {
+  {"plateCrestSize","opt_crest_size",32,200,76},
+  {"plateCrestVisible","opt_crest_visible",10,100,100},
+  {"plateCrestX","opt_crest_x",-60,60,0},
+  {"plateCrestY","opt_crest_y",-40,24,2},
+}
+local function crestValue(i)
+  local spec=P.crestOptions[i]
+  return math.max(spec[3],math.min(spec[4],tonumber(BT.db[spec[1]]) or spec[5]))
+end
 
 local function hex(c)
   if not c then return nil end
@@ -133,16 +140,14 @@ local function build(plate)
   local d = CreateFrame("Frame", nil, host)
   d:SetAllPoints(host)
   d:SetFrameLevel(host:GetFrameLevel() + 5)
-  -- the crest: a window showing only the top half of the tabard (the window
-  -- clips; the tabard's own textures stay untouched), just behind the name
+  -- Crop the window, never stretch the emblem or change its atlas region.
   d.icon = CreateFrame("Frame", nil, d)
-  d.icon:SetSize(CREST, CREST * CREST_SHOWN)
   if d.icon.SetClipsChildren then d.icon:SetClipsChildren(true) end
   local behind = math.max(0, host:GetFrameLevel() - 1)              -- (under the name's text)
   d.icon:SetFrameLevel(behind)
   d.icon:SetAlpha(0.9)
   local full = CreateFrame("Frame", nil, d.icon)
-  full:SetSize(CREST, CREST)
+  d.full = full
   full:SetPoint("TOP", d.icon, "TOP", 0, 0)
   full:SetFrameLevel(behind)
   d.bg = full:CreateTexture(nil, "BACKGROUND")
@@ -165,13 +170,14 @@ local function anchor(d, plate)
   local name = host.name or host.Name
   d.tag:ClearAllPoints()
   d.icon:ClearAllPoints()
+  local x,y = crestValue(3),crestValue(4)
   -- the crest sits on top of the name (its bottom edge just above the letters)
   if name and name.IsShown and name:IsShown() then
     d.tag:SetPoint("TOP", name, "BOTTOM", 0, -1)
-    d.icon:SetPoint("BOTTOM", name, "TOP", 0, 2)
+    d.icon:SetPoint("BOTTOM", name, "TOP", x, y)
   else
     d.tag:SetPoint("BOTTOM", host, "TOP", 0, 2)
-    d.icon:SetPoint("BOTTOM", d.tag, "TOP", 0, 2)
+    d.icon:SetPoint("BOTTOM", d.tag, "TOP", x, y)
   end
 end
 
@@ -179,6 +185,16 @@ end
 --   1. the game's LARGE tabard of that unit (the guild window's)
 --   2. the game's small tabard (made for ~16 px: blurry when big)
 --   3. the tabard that guild shared on the channel
+local function tintEmblem(d,t)
+  local r,g,b=rgb(t and t.ec)
+  if BT.db.plateCrestColor~="tabard" then
+    d.emblem:SetVertexColor(1,1,1)
+  elseif r then
+    d.emblem:SetVertexColor(r,g,b)
+  end
+  return true
+end
+
 local function setEmblem(d, unit, guild)
   d.bg:SetTexture(nil)
   d.border:SetTexture(nil)
@@ -200,30 +216,66 @@ local function setEmblem(d, unit, guild)
     end
   end
   d.emblem:ClearAllPoints()
+  local size,visible=crestValue(1),crestValue(2)
+  -- Older clients showing a whole tabard originally displayed its top 60%.
+  if not style and BT.db.plateCrestVisible==nil then visible=60 end
+  d.full:SetSize(size,size)
+  d.icon:SetSize(size,size*visible/100)
   if style then
-    -- the emblem alone, whole (never cut), 7 : 8 like the game draws it
+    -- Preserve the game's 7:8 proportions even when clipped.
     setSheetEmblem(d.emblem, style)
-    d.emblem:SetSize(CREST * 7 / 8, CREST)
+    d.emblem:SetSize(size * 7 / 8, size)
     d.emblem:SetPoint("CENTER")
-    local er, eg, eb = rgb(t and t.ec)
-    if er then d.emblem:SetVertexColor(er, eg, eb) end
-    d.icon:SetHeight(CREST)
-    return true
+    return tintEmblem(d,t)
   end
   -- (a whole tabard, background and border: only its top part shows, as a crest)
   d.emblem:SetAllPoints()
-  d.icon:SetHeight(CREST * CREST_SHOWN)
   -- 2. the game's large tabard textures (where the client has them)
   if SetLargeGuildTabardTextures then
     local ok = pcall(SetLargeGuildTabardTextures, unit, d.emblem, d.bg, d.border)
-    if ok and d.emblem:GetTexture() then return true end
+    if ok and d.emblem:GetTexture() then return tintEmblem(d,t) end
   end
   -- 3. last resort: the small ones (made for ~16 px: blurry this big)
   if SetSmallGuildTabardTextures then
     local ok = pcall(SetSmallGuildTabardTextures, unit, d.emblem, d.bg, d.border)
-    if ok and d.emblem:GetTexture() then return true end
+    if ok and d.emblem:GetTexture() then return tintEmblem(d,t) end
   end
   return false                                       -- no tabard to show: no crest
+end
+
+function P.BuildPreview(parent)
+  local sample=CreateFrame("Frame",nil,parent)
+  sample:SetSize(272,116)
+  sample:SetPoint("BOTTOMRIGHT",parent,"BOTTOMRIGHT",-24,2)
+  local bg=sample:CreateTexture(nil,"BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(.06,.055,.075,.95)
+  local plate=CreateFrame("Frame",nil,sample)
+  plate:SetSize(200,10)
+  -- The crest is one level below the name. Keep both above the sample backdrop.
+  plate:SetFrameLevel(sample:GetFrameLevel()+3)
+  plate:SetPoint("BOTTOM",sample,"BOTTOM",0,10)
+  local bar=plate:CreateTexture(nil,"ARTWORK")
+  bar:SetAllPoints()
+  bar:SetColorTexture(.19,.59,.39,1)
+  plate.name=plate:CreateFontString(nil,"OVERLAY","GameFontHighlightLarge")
+  plate.name:SetPoint("BOTTOM",plate,"TOP",0,20)
+  local preview={UnitFrame=plate}
+  local d=build(preview)
+  sample.deco=d
+  function sample:Refresh()
+    local guild=BT.GuildName()
+    plate.name:SetText(BT.me or "?")
+    d.tag:SetText(guild and ("<"..guild..">") or "")
+    if guild then d.tag:SetTextColor(rgb(tagColor(guild))) end
+    anchor(d,preview)
+    d.icon:SetShown(guild and setEmblem(d,"player",guild) or false)
+    -- Fit the complete mock plate without changing the live crest dimensions.
+    local top=50+math.max(0,d.icon:GetHeight()+crestValue(4))
+    plate:SetScale(math.min(.70,104/top))
+  end
+  sample:Hide()
+  return sample
 end
 
 local function decorate(unit, retry)

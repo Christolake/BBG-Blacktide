@@ -25,3 +25,12 @@ check(count(b)==22,"ledger repeated cumulative observation is idempotent")
 deliver("Tia","LD2","WHISPER","Member",table.pack("Blacktide","m",30,payload))
 deliver("Member","LD2","WHISPER","Alice",table.pack("Blacktide","m",20,payload))
 check(count(b)==22 and count(member)==0,"ledger new protocol preserves private officer-only transport")
+
+-- Large distinct history in a single period forces many SHA blocks.
+local t=math.floor(a.BT.Now()/3600)*3600-3600
+local rows={}
+for i=1,650 do rows[i]={t=t,age=3600,k="deposit",who="Large"..i,amt=i,sig="deposit|Large"..i.."|"..i} end
+a.BT.Bank.Merge("Blacktide","money",rows)
+a.BT.Ledger.Hello();run(600)
+a.BT.Ledger.Hello();run(600)
+check(count(a)==672 and count(b)==672,"cooperative ledger reconciles large distinct period across pages")

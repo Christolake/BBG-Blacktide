@@ -162,8 +162,8 @@ local function lineFor(e)
   local a = BT.FullName(e.a)
   local b = e.b and BT.FullName(e.b) or "?"
   if e.k == "promote" or e.k == "demote" then
-    local function rank(name, n) return (name or "?") .. (n and (" |cff978f9a(" .. n .. ")|r") or "") end
-    local change = (e.from and (rank(e.from, e.fn) .. "  ->  ") or "") .. "|cffe3d8c4" .. rank(e.r, e.rn) .. "|r"
+    local function rank(name, n) return UI.RankLabel(name or "?",n and n-1) .. (n and (" |cff978f9a(" .. n .. ")|r") or "") end
+    local change = (e.from and (rank(e.from, e.fn) .. "  ->  ") or "") .. rank(e.r, e.rn)
     return BT.Lf(e.k == "promote" and "glog_promote" or "glog_demote", a, b), change
   elseif e.k == "invite" then return BT.Lf("glog_invite", a, b), ""
   elseif e.k == "join" then return BT.Lf("glog_join", a), ""
@@ -236,8 +236,8 @@ local function build()
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:SetText((lineFor(e)), 1, 1, 1, 1, true)       -- (only the first of its two texts; r, g, b, alpha, wrap)
     if e.from then
-      GameTooltip:AddLine(BT.Lf("glog_tip_change", e.from .. (e.fn and (" (" .. e.fn .. ")") or ""),
-        (e.r or "?") .. (e.rn and (" (" .. e.rn .. ")") or "")), 1, 0.82, 0)
+      GameTooltip:AddLine(BT.Lf("glog_tip_change", UI.RankLabel(e.from,e.fn and e.fn-1) .. (e.fn and (" (" .. e.fn .. ")") or ""),
+        UI.RankLabel(e.r or "?",e.rn and e.rn-1) .. (e.rn and (" (" .. e.rn .. ")") or "")), 1, 0.82, 0)
     end
     GameTooltip:AddLine(date("%d/%m/%Y %H:00", e.t), 0.7, 0.7, 0.7)
     GameTooltip:Show()

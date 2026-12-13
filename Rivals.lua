@@ -978,9 +978,15 @@ local function auditMenu(a)
   if a.voided then
     items[#items + 1] = { text = L.rivals_restore, onClick = function() R.Void(a.name, nil, true) end }
   else
-    items[#items + 1] = { text = L.rivals_void_day, onClick = function() R.Void(a.name, 24) end }
-    items[#items + 1] = { text = L.rivals_void_week, onClick = function() R.Void(a.name, 24 * 7) end }
-    items[#items + 1] = { text = L.rivals_void_all, onClick = function() R.Void(a.name, 0) end }
+    local function confirmVoid(hours)
+      UI.Menu(L.rivals_void_confirm_q, {
+        { text = L.yes, onClick = function() R.Void(a.name, hours) end },
+        { text = L.no },
+      })
+    end
+    items[#items + 1] = { text = L.rivals_void_day, onClick = function() confirmVoid(24) end }
+    items[#items + 1] = { text = L.rivals_void_week, onClick = function() confirmVoid(24 * 7) end }
+    items[#items + 1] = { text = L.rivals_void_all, onClick = function() confirmVoid(0) end }
   end
   items[#items + 1] = { text = L.cancel }
   UI.Menu(BT.Lf("rivals_void_q", a.name), items)

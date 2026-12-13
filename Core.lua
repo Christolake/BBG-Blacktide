@@ -13,8 +13,9 @@ BT.eventFrame = frame
 local seenErrors = {}
 -- Errors are shown once, and the last ones are kept for bug reports
 -- (/bt bug): session list + the last 15 in the saved data.
+-- quiet: record for /bt bug only, without the chat line (non-fatal diagnostics).
 BT.errors = {}
-function BT.Err(where, err)
+function BT.Err(where, err, quiet)
   local key = tostring(where) .. tostring(err)
   if seenErrors[key] then return end
   seenErrors[key] = true
@@ -25,7 +26,7 @@ function BT.Err(where, err)
     table.insert(BT.db.errorLog, { t = time and time() or 0, v = BT.Config.version, e = line:sub(1, 300) })
     while #BT.db.errorLog > 15 do table.remove(BT.db.errorLog, 1) end
   end
-  if DEFAULT_CHAT_FRAME then
+  if DEFAULT_CHAT_FRAME and not quiet then
     DEFAULT_CHAT_FRAME:AddMessage("|cffd8423fBlacktide error (" .. tostring(where) .. "):|r " .. tostring(err) ..
       "  |cffddd6cc(/bt bug)|r")
   end
@@ -98,7 +99,6 @@ BT.defaults = {
   guildMapConsent = false,
   grudgeLink = false,         -- work with Grudgekeeper (GrudgeLink.lua): off - the guild's bounties are Blacktide's own
   bountyNotices = true,       -- unread bounties and nearby-target minimap glow
-  councilJoinNotices = true,  -- personal: join-request badges
   councilBookNotices = true,  -- personal: Officer Handbook badges
   councilDismissed = {},      -- local acknowledgement snapshots by character/guild
   bountySay = true,
@@ -117,9 +117,6 @@ BT.defaults = {
   autoBounty = 3,            -- kills by the same player before offering a bounty (0 = off)
   bountyWarn = true,         -- chat warning when a wanted player is nearby
   bountyAlerts = true,       -- banner for new bounties / claimed bounties
-  joinReq = {},              -- join requests received for my guild (relayed to officers)
-  joinAskNever = false,      -- "don't ask me again" on the join popup
-  joinAskedAt = 0,
 
   -- BBG Community
   community = { rev = 0, by = "", allies = {} },   -- set by officers, synced to the guild
@@ -151,6 +148,11 @@ BT.On("ADDON_LOADED", function(_, name)
   merge(BlacktideDB, BT.defaults)
   if BlacktideDB.guildMapConsent ~= true then BlacktideDB.guildMap = false end
   BT.db = BlacktideDB
+  -- Recruitment moved to Discord: discard obsolete applications and badges.
+  BT.db.joinReq, BT.db.joinAskNever, BT.db.joinAskedAt, BT.db.councilJoinNotices=nil,nil,nil,nil
+  for _,scope in pairs(BT.db.councilDismissed or {}) do
+    if type(scope)=="table" then scope.guild=nil end
+  end
   BT.db.authorityKey = nil   -- never on disk (0.8.0 - 0.8.3 saved it here): see Security.lua
   -- 90 % is the new default opacity: who still had the old default (78) moves to it, once
   if not BT.db.opacity90 then
@@ -412,7 +414,8 @@ function BT.PlayerTag(name, info)
   local class = info.class or (r and r.class)
   local level = tonumber(info.level or (r and r.level))
   local known = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-  local s = (known and BT.ClassHex(class) or "|cffb89a62") .. (info.display or BT.FullName(name)) .. "|r"
+  local color = known and BT.ClassHex(class) or "|cffb89a62"
+  local s = info.display and (color .. info.display .. "|r") or BT.FullName(name,color)
   if not info.noLevel and level and level > 0 then s = s .. " (" .. level .. ")" end
   return s
 end
@@ -561,7 +564,7 @@ end
 
 -- Roleplay name from Total RP 3, or from any MSP addon (Kinship RP, MRP,
 -- XRP...). Every call is protected: a roleplay addon that errors on a name
--- must never break our windows. Results are cached for a minute.
+-- must never break our windows. Only cache short display data.
 local rpCache = {}
 
 local function realmSuffix()
@@ -571,95 +574,246 @@ local function realmSuffix()
   return nil
 end
 
-local function lookupRP(name)
-  local realm = realmSuffix()
-  local id = realm and (name .. "-" .. realm) or nil
-  -- Total RP 3
-  local trp = AddOn_TotalRP3 and AddOn_TotalRP3.Player
-  if id and trp and trp.CreateFromCharacterID then
-    local ok, p = pcall(trp.CreateFromCharacterID, id)
-    if ok and p and p.GetRoleplayingName then
-      local ok2, n = pcall(p.GetRoleplayingName, p)
-      if ok2 and type(n) == "string" then
-        n = stripCodes(n)
-        if n ~= "" and n ~= name then return n end
+-- Only public profile fields. Keep long text out of the name cache and saved data.
+local RP_FIELDS = { "NA","NT","NI","AG","RA","RC","AH","AW","AE","HH","HB","MO","CU","DE","HI","NH","PN" }
+local longField = {DE=true,HI=true,PS=true}
+local function put(out,key,value)
+  if out[key] or type(value)~="string" or (issecretvalue and issecretvalue(value)) then return end
+  value=BT.Clip(value,longField[key] and 12000 or 512)
+  if longField[key] then
+    value=value:gsub("{link%*[^*}]*%*([^}]*)}","%1"):gsub("{/?[%a%d]+:?[^{}]*}","")
+  end
+  value=stripCodes(value)
+  if value~="" then out[key]=value end
+end
+
+local function readTRP(out,player)
+  local profile=player:GetProfile()
+  if not profile then return end
+  local c=profile.characteristics or {}
+  for key,field in pairs({NT="FT",RA="RA",RC="CL",AE="EC",AG="AG",AH="HE",AW="WE",HH="RE",HB="BP"}) do
+    put(out,key,c[field])
+  end
+  put(out,"CU",profile.character and profile.character.CU)
+  local about=profile.about or {}
+  if about.TE==1 and about.T1 then
+    put(out,"DE",about.T1.TX)
+  elseif about.TE==2 and type(about.T2)=="table" then
+    local sections,remaining={},12000
+    for i=1,32 do
+      local part=about.T2[i]
+      if not part or remaining<=0 then break end
+      if type(part.TX)=="string" then
+        sections[#sections+1]=BT.Clip(part.TX,remaining)
+        remaining=remaining-#sections[#sections]
+      end
+    end
+    put(out,"DE",table.concat(sections,"\n\n"))
+  elseif about.TE==3 and about.T3 then
+    for key,field in pairs({DE="PH",PS="PS",HI="HI"}) do
+      local part=about.T3[field]
+      if part then put(out,key,part.TX) end
+    end
+  end
+  if player.GetCurrentlyText then put(out,"CU",player:GetCurrentlyText()) end
+  if player.GetCustomPronouns then put(out,"PN",player:GetCustomPronouns()) end
+end
+
+local kinshipFields = {
+  NT="epithet",NI="nickname",AG="age",RA="race",RC="class",AH="height",AE="eyes",
+  HH="home",HB="birthplace",MO="motto",CU="currently",DE="appearance",HI="history",
+  PS="personality",NH="house",PN="pronouns",
+}
+
+local function profileID(name)
+  local realm=realmSuffix()
+  local id=name:find("-",1,true) and name or (realm and name.."-"..realm or name)
+  pcall(function()
+    local util=TRP3_NameUtil
+    local m=BT.roster and BT.roster[name]
+    local guid=m and m.guid
+    if util and util.GetQualifiedNameByGUID and guid and not (issecretvalue and issecretvalue(guid)) then
+      local ok,qualified=pcall(util.GetQualifiedNameByGUID,guid)
+      if ok and qualified then id=qualified;return end
+    end
+    if util and util.GetQualifiedNameFromString then id=util.GetQualifiedNameFromString(name) or id end
+  end)
+  return id
+end
+
+-- The game identity remains the only target for links, requests and actions.
+local function resolveProfile(name,out,icons)
+  local id=profileID(name)
+  local rp,hex,race,sex
+  local mine=BT.IsMe(name)
+  local title
+  local function rememberTitle(value)
+    if title or type(value)~="string" then return end
+    local text=stripCodes(value)
+    if text~="" then title=text end
+  end
+  -- TRP's chat formatter can omit the prefix. The active player's profile
+  -- is separate from the register used for other characters.
+  if mine then
+    pcall(function()
+      local profile=TRP3_API and TRP3_API.profile
+      local c=profile and profile.getData and profile.getData("player/characteristics")
+      if c then rememberTitle(c.TI) end
+    end)
+  end
+  pcall(function()
+    local chat=TRP3_API and TRP3_API.chat
+    local n=chat and chat.getFullnameForUnitUsingChatMethod and chat.getFullnameForUnitUsingChatMethod(id)
+    if type(n)=="string" then rp=stripCodes(n) end
+  end)
+  pcall(function()
+    local api=AddOn_TotalRP3 and AddOn_TotalRP3.Player
+    local create=api and ((api.static and api.static.CreateFromCharacterID) or api.CreateFromCharacterID)
+    local player=create and create(id)
+    if not player then return end
+    if mine and not title and player.GetTitle then
+      local ok,value=pcall(player.GetTitle,player)
+      if ok then rememberTitle(value) end
+    end
+    if out then pcall(readTRP,out,player) end
+    if (not rp or rp=="") and player.GetRoleplayingName then
+      local n=player:GetRoleplayingName()
+      if type(n)=="string" then rp=stripCodes(n) end
+    end
+    local color=player:GetCustomColorForDisplay()
+    if color then hex=color:WrapTextInColorCode("x"):match("^|c%x%x(%x%x%x%x%x%x)") end
+  end)
+  pcall(function()
+    if not icons then return end
+    local reg=TRP3_API and TRP3_API.register
+    local c=reg and reg.isUnitIDKnown(id) and reg.getUnitIDCharacter(id)
+    if c then race,sex=c.race,c.gender end
+  end)
+  pcall(function()
+    local k=KinshipRP
+    if not k or (rp and rp~="" and rp~=BT.Short(name)) then return end
+    local reg=not mine and k.ProfileOf and k:ProfileOf(name)
+    local p=mine and k:Profile() or (reg and reg.profile)
+    if mine and p then rememberTitle(p.prefix) end
+    if out and p then
+      for key,field in pairs(kinshipFields) do put(out,key,p[field]) end
+    end
+    if p and type(p.rpName)=="string" and p.rpName~="" then
+      rp=stripCodes(p.rpName)
+      if k.NameHexOf then hex=k.NameHexOf(p) or hex end
+    end
+  end)
+  pcall(function()
+    local c=msp and msp.char and (msp.char[id] or msp.char[name])
+    local f=msp and (mine and msp.my or (c and c.field))
+    if mine and f and (not rp or rp=="" or rp==BT.Short(name)) then rememberTitle(f.PX) end
+    if out and type(f)=="table" then
+      for _,key in ipairs(RP_FIELDS) do put(out,key,f[key]) end
+    end
+    if f and type(f.NA)=="string" then
+      if not rp or rp=="" or rp==BT.Short(name) then rp=stripCodes(f.NA) end
+      hex=hex or f.NA:match("^|c%x%x(%x%x%x%x%x%x)")
+    end
+    if mine and KinshipRP and not hex then
+      local r,g,b=KinshipRP.NameColorOf(KinshipRP:Profile())
+      if r and g and b then hex=string.format("%02x%02x%02x",r*255+.5,g*255+.5,b*255+.5) end
+    end
+  end)
+  pcall(function()
+    if not icons then return end
+    local m=BT.roster and BT.roster[name]
+    if BT.IsMe(name) then
+      race=select(2,UnitRace("player"));sex=UnitSex("player")
+    elseif m and m.guid and GetPlayerInfoByGUID then
+      local _,_,_,file,gender=GetPlayerInfoByGUID(m.guid)
+      race,sex=file or race,gender or sex
+    end
+    local seen=BT.db and BT.db.seen and BT.db.seen[name]
+    if seen then race,sex=race or seen.race,sex or seen.sex end
+  end)
+  if rp=="" or rp==BT.Short(name) then rp=nil end
+  if title then
+    local base=rp or BT.Short(name)
+    if base:sub(1,#title+1):lower()~=(title.." "):lower() then rp=title.." "..base end
+  end
+  if rp then rp=BT.Clip(rp:gsub("[%c]"," "),120) end
+  if type(hex)~="string" or not hex:match("^%x%x%x%x%x%x$") then hex=nil end
+  return rp,hex,race,sex
+end
+
+function BT.ChatIcons(class,race,sex)
+  local icons=""
+  if type(race)=="string" and race:match("^%a+$") and #race<=24 and (sex==2 or sex==3) then
+    local token=race=="Scourge" and "undead" or race:lower()
+    local suffix=token..(sex==3 and "-female" or "-male")
+    for _,prefix in ipairs({"raceicon128-","raceicon-"}) do
+      local atlas=prefix..suffix
+      if C_Texture and BT.U(C_Texture.GetAtlasInfo,atlas) then
+        icons="|A:"..atlas..":17:17|a "
+        break
       end
     end
   end
-  -- MSP (Kinship RP, MRP, XRP): own profile in msp.my, others in msp.char
-  if msp then
-    local na
-    if BT.IsMe and BT.IsMe(name) and type(msp.my) == "table" then na = msp.my.NA end
-    if not na and id and msp.char then
-      local ok, c = pcall(function() return msp.char[id] end)
-      if ok and type(c) == "table" and type(c.field) == "table" then na = c.field.NA end
-    end
-    if type(na) == "string" then
-      na = stripCodes(na)
-      if na ~= "" and na ~= name then return na end
-    end
+  if CLASS_FILES[class] then
+    icons=icons.."|TInterface\\AddOns\\Blacktide\\Media\\classes\\"..CLASS_FILES[class]..":17:17|t "
   end
-  return nil
+  return icons
+end
+
+local function displayData(name)
+  if type(name)~="string" or name=="" or name=="?" then return end
+  local now=GetTime()
+  local c=rpCache[name]
+  if c and now-c.t<5 then return c.name,c.hex end
+  local rp,hex=resolveProfile(name)
+  rpCache[name]={t=now,name=rp,hex=hex}
+  return rp,hex
 end
 
 function BT.RPName(name)
-  if type(name) ~= "string" or name == "" or name == "?" then return nil end
-  local now = GetTime()
-  local c = rpCache[name]
-  if c and now - c.t < 60 then return c.v end
-  local ok, v = pcall(lookupRP, name)
-  v = (ok and v) and BT.Clip(v, 40) or nil
-  rpCache[name] = { v = v, t = now }
-  return v
+  local rp=displayData(name)
+  return rp
 end
 
--- Full roleplay profile (MSP fields: Kinship RP, MRP, XRP; Total RP 3 shares
--- them too with MSP users). Unknown fields are left out.
-local RP_FIELDS = { "NA", "NT", "NI", "AG", "RA", "RC", "AH", "AW", "AE", "HH", "HB", "MO", "CU", "DE" }
+function BT.ChatProfile(name)
+  return resolveProfile(name,nil,true)
+end
+
 function BT.RPFields(name)
-  local out = {}
-  if type(name) ~= "string" or name == "" then return out end
-  pcall(function()
-    local f
-    if BT.IsMe(name) and msp and type(msp.my) == "table" then
-      f = msp.my
-    elseif msp and msp.char then
-      local realm = realmSuffix()
-      if realm then
-        local c = msp.char[name .. "-" .. realm]
-        f = type(c) == "table" and c.field or nil
-      end
-    end
-    if type(f) == "table" then
-      for _, k in ipairs(RP_FIELDS) do
-        local v = f[k]
-        if type(v) == "string" then
-          v = stripCodes(v)
-          if v ~= "" then out[k] = v end
-        end
-      end
-    end
-  end)
-  if not out.NA then out.NA = BT.RPName(name) end
+  local out={}
+  if type(name)~="string" or name=="" then return out end
+  local rp,hex=resolveProfile(name,out)
+  out.NA=rp or out.NA
+  out.hex=hex
+  rpCache[name]={t=GetTime(),name=rp,hex=hex}
   return out
+end
+
+function BT.OpenTRPProfile(name)
+  if TRP3_API and TRP3_API.slash and TRP3_API.slash.openProfile then
+    pcall(TRP3_API.slash.openProfile,profileID(name))
+  end
 end
 
 -- Ask the player's RP addon for their profile (answer arrives a bit later).
 function BT.RequestRP(name)
-  local realm = realmSuffix()
-  if not realm or not msp or not msp.Request or BT.IsMe(name) then return end
-  pcall(msp.Request, msp, name .. "-" .. realm, RP_FIELDS)
+  if not msp or not msp.Request or BT.IsMe(name) then return end
+  pcall(msp.Request, msp, profileID(name), RP_FIELDS)
 end
 
 -- Name to show: the roleplay name (Total RP 3 / Kinship RP / MRP / XRP) when there is one,
 -- otherwise the character's own two names.
 function BT.MyFullName()
-  return BT.RPName(BT.me) or BT.me or "?"
+  -- The existing Company chat field is limited to 40 bytes.
+  local rp=BT.RPName(BT.me)
+  return rp and BT.Clip(rp,40) or BT.me or "?"
 end
 
-function BT.FullName(name)
+function BT.FullName(name, fallbackColor)
   if not name then return "?" end
-  return BT.RPName(name) or name
+  local rp,hex=displayData(name)
+  if fallbackColor then return (hex and "|cff"..hex or fallbackColor)..(rp or name).."|r" end
+  return rp or name
 end
 
 function BT.InGuild()

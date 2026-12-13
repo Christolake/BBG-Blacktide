@@ -32,6 +32,7 @@ local function snd(name, fallback)
 end
 
 local THEMES = {
+  UPDATE = { color = {216/255,66/255,63/255}, sparks = 6, big = true },
   GUILD      = { color = nil,                  sparks = 10, bone = true },
   LEVEL      = { color = { 1.00, 0.82, 0.20 }, sparks = 12 },
   MAX        = { color = { 1.00, 0.62, 0.10 }, sparks = 22, big = true },
@@ -133,6 +134,10 @@ local function build()
   bgR:SetPoint("BOTTOMRIGHT")
   gradient(bgR, "HORIZONTAL", 0, 0, 0, 0.85, 0)
 
+  f.updateBg = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+  f.updateBg:SetAllPoints()
+  f.updateBg:SetColorTexture(0.025,0.018,0.022,0.97)
+  f.updateBg:Hide()
   -- lines grow from the middle outwards
   f.lines = {}
   for _, edge in ipairs({ "TOP", "BOTTOM" }) do
@@ -485,6 +490,13 @@ local function layout(a)
   f:SetHeight(math.max(H, 20 + 34 + 14 + bh + 26))
   f.textFrame:SetHeight(f:GetHeight())
   applyTheme(theme)
+  f.updateBg:SetShown(a.update == true)
+  if a.update then
+    f.title:SetTextColor(216/255,66/255,63/255)
+    f.text:SetTextColor(1,1,0)
+  else
+    f.text:SetTextColor(unpack(BT.UI.colors.text))
+  end
   return theme
 end
 
@@ -492,19 +504,42 @@ end
 -- already in the chat line, so it is dropped instead of flashing minutes later.
 local MAX_AGE = 90
 
+-- With other banners waiting, the one showing plays for half its time, so a busy
+-- moment (login welcome, a few level-ups, a bounty) doesn't push the last banner
+-- a minute back. Never under SHORT_MIN seconds or the time to read its text,
+-- never longer than planned, and only when that saves at least a second.
+-- Officer announcements always play in full (banners behind one wait for it; they
+-- are rate limited, so rarely); a test banner never cuts a real one.
+local SHORT_MIN = T_IN + T_OUT + 2
+local function hurry()
+  if not current or current.hurried or current.keep then return end
+  local waiting = false
+  for _, q in ipairs(queue) do
+    if current.test or not q.test then waiting = true break end
+  end
+  if not waiting then return end
+  local short = math.max(SHORT_MIN, current.dur * 0.5, 2 + current.len / 40)
+  local target = math.max(current.t + T_OUT, short)
+  if target > current.dur - 1 then return end
+  current.hurried = true
+  current.dur = target
+end
+
 function A.Next()
   if current or A.unlocked or not BT.db then return end
   if BT.db.alertHideCombat and InCombatLockdown() then return end
   local a
   repeat
     a = table.remove(queue, 1)
-  until not a or not a.at or GetTime() - a.at <= MAX_AGE
+  until not a or a.update or not a.at or GetTime() - a.at <= MAX_AGE
   if not a then return end
   if not f then build() end
   place()
   local theme = layout(a)
   local len = #(a.text or "")
-  current = { t = 0, test = a.test, big = theme.big, dur = (BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0) }
+  current = { t = 0, test = a.test, update = a.update, big = theme.big, dur = (a.update and 9 or BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0),
+              len = len, keep = (a.sound == "officer") }
+  hurry()
   f:SetAlpha(0)
   f:Show()
   if BT.db.alertSound then BT.PlaySound(a.sound) end
@@ -512,16 +547,49 @@ end
 
 -- chat echo, like Por la Ñ: small crest + colored title + text (no [Blacktide] prefix)
 local function chatEcho(a)
-  local line = "|T" .. (a.icon or BT.BannerIcon()) .. ":18|t |cffe3d8c4" .. (a.title or "") .. "|r " .. (a.chat or a.text or "")
+  local title = (a.title and a.title ~= "") and ("|cffe3d8c4" .. a.title .. "|r ") or ""
+  -- a milestone of the Company's other guild: its tag, as on Company chat lines
+  local tag = ""
+  if a.guild then
+    local hex = BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(a.guild) or "978f9a"
+    tag = "|cff" .. hex .. "[" .. a.guild .. "]|r "
+  end
+  local line = "|T" .. (a.icon or BT.BannerIcon()) .. ":18|t " .. tag .. title .. (a.chat or a.text or "")
   if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(line) end
+end
+
+-- The Company's other guild: its members' own milestones (level, riding,
+-- exalted) arrive on the Company channel and show as one chat line, never a
+-- banner. Only from a verified member of the other guild, never our own echo.
+local function sisterGuildOf(dist)
+  if dist ~= "CHANNEL" then return nil end
+  local C = BT.Comms
+  if C.fromChannel ~= "fleet" or C.fromVerified ~= true or C.fromOwn ~= false then return nil end
+  if not BT.IsSisterGuild(C.fromGuild) then return nil end
+  local cfg = BT.GuildCfgByName(C.fromGuild)
+  return cfg and cfg.displayName or nil              -- (our own config's name, never the wire's text)
+end
+local function toCompany(kind, ...)
+  if BT.HasSisterGuild() then BT.Comms.Fleet(kind, ...) end
 end
 
 -- a.chatOnly: only the chat line (no full-screen banner)
 -- Kinds of guild alerts, each can be turned off (Settings > Guild alerts).
-A.KINDS = { "level", "gear", "milestone", "mount", "profession", "exalted", "joined", "welcome" }
-function A.KindOn(kind) return not (BT.db and BT.db.alertKinds and BT.db.alertKinds[kind] == false) end
+A.KINDS = { "level", "gear", "milestone", "mount", "crafting", "gathering", "secondary", "exalted", "joined", "welcome" }
+local professionExamples = { crafting=164, gathering=186, secondary=185 }
+function A.KindOn(kind)
+  local prefs = BT.db and BT.db.alertKinds
+  if not prefs then return true end
+  -- Untouched categories inherit the old all-professions preference.
+  if professionExamples[kind] and prefs[kind] == nil then return prefs.profession ~= false end
+  return prefs[kind] ~= false
+end
 function A.SetKind(kind, on)
   BT.db.alertKinds = BT.db.alertKinds or {}
+  if professionExamples[kind] then
+    BT.db.alertKinds[kind] = not not on
+    return
+  end
   -- (false = switched off; nil = on. Not "(not on) and false or nil": in Lua
   -- that is always nil, so an alert could never be switched off - issue #11)
   if on then BT.db.alertKinds[kind] = nil else BT.db.alertKinds[kind] = false end
@@ -555,9 +623,41 @@ function A.Push(a)
   end
   if BT.db.alertChat or a.chatOnly then chatEcho(a) end
   if not BT.db.alerts or a.chatOnly then return end
-  if #queue >= 6 then table.remove(queue, 1) end
+  if #queue >= 6 then
+    local drop
+    for i,q in ipairs(queue) do if not q.update then drop=i;break end end
+    if not drop then return end
+    table.remove(queue,drop)
+  end
   a.at = GetTime()
   queue[#queue + 1] = a
+  A.Next()
+  hurry()                                       -- (a banner already showing: cut it short)
+end
+
+-- Maintenance notices use a fixed local template, not arbitrary remote text.
+local updateShown,exactShown=false,false
+function A.UpdateNotice(version,preview)
+  if not BT.db then return end
+  if version~=nil and (type(version)~="string" or #version>16 or not version:match("^%d+%.%d+%.%d+$")) then return end
+  if not preview then
+    if exactShown or (updateShown and not version) then return end
+    updateShown=true
+    if version then exactShown=true end
+  end
+  local a={title=BT.L.alert_update_title,text=version and BT.Lf("alert_update_version",version) or BT.L.alert_update_generic,
+    theme="UPDATE",sound="officer",update=true,test=preview==true,at=GetTime()}
+  if not preview and DEFAULT_CHAT_FRAME then
+    DEFAULT_CHAT_FRAME:AddMessage("|cffd8423f"..a.title.."|r |cffffff00"..a.text.."|r")
+  end
+  if not BT.db.alerts then return end
+  if preview and BT.db.alertHideCombat and InCombatLockdown() then return end
+  for i=#queue,1,-1 do if queue[i].update then table.remove(queue,i) end end
+  if #queue>=6 then table.remove(queue,#queue) end
+  table.insert(queue,1,a)
+  if current and not current.update and not A.unlocked and not (BT.db.alertHideCombat and InCombatLockdown()) then
+    f:Hide();current=nil
+  end
   A.Next()
 end
 
@@ -659,12 +759,13 @@ local function tryWelcome(final)
 end
 
 BT.On("PLAYER_LOGIN", function()
-  BT.After(4, function() tryWelcome(false) end)
-  BT.After(9, function() tryWelcome(true) end)
+  -- Allow the version hello exchange to precede the welcome banner.
+  BT.After(18, function() tryWelcome(false) end)
+  BT.After(24, function() tryWelcome(true) end)
 end)
 
 BT.On("GUILD_MOTD", function()
-  if not welcomed and BT.me then BT.After(1, function() tryWelcome(false) end) end
+  if not welcomed and BT.me then BT.After(18, function() tryWelcome(false) end) end
 end)
 
 -- ============================================================================
@@ -745,14 +846,23 @@ BT.On("PLAYER_LEVEL_UP", function(_, newLevel)
   if an.lvl[newLevel] then return end
   an.lvl[newLevel] = true
   A.AnnounceLevel(BT.me, newLevel)
-  if broadcastAllowed() then BT.Comms.Broadcast("L", newLevel) end
+  if broadcastAllowed() then
+    BT.Comms.Broadcast("L", newLevel)
+    toCompany("L", newLevel)
+  end
 end)
 
 BT.Comms.On("L", function(sender, dist, gk, level)
-  if dist ~= "GUILD" then return end
   level = tonumber(level)
-  if not level or level < 1 or level > 100 then return end
-  A.AnnounceLevel(sender, level)
+  if not level or level < 1 or level > 100 or level % 1 ~= 0 then return end
+  if dist == "GUILD" then A.AnnounceLevel(sender, level) return end
+  -- the other guild: its own milestone levels only, one line per member and level
+  local g = sisterGuildOf(dist)
+  local cfg = g and BT.GuildCfgByName(g)
+  if not cfg or not cfg.milestones or not milestoneOf(cfg, level) then return end
+  if not BT.Security.Allow("company_level", sender .. ":" .. level, 3600) then return end
+  A.Push({ text = BT.Lf("alert_level", BT.PlayerTag(sender, { noLevel = true }), level),
+    kind = "level", chatOnly = true, guild = g })
 end)
 
 -- roster: compare each member's level with the last roster we saw
@@ -903,48 +1013,76 @@ function A.RidingDebug()
   end
 end
 
-local function checkMount(silent)
-  local cfg = BT.MyGuildCfg()
-  if not cfg or not cfg.ridingSpells then return end
-  local an = myAnn()
-  -- the Riding skill (if the list shows it), else the spell ids of Config
-  local skill = ridingSkill()
-  local epic = (skill and skill >= 150) or anyKnown(cfg.ridingSpells.epicmount)
-  local basic = (skill and skill >= 75) or anyKnown(cfg.ridingSpells.mount)
-  if epic and not an.epicmount then
-    an.epicmount = true
-    an.mount = true
-    if not silent then
-      A.Push({ title = BT.L.alert_t_mount, text = BT.L.alert_epicmount_self, sound = "mount", kind = "mount" })
-      if broadcastAllowed() then BT.Comms.Broadcast("M", "epic") end
-    end
-  elseif basic and not an.mount then
-    an.mount = true
-    if not silent then
-      A.Push({ title = BT.L.alert_t_mount, text = BT.L.alert_mount_self, sound = "mount", kind = "mount" })
-      if broadcastAllowed() then BT.Comms.Broadcast("M", "basic") end
-    end
+-- Passive spell/skill refreshes are observations, not evidence of learning.
+-- In particular, summoning an existing class mount may populate the spellbook
+-- or skill list long after login. Never announce from a passive observation.
+local function recordRiding(tier, announce)
+  if not BT.db or not BT.me or not BT.MyGuildCfg() then return end
+  local an=myAnn()
+  if tier=="epic" then
+    if an.epicmount then return end
+    an.epicmount,an.mount=true,true
+  elseif tier=="basic" then
+    if an.mount or an.epicmount then return end
+    an.mount=true
+  else return end
+  if announce then
+    A.Push({title=BT.L.alert_t_mount,text=tier=="epic" and BT.L.alert_epicmount_self or BT.L.alert_mount_self,
+      sound="mount",kind="mount"})
+    if broadcastAllowed() then BT.Comms.Broadcast("M",tier); toCompany("M",tier) end
+  end
+end
+
+local function checkMount()
+  local cfg=BT.MyGuildCfg()
+  if not BT.db or not BT.me or not cfg or not cfg.ridingSpells then return end
+  local skill=ridingSkill()
+  if (skill and skill>=150) or anyKnown(cfg.ridingSpells.epicmount) then
+    recordRiding("epic",false)
+  elseif (skill and skill>=75) or anyKnown(cfg.ridingSpells.mount) then
+    recordRiding("basic",false)
   end
 end
 
 local mountTimer
 local function queueMountCheck()
-  if mountTimer or not BT.db or not BT.db.seeded[BT.me or ""] then return end
-  mountTimer = true
-  BT.After(2, function()
-    mountTimer = nil
-    checkMount(false)
-  end)
+  if mountTimer or not BT.db or not BT.me then return end
+  mountTimer=true
+  BT.After(2,function() mountTimer=nil;checkMount() end)
 end
-BT.On("SPELLS_CHANGED", queueMountCheck)
-BT.On("LEARNED_SPELL_IN_SKILL_LINE", queueMountCheck)
-BT.On("SKILL_LINES_CHANGED", queueMountCheck)        -- (the Riding skill line appeared / went up)
+BT.On("PLAYER_LOGIN",function() queueMountCheck() end)
+BT.On("SPELLS_CHANGED",queueMountCheck)
+BT.On("SKILL_LINES_CHANGED",queueMountCheck)
+-- Explicit server learning event only. Do not mistake Felsteed/Dreadsteed
+-- or Warhorse/Charger summon spell IDs for Riding training.
+BT.On("LEARNED_SPELL_IN_SKILL_LINE",function(_,spellID)
+  if not BT.db or not BT.me then return end
+  if issecretvalue and issecretvalue(spellID) then return end
+  local cfg=BT.MyGuildCfg()
+  if not cfg or not cfg.ridingSpells then return end
+  spellID=tonumber(spellID)
+  for _,kind in ipairs({"epicmount","mount"}) do
+    for _,id in ipairs(cfg.ridingSpells[kind] or {}) do
+      if spellID==id then
+        recordRiding(kind=="epicmount" and "epic" or "basic",BT.db.seeded[BT.me]==true)
+        return
+      end
+    end
+  end
+  queueMountCheck()
+end)
 
 BT.Comms.On("M", function(sender, dist, gk, kind)
-  if dist ~= "GUILD" then return end
   local key = (kind == "epic") and "alert_epicmount" or "alert_mount"
-  if not BT.Security.Allow("mount", sender, 60) then return end
-  A.Push({ title = BT.L.alert_t_mount, text = BT.Lf(key, BT.PlayerTag(sender)), sound = "mount", kind = "mount" })
+  if dist == "GUILD" then
+    if not BT.Security.Allow("mount", sender, 60) then return end
+    A.Push({ title = BT.L.alert_t_mount, text = BT.Lf(key, BT.PlayerTag(sender)), sound = "mount", kind = "mount" })
+    return
+  end
+  local g = sisterGuildOf(dist)
+  if not g or (kind ~= "epic" and kind ~= "basic") then return end
+  if not BT.Security.Allow("company_mount", sender .. ":" .. kind, 3600) then return end
+  A.Push({ title = BT.L.alert_t_mount, text = BT.Lf(key, BT.PlayerTag(sender)), kind = "mount", chatOnly = true, guild = g })
 end)
 
 -- --- Seeding (existing epics / mounts / levels are not announced on first run)
@@ -956,7 +1094,7 @@ BT.On("PLAYER_LOGIN", function()
     local hasEpic, hasLeg = scanEquipment()
     if hasEpic or hasLeg then an.epic = true end
     if hasLeg then an.legendary = true end
-    checkMount(true)
+    checkMount()
     local lvl = UnitLevel("player")
     local cfg = BT.MyGuildCfg()
     if cfg then
@@ -1208,21 +1346,32 @@ end)
 -- the cap (so old masters are never announced again).
 A.PROF_MASTER = 300
 local profShown = {}
-function A.AnnounceProfession(who, profName, rank)
+local professionAlerts = {
+  [186]={"gathering","alert_t_gatherer"}, [182]={"gathering","alert_t_gatherer"},
+  [393]={"gathering","alert_t_gatherer"}, [356]={"secondary","alert_t_angler"},
+  [185]={"secondary","alert_t_chef"}, [129]={"secondary","alert_t_medic"},
+}
+local function professionAlert(id)
+  local spec = professionAlerts[id]
+  if spec then return spec[1], spec[2] end
+  return "crafting", "alert_t_profession"
+end
+function A.AnnounceProfession(who, profName, rank, id)
   if not BT.MyGuildCfg() or not who then return end
-  local key = who .. ":" .. tostring(profName)
+  id=tonumber(id) or A.ProfessionId(profName)
+  local key = who .. ":" .. tostring(id or profName)
   if profShown[key] then return end
-  -- (the skill-up message and the profession window may both report it)
-  if profShown[who] and GetTime() - profShown[who] < 120 then return end
-  profShown[key], profShown[who] = true, GetTime()
+  BT.Security.Cap(profShown,1000)
+  profShown[key]=GetTime()
+  local kind, titleKey = professionAlert(id)
   local self = BT.IsMe(who)
   A.Push({
-    title = BT.L.alert_t_profession,
+    title = BT.L[titleKey],
     text = BT.Lf(self and "alert_profession_self" or "alert_profession",
       self and "" or BT.PlayerTag(who), rank, profName),
     sound = "profession",
     theme = "PROFESSION",
-    kind = "profession",
+    kind = kind,
   })
 end
 
@@ -1248,7 +1397,12 @@ local PROF_IDS = {
 }
 local PROF_ID_OK = {}
 for _, id in pairs(PROF_IDS) do PROF_ID_OK[id] = true end
-function A.ProfessionId(name) return type(name) == "string" and PROF_IDS[name:lower()] or nil end
+function A.ProfessionId(name)
+  if type(name)~="string" or (issecretvalue and issecretvalue(name)) then return nil end
+  local id=PROF_IDS[name:lower()]
+  if id then return id end
+  for candidate in pairs(PROF_ID_OK) do if BT.L["prof_"..candidate]==name then return candidate end end
+end
 function A.ProfessionName(id) id = tonumber(id); return id and PROF_ID_OK[id] and BT.L["prof_" .. id] or nil end
 local function isProfession(skill)
   if GetNumSkillLines and GetSkillLineInfo then
@@ -1268,25 +1422,55 @@ local function isProfession(skill)
   return A.ProfessionId(skill) ~= nil
 end
 
+-- Both local detection paths share the same persistent skill-ID milestone.
+function A.ProfessionReached(id,rank)
+  id=tonumber(id)
+  local name=A.ProfessionName(id)
+  if not name or rank~=A.PROF_MASTER or not BT.MyGuildCfg() or not BT.me then return false end
+  local an=myAnn()
+  an.prof=an.prof or {}
+  local key=tostring(id)
+  if an.prof[key] then return false end
+  -- Migrate old name-keyed markers across supported languages.
+  for alias,pid in pairs(PROF_IDS) do
+    if pid==id then
+      for old,value in pairs(an.prof) do
+        if value and type(old)=="string" and old:lower()==alias then an.prof[key]=true;return false end
+      end
+    end
+  end
+  an.prof[key]=true
+  A.AnnounceProfession(BT.me,name,rank,id)
+  if broadcastAllowed() then
+    BT.Comms.Broadcast("PM",name,rank,id)
+    if BT.HasSisterGuild() then BT.Comms.Fleet("PM",name,rank,id) end
+  end
+  return true
+end
 local skillPattern, standingPattern
 BT.On("CHAT_MSG_SKILL", function(_, msg)
   if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
   skillPattern = skillPattern or fmtPattern(_G.SKILL_RANK_UP or "Your skill in %s has increased to %d.")
-  local skill, rank = skillPattern and msg:match(skillPattern)
-  rank = tonumber(rank)
-  if not skill or rank ~= A.PROF_MASTER or not BT.MyGuildCfg() or not isProfession(skill) then return end
-  local an = myAnn()
-  an.prof = an.prof or {}
-  if an.prof[skill] then return end
-  an.prof[skill] = true
-  A.AnnounceProfession(BT.me, skill, rank)
-  if broadcastAllowed() then BT.Comms.Broadcast("PM", BT.Security.CleanText(skill, 40), rank, A.ProfessionId(skill) or "") end
+  if not skillPattern then return end
+  local skill,rank=msg:match(skillPattern)
+  rank=tonumber(rank)
+  if skill and RIDING_NAMES[skill:lower()] and (rank==75 or rank==150) then
+    if BT.db and BT.me then recordRiding(rank==150 and "epic" or "basic",BT.db.seeded[BT.me]==true) end
+    return
+  end
+  if not skill or rank~=A.PROF_MASTER or not isProfession(skill) then return end
+  A.ProfessionReached(A.ProfessionId(skill),rank)
 end)
 
 BT.Comms.On("PM", function(sender, dist, gk, skill, rank, id)
-  if dist ~= "GUILD" then return end
+  if dist=="GUILD" then
+    if not BT.roster[sender] then return end
+  elseif dist=="CHANNEL" then
+    if BT.Comms.fromChannel~="fleet" or BT.Comms.fromVerified~=true or BT.Comms.fromOwn~=false
+      or not BT.IsSisterGuild(BT.Comms.fromGuild) then return end
+  else return end
   rank = tonumber(rank)
-  if not rank or rank < A.PROF_MASTER or rank > 450 then return end
+  if rank~=A.PROF_MASTER then return end
   -- the profession by its id (1.3.0-beta4), else by a name the addon knows;
   -- what is shown is the addon's own name for it
   id = tonumber(id)
@@ -1294,7 +1478,7 @@ BT.Comms.On("PM", function(sender, dist, gk, skill, rank, id)
   local name = A.ProfessionName(id)
   if not name then return end
   if not BT.Security.Allow("prof_master", sender .. ":" .. id, 3600) then return end
-  A.AnnounceProfession(sender, name, rank)
+  A.AnnounceProfession(sender, name, rank,id)
 end)
 
 -- --- Exalted with a faction (the game's "You are now Exalted with X.") -------
@@ -1314,14 +1498,18 @@ end
 BT.On("CHAT_MSG_COMBAT_FACTION_CHANGE", function(_, msg)
   if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
   standingPattern = standingPattern or fmtPattern(_G.FACTION_STANDING_CHANGED or "You are now %s with %s.")
-  local standing, faction = standingPattern and msg:match(standingPattern)
+  if not standingPattern then return end
+  local standing,faction=msg:match(standingPattern)
   if not standing or standing ~= (_G.FACTION_STANDING_LABEL8 or "Exalted") or not BT.MyGuildCfg() then return end
   local an = myAnn()
   an.exalted = an.exalted or {}
   if an.exalted[faction] then return end
   an.exalted[faction] = true
   A.AnnounceExalted(BT.me, faction)
-  if broadcastAllowed() then BT.Comms.Broadcast("XF", BT.Security.CleanText(faction, 50)) end
+  if broadcastAllowed() then
+    BT.Comms.Broadcast("XF", BT.Security.CleanText(faction, 50))
+    toCompany("XF", BT.Security.CleanText(faction, 50))
+  end
 end)
 
 -- Only names supplied by the local client's reputation API can appear in a
@@ -1346,11 +1534,18 @@ local function knownFaction(name)
 end
 
 BT.Comms.On("XF", function(sender, dist, gk, faction)
-  if dist ~= "GUILD" then return end
+  local g = (dist ~= "GUILD") and sisterGuildOf(dist) or nil
+  if dist ~= "GUILD" and not g then return end
   faction = BT.Security.CleanText(faction, 50)
   if not faction:match("^[%a\128-\255' %-,]+$") then return end      -- (a faction's name: letters, nothing else)
   if faction == "" or not BT.Security.Budget("exalted_sender:" .. sender, 3, 600)
     or not knownFaction(faction) or not BT.Security.Allow("exalted", sender .. ":" .. faction, 3600) then return end
+  if g then
+    -- the other guild: one chat line, no banner
+    A.Push({ title = BT.L.alert_t_exalted, text = BT.Lf("alert_exalted", BT.PlayerTag(sender), faction),
+      kind = "exalted", chatOnly = true, guild = g })
+    return
+  end
   A.AnnounceExalted(sender, faction)
 end)
 
@@ -1372,8 +1567,10 @@ function A.Preview(kind)
     A.Push({ title = BT.L.alert_t_milestone, text = BT.Lf("alert_members", cfg.milestones.members[1] or 25), sound = "milestone" })
   elseif kind == "mount" then
     A.Push({ title = BT.L.alert_t_mount, text = BT.Lf("alert_epicmount", sample), sound = "mount" })
-  elseif kind == "profession" then
-    A.Push({ title = BT.L.alert_t_profession, text = BT.Lf("alert_profession", sample, A.PROF_MASTER, BT.L.prof_164),
+  elseif professionExamples[kind] or kind == "profession" then
+    local id = professionExamples[kind] or professionExamples.crafting
+    local _, titleKey = professionAlert(id)
+    A.Push({ title = BT.L[titleKey], text = BT.Lf("alert_profession", sample, A.PROF_MASTER, A.ProfessionName(id)),
       sound = "profession", theme = "PROFESSION" })
   elseif kind == "exalted" then
     A.Push({ title = BT.L.alert_t_exalted, text = BT.Lf("alert_exalted", sample, BT.L.sample_faction),

@@ -8,6 +8,8 @@ local POLICY_TTL, ROSTER_FRESH = 7 * 86400, 90
 local rosterGuild, rosterAt, officerAt
 local lastAsk, lastReply = -math.huge, -math.huge
 local replyPending = false
+local bootstrapIdentity, bootstrapAt
+local DEFAULT_REVISION = 1 -- lower priority than every explicitly selected policy
 
 local function guild()
   if not BT.db or not BT.InGuild() or not BT.HasSisterGuild() then return end
@@ -67,7 +69,8 @@ BT.Comms.On("RLP", function(sender, dist, _, identity, revision, mode, issued)
   if not duration[mode] or not revision or not issued or revision ~= math.floor(revision) or issued ~= math.floor(issued)
     or issued < now - 90 or issued > now + 15 or revision <= 0 or revision > issued + 15 then return end
   local old = policy()
-  if old and (revision < old.revision or issued < old.issued
+  if revision==DEFAULT_REVISION and mode~="day" then return end
+  if old and (revision < old.revision or (old.revision~=DEFAULT_REVISION and issued < old.issued)
     or (revision == old.revision and (mode ~= old.mode or issued == old.issued))) then return end
   BT.db.companyChatRelay = BT.db.companyChatRelay or {}
   BT.db.companyChatRelay[identity] = { mode = mode, revision = revision, issued = issued,
@@ -77,7 +80,7 @@ end)
 function R.Ask()
   local name = guild()
   local p = policy()
-  if not name or (p and BT.Now()-p.issued<POLICY_TTL) or GetTime()-lastAsk<45 then return end
+  if not name or (p and p.revision~=DEFAULT_REVISION and BT.Now()-p.issued<POLICY_TTL) or GetTime()-lastAsk<45 then return end
   lastAsk=GetTime()
   BT.Comms.Broadcast("RLQ",BT.Identity(name))
 end
@@ -125,6 +128,37 @@ local function officerOnline(name, now)
   return false
 end
 
+-- Ask first, then bootstrap only from a real local officer. The low revision
+-- cannot replace an explicit policy, including Off, held by another client.
+function R.EnsureDefault()
+  local name=guild()
+  if not name or not R.CanSet() then return false end
+  local identity=BT.Identity(name)
+  if not identity then return false end
+  if policy() then bootstrapIdentity,bootstrapAt=nil,nil;return false end
+  if bootstrapIdentity~=identity then
+    bootstrapIdentity,bootstrapAt=identity,GetTime()
+    R.Ask()
+    return false
+  end
+  if GetTime()-bootstrapAt<90 then return false end
+  local now=BT.Now()
+  local p={mode="day",revision=DEFAULT_REVISION,issued=now,lastOfficer=now}
+  BT.db.companyChatRelay=BT.db.companyChatRelay or {}
+  BT.db.companyChatRelay[identity]=p
+  publish(p)
+  bootstrapIdentity,bootstrapAt=nil,nil
+  return true
+end
+function R.Diagnostics()
+  local p=policy()
+  local state,remaining=R.State()
+  return "relay="..state.." | mode="..(p and p.mode or "none")
+    .." | policy age="..(p and tostring(math.max(0,BT.Now()-p.issued)).."s" or "unknown")
+    .." | remaining="..(remaining and tostring(math.floor(remaining)).."s" or "n/a")
+    .." | default="..(p and p.revision==DEFAULT_REVISION and "yes" or "no")
+end
+
 function R.OfficerOnline()
   local name = guild()
   return name ~= nil and officerOnline(name, BT.Now())
@@ -168,11 +202,12 @@ end)
 
 BT.On("PLAYER_LOGIN", function()
   if not C_Timer or not C_Timer.NewTicker then return end
-  BT.After(20,R.Ask)
+  BT.After(20,function() R.Ask();R.EnsureDefault() end)
   C_Timer.NewTicker(45, function()
     if not guild() then return end
     BT.RequestRoster()
     R.Ask()
+    R.EnsureDefault()
     local p = policy()
     if R.CanSet() and p and BT.Now() - p.issued >= 120 then
       p.issued = BT.Now()

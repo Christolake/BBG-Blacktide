@@ -92,7 +92,17 @@ check(S.CleanChat(safe)==safe, "rebuilt link survives a second sanitizer pass")
 ITEM_QUALITY_COLORS[1] = {hex="|cnIQ1:",r=0.25,g=0.75,b=1}
 check(S.CleanChat(modern):match("^|cff40bfff|Hitem:"), "named local quality color falls back to trusted RGB")
 ITEM_QUALITY_COLORS[1] = {hex="|cffffffff"}
-check(S.CleanChat("|cnIQ1:|Hitem:12345:|h[Unknown item]|h|r")=="[Unknown item]", "uncached item is readable plain text")
+check(S.CleanChat("|cnIQ1:|Hitem:12345:|h[Unknown item]|h|r"):find("|Hitem:12345|h[#12345]|h",1,true), "uncached item retains only the ID")
+check(S.CleanChat("|Hitem:15846|h[Fake]|h"):find("|Hitem:15846|h[Salt Shaker]|h",1,true),"bare links rebuilt from local data")
+local pending=S.CleanChat("|Hitem:19257|h[Fake]|h |Hitem:19287|h[Fake]|h [#19257]")
+C_Item.GetItemNameByID=function(id) if id==19257 then return "Objeto local" end end
+local partly,missing=S.RefreshChatItems(pending)
+check(missing and partly:find("[Objeto local]",1,true) and partly:find("[#19287]",1,true),"partial local item cache")
+C_Item.GetItemNameByID=function(id) return id==19257 and "Objet local" or "Deuxième objet" end
+local translated,waiting=S.RefreshChatItems(partly)
+check(not waiting and translated:find("[Objet local]",1,true) and translated:find("[Deuxième objet]",1,true)
+  and translated:sub(-8)=="[#19257]","saved links follow client locale without rewriting plain text")
+C_Item.GetItemNameByID=nil
 check(S.CleanChat("|cnIQ1:|Hitem:15846:INVALID:|h[Item]|h|r")=="[Item]", "malformed payload cannot create a link")
 check(S.CleanChat("|cnIQ1:|Hplayer:Someone|h[Someone]|h|r")=="[Someone]", "disallowed links stay plain")
 check(not S.CleanChat("|cnIQ1:|Hitem:15846::::"):find("15846",1,true), "truncated item does not leak serialization")
@@ -108,6 +118,14 @@ check(S.SHA256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
   "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "sha256 of the 56-byte vector")
 check(S.SHA256(string.rep("a", 64)) == "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb", "sha256 of 64 x a")
 check(S.SHA256(string.rep("a", 1000)) == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3", "sha256 of 1000 x a")
+local sliced=coroutine.create(function() return S.SHA256(string.rep("a",1000),coroutine.yield) end)
+local slices,digest=0,nil
+repeat
+  local ok,v=coroutine.resume(sliced)
+  assert(ok,v)
+  slices=slices+1;digest=v
+until coroutine.status(sliced)=="dead"
+check(slices>1 and digest==S.SHA256(string.rep("a",1000)), "cooperative SHA preserves digest across yields")
 
 -- ---------------------------------------------------------------------------
 --  Signature checking (RSA PKCS#1 v1.5 + SHA-256)
@@ -301,7 +319,7 @@ for _, realm in ipairs({ true, false }) do
     dofile("tests/sim/base.lua")
     dofile("tests/sim/" .. name .. ".lua")
   end
-  for _, name in ipairs({ "announce", "officername", "bounty", "channel", "comms", "bridge", "rivals", "gone", "grudge", "voyages", "bountypay", "bst_queue" }) do
+  for _, name in ipairs({ "announce", "officername", "bounty", "channel", "comms", "bridge", "rivals", "gone", "grudge", "voyages", "bountypay", "bst_queue", "workshop", "banner_timing" }) do
     SIM_REALM, SIM_NAME = realm, name .. (realm and " (realm)" or " (no realm)")
     dofile("tests/sim/" .. name .. ".lua")
   end

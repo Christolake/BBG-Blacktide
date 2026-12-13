@@ -46,14 +46,34 @@ deliver("Member","FC2","GUILD","Alice",table.pack(domain,1,d.rev,d.name,"wrongpa
 check(d.confirmed==confirmed-1,"wrong password does not confirm current channel")
 -- A known departure invalidates the old channel immediately, even if the
 -- player was never seen with the addon. Local rotation does not wait a day.
+local notices,connected={},true
+local x=m.BT
+local previousPrint,previousId=x.Print,x.Fleet.Id
+assert(loadfile("TrustSync.lua"))("Blacktide",x)
+x.Fleet.Id=function() return connected and x.Fleet.ChannelName() and 1 or nil end
+x.Network.RelayCandidateName=function() return connected and "Alice" or nil end
+x.db.bstLiveErrors,x.db.bstLiveRelay,x.db.bstLiveProgress,x.db.bstLiveConfirm=true,true,true,true
+x.TrustSync.LiveState()
+x.Print=function(line) notices[#notices+1]=line end
 ar.Leaver={rankIndex=7,online=true}
 a.BT.Fleet.CheckCrew();m.BT.Fleet.CheckCrew()
 ar.Leaver=nil
 a.BT.Fleet.CheckCrew();m.BT.Fleet.CheckCrew()
 check(not a.BT.Fleet.TrustStamp() and not m.BT.Fleet.TrustStamp(),"departed member retires old channel")
+connected=false
+x.TrustSync.LiveState()
+x.Fleet.CheckCrew()
+check(#notices==1 and notices[1]=="fleet_reconnecting","one outage notice across roster and BST updates")
 run(12)
 check(a.BT.Fleet.ChannelName()~=nil and a.BT.Fleet.ChannelName()~=name
   and m.BT.Fleet.ChannelName()==a.BT.Fleet.ChannelName(),"rotation proceeds even when other guild is offline")
+x.TrustSync.LiveState()
+check(#notices==1,"channel delivery alone does not announce recovery")
+connected=true
+x.TrustSync.LiveState()
+x.TrustSync.LiveState()
+check(#notices==2 and notices[2]=="fleet_restored","one recovery after joining")
+x.Print,x.Fleet.Id=previousPrint,previousId
 -- The new ledger protocol also uses actual signed BST officer authorization.
 b.BT.Officers.Met("Alice")
 local hour=math.floor(b.BT.Now()/3600)
@@ -70,3 +90,82 @@ check(a.BT.Trust.InstallPolicy(K.v2.raw,K.v2.sig,"gm"),"policy revision changes"
 check(not a.BT.Fleet.ChannelName() and not a.BT.Fleet.TrustStamp(),"old channel generation invalidated")
 check(not a.BT.Trust.InstallPolicy(K.v1.raw,K.v1.sig,"gm"),"policy rollback denied")
 ARMADA_OFF,FLEET_OFF=nil,nil
+
+-- Normal departures wait on the existing channel. Exercise the real localized
+-- system event and roster diff without a third guild being online.
+local oldLeave=ERR_GUILD_LEAVE_S
+ERR_GUILD_LEAVE_S="%s has left the guild."
+local function scenario()
+  local ranks={Alice={rankIndex=0,online=true},Pat={rankIndex=7,online=true}}
+  local client=makeClient("Alice","Blacktide",ranks,0)
+  enable(client)
+  local y=client.BT
+  local f=y.Fleet
+  check(f.New(),"rotation fixture starts with a channel")
+  local messages={}
+  y.Print=function(line) messages[#messages+1]=line end
+  f.CheckCrew()
+  local function leave(who,rank,voluntary)
+    ranks[who]={rankIndex=rank,online=true}
+    f.CheckCrew()
+    if voluntary then
+      for _,fn in ipairs(client.events.CHAT_MSG_SYSTEM) do fn(nil,who.." has left the guild.") end
+    end
+    ranks[who]=nil
+    f.CheckCrew()
+  end
+  return y,f,leave,messages
+end
+local y,f,leave,messages=scenario()
+local before=f.TrustStamp()
+leave("Pat",7,true)
+leave("Sam",6,true)
+f.MaybeRotate()
+check(f.TrustStamp()==before and #messages==1 and messages[1]=="fleet_rotation_pending","one pending notice, old chat available")
+y.Officers.Met("Stranger")
+f.MaybeRotate()
+check(f.TrustStamp()==before,"unverified contact cannot trigger rotation")
+y.Officers.Met("Dora")
+local savedTime=GetTime
+GetTime=function() return savedTime()+76 end
+f.MaybeRotate()
+GetTime=savedTime
+check(f.TrustStamp()==before,"stale remote contact does not count")
+f.MaybeRotate()
+check(f.TrustStamp() and f.TrustStamp()~=before,"one verified sister officer suffices")
+local after=f.TrustStamp()
+f.MaybeRotate()
+check(f.TrustStamp()==after,"burst rotates only once")
+y,f,leave=scenario()
+leave("Pat",7,true)
+leave("Officer",2,true)
+check(not f.TrustStamp(),"officer departure overrides normal wait")
+y,f,leave=scenario()
+leave("Pat",7,true)
+leave("Removed",7,false)
+check(not f.TrustStamp(),"removal or unknown departure overrides normal wait")
+y,f,leave=scenario()
+before=f.TrustStamp()
+leave("Pat",7,true)
+local pending=y.db.bstFleetChannels[domain]
+pending.rotationRequested=y.Now()-600
+f.MaybeRotate()
+check(f.TrustStamp()==before,"one officer still waits after ten minutes")
+y.roster.Zed={rankIndex=3,online=true}
+y.Network.CompanyCapable=function(n) return n=="Zed" end
+pending.rotationRequested=y.Now()-599
+f.MaybeRotate()
+check(f.TrustStamp()==before,"local pair waits for the full ten minutes")
+pending.rotationRequested=y.Now()-600
+f.MaybeRotate()
+check(f.TrustStamp() and f.TrustStamp()~=before,"second local officer after ten minutes")
+y,f,leave=scenario()
+before=f.TrustStamp()
+leave("Pat",7,true)
+y.db.bstFleetChannels[domain].rotationRequested=y.Now()-1799
+f.MaybeRotate()
+check(f.TrustStamp()==before,"single officer waits for the full thirty minutes")
+y.db.bstFleetChannels[domain].rotationRequested=y.Now()-1800
+f.MaybeRotate()
+check(f.TrustStamp() and f.TrustStamp()~=before,"single authorized officer after thirty minutes")
+ERR_GUILD_LEAVE_S=oldLeave

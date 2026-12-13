@@ -10,6 +10,7 @@ local M = {}
 BT.Main = M
 
 local win
+local MAIN_WIDTH = 892 -- midpoint of the old 780 and 1004 layouts
 local tabs = {}
 local tabAlerts = {}
 local current = 1
@@ -75,11 +76,12 @@ local function selectTab(idx)
   if not tabs[idx] then return end
   current = idx
   if BT.Skins.Current().councilLayout == "list" then
-    local width=idx==1 and 1004 or 780
-    win:SetWidth(width)
+    local width=MAIN_WIDTH
     local desired=BT.GamePad.UIActive() and 1.1 or 1
     local screen=UIParent and UIParent:GetWidth()
     if type(screen)=="number" and screen>24 then desired=math.min(desired,(screen-24)/width) end
+    local height=UIParent and UIParent:GetHeight()
+    if type(height)=="number" and height>24 then desired=math.min(desired,(height-24)/600) end
     win:SetScale(desired)
   end
   closeChildren(TAB_DEFS[idx] and TAB_DEFS[idx].key)      -- (the windows of the tab being left)
@@ -157,8 +159,64 @@ function M.PreviewNotice()
   noticePreviewUntil = GetTime() + 5
 end
 
+local function krakenArm(parent)
+  local arm=CreateFrame("Frame",nil,parent)
+  arm:EnableMouse(false)
+  arm.skin=arm:CreateTexture(nil,"ARTWORK")
+  arm.skin:SetTexture(noticeMedia.."alerts\\krakenArm")
+  arm.skin:SetAllPoints()
+  -- Two recessed suckers with a warm lip and a dark centre.
+  local disc="Interface\\CharacterFrame\\TempPortraitAlphaMask"
+  arm.cups={}
+  for i=1,2 do
+    local rim=arm:CreateTexture(nil,"ARTWORK",nil,1)
+    rim:SetTexture(disc)
+    rim:SetVertexColor(.95,.52,.25)
+    local hole=arm:CreateTexture(nil,"ARTWORK",nil,2)
+    hole:SetTexture(disc)
+    hole:SetVertexColor(.09,.025,.018)
+    hole:SetPoint("CENTER",rim,"CENTER")
+    arm.cups[i]={rim=rim,hole=hole}
+  end
+  arm.tip=arm:CreateTexture(nil,"ARTWORK",nil,3)
+  arm.tip:SetTexture("Interface\\Cooldown\\star4")
+  arm.tip:SetBlendMode("ADD")
+  arm.tip:SetVertexColor(1,.39,.13)
+  return arm
+end
+
+-- Rotate the details around the same pivot as the square arm texture.
+local function armPoint(tex,arm,size,s,c,x,y)
+  tex:ClearAllPoints()
+  tex:SetPoint("CENTER",arm,"CENTER",size*(x*c+y*s),size*(y*c-x*s))
+end
+
+local function moveArm(arm,frame,time,i,reach)
+  local beat=time*(3.7+i*.32)+i*2.4
+  local angle=time*1.45+(i-1)*math.pi/2+.26*math.sin(beat)+.12*math.sin(beat*2.37)
+  local radius=frame:GetWidth()*reach*(.255+.022*math.sin(beat*1.63))
+  local size=radius*2.26
+  arm:ClearAllPoints()
+  arm:SetPoint("CENTER",frame,"CENTER",math.sin(angle)*radius,math.cos(angle)*radius)
+  arm:SetSize(size,size)
+  arm:SetAlpha(reach)
+  local bend=angle+.33*math.sin(beat*1.17)+.12*math.sin(beat*2.9)
+  local s,c=math.sin(bend),math.cos(bend)
+  arm.skin:SetRotation(-bend)
+  for j,cup in ipairs(arm.cups) do
+    local width=size*(j==1 and .118 or .092)
+    cup.rim:SetSize(width,width)
+    cup.hole:SetSize(width*.68,width*.68)
+    armPoint(cup.rim,arm,size,s,c,j==1 and .065 or .145,j==1 and .01 or .145)
+  end
+  armPoint(arm.tip,arm,size,s,c,.16,.432)
+  arm.tip:SetSize(size*.50,size*.50)
+  arm.tip:SetAlpha(.74+.26*math.sin(beat*2))
+end
+
 local function buildSwirl(parent)
   local swirl = CreateFrame("Frame", nil, parent)
+  swirl.elapsed=0
   swirl:EnableMouse(false)
   swirl.tex = swirl:CreateTexture(nil, "BACKGROUND")
   swirl.tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\swirl")
@@ -192,16 +250,14 @@ local function buildSwirl(parent)
   swirl.halo:SetVertexColor(.85, .23, .23)
   swirl.arms = {}
   for i = 1, 4 do
-    local arm = swirl:CreateTexture(nil, "ARTWORK")
-    arm:SetTexture(noticeMedia .. "alerts\\krakenArm")
-    swirl.arms[i] = arm
+    swirl.arms[i] = krakenArm(swirl)
   end
   local shieldGlow = swirl:CreateTexture(nil, "ARTWORK", nil, 1)
   shieldGlow:SetTexture(noticeMedia .. "alerts\\shieldGlow")
   shieldGlow:SetBlendMode("ADD")
   shieldGlow:SetPoint("CENTER")
   swirl:SetScript("OnUpdate", function(frame, dt)
-    frame.elapsed = (frame.elapsed or 0) + dt
+    frame.elapsed = frame.elapsed + dt
     local time = frame.elapsed
     local effect = BT.db.noticeEffect or "tentacles"
     local tentacles = effect == "tentacles"
@@ -216,17 +272,11 @@ local function buildSwirl(parent)
       shieldGlow:SetAlpha(.66 + .26 * math.cos(time * 5))
     elseif glow then frame.halo:SetAlpha(.5 + .3 * math.cos(time * 5)) end
     for i, arm in ipairs(frame.arms) do
-      local phase = (time - (i - 1) * .34) % 3.4
-      local reach = math.max(0, math.min(1, phase / .28, (2.75 - phase) / .42))
+      local phase = (time - (i - 1) * .34) % (3.1+i*.17)
+      local reach = math.max(0, math.min(1, phase / .24, (2.87 - phase) / .38))
       arm:SetShown(tentacles and reach > 0)
       if tentacles and reach > 0 then
-        local angle = time * 1.5 + (i - 1) * math.pi / 2 + .13 * math.sin(time * 7 + i)
-        local radius = frame:GetWidth() * .21 * reach
-        arm:ClearAllPoints()
-        arm:SetPoint("CENTER", frame, "CENTER", math.sin(angle) * radius, math.cos(angle) * radius)
-        arm:SetSize(radius * 1.55, radius * 1.9)
-        arm:SetAlpha(reach)
-        arm:SetRotation(-angle)
+        moveArm(arm,frame,time,i,reach)
       end
     end
   end)
@@ -242,7 +292,10 @@ function M.BuildNoticeSample(parent)
   effect:SetAllPoints()
   effect.shieldSize = 20
   effect:Show()
-  local shield = effect:CreateTexture(nil, "OVERLAY")
+  local face=CreateFrame("Frame",nil,effect)
+  face:SetAllPoints()
+  face:SetFrameLevel(effect:GetFrameLevel()+2)
+  local shield = face:CreateTexture(nil, "OVERLAY")
   shield:SetSize(20, 20)
   shield:SetPoint("CENTER")
   shield:SetTexture(BT.Config.icon)
@@ -280,6 +333,7 @@ swirlWatch:SetScript("OnUpdate", function(_, e)
     swirl:SetSize(s, s)
     swirl:SetFrameStrata(t:GetFrameStrata())
     swirl:SetFrameLevel(math.max(0, t:GetFrameLevel() - 1))   -- behind it
+    for _,arm in ipairs(swirl.arms) do arm:SetFrameLevel(swirl:GetFrameLevel()) end
   end
   swirl:Show()
 end)
@@ -361,17 +415,28 @@ UI.OnRefresh(function() M.UpdateTitle(); M.UpdateHint() end)
 local function build()
   -- contentTop 84: room under the big crest (the top rows no longer touch it)
   local horizontal = BT.Skins.Current().navigation == "horizontal"
-  win = UI.Window("BlacktideMainFrame", 780, 600, "title",
+  local width=horizontal and MAIN_WIDTH or 780
+  win = UI.Window("BlacktideMainFrame", width, 600, "title",
     { crest = not horizontal, topTabs = horizontal, contentTop = 84, plaqueW = 300, main = true })
   local tabBar = horizontal and UI.TopTabBar(win)
   local x = 26 -- reserve the ends of the row for the controller shoulder hints
-  local available = 780 - 2 - 52
+  local available = width - 2 - 52
   local regularWidth = math.floor((available - 186) / (#TAB_DEFS - 1))
 
   for i, d in ipairs(TAB_DEFS) do
     local panel = d.build()
     panel:SetParent(win.content)
-    panel:SetAllPoints(win.content)
+    if horizontal and i==1 then
+      -- Keep the sidebar and fixed-width tools together inside the new frame.
+      panel:SetScale((width-40)/(1004-40))
+      panel:SetAllPoints(win.content)
+    elseif horizontal then
+      panel:SetPoint("TOP",win.content,"TOP",0,0)
+      panel:SetPoint("BOTTOM",win.content,"BOTTOM",0,0)
+      panel:SetWidth(740)
+    else
+      panel:SetAllPoints(win.content)
+    end
     panel:Hide()
     local function click()
       if isLocked(i) then return end
@@ -514,7 +579,7 @@ local function build()
   M.RefreshLocks = refreshLocks
 end
 
--- Not a member of Blacktide or an allied guild: only the join window.
+-- Non-members are directed to Discord; no in-game recruitment workflow.
 local function gate()
   if BT.InGuild() then return true end
   if BT.GuildLoading() then
@@ -523,7 +588,7 @@ local function gate()
     return false
   end
   if win and win:IsShown() then win:Hide() end
-  BT.Recruit.OpenAsk()
+  BT.Print(BT.L.not_in_guild)
   return false
 end
 
@@ -769,11 +834,11 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif v == "log" then BT.Bank.OpenLog()
     else BT.Bank.OpenBoard() end
   elseif cmd == "join" then
-    BT.Recruit.OpenAsk()
+    BT.Print(BT.L.not_in_guild)
   elseif cmd == "guild" or cmd == "gm" then
     BT.Guild.Open()
   elseif cmd == "requests" then
-    BT.Recruit.OpenRequests()
+    BT.Print(BT.L.recruitment_discord)
   elseif cmd == "ctest" then
     BT.Network.TestChat(nil, rest)
   elseif cmd == "bounty" or cmd == "bounties" then
@@ -823,7 +888,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     if BT.Trust.Enabled() then BT.Trust.OpenImport() else BT.Security.OpenKeyWindow() end
   elseif cmd == "chat" then
     local sub = rest:lower():match("^%s*(%S*)")
-    if sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
+    if sub == "status" then BT.Print(BT.Network.ChatDiagnostics())
+    elseif sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
   elseif cmd == "guide" or cmd == "handbook" then
     BT.Handbook.Open(true)                      -- officers: the Officer's Handbook; everyone else: the Crew Guide
   elseif cmd == "grudges" or cmd == "grudgekeeper" then
@@ -867,7 +933,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_musters", "help_join", "help_requests", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
       if k=="help_bst" then
         DEFAULT_CHAT_FRAME:AddMessage("  "..BT.TrustSetup.Help())

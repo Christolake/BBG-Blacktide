@@ -258,7 +258,7 @@ end
 local function guildLine(b)
   if not b.guild or b.guild == "" then return L.bounty_no_guild end
   local g = "<" .. b.guild .. ">"
-  if b.rank and b.rank ~= "" then g = g .. "  " .. b.rank end
+  if b.rank and b.rank ~= "" then g = g .. "  " .. UI.RankLabel(b.rank,nil,b.guild) end
   return g
 end
 

@@ -534,27 +534,22 @@ end
 
 function S.LiveState()
   if not ready() then return end
-  local p,b,t,j,r=snapshot()
-  local mode=type(BT.ChatRelay)=="table" and BT.ChatRelay.Mode and BT.ChatRelay.Mode()
-  local state=type(BT.ChatRelay)=="table" and BT.ChatRelay.State()
+  local p,b,t,j=snapshot()
   local relay=BT.Network and BT.Network.RelayCandidateName and BT.Network.RelayCandidateName()
   local old=monitor.live or {}
   if p==1 and old.p~=1 then live("bstLiveConfirm","Company Policy active; membership authorization available.") end
   if b==1 and old.b~=1 then live("bstLiveConfirm","Blacktide Officer Roster active.") end
   if t==1 and old.t~=1 then live("bstLiveConfirm","The Tide Rises Officer Roster active.") end
-  if p==1 and j==0 and old.j~=0 then live("bstLiveProgress","Waiting for authenticated Company channel.") end
-  if j==1 and old.j~=1 then live("bstLiveConfirm","Company channel joined.") end
-  if old.j==1 and j==0 then live("bstLiveErrors","Company channel disconnected; recovery pending.") end
-  if state~=old.state or mode~=old.mode then
-    if mode then live("bstLiveConfirm","Relay policy: "..mode.." ("..tostring(state)..").") end
+  -- Report one change in chat availability. Keep policy details in status.
+  if j==1 then
+    BT.Fleet.ChatNotice(true)
+  elseif old.j==1 and BT.db.bstLiveErrors then
+    BT.Fleet.ChatNotice(false)
   end
-  if relay~=old.relay then
-    if old.relay then live("bstLiveRelay","Previous relay no longer selected: "..old.relay) end
-    if relay then live("bstLiveRelay","Local relay elected: "..relay) end
+  if j==1 and old.j==1 and relay~=old.relay and BT.db.bstLiveRelay then
+    BT.Print(relay and BT.Lf("fleet_sharing",relay) or BT.L.fleet_paused)
   end
-  local complete=p==1 and b==1 and t==1 and j==1 and mode~=nil and state~="policy_wait" and state~="unavailable"
-  if complete and not old.complete then live("bstLiveConfirm","Company synchronization complete.") end
-  monitor.live={p=p,b=b,t=t,j=j,state=state,mode=mode,relay=relay,complete=complete}
+  monitor.live={p=p,b=b,t=t,j=j,relay=relay}
 end
 
 BT.On("PLAYER_LOGIN",function()

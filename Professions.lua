@@ -173,7 +173,7 @@ local function scan()
   BT.db.prof[BT.me] = BT.db.prof[BT.me] or {}
   local old = BT.db.prof[BT.me][pid]
   if old and (old.rank or 0) < BT.Alerts.PROF_MASTER and (info.skillLevel or 0) >= BT.Alerts.PROF_MASTER then
-    BT.Alerts.AnnounceProfession(BT.me, profName(pid, info.professionName), info.skillLevel)
+    BT.Alerts.ProfessionReached(pid,BT.Alerts.PROF_MASTER)
   end
   BT.db.prof[BT.me][pid] = {
     rank = info.skillLevel or 0, max = info.maxSkillLevel or 0,
@@ -201,10 +201,44 @@ BT.On("PLAYER_LOGIN", function()
 end)
 
 -- ---------------------------------------------------------------------------
+--  Whose guild each crafter is in (BT.db.profGuild[name] = guild name).
+--  The saved data is shared by all the characters of an account: the list
+--  heard on a Blacktide character must survive a login on a character of the
+--  Company's other guild (and the other way round), so a crafter is only
+--  forgotten when THEIR guild's roster no longer has them.
+-- ---------------------------------------------------------------------------
+local function owners()
+  BT.db.profGuild = BT.db.profGuild or {}
+  return BT.db.profGuild
+end
+P.Owners = owners
+
+-- the Company's other guild a player is in, by the roster its officers shared
+-- (Fleet.lua); nil when not known
+local function companyGuildOf(name)
+  if type(BT.Fleet) ~= "table" or not BT.Fleet.Member or not (BT.HasSisterGuild and BT.HasSisterGuild()) then return nil end
+  for _, cfg in pairs((BT.Config and BT.Config.guilds) or {}) do
+    local g = cfg.displayName
+    if g and BT.IsSisterGuild(g) and BT.Fleet.Member(g, name) == true then return g end
+  end
+end
+P.CompanyGuildOf = companyGuildOf
+
+-- who may tell me their professions: a guildmate; or, answering my own
+-- request on the Company channel, a member of the Company's other guild
+local askedCompany = -1000
+local function sourceGuild(sender, dist)
+  if dist == "GUILD" or BT.roster[sender] then return BT.GuildName() end
+  if dist == "WHISPER" and GetTime() - askedCompany < 180 then return companyGuildOf(sender) end
+end
+
+-- ---------------------------------------------------------------------------
 --  Receiving other members' data
 -- ---------------------------------------------------------------------------
 BT.Comms.On("P", function(sender, dist, gk, pid, rank, max, name, idx, ids)
-  if dist ~= "GUILD" and not BT.roster[sender] then return end
+  local from = sourceGuild(sender, dist)
+  if not from then return end
+  owners()[sender] = from
   pid, idx = tonumber(pid), tonumber(idx)
   if not pid or not idx or not ids then return end
   -- sane values only (a modified addon could send anything)
@@ -224,7 +258,7 @@ BT.Comms.On("P", function(sender, dist, gk, pid, rank, max, name, idx, ids)
   d.name, d.t = name, time()
   -- reached the skill cap since we last heard: celebrate it
   if oldRank and oldRank < BT.Alerts.PROF_MASTER and d.rank >= BT.Alerts.PROF_MASTER then
-    BT.Alerts.AnnounceProfession(sender, profName(pid, name), d.rank)
+    BT.Alerts.AnnounceProfession(sender, profName(pid, name), BT.Alerts.PROF_MASTER,pid)
   end
   for s in ids:gmatch("%d+") do
     if #d.ids >= 1000 then break end             -- (no profession has that many recipes)
@@ -234,14 +268,22 @@ BT.Comms.On("P", function(sender, dist, gk, pid, rank, max, name, idx, ids)
 end)
 
 BT.Comms.On("N", function(sender, dist, gk, note)
-  if dist ~= "GUILD" and not BT.roster[sender] then return end
+  local from = sourceGuild(sender, dist)
+  if not from then return end
+  owners()[sender] = from
   BT.db.notes[sender] = BT.Security.CleanText(note, 60)
   P.Refresh()
 end)
 
--- "refresh" request: members answer to the requester only (no guild-wide flood)
+-- "refresh" request: members answer to the requester only (no guild-wide flood).
+-- A guildmate asks on the guild channel; a member of the Company's other
+-- guild asks on the Company channel (verified there), answered by whisper.
 BT.Comms.On("PS", function(sender, dist, gk)
-  if not BT.roster[sender] then return end
+  if dist == "CHANNEL" then
+    local C = BT.Comms
+    if C.fromChannel ~= "fleet" or C.fromVerified ~= true or C.fromOwn ~= false
+      or not BT.IsSisterGuild(C.fromGuild) then return end
+  elseif not BT.roster[sender] then return end
   -- (one refresh per asker every 2 minutes: every member answers it)
   if not BT.Security.Allow("prof_sync", sender, 120) then return end
   BT.After(1 + math.random() * 6, function()
@@ -250,20 +292,57 @@ BT.Comms.On("PS", function(sender, dist, gk)
   end)
 end)
 
+-- the Company's other guild: asked when the Workshop opens (at most every
+-- 10 minutes) and on Refresh; its members answer me by whisper
+local lastCompanyAsk = -1000
+local function askCompany(force)
+  if not (BT.HasSisterGuild and BT.HasSisterGuild()) then return end
+  if not force and GetTime() - lastCompanyAsk < 600 then return end
+  lastCompanyAsk = GetTime()
+  if BT.Comms.Fleet("PS") then askedCompany = GetTime() end
+end
+P.AskCompany = askCompany
+
 function P.RequestSync()
   BT.RequestRoster(true)
   BT.Comms.Broadcast("PS")
+  askCompany(true)
   sendMine()
   sendNote()
 end
 
--- drop data of players that left the guild (only when the roster is loaded)
-BT.On("GUILD_ROSTER_UPDATE", function()
+-- Forget crafters who left: only those of the guild whose roster I'm reading
+-- (members of the Company's other guild when the roster its officers shared
+-- no longer has them). Data from before 1.3.12 has no guild: it takes the
+-- guild of the first roster that has the player, and is dropped after 60
+-- days if none does.
+local KEEP_UNKNOWN = 60 * 86400
+local function newest(t)
+  local n = 0
+  for _, d in pairs(t) do if type(d) == "table" and (d.t or 0) > n then n = d.t end end
+  return n
+end
+function P.Prune()
   if (BT.rosterCount or 0) < 1 then return end
-  for who in pairs(BT.db.prof) do
-    if who ~= BT.me and not BT.roster[who] then BT.db.prof[who] = nil end
+  local here, own = BT.GuildName(), owners()
+  if not here then return end
+  local now = time()
+  for who, t in pairs(BT.db.prof) do
+    local g = own[who]
+    if BT.roster[who] then
+      own[who] = here
+    elseif who ~= BT.me then
+      local gone
+      if g == nil then gone = now - newest(t) > KEEP_UNKNOWN
+      elseif BT.SameGuild(g, here) then gone = true
+      elseif BT.IsSisterGuild(g) and type(BT.Fleet) == "table" and BT.Fleet.Member then gone = BT.Fleet.Member(g, who) == false
+      end
+      if gone then BT.db.prof[who], own[who] = nil, nil end
+    end
   end
-end)
+  if BT.me then own[BT.me] = here end
+end
+BT.On("GUILD_ROSTER_UPDATE", function() P.Prune() end)
 
 -- materials on demand (only answers to recipes I asked about are kept)
 P.requested = P.requested or {}
@@ -288,11 +367,25 @@ end)
 -- ---------------------------------------------------------------------------
 --  Index
 -- ---------------------------------------------------------------------------
+-- shown: me, my guildmates, and crafters of the Company's other guild
 local function memberKnown(who)
-  if who == BT.me then return true end
-  if (BT.rosterCount or 0) == 0 then return true end
-  return BT.roster[who] ~= nil
+  if who == BT.me or BT.roster[who] then return true end
+  local g = owners()[who]
+  if g and BT.IsSisterGuild(g) then return true end
+  if (BT.rosterCount or 0) == 0 then return g == nil or BT.SameGuild(g, BT.GuildName()) end
+  return false
 end
+P.Shown = memberKnown
+
+-- a crafter of the Company's other guild: its tag after the name
+local function guildTag(who)
+  if BT.roster[who] or who == BT.me then return "" end
+  local g = owners()[who]
+  if not (g and BT.IsSisterGuild(g)) then return "" end
+  local hex = BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(g) or "978f9a"
+  return " |cff" .. hex .. "[" .. g .. "]|r"
+end
+P.GuildTag = guildTag
 
 -- profs[pid].recipes[rid].crafters = { {name, rank}, ... }
 function P.BuildIndex()
@@ -515,7 +608,7 @@ local function buildDetail()
       row.cols[1]:SetPoint("LEFT", 32, 0)
       row.cols[1]:SetWidth(270)
       local m = BT.roster[e.name]
-      row.cols[1]:SetText(BT.ClassHex(m and m.class) .. BT.FullName(e.name) .. "|r")
+      row.cols[1]:SetText(BT.FullName(e.name,BT.ClassHex(m and m.class)) .. guildTag(e.name))
       row.cols[2]:SetText((e.rank and e.rank > 0) and tostring(e.rank) or "")
       row.cols[1]:SetAlpha((m and m.online) and 1 or 0.45)
     end
@@ -759,7 +852,7 @@ function P.Build()
     row.skillBg:Show(); row.skillFill:Show()
     local max = e.d.max or 0
     row.skillFill:SetWidth(math.max(1,(row.cols[2]:GetWidth()-2)*(max>0 and math.min(1,(e.d.rank or 0)/max) or 0)))
-    row.cols[1]:SetText((BT.db.favoriteCrafters[e.who] and "|cffe3d8c4*|r " or "") .. BT.ClassHex(m and m.class) .. BT.FullName(e.who) .. "|r")
+    row.cols[1]:SetText((BT.db.favoriteCrafters[e.who] and "|cffe3d8c4*|r " or "") .. BT.FullName(e.who,BT.ClassHex(m and m.class)) .. guildTag(e.who))
     row.cols[2]:SetText(tostring(e.d.rank or 0))
   end
   local function recipeText(row, e)
@@ -871,7 +964,7 @@ function P.Build()
       local selected = selectIndex(middle, members, "who", chosenCrafter)
       chosenCrafter = selected and selected.who
       if selected then
-        profile:SetText(BT.ClassHex(BT.roster[selected.who] and BT.roster[selected.who].class) .. BT.FullName(selected.who) .. "|r  " .. (selected.d.rank or 0) .. "/" .. (selected.d.max or 0))
+        profile:SetText(BT.FullName(selected.who,BT.ClassHex(BT.roster[selected.who] and BT.roster[selected.who].class)) .. guildTag(selected.who) .. "  " .. (selected.d.rank or 0) .. "/" .. (selected.d.max or 0))
         profileNote:SetText(BT.db.notes[selected.who] or "")
         local q = view.search
         local profMatch = q ~= "" and g.name:lower():find(q,1,true) ~= nil
@@ -929,6 +1022,7 @@ function P.Build()
   bars[#bars+1]=noteBox; UI.AddFocus(noteBox,2)
   panel.OnShowTab = function()
     BT.RequestRoster()
+    askCompany()                      -- (the Company's other guild, at most every 10 minutes)
     noteBox:SetText(BT.db.notes[BT.me] or "")
     P.Refresh()
   end

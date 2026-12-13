@@ -114,7 +114,7 @@ function H.Pending(officer)
     if gone > 0 then out[#out + 1] = { text = BT.Lf("hb_p_departures", gone), entry = "departures" } end
     if type(BT.Ranks) == "table" and BT.Ranks.MainRankReviews then
       for _, review in ipairs(BT.Ranks.MainRankReviews()) do
-        out[#out + 1] = { entry = "rankbymain", member = review.name,
+        out[#out + 1] = { entry = "rankbymain", member = review.name, review = review,
           text = BT.Lf("hb_p_rank_review", review.name, review.current, BT.Short(review.main), review.expected) }
       end
     end
@@ -150,6 +150,13 @@ end
 -- ---------------------------------------------------------------------------
 --  The window (one for both: mode "officer" or "member")
 -- ---------------------------------------------------------------------------
+-- Search and dismissed notice keys use plain text. Tint only the two
+-- rank labels when rendering the list and the selected title.
+function H.ReviewText(review)
+  return BT.Lf("hb_p_rank_review",review.name,UI.RankLabel(review.current),
+    BT.Short(review.main),UI.RankLabel(review.expected,nil,"Blacktide"))
+end
+
 local function newHandbook(parent)
 local win, list, search, title, body, cmdLine, actBtns
 local mode = "member"
@@ -173,7 +180,9 @@ local function rows()
   for _, p in ipairs(pend) do
     local e = byId[p.entry]
     local t, b = textOf(e)
-    if hit(p.text, b) then shownP[#shownP + 1] = { kind = "pending", text = p.text, e = e, member = p.member } end
+    if hit(p.text, b) then
+      shownP[#shownP + 1] = { kind = "pending", text = p.review and H.ReviewText(p.review) or p.text, e = e, member = p.member }
+    end
   end
   out[#out + 1] = { kind = "head", text = L.hb_s_pending }
   if #shownP == 0 then out[#out + 1] = { kind = "ok", text = L.hb_all_good } end
@@ -279,6 +288,8 @@ local function open(asOfficer)
         row.cols[1]:SetText("|cffe3d8c4" .. it.text .. "|r")
       elseif it.kind == "pending" then
         row.cols[1]:SetText("|cffb89a62! |r" .. it.text)
+      elseif it.kind == "dismiss" then
+        UI.DismissRow(row,it.text)
       elseif it.kind == "ok" then
         row.cols[1]:SetText("|cff6fae8f" .. it.text .. "|r")
       else

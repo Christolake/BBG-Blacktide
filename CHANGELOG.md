@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.3.12
+
+- Clearer wording everywhere: about 250 texts rewritten in all four languages to read like the game's own UI (short, say what happens, who it affects and what to do), with a single glossary: Company approval, officer list, relayed chat, Dad KP. Confirmations before irreversible actions (deleting a rank rule, clearing the rank queue, removing unchecked musters, voiding Rivals reports); the "message shortened" notice is no longer shown to players as a red error. New writing guide in docs/WRITING-STYLE.md for anyone adding text (credit: Koffin Karl).
+
+- Guild banners show for everyone at about the same time: banner messages are sent ahead of officers' bulk syncs, and a banner showing while others wait plays for half its time (never under about 3 seconds; officer announcements always in full) (credit: Koffin Karl, #44).
+
+- Settings > Credits has its own page: the creators' picture fading into one box with everyone who made the addon, by heading (Creator and Lead; UI, Security and Systems Development; Direction and Testing), now including Tyjin Gravespeaker, Thraxus Bloodrayne and Hux Blackhorn; one thanks to the officers and to the BigBillyGames community; the addon's version, date and repository at the bottom right. Plain text: the controller no longer steps through it. The Settings sections list also had room for only 9 of its 10 sections, which hid Credits.
+
+- Combat: Blacktide no longer gets in the way of a fight. Every open Blacktide window (and menu) is hidden when combat starts, so the screen and the controller are free, and the windows come back as they were when it ends. A window opened during a fight opens when it ends. One chat line says so.
+
+- Workshop keeps its list: crafters were erased whenever you logged in on a character of the Company's other guild (the saved data is shared by the account). Each crafter is now kept with their guild and forgotten only when that guild's roster no longer has them; their recipes update when they come back online. The Workshop also lists the Company's other guild, tagged: asked on the Company channel when the Workshop opens (at most every 10 minutes) and on Refresh, answered by whisper, taken only from members on the roster its officers shared.
+
+- Company milestones in chat: a member's level milestone, riding and Exalted now reach the other guild of the Company as one chat line tagged with their guild (no full-screen banner). Only from a verified member of the other guild on the Company channel; once per member and milestone; each kind follows its own Settings > Guild alerts switch.
+
+- Company chat status: the status strip (War Council, and for everyone in Settings and the Whisper Messenger panel) names the guildmate relaying and bridging Company chat, and `/bt bridge` names the same players the add-on actually chose, or says when the relay policy has paused them (credit: Hack Hellfury, #45).
+
+- Company relay defaults to 24 hours through authorized local officers after policy discovery; explicit policies take precedence. Add verified officer presence on the current channel and redacted `/bt chat status` / bug-report diagnostics.
+
+- Ledger LS2: cooperative SHA-256 and reconciliation worker, exact per-period hash reuse, bounded jobs and authorization rechecks; avoid script timeout on large bank histories without changing wire fingerprints.
+
+- Riding milestones: silently record passive spellbook and skill refreshes, including late discovery of existing Warlock/Paladin riding; announce only explicit Riding training or skill milestone events. Deduplicate basic and epic milestones.
+
+- Retire in-addon guild recruitment: applications now go through the official Discord. Remove request popup, officer queue, notices and obsolete wire messages. Existing guild/party tools remain unchanged.
+
+- Profession milestones: repair skill-up capture, unify local detection by profession ID, include gathering and secondary professions, localized category titles, and verified Company-wide announcements. Fix the same capture bug for Exalted reputation.
+
+- Priority maintenance banner: dark backing, red ATTENTION heading, yellow localized update text, login priority and Settings preview. Stable peer versions are hints; ordinary guildmates trigger generic notices, and only roster-confirmed officers may supply the explicitly reported version. No remote link or arbitrary text.
+
 ## 1.3.11
 
 - Company cross-chat reliability: compressed authenticated BST transfers, missing-fragment recovery, prioritized chat and recent-message repair. Update all Company clients for full benefit; compact-only chat remains opt-in.

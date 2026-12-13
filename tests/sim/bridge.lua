@@ -37,7 +37,11 @@ BT = setmetatable({
     guilds = { blacktide = { displayName = "Blacktide", chatTag = "Blacktide", nameMatch = { "blacktide" } },
                tiderises = { displayName = "The Tide Rises", chatTag = "TTR", nameMatch = { "the tide rises" } } } },
   L = setmetatable({}, { __index = function(_, k) return k end }),
-  Lf = function(k, name) return k == "chat_via" and ("(via " .. name .. ")") or k end,
+  Lf = function(k, name)
+    if k == "chat_via" then return "(via " .. name .. ")" end
+    if k == "chat_relayed_by" then return "[relayed by " .. name .. "]" end
+    return k
+  end,
   Now = function() return 1800000000 end,
   Clip = function(s, n) s = tostring(s or ""); return s:sub(1, n) end,
   Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
@@ -68,9 +72,9 @@ assert(loadfile("Security.lua"))("Blacktide", BT)
 BT.Registry = stub()
 assert(loadfile("Network.lua"))("Blacktide", BT)
 local N = BT.Network
-check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[ bridged ]|h",1,true) ~= nil,"relay marker defaults to compact clickable provenance")
+check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|hchat_relayed|h",1,true) ~= nil,"relay marker defaults to compact clickable provenance")
 BT.db.chatBridgeFullName=true
-check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[ bridged by Relay-Realm ]|h",1,true) ~= nil,"relay marker optionally displays full sender")
+check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[relayed by Relay-Realm]|h",1,true) ~= nil,"relay marker optionally displays full sender")
 BT.db.chatBridgeFullName=false
 check(not N.RelayMarker("bad|Hitem:1"):find("|H",1,true),"relay marker rejects injected link syntax")
 BT.Links = false                                       -- (no alt tags here)
@@ -80,6 +84,16 @@ BT.Fleet = { Member = function() return true end, Id = function() return joined 
 local channel, remote, outgoing, incoming = N.CompanyChatStatus()
 check(channel == "joined" and remote == "unknown" and outgoing == "self" and incoming == "self",
   "Company status distinguishes local relay election from unconfirmed remote traffic")
+local relayName, bridgeName = N.CompanyChatRoles()
+check(relayName == "Bridger" and bridgeName == "Bridger", "Company roles name this client when it relays and bridges")
+BT.db.versions.Aaron, BT.roster.Aaron = "1.3.0-beta4", { rankIndex = 7, online = true }
+relayName, bridgeName = N.CompanyChatRoles()
+check(select(3, N.CompanyChatStatus()) == "peer" and relayName == "Aaron" and bridgeName == "Aaron",
+  "Company roles name the guildmate the sending code elects")
+BT.db.versions.Aaron, BT.roster.Aaron = nil, nil
+BT.roster.NoAddon.online = false
+check(select(2, N.CompanyChatRoles()) == nil, "Company roles name no bridge when nobody online needs one")
+BT.roster.NoAddon.online = true
 joined = false
 channel, remote, outgoing, incoming = N.CompanyChatStatus()
 check(channel == "joining" and outgoing == "unknown" and incoming == "unknown",
@@ -106,10 +120,23 @@ gp("Fake", false, "soy oficial")
 run(5)
 check(#sent == before, "bridge: a line marked (?) is never bridged")
 check(select(2, N.CompanyChatStatus()) == "unverified", "Company status distinguishes unverified traffic")
--- 3. plain text only, never cut inside a character, at most 255 bytes
+-- 3. Never relay remote markup. Only local game links can be sent intact.
+local priorItem,priorGet=C_Item,GetItemInfo
+GetItemInfo=nil -- base.lua also provides a fully populated legacy item cache
+C_Item={GetItemInfo=function() return nil end}
 gp("Tess", true, "mirá |cffa335ee|Hitem:19019::::::::60:::::|h[Thunderfury]|h|r ya |TInterface\\Icons\\x:0|t")
 run(5)
-check(last():find("^%[TTR%] Tess: mirá %[[^%]|]+%] ya") ~= nil and not last():find("|", 1, true), "bridge: links become their name (from the game), no escape is ever written")
+check(last():find("^%[TTR%] Tess: mirá %[[^%]|]+%] ya") ~= nil and not last():find("|", 1, true), "bridge: uncached items and textures never forward sender markup")
+local trustedLink="|cffa335ee|Hitem:19019:0|h[Local item]|h|r"
+C_Item={GetItemInfo=function(id) if id==19019 then return "Local item",trustedLink,4 end end}
+gp("Rin",true,"check |Hitem:19019:0|h[Wrong]|h")
+run(5)
+check(last()=="[TTR] Rin: check "..trustedLink,"bridge uses the game-generated link instead of the remote label")
+check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"native link copy matches the original")
+gp("Rin",true,string.rep("b",218).." |Hitem:19019:0|h[Wrong]|h")
+run(5)
+check(#last()<=255 and not last():find("|",1,true),"long bridge uses plain text instead of cutting a link")
+C_Item,GetItemInfo=priorItem,priorGet
 gp("Tess", true, string.rep("á", 200))
 run(5)
 local l = last()
@@ -129,6 +156,14 @@ check(filter(nil, "CHAT_MSG_GUILD", "[TTR] Tess: hola a todos", "Zed") == true, 
 check(filter(nil, "CHAT_MSG_GUILD", "[TTR] Tess: algo que no llegó", "Zed") == false, "bridge: a copy of a line they missed (old Fleet channel) shows")
 check(filter(nil, "CHAT_MSG_GUILD", "[TTR] Tess: hola a todos", "NoAddon") == false, "bridge: a line typed by a person is never hidden")
 check(filter(nil, "CHAT_MSG_GUILD", "[TTR] Tess: hola a todos", me) == true, "bridge: my own copy is hidden for me")
+-- Chat filters may decorate a guild tag before the bridge filter runs.
+local decorated="[TTR |TInterface\\AddOns\\Blacktide\\Media\\BlacktideIcon:44|t] Mira Æther: example line"
+N.MarkShown("The Tide Rises","Mira Æther","example  line")
+check(filter(nil,"CHAT_MSG_GUILD",decorated.."|0","Zed"),"decorated copy with normalized spaces and transport suffix")
+check(N.IsRelayCopy(decorated,"Zed"),"decorated relay stays out of Company history")
+check(not filter(nil,"CHAT_MSG_GUILD",decorated.." changed","Zed"),"different body remains visible")
+check(not filter(nil,"CHAT_MSG_GUILD",decorated,"NoAddon"),"ordinary guildmate remains visible")
+check(not filter(nil,"CHAT_MSG_GUILD","[TTR] Mira Other: example line","Zed"),"different author remains visible")
 -- 7. a line another bridge already wrote is not written twice
 gp("Tess", true, "solo una vez")
 filter(nil, "CHAT_MSG_GUILD", "[TTR] Tess: solo una vez", "Zed")         -- (Zed wrote it first)
@@ -144,6 +179,22 @@ check(#sent == before, "bridge: nobody online without the addon: nothing is writ
 BT.roster.NoAddon.online = true
 BT.roster.Ana = { rankIndex = 7, online = true }
 BT.db.versions.Ana = "1.3.0-beta4"
+do
+  local prefix="[TTR |TInterface\\Icons\\crest:12|t] Test Mage (via Relay Name): "
+  local message="just dropped [Tome of Arcane Brilliance] in the guild bank if any mage needs =)"
+  local original="just dropped |cffffffff|Hitem:18600|h[#18600]|h|r in the guild bank if any mage needs =)"
+  local function hidden(body,author) return filter(nil,"CHAT_MSG_GUILD",prefix..body,author or "Ana") end
+  check(not hidden(message),"show elected bridge copy if the original was missed")
+  N.MarkShown("The Tide Rises","Test Mage",original)
+  check(hidden(message),"elected bridge: plain localized item matches uncached clickable original")
+  check(not hidden(message,"Zed"),"no fuzzy matching for another addon user")
+  check(not hidden(message.."!"),"different surrounding text remains visible")
+  check(not hidden((message:gsub("%[.-%]","[#18601]"))),"different numeric item remains visible")
+  check(not hidden((message:gsub("%[.-%]","|Hitem:18601|h[Tome of Arcane Brilliance]|h"))),"never ignore a different item ID")
+  check(hidden((message:gsub("%[.-%]","|Hitem:18600|h[Libro]|h"))),"localized rich link matches by ID")
+  run(13)
+  check(not hidden(message),"plain item matching expires promptly")
+end
 gp("Tess", true, "Ana va primero")
 before = #sent
 run(5)
@@ -175,7 +226,7 @@ BT.Crew = { SisterGuilds = function() return { "The Tide Rises" } end, SyncedAt 
 BT.Fleet.Id = function() return 7 end
 N.BridgeStatus()
 local all = table.concat(said, " / ")
-check(all:find("joined", 1, true) and all:find("heard", 1, true) and all:find("bridged by me", 1, true) and all:find("not received", 1, true), "bridge: /bt bridge reports channel, lines heard, roster and the bridge")
+check(all:find("joined", 1, true) and all:find("heard", 1, true) and all:find("verified lines", 1, true) and all:find("not received", 1, true), "bridge: /bt bridge reports channel, lines heard, roster and the bridge")
 
 -- 13. bounties in guild chat for guildmates without the addon
 BT.Bounty = {}
@@ -217,7 +268,7 @@ _G.WhisperMessengerAPI = { Connect = function(who) return {
   RefreshPanelBadge = function() refreshed = refreshed + 1 return true end } end }
 local lines = {}
 CreateFrame = function(kind) local f = setmetatable({CreateTexture=stub,CreateFontString=stub}, { __index = function() return noop end })
-  if kind == "ScrollingMessageFrame" then f.AddMessage = function(_, t) lines[#lines + 1] = t end; f.Clear = function() lines = {} end end
+  if kind == "ScrollingMessageFrame" then f.AddMessage = function(_, t) lines[#lines + 1] = t end end
   return f end
 BT.UI.colors={bg={0,0,0,1},accent={1,1,1},dim={.5,.5,.5},tabOnBorder={.7,.1,.1,1}}
 BT.Quarterdeck = { BuildChatStatus = function(parent) return CreateFrame("Frame", nil, parent), noop end }
@@ -235,6 +286,31 @@ gp("Tess", true, "otra nueva")
 check(registered.p.badge() == 1 and refreshed == 1, "whisper messenger: optional unread badge coalesces messages")
 registered.p.onShow(setmetatable({}, { __index = function() return noop end }))
 check(registered.p.badge() == 0 and #lines >= 2 and lines[#lines]:find("otra nueva", 1, true) and lines[#lines]:find("[TTR]", 1, true), "whisper messenger: opening the panel shows the lines with their ship, and clears the badge")
+BT.ChatProfile=function()return "Moonlight","123abc","Orc",3 end
+BT.ChatIcons=function(class,race,sex) return race=="Orc" and sex==3 and class=="MAGE" and "ICONS " or "" end
+N.AddFleetLine("The Tide Rises","Tess","MAGE","profile check",false)
+check(lines[#lines]:find("ICONS |cff123abc|Hplayer:Tess|h[Moonlight]|h",1,true),"Messenger uses icons and clickable RP name")
+BT.ChatProfile,BT.ChatIcons=nil,nil
+do
+  local oldItem,oldPrint,oldGet=C_Item,DEFAULT_CHAT_FRAME.AddMessage,GetItemInfo
+  GetItemInfo=nil
+  local printed={}
+  DEFAULT_CHAT_FRAME.AddMessage=function(_,s) printed[#printed+1]=s end
+  C_Item={GetItemInfo=function()return nil end}
+  local text=BT.Security.CleanChat("loot |Hitem:19257|h[Fake]|h|Hitem:19287|h[Wrong]|h")
+  N.ShowChat("The Tide Rises","Tess","MAGE",nil,text)
+  check(#printed==0 and lines[#lines]:find("[#19257]",1,true),"wait for uncached native chat items")
+  C_Item.GetItemInfo=function(id) return id==19257 and "Uno" or "Dos",nil,3 end
+  events.GET_ITEM_INFO_RECEIVED(nil,19257,true)
+  run(.4)
+  for _,line in ipairs({printed[1] or "",lines[#lines]}) do
+    check(line:find("|Hitem:19257|h[Uno]|h",1,true) and line:find("|Hitem:19287|h[Dos]|h",1,true),
+      "both localized links appear in native and Messenger chat")
+  end
+  check(#printed==1 and filter(nil,"CHAT_MSG_GUILD","[TTR] Tess: loot |Hitem:19257|h[One]|h|Hitem:19287|h[Two]|h","Zed"),
+    "different bridge languages do not duplicate native lines")
+  C_Item,DEFAULT_CHAT_FRAME.AddMessage,GetItemInfo=oldItem,oldPrint,oldGet
+end
 _G.WhisperMessengerAPI = nil
 
 -- After officers log out, an ordinary member can take over on a valid channel.
@@ -265,8 +341,14 @@ BT.Officers.Full=function(n) return n end
 BT.roster.Aaron={rankIndex=7,online=true}
 BT.db.versions.Aaron="1.3.0-beta4"
 local before=#fleetSent
+local oldInfo=GetPlayerInfoByGUID
+GetPlayerInfoByGUID=function(id) if id=="test-guid" then return nil,nil,nil,"Orc",3 end end
+BT.roster.Aaron.guid="test-guid"
 events.CHAT_MSG_GUILD(nil,"legacy member message","Aaron")
+GetPlayerInfoByGUID=oldInfo
+check(fleetSent[#fleetSent][5]:find("|R1:Orc:3|1|",1,true),"GP2 sends portrait token for original author")
 check(#fleetSent>before and fleetSent[#fleetSent][1]=="GP2","BST old-version client is relayed")
+check(fleetSent[#fleetSent][5]:match("legacy member message$"),"GP2 body has no trailing substitution count")
 handlers.CG2("Aaron","GUILD","x","-")
 check(N.CompanyCapable("Aaron") and N.IBridge(),"BST capable but disconnected peer cannot relay")
 handlers.CG2("Aaron","GUILD","x",BT.Security.SHA256(stamp))
@@ -275,6 +357,11 @@ events.CHAT_MSG_GUILD(nil,"ready member sends directly","Aaron")
 check(#fleetSent==before and N.IBridge(),"BST channel-ready peer without relay policy cannot take over")
 handlers.CR2("Aaron","GUILD","x",BT.Security.SHA256(stamp))
 check(not N.IBridge(),"BST policy-ready peer participates in election")
+BT.db.versions.Aaron=nil
+local logSize=#N.fleetLog
+events.CHAT_MSG_GUILD(nil,"[TTR] Tess (via Alex): repeated copy","Aaron")
+check(#N.fleetLog==logSize,"BST peer without a recorded version does not duplicate the original in Messenger")
+BT.db.versions.Aaron="1.3.0-beta4"
 run(46)
 events.CHAT_MSG_GUILD(nil,"stale member is relayed","Aaron")
 check(#fleetSent>before and N.IBridge(),"BST expired readiness fails over")
@@ -295,7 +382,14 @@ N.ShowChat("The Tide Rises","Tess","MAGE","ExtraName","hello","Relay",true)
 check(rendered:find("(?)",1,true) and not rendered:find("ExtraName",1,true) and not rendered:find("MAIN-TAG",1,true)
   and rendered:find("Relay",1,true), "chat: unverified line hides identity embellishments but retains provenance")
 N.ShowChat("The Tide Rises","Tess","MAGE","ExtraName","hello","Relay",false)
-check(rendered:find("ExtraName",1,true) and rendered:find("MAIN-TAG",1,true), "chat: verified line retains identity embellishments")
+check(rendered:find("|Hplayer:Tess|h",1,true) and rendered:find("ExtraName",1,true)
+  and not rendered:find("[Tess]",1,true) and not rendered:find("MAIN-TAG",1,true),"one RP label retains character target")
+BT.ChatProfile=function()return "Star Reader","123abc","Orc",3 end
+N.ShowChat("The Tide Rises","Tess-Realm","MAGE","ExtraName","hello",nil,false)
+check(rendered:find("|Hplayer:Tess-Realm|h",1,true) and rendered:find("|cff123abc",1,true)
+  and rendered:find("Star Reader",1,true) and not rendered:find("ExtraName",1,true),"local RP color and name on exact target")
+check(not N.ChatAuthor("Invalid|Hitem:1", "MAGE"):find("|H",1,true),"reject unsafe targets")
+BT.ChatProfile=nil
 
 -- Policy checks use a guild-local, game-authenticated GM and bounded leases.
 local oldGuildInfo = GetGuildInfo
@@ -388,5 +482,22 @@ check(relay.State() == "policy_wait", "relay policy is isolated by guild")
 localGuild = "Blacktide"
 clock = clock + 7 * 86400
 check(relay.State() == "policy_wait", "an unrefreshed guild policy stops relaying after its lease")
+-- Default is officer-published, delayed, guild-local and subordinate to
+-- previously selected explicit policies, including Off.
+localGuild="The Tide Rises";rank=0
+BT.db.companyChatRelay[localGuild]=nil
+events.GUILD_ROSTER_UPDATE()
+check(not relay.EnsureDefault() and not relay.Mode(),"default waits for policy discovery")
+clock=clock+91
+check(relay.EnsureDefault() and relay.Mode()=="day","real officer bootstraps 24-hour default")
+local explicit=BT.Now()-20
+events.GUILD_ROSTER_UPDATE()
+handlers.RLP("Officer","GUILD","x",localGuild,explicit,"off",explicit)
+check(relay.Mode()=="off","older explicit Off replaces provisional default")
+handlers.RLP("Officer","GUILD","x",localGuild,1,"day",BT.Now())
+check(relay.Mode()=="off" and not relay.EnsureDefault(),"default never overrides explicit Off")
+BT.db.companyChatRelay[localGuild]=nil
+rank=7
+check(not relay.EnsureDefault() and not relay.Mode(),"member cannot bootstrap policy")
 GetGuildInfo = oldGuildInfo
 BT = nil

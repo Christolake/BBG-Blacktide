@@ -52,7 +52,7 @@ for line in toc.splitlines():
             if needle not in text: raise RuntimeError("Network join changed; sandbox build stopped")
             text=patch(text, needle,needle+"  if true then return end -- sandbox does not enter channels\n")
             # No real guild chat is collected or relayed in the QA network.
-            needle='BT.On("CHAT_MSG_GUILD", function(_, text, author)\n'
+            needle='BT.On("CHAT_MSG_GUILD", function(_, text, author, ...)\n'
             if needle not in text: raise RuntimeError("Guild chat hook changed; sandbox build stopped")
             text=patch(text, needle,needle+"  if true then return end -- sandbox ignores guild chat\n")
             needle="local function pump()\n"

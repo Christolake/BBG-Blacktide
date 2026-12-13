@@ -73,6 +73,13 @@ function K.Data(g, create)
   return d
 end
 
+-- Runtime-only revision for cooperative ledger snapshots. No saved schema change.
+local revisions=setmetatable({}, {__mode="k"})
+function K.Revision(g)
+  local d=K.Data(g)
+  return d, d and (revisions[d] or 0) or 0
+end
+local function touch(d) revisions[d]=(revisions[d] or 0)+1 end
 local function data() return K.Data(BT.GuildName(), true) end
 
 -- The banks of my company (my guild first): Blacktide and The Tide Rises.
@@ -164,6 +171,7 @@ function K.Merge(g, log, read)
   local d = K.Data(g, true)
   if not d then return 0 end
   local added = merge(d[log], read)
+  if added>0 then touch(d) end
   if added > 0 and K.Refresh then K.Refresh() end
   return added
 end
@@ -188,6 +196,7 @@ function K.MergeCount(g, log, entry, count, quota)
     d[log][#d[log]+1]=row
   end
   trimLog(d[log])
+  touch(d)
   if added>0 and K.Refresh then K.Refresh() end
   return added
 end
@@ -245,6 +254,7 @@ function K.Read()
   end
   d.readAt = BT.Now()
   if added > 0 then
+    touch(d)
     if K.Refresh then K.Refresh() end
     if BT.Ledger then BT.Ledger.Changed() end        -- (the other officers get it)
   end

@@ -42,7 +42,6 @@ local function noticeOptions(includeCouncil)
   end
   local out={notice("bountyNotices","opt_bounty_notices")}
   if includeCouncil and BT.IsOfficerSelf() then
-    out[#out+1]=notice("councilJoinNotices","opt_notice_joins",true)
     out[#out+1]=notice("councilBookNotices","opt_notice_book",true)
   end
   return out
@@ -71,8 +70,11 @@ end
 
 -- a number on a horizontal slider (mouse: drag / click / wheel; controller:
 -- Left / Right step it)
-local function slider(key, labelKey, min, max, step, default, after)
-  local function get() return tonumber(BT.db[key]) or default end
+local function slider(key, labelKey, min, max, step, default, after, suffix)
+  local function get()
+    local fallback = type(default)=="function" and default() or default
+    return math.max(min,math.min(max,tonumber(BT.db[key]) or fallback))
+  end
   local function set(v)
     v = math.max(min, math.min(max, v))
     if v == get() then return end
@@ -81,7 +83,7 @@ local function slider(key, labelKey, min, max, step, default, after)
   end
   return {
     label = function() return L[labelKey] end,
-    value = function() return tostring(get()) .. "%" end,
+    value = function() return tostring(get()) .. (suffix or "%") end,
     change = function(dir) set(get() + (dir or 1) * step) end,
     slider = { min = min, max = max, step = step, get = get, set = set },
   }
@@ -111,6 +113,11 @@ local function langFlag(v)
 end
 
 local options
+local plateSample
+local function refreshPlates()
+  if plateSample then plateSample:Refresh() end
+  BT.Plates.RefreshAll()
+end
 local EMBLEM_SIZES = { "shield", 1, 2, 3 }
 
 local function buildOptions()
@@ -161,6 +168,7 @@ local function buildOptions()
   local rest = {
     header("opt_sec_alertdisp"),
     toggle("alerts", "opt_alerts"),
+    action("opt_preview_update", function() BT.Alerts.UpdateNotice("1.3.99",true) end),
     toggle("alertChat", "opt_alert_chat"),
     toggle("alertSound", "opt_alert_sound"),
     toggle("alertSilent", "opt_alert_silent"),
@@ -205,6 +213,31 @@ local function buildOptions()
     cycle("plateGuilds", "opt_plate_guilds", { "all", "allies", "own" }, function(v) return L["plate_guilds_" .. (v or "allies")] end,
       function() if BT.Plates then BT.Plates.RefreshAll() end end),
 
+  }
+  for _, o in ipairs(rest) do options[#options + 1] = o end
+  if BT.Plates and BT.Plates.crestOptions then
+    for _,spec in ipairs(BT.Plates.crestOptions) do
+      local visible=spec[1]=="plateCrestVisible"
+      local default=spec[5]
+      if visible then
+        default=function()
+          local t=BT.Plates.MyTabard()
+          return t and t.style and 100 or 60
+        end
+      end
+      options[#options+1]=slider(spec[1],spec[2],spec[3],spec[4],1,default,refreshPlates,visible and "%" or " px")
+    end
+    options[#options+1]=cycle("plateCrestColor","opt_crest_color",{"white","tabard"},
+      function(v) return v=="tabard" and L.crest_tabard or L.crest_white end,refreshPlates)
+    local reset=action("opt_crest_reset",function()
+      for _,spec in ipairs(BT.Plates.crestOptions) do BT.db[spec[1]]=nil end
+      BT.db.plateCrestColor=nil
+      refreshPlates()
+    end)
+    reset.besideSample=true
+    options[#options+1]=reset
+  end
+  local bounties = {
     header("opt_sec_bounty"),
     toggle("bountyBoard", "opt_bounty_board", function() if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end end),
     toggle("voyagesOn", "opt_voyages", function() if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end end),
@@ -218,18 +251,133 @@ local function buildOptions()
     action("opt_bounty_clear", function() SlashCmdList["BLACKTIDE"]("bounty clear") end),
 
   }
-  for _, o in ipairs(rest) do options[#options + 1] = o end
+  for _, o in ipairs(bounties) do options[#options + 1] = o end
+  -- Credits: its own page (picture, names, thanks, version), plain text with
+  -- nothing to select: see buildCredits below
+  options[#options+1]=header("opt_sec_credits")
 end
 
-local settingsPanel, settingsList, categoryList
+-- Credits, top to bottom: a heading (locale key) and its names, centred
+S.CREDITS = {
+  { "credits_h_lead",    { "Lakhae Sunblight" } },
+  { "credits_h_devs",    { "Koffin Karl", "Hack Hellfury", "Reaves Ashenmoore" } },
+  { "credits_h_testers", { "Thraxus Bloodrayne", "Tyjin Gravespeaker", "Hux Blackhorn" } },
+}
+S.REPOSITORY = "github.com/Christolake/BBG-Blacktide"
+local CREDITS_KEY = "opt_sec_credits"
+
+-- the addon's version and date (Blacktide.toc: ## Version, ## X-Date)
+function S.VersionLine()
+  local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  local v = get and get(ADDON, "Version")
+  local d = get and get(ADDON, "X-Date")
+  v = (type(v) == "string" and v ~= "") and v or "?"
+  if type(d) == "string" and d:match("^%d%d%d%d%-%d%d%-%d%d$") then
+    return BT.Lf("credits_version_date", v, d) .. "  ·  " .. S.REPOSITORY
+  end
+  return BT.Lf("credits_version", v) .. "  ·  " .. S.REPOSITORY
+end
+
+local function framedBox(parent)
+  local box = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  if box.SetBackdrop then
+    box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    box:SetBackdropColor(0.08, 0.07, 0.09, 0.85)
+    box:SetBackdropBorderColor(0.42, 0.36, 0.30, 0.9)
+  end
+  return box
+end
+
+-- The Credits page: the creators' picture fading into one box with everyone
+-- who made the addon (each heading centred, its names under it), the thanks
+-- and, at the bottom right, the version and the repository. Text only: the
+-- controller never steps into it.
+local function buildCredits(parent)
+  local p = CreateFrame("Frame", nil, parent)
+  p:SetSize(530, 451)
+  local art = p:CreateTexture(nil, "ARTWORK")
+  art:SetTexture("Interface\\AddOns\\" .. ADDON .. "\\Media\\credits.tga")
+  art:SetSize(520, 293)                        -- (the picture is the top 512x288 of a 512x512 texture)
+  art:SetTexCoord(0, 1, 0, 288 / 512)
+  art:SetPoint("TOP", 0, 0)
+  p.art = art
+  local box = framedBox(p)
+  box:SetPoint("TOPLEFT", 24, -232)            -- (under the picture: all of it shows)
+  box:SetPoint("TOPRIGHT", -24, -232)
+  p.box = box
+  local inner, lineH, y = 458, 19, -8
+  -- one point smaller than the font object (names and headings)
+  local function smaller(fs)
+    local file, size, flags = fs:GetFont()
+    if file and size then fs:SetFont(file, size - 1, flags or "") end
+  end
+  p.headings, p.names = {}, {}
+  for g, group in ipairs(S.CREDITS) do
+    local h = UI.Text(box, BT.Font("GameFontHighlightSmall"))
+    smaller(h)
+    h:SetPoint("TOP", 0, y)
+    h:SetWidth(inner)
+    h:SetJustifyH("CENTER")
+    p.headings[g] = h
+    y = y - lineH
+    -- the names: one centred line, the same gap and a dot between each
+    -- (equal spacing whatever the names' lengths)
+    local fs = UI.Text(box, BT.Font("GameFontHighlightLarge"))
+    smaller(fs)
+    fs:SetWordWrap(false)
+    fs:SetPoint("TOP", 0, y)
+    fs:SetWidth(inner)
+    fs:SetJustifyH("CENTER")
+    p.names[g] = fs
+    y = y - lineH - 4 - (g < #S.CREDITS and 6 or 0)
+  end
+  box:SetHeight(-y + 8)
+  -- one thanks, as plain text, whole
+  local thanks = UI.Text(p, BT.Font("GameFontHighlightSmall"))
+  thanks:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 4, -10)
+  thanks:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", -4, -10)
+  thanks:SetJustifyH("CENTER")
+  thanks:SetWordWrap(true)
+  p.thanks = thanks
+  local version = UI.Text(p, BT.Font("GameFontDisableSmall"))
+  version:SetPoint("BOTTOMRIGHT", -8, 4)
+  version:SetJustifyH("RIGHT")
+  p.version = version
+  function p:Refresh()
+    for g, group in ipairs(S.CREDITS) do
+      self.headings[g]:SetText("|cffe3d8c4" .. L[group[1]] .. "|r")
+      local parts = {}
+      for i, name in ipairs(group[2]) do parts[i] = "|cffb89a62" .. name .. "|r" end
+      self.names[g]:SetText(table.concat(parts, "  |cff978f9a·|r  "))
+    end
+    self.thanks:SetText(L.credits_thanks)
+    self.version:SetText(S.VersionLine())
+  end
+  p:Hide()
+  return p
+end
+
+local settingsPanel, settingsList, categoryList, creditsPage
 local categories, categoryKey, detailFocus
 
 local function showCategory(category, keepPosition)
   categoryKey = category.key
   settingsList:SetData(category.options, keepPosition)
+  -- Credits: its own page in place of the list
+  local credits = categoryKey == CREDITS_KEY and creditsPage ~= nil
+  settingsList.frame:SetShown(not credits)
+  if creditsPage then
+    creditsPage:SetShown(credits)
+    if credits then creditsPage:Refresh() end
+  end
+  if plateSample then
+    plateSample:SetShown(categoryKey=="opt_sec_plates")
+    if categoryKey=="opt_sec_plates" then plateSample:Refresh() end
+  end
 end
 
 local function focusDetails(active)
+  if active and categoryKey == CREDITS_KEY then active = false end   -- (Credits: nothing to step into)
   detailFocus = active
   categoryList.showSel = not active
   settingsList.showSel = active
@@ -263,7 +411,7 @@ function S.BuildSettings()
   settingsPanel = CreateFrame("Frame")
   local status, refreshStatus = BT.Quarterdeck.BuildChatStatus(settingsPanel)
   categoryList = UI.VList(settingsPanel, {
-    rows = 9, rowH = 36, width = 190, sidebarSelection = true, persistentSelection = true,
+    rows = 10, rowH = 36, width = 190, sidebarSelection = true, persistentSelection = true,
     cols = { { x = 8, w = 169, font = BT.Font("GameFontHighlightSmall") } },
     buildRow = function(row) row.cols[1]:SetWordWrap(false) end,
   })
@@ -303,6 +451,10 @@ function S.BuildSettings()
     end,
   })
   settingsList.frame:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 200, 0)
+  creditsPage = buildCredits(settingsPanel)
+  creditsPage:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 200, 0)
+  S.CreditsPage = creditsPage
+  if BT.Plates and BT.Plates.BuildPreview then plateSample=BT.Plates.BuildPreview(settingsList.frame) end
   local noticeSample = BT.Main and BT.Main.BuildNoticeSample and BT.Main.BuildNoticeSample(settingsList.frame)
   if noticeSample then noticeSample:Hide() end
   settingsList.render = function(row, o)
@@ -310,11 +462,11 @@ function S.BuildSettings()
     row.cols[2]:SetText(o.value())
     row.cols[1]:ClearAllPoints()
     row.cols[1]:SetPoint("LEFT", 8, 0)
-    row.cols[1]:SetWidth((o.isHeader or o.isAction) and 495 or o.slider and 205
-      or o.preview and not o.noticeSample and 312 or 297)
+    row.cols[1]:SetWidth(o.besideSample and 205 or (o.isHeader or o.isAction or o.isReadOnly) and 495 or o.slider and 205
+      or o.preview and not o.noticeSample and 282 or 297)
     row.cols[2]:ClearAllPoints()
-    row.cols[2]:SetPoint("LEFT", o.slider and 216 or o.preview and not o.noticeSample and 326 or 316, 0)
-    row.cols[2]:SetWidth(o.slider and 90 or o.preview and not o.noticeSample and 57 or 142)
+    row.cols[2]:SetPoint("LEFT", o.slider and 216 or o.preview and not o.noticeSample and 302 or 316, 0)
+    row.cols[2]:SetWidth(o.slider and 76 or o.preview and not o.noticeSample and 60 or 142)
     if o.isAction then row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end
     if o.featured then row.headBg:Show() end
     row.cols[2]:SetTextColor(unpack(UI.colors.accent))
@@ -352,7 +504,7 @@ function S.BuildSettings()
     o.change(dir)
     settingsList:Refresh()
   end
-  settingsList.canSelect = function(o) return not o.isHeader end   -- (the cursor skips the headings)
+  settingsList.canSelect = function(o) return not o.isHeader and not o.isReadOnly end   -- headings and credits are read-only
   settingsList.onActivate = function(o) change(o, 1) end
   settingsList.onAlt = function(o) if o and o.preview then o.preview() end end
   settingsList.onClick = function(o, idx, btn)
@@ -407,7 +559,6 @@ local function annItems()
     if type(BT.ChatRelay) == "table" and BT.HasSisterGuild() then
       items[#items + 1] = { kind = "chatrelay" }
     end
-    items[#items + 1] = { kind = "requests" }
     items[#items + 1] = { kind = "glog", text = L.glog_item }
     items[#items + 1] = { kind = "unlinked", text = L.links_unlinked_item }
     items[#items + 1] = { kind = "header", text = L.opt_sec_notices }
@@ -428,7 +579,8 @@ end
 
 local function confirmSend(text)
   if not text or text:gsub("%s", "") == "" then BT.Print(L.off_box_empty) return end
-  UI.Menu(L.announce_confirm, {
+  local linked = BT.RealOfficerSelf() and BT.HasSisterGuild()
+  UI.Menu(linked and L.announce_confirm_all or L.announce_confirm, {
     { text = L.yes, onClick = function()
         if BT.Alerts.SendAnnouncement(text, false) then BT.Print(L.announce_sent) end
       end },
@@ -498,7 +650,7 @@ local function channelMenu()
         })
       end }
   end
-  items[#items + 1] = { text = L.no }
+  items[#items + 1] = { text = L.cancel }
   UI.Menu(L.off_chan_title, items)
 end
 
@@ -559,10 +711,11 @@ function S.BuildAnnounce()
     if it.kind == "header" then
       t:SetText("|cffe3d8c4" .. it.text .. "|r")
       return
+    elseif it.kind == "dismiss" then
+      UI.DismissRow(row,it.text)
+      return
     elseif it.kind == "notice" then
       t:SetText("   "..it.option.label().."  |cffe3d8c4< "..it.option.value().." >|r")
-    elseif it.kind == "requests" then
-      t:SetText("   " .. BT.Lf("join_requests_item", BT.Recruit.Count()))
     elseif it.kind == "target" then
       t:SetText("   " .. L.announce_target .. "  |cffe3d8c4< " .. (annCommunity and L.announce_to_community or L.announce_to_guild) .. " >|r")
     elseif it.kind == "channel" then
@@ -584,7 +737,7 @@ function S.BuildAnnounce()
     elseif it.kind == "orank" then
       local N = BT.Network
       local max = BT.OfficerMaxRank()
-      local txt = N.RankName(0) .. " - " .. N.RankName(max)
+      local txt = UI.RankLabel(N.RankName(0),0) .. " - " .. UI.RankLabel(N.RankName(max),max)
       if N.CanSetOfficerRank() then
         t:SetText("   " .. L.off_orank .. "  |cffe3d8c4<|r " .. txt .. " |cffe3d8c4>|r")
       else
@@ -605,7 +758,6 @@ function S.BuildAnnounce()
     elseif it.kind == "notice" then it.option.change(); refreshAnnounce(); refreshSettings()
     elseif it.kind == "preset" then confirmSend(it.text)
     elseif it.kind == "custom" then confirmSend(annBox:GetText())
-    elseif it.kind == "requests" then BT.Recruit.OpenRequests()
     elseif it.kind == "bstsetup" then BT.TrustSetup.Open()
     elseif it.kind == "bstrenew" then BT.TrustRenewal.Open()
     elseif it.kind == "motd" then
@@ -636,7 +788,7 @@ function S.BuildAnnounce()
       local N = BT.Network
       local items = {}
       for i = 1, N.OfficerRankCap() do
-        items[#items + 1] = { text = N.RankName(0) .. " - " .. N.RankName(i), onClick = function()
+        items[#items + 1] = { text = UI.RankLabel(N.RankName(0),0) .. " - " .. UI.RankLabel(N.RankName(i),i), onClick = function()
           N.SetOfficerRank(i); annList:Refresh()
         end }
       end

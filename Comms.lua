@@ -15,6 +15,7 @@ BT.Comms = Comms
 local PREFIX = BT.Config.addonPrefix
 local SEP = "^"
 local handlers = {}
+local RETIRED_RECRUIT={JR=true,JA=true,JQ=true,JD=true,JS=true}
 local queue = {}
 local ticker
 
@@ -52,6 +53,16 @@ local bstPriority={BTQ=true,BTQ2=true,BTA=true,BTA2=true,BTR=true,BTR2=true,BTD=
 Comms.BSTTransportStats={submitted=0,confirmed=0,errors=0,retries=0,dropped=0}
 local bstBackoff=0
 local chatPriority={GP=true,GP2=true,GP3=true,GH3=true,GR3=true,CG2=true,CR2=true,FC2=true,FH2=true,FQ2=true,FS2=true}
+-- Guild banners (level, first epic, mount, member count, profession, exalted)
+-- and officer announcements (A guild, AP Company, AC allies): rare, small, rate
+-- limited, and meant to show for everyone at the same moment. They go ahead of
+-- bulk syncs (bank ledger, crew roster, alt links), behind chat and trust.
+local alertPriority={L=true,E=true,M=true,S=true,PM=true,XF=true,A=true,AP=true,AC=true}
+-- queue priority: 0 chat, 1 trust, 2 banners and announcements, 3 everything else
+local function priorityOf(kind)
+  return chatPriority[kind] and 0 or bstPriority[kind] and 1 or alertPriority[kind] and 2 or 3
+end
+Comms.PriorityOf=priorityOf
 local wireStats={submitted=0,confirmed=0,errors=0,retries=0,dropped=0,compressed=0,saved=0,decoded=0}
 Comms.TransportStats=wireStats
 local codecPeers={}
@@ -169,8 +180,10 @@ local function pump()
   while #queue>0 and n<2 do
     if GetTime()<bstBackoff then break end
     local index,best,normal
+    -- normal: the best non-urgent item (guild banners before bulk syncs), which
+    -- gets every 9th slot while chat and trust traffic keep the queue busy
     for i,m in ipairs(queue) do
-      if m.priority==2 and not normal then normal=i end
+      if m.priority>=2 and (not normal or m.priority<queue[normal].priority) then normal=i end
       if not index or m.priority<best then index,best=i,m.priority end
     end
     if urgentRun>=8 and normal then index=normal end
@@ -235,13 +248,14 @@ local function fit(msg, protected)
     local pos = cut:match("^.*()%^")
     msg = pos and cut:sub(1, pos - 1) or BT.Clip(msg, MAX_MSG)
   end
-  BT.Err("comms", "message " .. kind .. " was over " .. MAX_MSG .. " bytes and its longest fields were shortened")
+  BT.Err("comms", "message " .. kind .. " was over " .. MAX_MSG .. " bytes and its longest fields were shortened", true)
   return msg
 end
 
 local function enqueue(dist,target,msg,protected,guard)
   guard=guard or guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
+  if RETIRED_RECRUIT[kind] then return end
   -- Signed/strict protocol fragments must be delivered intact or not at all.
   if #msg>MAX_MSG and (kind=="LDF" or kind=="LS2" or kind=="LD2" or (bstEnabled() and (chatPriority[kind] or bstPriority[kind] or kind=="RPA" or kind=="RPR" or kind=="RPD" or kind=="RPA2" or kind=="RPR2" or kind=="RPD2" or kind=="FC2" or kind=="FH2"))) then return end
   msg=fit(msg,protected or 2)
@@ -259,7 +273,7 @@ local function enqueue(dist,target,msg,protected,guard)
   end
   if #queue>=6000 then wireStats.dropped=wireStats.dropped+1;return end
   queue[#queue+1]={dist=dist,target=target,msg=msg,guard=guard,bst=bstPriority[kind],chat=chatPriority[kind],
-    priority=chatPriority[kind] and 0 or bstPriority[kind] and 1 or 2,at=GetTime()}
+    priority=priorityOf(kind),at=GetTime()}
   if not ticker then
     ticker = C_Timer.NewTicker(0.25, pump)
   end
@@ -312,7 +326,7 @@ local function pacedPump()
   if #paced == 0 and pacedTicker then pacedTicker:Cancel(); pacedTicker = nil end
 end
 function Comms.Paced(target, prio, kind, ...)
-  if not target or #paced >= MAX_PACED or isGone(target) then return false end
+  if RETIRED_RECRUIT[kind] or not target or #paced >= MAX_PACED or isGone(target) then return false end
   pacedSeq = pacedSeq + 1
   local msg=build(kind,...)
   paced[#paced+1]={to=target,prio=prio or 3,seq=pacedSeq,msg=msg,guard=guardFor("WHISPER",target,msg)}
@@ -392,7 +406,6 @@ end
 local LOBBY_KINDS = {
   RV = true, RD = true,        -- the community list (signed, Registry.lua)
   OV = true, OD = true,        -- the company officers list (signed, Officers.lua)
-  JR = true,                   -- join request (player -> guild)
 }
 local COMMUNITY_KINDS = {
   BTA = true, BTR = true, BTD = true, BTA2=true,BTR2=true,BTD2=true, -- BST signed public documents for policy/channel recovery
@@ -415,7 +428,6 @@ local WHISPER_KINDS = {
   Q = true, G = true,          -- gear request / answer
   P = true, N = true,          -- professions / note sent to whoever asked (PS)
   X = true, Y = true,          -- recipe materials request / answer
-  JA = true,                   -- "your join request was received"
   -- (CK - the Armada channel - is GUILD only since 1.3.0-beta3: never by whisper)
   LS = true, LD = true, LS2 = true, LD2 = true,        -- the officers' bank ledger: summary / entries (Ledger.lua)
   LKR = true,                  -- main / alt claims passed on between officers (Links.lua)
@@ -428,12 +440,16 @@ local WHISPER_KINDS = {
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
 local BST_KINDS = { CR2=true,BTK=true,BTM=true,BTQ=true,BTQ2=true,BTA2=true,BTR2=true,BTD2=true,LDF=true,RPA=true,RPR=true,RPD=true,RPA2=true,RPR2=true,RPD2=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true,GP3=true,GH3=true,GR3=true }
 local FLEET_KINDS = {
+  CHP=true, -- officer presence only; no credentials or authority
   BTM = true, -- non-authoritative status reports
   RPA=true,RPR=true,RPD=true,RPA2=true,RPR2=true,RPD2=true, -- Signed public raid and lore documents, never bootstrap routes
   BTA = true, BTR = true, BTD = true, BTA2=true,BTR2=true,BTD2=true, -- signed BST public credential synchronization
   FIA = true, FIQ = true,      -- aggregate activity only; handler checks real officers
   GP2 = true, GP3=true,GH3=true,GR3=true,CZ1=true, -- BST chat and compact capability
   GP = true,                   -- guild chat shared across the Fleet
+  PM = true,                   -- verified member profession milestone (not officer authority)
+  L = true, M = true, XF = true, -- a member's own level milestone / riding / exalted: one chat line in the other guild (Alerts.lua)
+  PS = true,                   -- "who crafts what?": the other guild's members answer me by whisper (Professions.lua)
   AP = true,                   -- officer announcement to the rest of the Fleet
   LK = true,                   -- a character's main / alt claim (Links.lua)
   LH = true,                   -- "an officer is here" (Ledger.lua)
@@ -600,6 +616,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
     kind,gk,rest=k,g,v
     wireStats.decoded=wireStats.decoded+1
   end
+  if RETIRED_RECRUIT[kind] then return end
   local fn = handlers[kind]
   if not fn then return end
   if BST_KINDS[kind] and (not bstEnabled() or not BT.Trust.Domain()) then return end
@@ -719,7 +736,7 @@ BT.On("PLAYER_LOGIN",function()
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(90,announceCodec) end
 end)
 
-local warned = false
+local warned,exactWarned = false,false
 local heardThisSession, answerPending, lastAnswer = {}, false, 0
 Comms.On("H", function(sender, dist, gk, version)
   if dist ~= "GUILD" or not BT.roster[sender] then return end
@@ -742,14 +759,23 @@ Comms.On("H", function(sender, dist, gk, version)
       end)
     end
   end
-  if not warned and version and versionNewer(version, BT.Config.version) then
-    warned = true
-    BT.Print(BT.L.update_available) -- do not display a peer's claimed version
+  -- Peer hints are not signed releases. Ordinary members can trigger only
+  -- a generic notice. Only a roster-confirmed officer supplies the reported
+  -- stable version, and the template asks users to verify the official release.
+  if version:match("^%d+%.%d+%.%d+$") and versionNewer(version, BT.Config.version) then
+    local officer=BT.IsOfficerName and BT.IsOfficerName(sender)==true
+    if officer and not exactWarned and type(BT.Alerts)=="table" and type(BT.Alerts.UpdateNotice)=="function" then
+      warned,exactWarned=true,true
+      BT.Alerts.UpdateNotice(version)
+    elseif not warned then
+      warned=true
+      if type(BT.Alerts)=="table" and type(BT.Alerts.UpdateNotice)=="function" then BT.Alerts.UpdateNotice() else BT.Print(BT.L.update_available) end
+    end
   end
 end)
 
 BT.On("PLAYER_LOGIN", function()
-  BT.After(12, function()
+  BT.After(6, function()
     lastAnswer = GetTime()
     Comms.Broadcast("H", BT.Config.version)
   end)

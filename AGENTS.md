@@ -3,6 +3,7 @@
 Read [project context](docs/PROJECT_CONTEXT.md), [development workflow](docs/DEVELOPMENT.md),
 [security boundaries](docs/SECURITY.md), and [roadmap](docs/ROADMAP.md) before making
 substantive changes. The approved visual reference is [Visual Identity](docs/VISUAL-IDENTITY.md).
+All user-facing text follows [Writing Style](docs/WRITING-STYLE.md).
 Check current Git status, branch, TOC and relevant source/tests first: these documents are
 a handoff, not a substitute for the current code or the developer's latest instructions.
 

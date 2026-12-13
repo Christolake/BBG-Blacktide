@@ -103,16 +103,28 @@ local SAFE_LINKS = { item = true, spell = true, enchant = true, quest = true }
 -- write, so a forged link could read like a system or officer line. Each
 -- link is REBUILT from the game's own data: the item's real name and quality
 -- color, the spell's real name, the quest's real title. When the game doesn't
--- know it (yet), the link is dropped and only its text stays, as plain text.
-local function rebuildLink(kind, data)
+-- know an item yet, use a numeric label until the client can load it.
+local function itemInfo(id)
+  local api = C_Item
+  local function lookup(get)
+    if not get then return end
+    local ok,name,_,quality=pcall(get,id)
+    if ok and type(name)=="string" and name~="" and not name:find("[|%c]") then return name,quality end
+  end
+  local name,quality=lookup(api and api.GetItemInfo)
+  if not name and (not api or api.GetItemInfo~=GetItemInfo) then name,quality=lookup(GetItemInfo) end
+  if not name and api then name=lookup(api.GetItemNameByID) end
+  return name,quality
+end
+
+local function rebuildLink(kind, data, request)
   local id = tonumber(data:match("^:(%-?%d+)"))
-  if not id then return nil end
+  if not id or id<1 or id>2147483647 then return nil end
   if kind == "item" then
-    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    local ok, name, _, quality = pcall(get, id)
-    if not ok or type(name) ~= "string" or name == "" then
-      if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
-      return nil
+    local name,quality=itemInfo(id)
+    if not name then
+      if request~=false and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+      return "|cffffffff|Hitem:"..id.."|h[#"..id.."]|h|r"
     end
     local hex = "ffffffff"
     local qc = _G.ITEM_QUALITY_COLORS and quality and _G.ITEM_QUALITY_COLORS[quality]
@@ -137,14 +149,29 @@ local function rebuildLink(kind, data)
   end
 end
 
+-- Only replace item links already sanitized by CleanChat. This also relabels
+-- saved links after a client language change, leaving ordinary [#123] alone.
+function S.RefreshChatItems(text,request)
+  local missing=false
+  local result=text:gsub("|c%x%x%x%x%x%x%x%x|Hitem(:%d+[:%-%d]*)|h%[[^|%[%]]*%]|h|r",function(data)
+    if #data>240 then return end
+    local link=rebuildLink("item",data,request==true)
+    if link and link:find("|h[#",1,true) then missing=true end
+    return link
+  end)
+  return result,missing
+end
+
 function S.CleanChat(s)
   -- no control characters at all: a forged "\n" would start a fake line of its own
   s = tostring(s or ""):gsub("%c", " "):gsub("|0$", "")
   local keep = {}
   -- Modern clients use named colors (|cnIQ1:) and item links may include
   -- a Player GUID. Neither the remote color nor the remote label is trusted.
-  s = s:gsub("|cn[%w_]+:(|H)", "|cffffffff%1")
-  s = s:gsub("|c(%x%x%x%x%x%x%x%x)|H(%a+)(:[^|]*)|h(%[[^|%[%]]*%])|h|r", function(_, kind, data, text)
+  -- Some clients remove the surrounding color when relaying a link.
+  s = s:gsub("|cn[%w_]+:(|H)", "%1"):gsub("|c%x%x%x%x%x%x%x%x(|H)", "%1")
+  s = s:gsub("(|h)|r", "%1")
+  s = s:gsub("|H(%a+)(:[^|]*)|h(%[[^|%[%]]*%])|h", function(kind, data, text)
     if not SAFE_LINKS[kind] then return text end
     if #data > 240 then return text end
     -- Allow only numeric fields and, for items, a complete Player GUID field.
@@ -160,8 +187,6 @@ function S.CleanChat(s)
     return "\1" .. #keep .. "\2"
   end)
   -- A link cut by transport limits must not expose its serialized payload.
-  s = s:gsub("|cn[%w_]+:(|H)", "%1")
-  s = s:gsub("|c%x%x%x%x%x%x%x%x(|H)", "%1")
   s = s:gsub("|H[^|]*|h(%[[^|%[%]]*%])|h", "%1")
   s = s:gsub("|H[^|]*|h", "")
   s = s:gsub("|H[^|]*$", "")
@@ -192,7 +217,7 @@ local K = {
 }
 
 -- hex SHA-256 of a string (bytes)
-function S.SHA256(msg)
+function S.SHA256(msg, checkpoint)
   local len = #msg
   msg = msg .. "\128" .. string.rep("\0", (55 - len) % 64)
   local bits = len * 8
@@ -228,6 +253,7 @@ function S.SHA256(msg)
     end
     h0, h1, h2, h3 = u(h0 + a), u(h1 + b), u(h2 + c), u(h3 + d)
     h4, h5, h6, h7 = u(h4 + e), u(h5 + f), u(h6 + g), u(h7 + h)
+    if checkpoint and ((chunk-1)/64+1)%4==0 then checkpoint() end
   end
   -- each word as two 16-bit halves: %x on numbers above 2^31 is not safe in every Lua build
   local out = {}

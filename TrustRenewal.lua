@@ -7,37 +7,37 @@ local words={
  en={title="Officer List & Renewal", broken="Officer Access Changed", policy="Company approval", roster="Officer list",
   days="days remaining", hours="hours remaining", expired="Expired or missing", current="All up to date. Nothing to do.", changed="Your officer list changed. Update it.",
   revoke="An officer lost access. Update the list now.", renew="Your officer list needs an update.",
-  sign="Update officer list", refresh="Check again", success="List updated. It will be shared with the Company.",
+  sign="Sign & Share Officer List", refresh="Check Again", success="List updated. It will be shared with the Company.",
   fail="Could not update. Check your update key and ask your guild leader if needed.", working="Updating…",
   denied="Ask the officer chosen to update your guild's list.", secret="Enter your officer-list update key below. Never use GM, Officer or Backup keys here.",
-  close="Close", inactive="BST is not active.", note="Blacktide leadership renews Company approval in Console. The chosen officer updates their own guild's list here.",
+  close="Close", inactive="Company approval is off.", note="Blacktide leadership renews Company approval in Blacktide Console (outside WoW). The chosen officer updates their own guild's list here.",
   waiting="Not ready. Wait for the Company approval and guild list.",
   checked="Status checked. The guild list refreshes when available."},
  es={title="Lista de oficiales y renovación", broken="Cambió el acceso de un oficial", policy="Aprobación de la Compañía", roster="Lista de oficiales",
   days="días restantes", hours="horas restantes", expired="Vencido o faltante", current="Todo al día. No tenés que hacer nada.", changed="Cambió tu lista de oficiales. Actualizala.",
   revoke="Un oficial perdió acceso. Actualizá la lista ahora.", renew="Tu lista de oficiales necesita actualizarse.",
-  sign="Actualizar lista", refresh="Comprobar", success="Lista actualizada. Se compartirá con la Compañía.",
+  sign="Firmar y compartir lista de oficiales", refresh="Comprobar", success="Lista actualizada. Se compartirá con la Compañía.",
   fail="No se pudo actualizar. Revisá tu clave y consultá al líder si hace falta.", working="Actualizando…",
   denied="Pedile al oficial elegido que actualice la lista de tu hermandad.", secret="Ingresá abajo tu clave para actualizar la lista. Nunca uses claves GM, Officer o Backup acá.",
-  close="Cerrar", inactive="BST no está activo.", note="El mando de Blacktide renueva la aprobación en Console. El oficial elegido actualiza acá la lista de su hermandad.",
+  close="Cerrar", inactive="La aprobación de la Compañía está desactivada.", note="El mando de Blacktide renueva la aprobación de la Compañía en Blacktide Console (fuera de WoW). El oficial elegido actualiza acá la lista de su hermandad.",
   waiting="Aún no está listo. Esperá la aprobación y la lista de tu hermandad.",
   checked="Estado comprobado. La lista se actualiza cuando esté disponible."},
  fr={title="Liste des officiers et renouvellement", broken="Accès d'un officier modifié", policy="Approbation de la Compagnie", roster="Liste des officiers",
   days="jours restants", hours="heures restantes", expired="Expiré ou manquant", current="Tout est à jour. Rien à faire.", changed="Ta liste a changé. Mets-la à jour.",
   revoke="Un officier a perdu son accès. Mets la liste à jour.", renew="Ta liste d'officiers doit être mise à jour.",
-  sign="Mettre la liste à jour", refresh="Vérifier", success="Liste mise à jour. Elle sera partagée avec la Compagnie.",
+  sign="Signer et partager la liste des officiers", refresh="Vérifier", success="Liste mise à jour. Elle sera partagée avec la Compagnie.",
   fail="Échec. Vérifie ta clé et demande au chef au besoin.", working="Mise à jour…",
   denied="Demande à l'officier choisi de mettre la liste à jour.", secret="Saisis ta clé de mise à jour. Jamais les clés GM, Officer ou Backup ici.",
-  close="Fermer", inactive="BST est inactif.", note="Le commandement renouvelle l'approbation dans Console. L'officier choisi met ici sa liste à jour.",
+  close="Fermer", inactive="L'approbation de la Compagnie est désactivée.", note="Le commandement de Blacktide renouvelle l'approbation de la Compagnie dans Blacktide Console (hors de WoW). L'officier choisi met ici à jour la liste de sa guilde.",
   waiting="Pas encore prêt. Attends l'approbation et la liste.",
   checked="État vérifié. La liste se met à jour lorsqu'elle est disponible."},
  pt={title="Lista de oficiais e renovação", broken="Acesso de oficial alterado", policy="Aprovação da Companhia", roster="Lista de oficiais",
   days="dias restantes", hours="horas restantes", expired="Expirado ou ausente", current="Tudo em dia. Nada a fazer.", changed="Sua lista mudou. Atualize-a.",
   revoke="Um oficial perdeu acesso. Atualize a lista agora.", renew="Sua lista de oficiais precisa ser atualizada.",
-  sign="Atualizar lista", refresh="Verificar", success="Lista atualizada. Será compartilhada com a Companhia.",
+  sign="Assinar e compartilhar lista de oficiais", refresh="Verificar", success="Lista atualizada. Será compartilhada com a Companhia.",
   fail="Não foi possível atualizar. Confira sua chave e consulte o líder.", working="Atualizando…",
   denied="Peça ao oficial escolhido para atualizar a lista da guilda.", secret="Digite abaixo sua chave de atualização. Nunca use as chaves GM, Officer ou Backup aqui.",
-  close="Fechar", inactive="BST não está ativo.", note="O comando renova a aprovação no Console. O oficial escolhido atualiza aqui a lista da guilda.",
+  close="Fechar", inactive="A aprovação da Companhia está desativada.", note="O comando da Blacktide renova a aprovação da Companhia no Blacktide Console (fora do WoW). O oficial escolhido atualiza aqui a lista da guilda.",
   waiting="Ainda não está pronto. Aguarde a aprovação e a lista.",
   checked="Situação verificada. A lista é atualizada quando disponível."}
 }
@@ -62,45 +62,64 @@ local function changeText(change)
   return not change and l.waiting or change=="revocation" and l.revoke or change=="changed" and l.changed
     or (change=="renewal" or change=="missing") and l.renew or l.current
 end
--- Once per warning threshold per character per signed version; no secrets.
-local function notice(key,stage,title,msg)
-  if stage==nil or not BT.db then return end
-  local k=(T.Domain() or "").."|"..(BT.me or "").."|"..key
+-- Expired and missing are one outage even if sync replaces the local record.
+-- Keep normal renewal thresholds separate from urgent access changes.
+local function due(key,version,stage,now)
+  if stage==nil or not BT.db then return false end
+  local scope=T.Domain().."|"..(BT.me or "").."|"..key
+  local k=scope..":"..(stage==0 and "unavailable" or tostring(version))
   local all=BT.db.bstRenewalNotices
   if type(all)~="table" then all={};BT.db.bstRenewalNotices=all end
   local old=all[k]
-  if old==stage then return end
+  if stage==0 then
+    if type(old)=="number" and now>=old and now-old<DAY then return false end
+  elseif old==stage then return false end
   local n=0
   for _ in pairs(all) do n=n+1 end
-  if n>200 then all={};BT.db.bstRenewalNotices=all end
-  all[k]=stage
-  BT.Print(title..": "..msg)
-  if BT.Alerts and BT.Alerts.Push then BT.Alerts.Push({title=title,text=msg,kind="bst",sound="officer"}) end
+  if n>200 then
+    for id in pairs(all) do
+      if not id:match(":unavailable$") then all[id]=nil end
+    end
+  end
+  all[k]=stage==0 and now or stage
+  return true
 end
-local lastChange, lastChangeAt
+local function notify(title,msg)
+  local push=BT.Alerts and BT.Alerts.Push
+  if not push or not BT.db.alertChat then BT.Print(title..": "..msg) end
+  if push then push({title=title,text=msg,kind="bst",sound="officer"}) end
+end
+local lastChange,lastChangeAt
 function W.Check()
-  if not eligible() then return end
-  local l=L()
-  local now=BT.Now()
+  if not eligible() or not BT.db then return end
+  local l,now=L(),BT.Now()
+  local messages={}
+  local function inspect(key,version,label,state)
+    local stage=0
+    if state.active then stage=W.Stage(state.expires,now) end
+    if due(key,version,stage,now) then
+      messages[#messages+1]=label..": "..remaining(state)
+    end
+  end
   local s=T.Status()
-  notice("policy:"..tostring(s.version),s.active and W.Stage(s.expires,now) or (not s.active and 0 or nil),l.title,l.policy..": "..remaining(s))
+  inspect("policy",s.version,l.policy,s)
   if s.active then
     for _,c in pairs(BT.Config.guilds) do
       if c.company=="blacktide" and T.IsAdmitted(c.displayName) then
         local r=T.RosterStatus(c.displayName)
-        notice("roster:"..c.key..":"..tostring(r.expires),r.active and W.Stage(r.expires,now) or (not r.active and 0 or nil),
-          l.title,c.displayName..": "..remaining(r))
+        inspect("roster:"..c.key,r.expires,c.displayName,r)
       end
     end
     local change=T.LocalRosterChange()
     if change=="current" then lastChange=nil
-    elseif change and change~="renewal" and (lastChange~=change or not lastChangeAt or now-lastChangeAt>=DAY) then
+    elseif (change=="changed" or change=="revocation") and
+      (lastChange~=change or not lastChangeAt or now-lastChangeAt>=DAY) then
       lastChange,lastChangeAt=change,now
-      local title=change=="revocation" and l.broken or l.title
-      BT.Print(title..": "..changeText(change))
-      if BT.Alerts and BT.Alerts.Push then BT.Alerts.Push({title=title,text=changeText(change),kind="bst",sound="officer"}) end
+      if change=="revocation" then notify(l.broken,l.revoke)
+      else messages[#messages+1]=l.changed end
     end
   end
+  if #messages>0 then notify(l.title,table.concat(messages," / ")) end
 end
 local win,body,field,action,status,busy,refresh,close
 local function clear() if field then field:SetText("");field:ClearFocus() end end
@@ -167,10 +186,12 @@ function W.Open()
   if not win then build() end
   clear();status:SetText("");render();win:Show()
 end
-local queued=false
+-- TrustSync performs the first automatic check after the login sync window.
+local queued,started=false,false
+BT.On("PLAYER_LOGIN",function() BT.After(90,function() started=true end) end)
 local function changed()
   if win and win:IsShown() and not eligible() then win:Hide() end
-  if queued or not eligible() then return end
+  if queued or not eligible() or (not started and not (win and win:IsShown())) then return end
   queued=true;BT.After(2,function()
     queued=false;W.Check()
     if win and win:IsShown() then clear();render() end

@@ -1028,7 +1028,7 @@ function N.ShowChat(gname, sender, class, full, text, via, unverified, race, sex
   if not unverified and BT.IsSisterGuild(gname) and type(BT.Mentions)=="table" then
     text=BT.Mentions.Render(text,sender,true)
   end
-  if #waiting==0 and not text:find("|h[#",1,true) then return printChat(gname,link,text) end
+  if #waiting==0 and not BT.Security.LinksPending(text) then return printChat(gname,link,text) end
   waiting[#waiting+1]={g=gname,sender=sender,link=link,text=text,scope=N.CompanyChatScope(),
     guild=BT.GuildName(),deadline=GetTime()+3}
   if #waiting==1 then BT.After(.1,flushChat)
@@ -1565,8 +1565,12 @@ end
 local shownPlain, bridgeSeen, bridgedOut = {}, {}, {}
 -- A bridge client can have a different locale or item cache. Compare links
 -- by ID as well as visible text without changing either displayed copy.
+local QUEST_PENDING = BT.Security.QUEST_PENDING
+local function hasLink(text) return text:find("|Hitem:",1,true)~=nil or text:find("|Hquest:",1,true)~=nil end
 local function itemKeyText(text)
-  return N.PlainText((text:gsub("|Hitem:(%d+)[%d:%-]*|h%[[^|%[%]]*%]|h","[#%1]")))
+  text=text:gsub("|Hitem:(%d+)[%d:%-]*|h%[[^|%[%]]*%]|h","[#%1]")
+  text=text:gsub("|Hquest:(%d+)[%d:%-]*|h%[[^|%[%]]*%]|h","["..QUEST_PENDING.."%1]")
+  return N.PlainText(text)
 end
 local function fresh(tbl, key, secs) local t = tbl[key]; return t ~= nil and GetTime() - t < secs end
 local function prune(tbl, secs) for k, t in pairs(tbl) do if GetTime() - t > secs then tbl[k] = nil end end end
@@ -1575,13 +1579,15 @@ local function prune(tbl, secs) for k, t in pairs(tbl) do if GetTime() - t > sec
 -- still has [#id]. Match only those slots, with the full surrounding text.
 local pendingLabels = {}
 local function rememberLabels(g,who,text)
-  if not text:find("|h[#",1,true) then return end
+  if not text:find("|h[#",1,true) and not text:find("|h["..QUEST_PENDING,1,true) then return end
   local plain=N.PlainText(text):gsub("%s+"," ")
   local slot,items=0,{}
   local template=plain:gsub("%[([^%[%]]+)%]",function(label)
     slot=slot+1
     local id=label:match("^#(%d+)$")
-    if id and text:find("|Hitem:"..id.."|h[#"..id.."]|h",1,true) then
+    local quest=label:sub(1,#QUEST_PENDING)==QUEST_PENDING and label:sub(#QUEST_PENDING+1):match("^%d+$")
+    if (id and text:find("|Hitem:"..id.."|h[#"..id.."]|h",1,true))
+      or (quest and text:find("|Hquest:"..quest,1,true) and text:find("|h["..label.."]|h",1,true)) then
       items[slot]=true
       return "\1"
     end
@@ -1604,7 +1610,7 @@ local function flatItemCopy(g,who,body,sender)
       local slot=0
       local template=normalized:gsub("%[([^%[%]]+)%]",function(label)
         slot=slot+1
-        if p.items[slot] and not label:match("^#") then return "\1" end
+        if p.items[slot] and not label:match("^#") and label:sub(1,#QUEST_PENDING)~=QUEST_PENDING then return "\1" end
       end)
       if template==p.template and p.scope==N.CompanyChatScope() then return bridgeCandidate()==sender end
     end
@@ -1616,7 +1622,7 @@ function N.MarkShown(g, who, text)
   if not g or not BT.IsSisterGuild(g) then return end
   rememberLabels(g,who,text)
   shownPlain[lineKey(g, who, N.PlainText(text))] = GetTime()
-  if text:find("|Hitem:",1,true) then shownPlain[lineKey(g,who,itemKeyText(text))]=GetTime() end
+  if hasLink(text) then shownPlain[lineKey(g,who,itemKeyText(text))]=GetTime() end
   prune(shownPlain, 120)
 end
 
@@ -1632,7 +1638,15 @@ local function pump()
   if not item then bridgeBusy = false return end
   if (not item.relayGuard or item.relayGuard()) and (not item.stamp or readyStamp()==item.stamp)
     and (item.unique or not fresh(bridgeSeen, item.key, 60)) and (item.check or N.IBridge)() and SendChatMessage then
-    if item.refresh then item.line=item.refresh() end
+    if item.refresh then
+      local line,missing=item.refresh()
+      -- (the game is still loading a link's name: wait for it, briefly)
+      if missing and GetTime()<item.deadline then
+        table.insert(bridgeQ,1,item)
+        return BT.After(.3,pump)
+      end
+      item.line=line
+    end
     bridgedOut[item.line] = GetTime()
     prune(bridgedOut, 120)
     local ok, err = pcall(SendChatMessage, item.line, "GUILD")
@@ -1642,28 +1656,49 @@ local function pump()
   BT.After(1, pump)
 end
 
--- Native guild copies may contain game-generated item links only. Never
--- pass sender-supplied escapes to SendChatMessage or truncate a hyperlink.
+-- Native guild copies may contain game-generated item and quest links only:
+-- the link this client's own game returns for the ID. Never pass
+-- sender-supplied escapes to SendChatMessage or truncate a hyperlink.
+local function gameLink(kind,id)
+  local ok,link
+  if kind=="item" then
+    local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if not get then return end
+    local _
+    ok,_,link=pcall(get,tonumber(id))
+  elseif kind=="quest" then
+    if not GetQuestLink then return end
+    ok,link=pcall(GetQuestLink,tonumber(id))
+    if ok and type(link)=="string" and not link:match("^|c[%w_]+:?|Hquest:%d+[%d:%-]*|h%[[^|%[%]%c]+%]|h|r$") then return end
+  else return end
+  if not ok or type(link)~="string" or #link>220 or link:find("%c") or link:match("|H"..kind..":(%d+)")~=id then return end
+  return link
+end
+-- A link the game cannot give, or one that no longer fits the 255 bytes of a
+-- chat line, is written as its name; the others stay links.
 local function guildCopy(head,text,plain)
-  local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo
-  if get and text:find("|Hitem:",1,true) then
-    local chunks,from={},1
-    for a,id,label,b in text:gmatch("()|c%x%x%x%x%x%x%x%x|Hitem:(%d+)[%d:%-]*|h%[([^|%[%]]*)%]|h|r()") do
-      local prefix=text:sub(from,a-1)
-      local ok,name,link=pcall(get,tonumber(id))
-      if prefix:find("[|%c]") or not ok or type(link)~="string" or name~=label
-        or link:find("%c") or link:match("|Hitem:(%d+)")~=id then return clipUtf8(head..plain,255) end
-      chunks[#chunks+1]=prefix
-      chunks[#chunks+1]=link
-      from=b
-    end
-    local tail=text:sub(from)
-    if from>1 and not tail:find("[|%c]") then
-      local rich=head..table.concat(chunks)..tail
-      if #rich<=255 then return rich end
-    end
+  local flat=clipUtf8(head..plain,255)
+  if not hasLink(text) then return flat end
+  local parts,links,from={},{},1
+  for a,kind,id,label,b in text:gmatch("()|c%x%x%x%x%x%x%x%x|H(%a+):(%d+)[%d:%-]*|h%[([^|%[%]]*)%]|h|r()") do
+    local prefix=text:sub(from,a-1)
+    if prefix:find("[|%c]") then return flat end
+    parts[#parts+1]=prefix
+    parts[#parts+1]="["..label.."]"
+    local link=gameLink(kind,id)
+    if link then links[#links+1]={at=#parts,link=link,label=parts[#parts]} end
+    from=b
   end
-  return clipUtf8(head..plain,255)
+  local tail=text:sub(from)
+  if from==1 or tail:find("[|%c]") then return flat end
+  parts[#parts+1]=tail
+  for _,l in ipairs(links) do parts[l.at]=l.link end
+  for i=#links,1,-1 do
+    local rich=head..table.concat(parts)
+    if #rich<=255 then return rich end
+    parts[links[i].at]=links[i].label
+  end
+  return flat
 end
 
 -- a line of the other ship (kind "ann": a signed officer's announcement)
@@ -1681,17 +1716,17 @@ function N.Bridge(g, who, text, kind, via, id)
   local head = "[" .. tagOf(g) .. "] " .. name .. (via and (" "..BT.Lf("chat_via",via)) or "") .. (kind == "ann" and (" (" .. L.bridge_ann .. ")") or "") .. ": "
   local line = kind=="ann" and clipUtf8(head..body,255) or guildCopy(head,text,body)
   local refresh
-  if kind~="ann" and text:find("|h[#",1,true) then
+  if kind~="ann" and BT.Security.LinksPending(text) then
     refresh=function()
-      local resolved=BT.Security.RefreshChatItems(text)
-      return guildCopy(head,resolved,N.PlainText(resolved))
+      local resolved,missing=BT.Security.RefreshChatItems(text)
+      return guildCopy(head,resolved,N.PlainText(resolved)),missing
     end
   end
   if #bridgeQ >= 20 then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
   -- (one person of the other ship can never make the bridge flood our chat:
   -- 6 lines a minute each, 20 a minute in all - more are simply not bridged)
   if not BT.Security.Budget("bridge:" .. name:lower(), 6, 60) or not BT.Security.Budget("bridge_all", 20, 60) then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
-  bridgeQ[#bridgeQ + 1] = { line = line, refresh=refresh, key = lineKey(g, name, itemKeyText(text)), stamp=bstChat() and readyStamp() or nil,
+  bridgeQ[#bridgeQ + 1] = { line = line, refresh=refresh, key = lineKey(g, name, itemKeyText(text)), deadline=GetTime()+3, stamp=bstChat() and readyStamp() or nil,
     unique=bstChat() and id~=nil, relayGuard=relayGuard }
   if not bridgeBusy then
     bridgeBusy = true
@@ -1809,7 +1844,7 @@ function N.BridgeFilter(_, _, text, author, ...)
   local key = lineKey(g, who, body)
   bridgeSeen[key] = GetTime()
   local idKey
-  if text:find("|Hitem:",1,true) then
+  if hasLink(text) then
     local _,_,ids=bridgeParts(text,true)
     if ids then
       idKey=lineKey(g,who,ids)

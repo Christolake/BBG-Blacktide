@@ -57,7 +57,7 @@ local chatPriority={GP=true,GP2=true,GP3=true,GH3=true,GR3=true,CG2=true,CR2=tru
 -- and officer announcements (A guild, AP Company, AC allies): rare, small, rate
 -- limited, and meant to show for everyone at the same moment. They go ahead of
 -- bulk syncs (bank ledger, crew roster, alt links), behind chat and trust.
-local alertPriority={L=true,E=true,M=true,S=true,PM=true,XF=true,A=true,AP=true,AC=true}
+local alertPriority={L=true,LR=true,E=true,M=true,S=true,PM=true,XF=true,A=true,AP=true,AC=true}
 -- queue priority: 0 chat, 1 trust, 2 banners and announcements, 3 everything else
 local function priorityOf(kind)
   return chatPriority[kind] and 0 or bstPriority[kind] and 1 or alertPriority[kind] and 2 or 3
@@ -458,7 +458,8 @@ local FLEET_KINDS = {
   GP = true,                   -- guild chat shared across the Fleet
   PM = true,                   -- verified member profession milestone (not officer authority)
   E = true, -- first epic or legendary, quality only
-  L = true, M = true, XF = true, -- a member's own level milestone / riding / exalted: one chat line in the other guild (Alerts.lua)
+  L = true, M = true, XF = true, -- a member's own level milestone / riding / exalted, shown in the other guild (Alerts.lua)
+  LR = true,                   -- a level milestone of a member without the addon, passed on by the guild's chat relay (Alerts.lua)
   PS = true,                   -- "who crafts what?": the other guild's members answer me by whisper (Professions.lua)
   AP = true,                   -- officer announcement to the rest of the Fleet
   LK = true,                   -- a character's main / alt claim (Links.lua)

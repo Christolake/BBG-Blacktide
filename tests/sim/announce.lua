@@ -331,20 +331,22 @@ events.CHAT_MSG_SKILL(nil,"Your skill in Riding has increased to 150.")
 check(#pushed==initial+2 and sent[#sent][2]=="epic","explicit epic riding skill milestone announces")
 events.LEARNED_SPELL_IN_SKILL_LINE(nil,33391)
 check(#pushed==initial+2,"epic training and skill event deduplicated")
--- The Company's other guild: level, riding and exalted milestones as one chat line, never a banner
+-- The Company's other guild: level, gear, riding and exalted milestones as a banner naming their guild (default)
 do
   local before = #pushed
   BT.Config.guilds.tiderises.milestones = { levels = { 10, 60 } }
   BT.Comms.fromChannel, BT.Comms.fromOwn, BT.Comms.fromGuild, BT.Comms.fromVerified = "fleet", false, "The Tide Rises", true
   handlers.L("TideMember", "CHANNEL", "x", 60)
   local p = pushed[#pushed]
-  check(#pushed == before + 1 and p.chatOnly and p.guild == "The Tide Rises" and p.kind == "level", "company level milestone: a chat line tagged with the other guild")
+  check(#pushed == before + 1 and not p.chatOnly and p.guild == "The Tide Rises" and p.kind == "level" and p.title == "alert_t_level"
+    and p.sound == "level_max" and p.text:find("\n", 1, true) and p.text:find("The Tide Rises", 1, true) and not p.chat:find("\n", 1, true),
+    "company level milestone: a banner naming the other guild, and a one-line chat copy")
   handlers.L("TideMember", "CHANNEL", "x", 60)
   check(#pushed == before + 1, "company level milestone: once per member and level")
   handlers.L("TideMember", "CHANNEL", "x", 37)
   check(#pushed == before + 1, "company level: only the other guild's milestone levels")
   handlers.M("TideRider", "CHANNEL", "x", "epic")
-  check(#pushed == before + 2 and pushed[#pushed].chatOnly and pushed[#pushed].guild == "The Tide Rises", "company riding: chat line")
+  check(#pushed == before + 2 and not pushed[#pushed].chatOnly and pushed[#pushed].sound == "mount" and pushed[#pushed].guild == "The Tide Rises", "company riding: banner")
   handlers.M("TideRider", "CHANNEL", "x", "<script>")
   check(#pushed == before + 2, "company riding: unknown kind dropped")
   BT.Comms.fromVerified = false
@@ -368,6 +370,77 @@ do
   handlers.E("Member","CHANNEL","x",4)
   handlers.E("Member","CHANNEL","x",5)
   local last=pushed[#pushed]
-  check(#pushed==before+4 and last.kind=="gear" and last.chatOnly and last.guild=="The Tide Rises",
-    "verified Company gear milestones once per quality, chat only")
+  check(#pushed==before+4 and last.kind=="gear" and not last.chatOnly and last.title=="alert_t_legendary" and last.sound=="legendary"
+    and last.guild=="The Tide Rises", "verified Company gear milestones once per quality, as banners")
+  -- the setting: one chat line, or nothing
+  BT.db.companyAlerts="chat"
+  handlers.L("ChatOnly", "CHANNEL", "x", 60)
+  last=pushed[#pushed]
+  check(#pushed==before+5 and last.chatOnly and last.guild=="The Tide Rises" and not last.text:find("\n",1,true), "company milestones as a chat line when chosen")
+  BT.db.companyAlerts="off"
+  handlers.L("Nobody", "CHANNEL", "x", 60)
+  handlers.M("Nobody", "CHANNEL", "x", "epic")
+  handlers.E("Nobody","CHANNEL","x",5)
+  check(#pushed==before+5, "company milestones off: nothing shown")
+  BT.db.companyAlerts=nil
+  -- a member of the other guild without the addon: passed on by their relay
+  local oldTag,oldShort=BT.PlayerTag,BT.Short
+  BT.PlayerTag=function(n) return n end
+  BT.Short=function(n) return n end
+  local oldFleet,oldShows=BT.Fleet,BT.Network.ShowsBanners
+  local members={["Quiet One"]={},["Loud Two"]={},["Third-Realm"]={}}
+  for i=1,12 do members["Name"..string.rep("a",i)]={} end
+  BT.Fleet={MentionMembers=function(g) return g=="The Tide Rises" and members or nil end}
+  clock=clock+700                                        -- (a fresh ten minutes for the guild's banners)
+  handlers.LR("Relay", "CHANNEL", "x", "Quiet One", 60)
+  last=pushed[#pushed]
+  check(#pushed==before+6 and not last.chatOnly and last.kind=="level" and last.guild=="The Tide Rises" and last.chat:find("Quiet One",1,true),
+    "relayed level of a member on the other guild's roster: banner")
+  handlers.LR("Relay", "CHANNEL", "x", "Quiet One", 60)
+  handlers.LR("Relay", "CHANNEL", "x", "QUIET ONE", 60)
+  handlers.L("Quiet One", "CHANNEL", "x", 60)
+  check(#pushed==before+6, "relayed level: once per member and level, whoever says it and however it is written")
+  handlers.LR("Relay", "CHANNEL", "x", "Stranger", 60)
+  last=pushed[#pushed]
+  check(#pushed==before+7 and last.chatOnly, "relayed level of a name not on their roster: a chat line, never a banner")
+  handlers.LR("Relay", "CHANNEL", "x", "Loud Two", 37)
+  handlers.LR("Relay", "CHANNEL", "x", "bad|cffff0000name", 60)
+  handlers.LR("Relay", "CHANNEL", "x", "[Officer] Loud Two", 60)
+  handlers.LR("Relay", "CHANNEL", "x", "Loud Two: free gold", 60)
+  handlers.LR("Relay", "CHANNEL", "x", string.rep("a",41), 60)
+  handlers.LR("Relay", "CHANNEL", "x", "", 60)
+  BT.roster.OurOwn={level=60}
+  handlers.LR("Relay", "CHANNEL", "x", "OurOwn", 60)
+  handlers.LR("Relay", "CHANNEL", "x", "ourown", 60)
+  BT.roster.OurOwn=nil
+  check(#pushed==before+7, "relayed level: other levels, markup, brackets, punctuation, long or empty names and our own members are dropped")
+  BT.Comms.fromVerified=false
+  handlers.LR("Fake", "CHANNEL", "x", "Loud Two", 60)
+  BT.Comms.fromVerified=true
+  check(#pushed==before+7, "relayed level: an unverified sender is dropped")
+  for i=1,12 do handlers.LR("Flood", "CHANNEL", "x", "Name"..string.rep("a",i), 60) end
+  local banners=0
+  for i=before+8,#pushed do if not pushed[i].chatOnly then banners=banners+1 end end
+  check(#pushed==before+13, "relayed level: at most six from one sender in ten minutes")
+  check(banners==3, "at most four banners from the whole guild in ten minutes: the rest are chat lines ("..banners..")")
+  clock=clock+700
+  BT.Network.ShowsBanners=function() return false end
+  handlers.M("Blocked Rider", "CHANNEL", "x", "epic")
+  check(pushed[#pushed].chatOnly and pushed[#pushed].kind=="mount", "a guild whose banners our officers turned off: chat line only")
+  BT.Fleet,BT.Network.ShowsBanners=oldFleet,oldShows
+  BT.PlayerTag,BT.Short=oldTag,oldShort
+  -- sending: only the guild's relay passes on a member without the addon
+  local oldRoles,oldHas=BT.Network.CompanyChatRoles,BT.HasAddon
+  local relay
+  BT.Network.CompanyChatRoles=function() return relay end
+  BT.HasAddon=function(n) return n=="WithAddon" end
+  local n=#sent
+  BT.Alerts.RelayLevel("NoAddon",60)
+  check(#sent==n, "a client that is not the relay passes nothing on")
+  relay=BT.me
+  BT.Alerts.RelayLevel("WithAddon",60)
+  BT.Alerts.RelayLevel("NoAddon",60)
+  check(#sent==n+1 and sent[#sent][1]=="LR" and sent[#sent][2]=="NoAddon" and sent[#sent][3]==60,
+    "the relay passes on a level milestone of a member without the addon, and only theirs")
+  BT.Network.CompanyChatRoles,BT.HasAddon=oldRoles,oldHas
 end

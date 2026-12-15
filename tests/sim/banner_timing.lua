@@ -31,7 +31,7 @@ do
 
   check(C.PriorityOf ~= nil and C.PriorityOf("GP2") == 0 and C.PriorityOf("BTQ") == 1 and C.PriorityOf("ZZ") == 3,
     "queue priorities: chat, trust and bulk unchanged in order")
-  for _, kind in ipairs({ "L", "E", "M", "S", "PM", "XF", "A", "AP", "AC" }) do
+  for _, kind in ipairs({ "L", "LR", "E", "M", "S", "PM", "XF", "A", "AP", "AC" }) do
     check(C.PriorityOf ~= nil and C.PriorityOf(kind) == 2, "banner kind " .. kind .. " sorts between trust and bulk")
   end
 

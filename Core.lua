@@ -71,6 +71,7 @@ BT.defaults = {
   discordLabels = true,
   quoteHighlight = true,
   alertSilent = false,
+  companyAlerts = "banner",  -- the other guild's milestones: banner / chat / off
   alertHideCombat = true,
   alertSize = 2,             -- (old 3-step size: only used once to start alertScale)
   bgOpacity = 90,            -- window background opacity in percent (Rigging)

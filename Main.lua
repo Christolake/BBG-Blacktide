@@ -891,6 +891,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif rest:lower()=="example" or rest:lower()=="ejemplo" then
       BT.Print(BT.RaidPointsDemo.Preview(not BT.RaidPointsDemo.Previewing(),BT.me) and BT.L.raid_preview_note or BT.L.raid_preview_off)
       M.OpenTab("spoils")
+    elseif rest:lower()=="screens" or rest:lower()=="pantallas" then BT.RaidPoints.LoadScreens()
+    elseif rest:lower():match("^band") or rest:lower():match("^franja") then BT.RaidPoints.Band(rest:match("^%S+%s*(.*)$"))
     elseif rest:lower()=="crew" or rest:lower()=="planner" then BT.RaidCrewPlanner.Open()
     elseif rest:lower()=="admin" then
       if BT.RealOfficerSelf() then BT.Main.OpenTab("announce");BT.RaidPointsAdministration.Open() end
@@ -928,7 +930,10 @@ SlashCmdList["BLACKTIDE"] = function(input)
   elseif cmd == "guide" or cmd == "handbook" then
     BT.Handbook.Open(true)                      -- officers: the Officer's Handbook; everyone else: the Crew Guide
   elseif cmd == "grudges" or cmd == "grudgekeeper" then
-    BT.GrudgeLink.Show()                        -- Grudgekeeper's kill orders, read only
+    local sub = rest:lower():match("^%s*(%S*)")
+    if sub == "wanted" then BT.GrudgeLink.ShowWanted()       -- enemies who killed guildmates
+    elseif sub == "adopt" then BT.GrudgeLink.AskAdopt()     -- my own orders as my Blacktide bounties
+    else BT.GrudgeLink.Show() end               -- Grudgekeeper's kill orders, read only
   elseif cmd == "network" then
     if rest:lower():match("^%s*compact%s*$") then
       BT.db.chatCompactOnly=not BT.db.chatCompactOnly
@@ -965,6 +970,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     local n = tonumber(rest:match("^%s*(%d+)"))
     if n then BT.DiceRolls.Preview(math.max(1, math.min(160, n)), math.max(1, math.min(160, n)))
     else for _, v in ipairs({ 70, 90, 110, 130, 155 }) do BT.DiceRolls.Preview(v, v) end end
+  elseif cmd == "streak" or cmd == "racha" then
+    BT.KillStreak.Test()               -- what a kill streak looks like (nothing is sent)
   elseif cmd == "blacklist" or cmd == "listanegra" then
     BT.Blacklist.Open()                -- quick exits and blacklisted ex-members (officers, both guilds)
   elseif cmd == "debug" then

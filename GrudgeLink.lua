@@ -308,11 +308,15 @@ function G.Imported()
 end
 
 local function localCard(o,now)
-  if type(o)~="table" or o.state~="o" or type(o.by)~="string" or type(o.n)~="string" then return end
+  if type(o)~="table" or (o.state~="o" and o.state~="p") or type(o.by)~="string" or type(o.n)~="string" then return end
+  local done=o.state=="p"         -- fulfilled, waiting for its poster to pay
   local poster,target=name(o.by),name(o.n)
   if not poster or not target or poster~=o.by or target~=o.n or not BT.roster[poster]
     or BT.roster[target] or BT.IsMe(target) then return end
-  local id,posted,expires=int(o.id,1,2^31),int(o.t,1,now),int(o.exp,now+1,now+MAX_DAYS*86400)
+  local id,posted=int(o.id,1,2^31),int(o.t,1,now)
+  -- an open order must not have expired; a fulfilled one may have, while it waits to be paid
+  local expires=done and int(o.exp,1,now+MAX_DAYS*86400) or int(o.exp,now+1,now+MAX_DAYS*86400)
+  if done and posted and posted<now-2*MAX_DAYS*86400 then return end
   local total=int(o.reward or 0,0,MAX_REWARD)
   if not (id and posted and expires and total) then return end
   if type(o.pot)=="table" then
@@ -326,7 +330,8 @@ local function localCard(o,now)
     end
   end
   return {
-    id="gk:"..poster:lower().."#"..id, gk=true, gkLocal=true, status="active",
+    id="gk:"..poster:lower().."#"..id, gk=true, gkLocal=true, status=done and "slain" or "active",
+    gkPaid=done or nil, slainBy=done and name(o.doneBy) or nil, slainAt=done and int(o.doneAt,1,now) or nil,
     target=target,by=poster,payer=poster,posted=posted,expires=expires,reward=total,
     class=type(o.c)=="string" and o.c:match("^%u+$") or nil,
     race=type(o.r)=="string" and #o.r<=20 and o.r:match("^%a+$") or nil,
@@ -354,13 +359,107 @@ local function localCards(orders)
 end
 
 function G.ToggleImport()
-  if G.Imported() then importedGuild=nil;return false end
+  if G.Imported() then importedGuild=nil;BT.db.gkAutoImport=false;return false end
+  BT.db.gkAutoImport=true
   local orders,guild=guildStore()
   if not orders then BT.Print(L[guild]);return false end
   importedGuild=guild
   local n=#localCards(orders)
   BT.Print(n>0 and BT.Lf("gk_loaded",n) or L.gk_empty)
   return true
+end
+
+-- At login (and when the roster arrives): their saved guild orders show on the
+-- board by themselves while Grudgekeeper runs, unless the player turned it off.
+local function autoImport()
+  if not BT.db or BT.db.gkAutoImport==false or G.Imported() then return end
+  local orders,guild=guildStore()
+  if not orders then return end
+  importedGuild=guild
+  if BT.Roleplay and BT.Roleplay.RefreshBoard then pcall(BT.Roleplay.RefreshBoard) end
+end
+BT.On("PLAYER_LOGIN",function() BT.After(8,autoImport) end)
+BT.On("GUILD_ROSTER_UPDATE",function() if not G.Imported() then autoImport() end end)
+
+-- ---------------------------------------------------------------------------
+--  My own Grudgekeeper orders as MY Blacktide bounties. Only the poster can do
+--  this (a bounty is always posted by its author, never in another's name):
+--  each player with both addons moves their own. I pay, as in Grudgekeeper.
+--  Asked first; each order moves once (gkAdopted), the Grudgekeeper order
+--  itself is left as it is.
+-- ---------------------------------------------------------------------------
+function G.MineToAdopt()
+  local orders=guildStore()
+  local out,now={},BT.Now()
+  if not orders or not BT.Bounty then return out end
+  BT.db.gkAdopted=BT.db.gkAdopted or {}
+  for _,o in pairs(orders) do
+    if type(o)=="table" and o.state=="o" and type(o.by)=="string" and BT.IsMe(o.by) and type(o.n)=="string" then
+      local key=o.by.."#"..tostring(o.id)
+      local days=math.ceil(((tonumber(o.exp) or 0)-now)/86400)
+      if not BT.db.gkAdopted[key] and days>=1 and not BT.Bounty.ForTarget(o.n) and not BT.roster[BT.Short(o.n)] then
+        out[#out+1]={key=key,o=o,days=math.min(days,MAX_DAYS)}
+      end
+    end
+  end
+  table.sort(out,function(a,b) return a.key<b.key end)
+  return out
+end
+function G.AdoptMine()
+  local list=G.MineToAdopt()
+  if #list==0 then BT.Print(L.gk_adopt_none) return 0 end
+  local n=0
+  for _,it in ipairs(list) do
+    local o=it.o
+    local b,err=BT.Bounty.Save({target=o.n,race=type(o.r)=="string" and o.r or "",class=type(o.c)=="string" and o.c or "",
+      level=tonumber(o.l) or 0,sex=tonumber(o.sex) or 0,guild="",rank="",
+      reason=(type(o.note)=="string" and o.note~="") and Sec.CleanText(o.note,150) or L.gk_adopt_reason,
+      days=it.days,reward=math.max(1,math.min(tonumber(o.reward) or 0,MAX_REWARD)),payer=BT.me})
+    if b then BT.db.gkAdopted[it.key]=b.id;n=n+1
+    else BT.Print(BT.Lf("gk_adopt_failed",o.n,L[err] or tostring(err))) end
+  end
+  BT.Print(BT.Lf("gk_adopted",n))
+  return n
+end
+function G.AskAdopt()
+  local list=G.MineToAdopt()
+  if #list==0 then BT.Print(L.gk_adopt_none) return end
+  BT.UI.Menu(BT.Lf("gk_adopt_q",#list),{
+    {text=L.yes,onClick=function() G.AdoptMine();if BT.Roleplay and BT.Roleplay.RefreshBoard then BT.Roleplay.RefreshBoard() end end},
+    {text=L.no},
+  })
+end
+-- a reminder at login, once per session, when there is something to move
+BT.On("PLAYER_LOGIN",function()
+  BT.After(20,function()
+    local n=#G.MineToAdopt()
+    if n>0 then BT.Print(BT.Lf("gk_adopt_hint",n)) end
+  end)
+end)
+
+-- Grudgekeeper's "wanted": enemies who killed guildmates (/bt grudges wanted)
+function G.ShowWanted()
+  if not gkLoaded() then BT.Print(L.gk_missing) return end
+  local guild=BT.GuildName()
+  local guilds=type(GrudgekeeperDB)=="table" and GrudgekeeperDB.guilds
+  local store=type(guilds)=="table" and guild and guilds[guild]
+  local list={}
+  for who,w in pairs(type(store)=="table" and type(store.wanted)=="table" and store.wanted or {}) do
+    local n=name(who)
+    if n and type(w)=="table" then
+      local victims=0
+      for _ in pairs(type(w.victims)=="table" and w.victims or {}) do victims=victims+1 end
+      list[#list+1]={n=n,c=type(w.c)=="string" and w.c:match("^%u+$") or nil,l=int(w.l,0,100) or 0,last=int(w.last,0,2^31) or 0,v=victims}
+    end
+  end
+  if #list==0 then BT.Print(L.gk_wanted_none) return end
+  table.sort(list,function(a,b) return a.last>b.last end)
+  BT.Print(BT.Lf("gk_wanted_head",#list))
+  for i=1,math.min(15,#list) do
+    local w=list[i]
+    BT.Print(BT.Lf("gk_wanted_line",(w.c and BT.ClassHex and BT.ClassHex(w.c) or "")..w.n.."|r",w.l,w.v,
+      BT.Bounty and BT.Bounty.Ago and BT.Bounty.Ago(w.last) or ""))
+  end
 end
 
 function G.BoardItems()

@@ -79,6 +79,8 @@ GuildLog.lua
 Blacklist.lua
 GuildMap.lua
 HelpCall.lua
+BossKills.lua
+KillStreak.lua
 Settings.lua
 Ranks.lua
 FleetIntelligence.lua

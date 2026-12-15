@@ -471,13 +471,24 @@ assert(hasText("wanted"),"list parchment uses wanted heading")
 do
   local old=BT.GrudgeLink
   local linked=false
+  local adopted=0
   BT.GrudgeLink={Imported=function() return linked end,ToggleImport=function() linked=not linked;return linked end,
+    MineToAdopt=function() return {{},{}} end,AskAdopt=function() adopted=adopted+1 end,ShowWanted=function() end,
     BoardItems=function() return linked and {{id="gk:dummy#1",gk=true,gkLocal=true,by="Member",payer="Member",
       target="Imported",level=60,reward=1200,status="active",reason="test",posted=1,expires=2}} or {} end}
+  local oldMenu,menu=BT.UI.Menu
+  BT.UI.Menu=function(_,items) menu=items end
   button("gk_import"):Click()
+  assert(#menu==4 and menu[1].text=="gk_import_show" and menu[2].text:find("gk_adopt_item",1,true),"Grudgekeeper menu: show theirs, move mine, wanted")
+  menu[1].onClick()
   assert(linked and hasText("Imported"),"local Grudgekeeper import on the bounty board")
   button("gk_stop"):Click()
+  assert(menu[1].text=="gk_import_hide")
+  menu[1].onClick()
   assert(not linked and not hasText("Imported"),"ending the import removes its cards")
+  menu[2].onClick()
+  assert(adopted==1,"moving my own orders asks first (AskAdopt)")
+  BT.UI.Menu=oldMenu
   BT.GrudgeLink=old
 end
 board.onAction("DOWN")
@@ -1060,7 +1071,7 @@ do
   BT.UI.Menu=function(title, options) assert(title=="rk_pick_rank"); items=options end
   assert(not rankBT.Ranks.CrewAction("LEFT") and not rankBT.Ranks.CrewAction("RIGHT"))
   rankButton:Click()
-  assert(#items==2 and items[1].text=="Veteran" and items[2].text=="Recruit")
+  assert(#items==3 and items[1].text=="Veteran" and items[2].text=="Recruit" and items[3].text:find("rk_expel",1,true),"ranks, then expel last")
   items[2].onClick()
   assert(rankButton.label:GetText()=="Recruit  ..." and #rankBT.Ranks.queue==0)
   items=nil
@@ -1973,8 +1984,13 @@ do
   BT.Now=function() return 6000 end
   BT.RaidProgress={revision=1,Week=function() return 0,"Week" end,
     NextCrew=function() return "red" end,
-    Rows=function(s) return {{main=s.crew,crew=s.week and "week" or "all",balance=1,
-      action=function() opened=true end}} end}
+    Rows=function(s)
+      local open=s.raid~=nil and s.raid~=false
+      local rows={{raidName="Onyxia's Lair",title="Onyxia's Lair",open=open,attempts=2,balance="1/?",
+        action=function() s.raid="ony" end}}
+      if open then rows[2]={main=s.crew,crew=s.week and "week" or "all",balance=1,action=function() opened=true end} end
+      return rows
+    end}
   do -- the team crests and change requests (handlers are tested in tests/raid_teams.lua)
     local comms,on=BT.Comms or {},BT.On
     BT.Comms=comms
@@ -2021,7 +2037,10 @@ do
   window.ctx.onAction("ALT2")
   assert(#list.data==1 and list.data[1].crew:find("raid-a",1,true))
   window.ctx.onAction("LEFT")
-  assert(list.data[1].crew=="all")
+  assert(#list.data==0 and not list.frame:IsShown(),"Raids: the three banners, no list")
+  window.ctx.onAction("DOWN");window.ctx.onAction("DOWN")
+  window.ctx.onAction("ACCEPT")
+  assert(list.data[1].crew=="all","A on Onyxia's banner opens its bosses")
   window.ctx.onAction("ALT2")
   window.ctx.onAction("ALT")
   assert(list.data[1].crew=="week" and list.data[1].main=="red")

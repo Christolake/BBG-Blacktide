@@ -202,6 +202,59 @@ local function raidImage(name)
   end
 end
 
+-- The raid's picture: the game's own loading screen for it (the paths are the
+-- client's, found in game). No other addon's art is used. /bt spoils screens
+-- says which ones this client has. aspect: the picture's width / height.
+-- The newer screens go by their file id (their paths don't load by name on
+-- this client). y: the middle of the band, 0 top .. 1 bottom; zoom: how much
+-- of the width shows (1 all of it, 2 half, around x).
+local SCREENS="Interface\\Glues\\LoadingScreens\\"
+local loadScreens={
+  onyxia={file=SCREENS.."LoadScreenRaid",aspect=4/3,y=.35,x=.5,zoom=1},
+  hyjal={file=7963778,aspect=16/9,y=.55,x=.5,zoom=1},
+  cavernas={file=7963774,aspect=16/9,y=.45,x=.5,zoom=1},
+}
+local function loadScreen(key) return loadScreens[key] end
+-- the band of the picture this raid's banner shows (/bt spoils band to try others)
+local function band(key)
+  local s=loadScreens[key]
+  local o=BT.db and BT.db.raidBand and BT.db.raidBand[key] or {}
+  return o.y or s.y,o.zoom or s.zoom,o.x or s.x
+end
+local function paintBanner(tex,key)
+  local s=key and loadScreens[key]
+  tex:SetTexCoord(0,1,0,1)
+  if not s or tex:SetTexture(s.file)==false then tex:SetColorTexture(.23,.16,.16,1);return end
+  local y,zoom,x=band(key)
+  local w=1/zoom
+  local h=(86/700)*s.aspect*w
+  local left=math.max(0,math.min(1-w,x-w/2))
+  local top=math.max(0,math.min(1-h,y-h/2))
+  tex:SetTexCoord(left,left+w,top,top+h)
+end
+function R.LoadScreens()
+  for _,data in ipairs(raidArt) do
+    local s=loadScreens[data[2]]
+    local y,zoom,x=band(data[2])
+    BT.Print(("%s: %s  (y %.2f, zoom %.2f, x %.2f)"):format(data[1],tostring(s.file):match("[^\\]+$") or "?",y,zoom,x))
+  end
+end
+-- /bt spoils band onyxia 0.30 [zoom] [x]: try another band of the picture (saved
+-- on this PC until "reset"); the numbers go into loadScreens once they look right
+function R.Band(args)
+  local key,y,zoom,x=(args or ""):match("^(%S+)%s*(%S*)%s*(%S*)%s*(%S*)")
+  if not key or not loadScreens[key] then BT.Print("onyxia / hyjal / cavernas  y  [zoom]  [x]") return end
+  BT.db.raidBand=BT.db.raidBand or {}
+  if y=="reset" then BT.db.raidBand[key]=nil
+  else
+    local o=BT.db.raidBand[key] or {}
+    o.y=tonumber(y) or o.y;o.zoom=tonumber(zoom) or o.zoom;o.x=tonumber(x) or o.x
+    BT.db.raidBand[key]=o
+  end
+  R.LoadScreens()
+  if R.RefreshOpen then R.RefreshOpen() end
+end
+
 local function build(panel, content)
   local P=BT.RaidProgress
   local state={crew=""}
@@ -230,48 +283,69 @@ local function build(panel, content)
   divider:SetPoint("TOPLEFT",204,0);divider:SetSize(1,432);divider:SetColorTexture(.52,.45,.4,.45)
   local status=label(content,nil,x,0,width)
   status:SetHeight(48);status:SetJustifyV("TOP")
-  local hero=CreateFrame("Button",nil,content)
-  hero:SetPoint("TOPLEFT",x,-50);hero:SetSize(width,86)
-  local art=hero:CreateTexture(nil,"BACKGROUND")
-  art:SetAllPoints()
-  local shade=hero:CreateTexture(nil,"BORDER")
-  shade:SetAllPoints();shade:SetColorTexture(0,0,0,.46)
-  local title=label(hero,nil,16,13,540,"GameFontNormalLarge")
-  local detail=label(hero,nil,16,48,660)
-  local function showRaid(rows)
-    local chosen,first
-    for _,r in ipairs(rows) do
-      if r.raidName then
-        first=first or r
-        if r.open then chosen=r end
-      end
-    end
-    chosen=chosen or first
-    local sample=raidArt[state.cover or 1]
-    local key=chosen and raidImage(chosen.raidName) or (not chosen and sample[2])
-    art:SetColorTexture(.23,.16,.16,1)
-    local installed=C_AddOns and (C_AddOns.DoesAddOnExist or C_AddOns.IsAddOnLoaded)
-    if key and installed and installed("PorLaN") then
-      art:SetTexture("Interface\\AddOns\\PorLaN\\arte\\banda_"..key)
-    end
-    title:SetText(chosen and chosen.title or sample[1])
-    local score=chosen and chosen.balance or "0/"..sample[3]
+  -- Raids: the three raids as banners, always in view, each with its
+  -- attempts and victories; choosing one opens its bosses under its banner
+  -- (the hero), and the hero takes you back to the three.
+  local raidDetail,cardSel=false,1
+  R.RefreshOpen=function() if panel:IsVisible() then lastKey=nil;refresh(true) end end
+  local function banner(top)
+    local b=CreateFrame("Button",nil,content)
+    b:SetPoint("TOPLEFT",x,-top);b:SetSize(width,86)
+    b.art=b:CreateTexture(nil,"BACKGROUND");b.art:SetAllPoints()
+    local shade=b:CreateTexture(nil,"BORDER");shade:SetAllPoints();shade:SetColorTexture(0,0,0,.46)
+    b.edge=b:CreateTexture(nil,"OVERLAY");b.edge:SetPoint("TOPLEFT");b.edge:SetPoint("BOTTOMLEFT");b.edge:SetWidth(4)
+    b.edge:SetColorTexture(UI.ArtAccent());b.edge:Hide()
+    b.title=label(b,nil,16,13,540,"GameFontNormalLarge")
+    b.detail=label(b,nil,16,48,660)
+    return b
+  end
+  local function paint(b,key,headline,attempts,score)
+    paintBanner(b.art,key)
+    b.title:SetText(headline)
     for _,raid in ipairs(raidArt) do
-      if key==raid[2] then score=score:gsub("/%?$","/"..raid[3]) end
+      if key==raid[2] then score=tostring(score):gsub("/%?$","/"..raid[3]) end
     end
-    detail:SetText(BT.Lf("rp_tries",chosen and chosen.attempts or 0).."   ·   "..L.rp_kill.."  "..score)
-    hero:SetScript("OnClick",function()
-      if chosen then
-        local nextRaid=first
-        local found=false
-        for _,r in ipairs(rows) do
-          if r.raidName and found then nextRaid=r;break end
-          if r==chosen then found=true end
+    b.detail:SetText(BT.Lf("rp_tries",attempts or 0).."   ·   "..L.rp_kill.."  "..score)
+  end
+  local hero=banner(50)
+  local cards={}
+  for i=1,#raidArt do cards[i]=banner(50+(i-1)*96) end
+  -- the overview: every raid, with what this character saw of it
+  local function showCards(rows)
+    for i,data in ipairs(raidArt) do
+      local header
+      for _,r in ipairs(rows) do
+        if r.raidName and raidImage(r.raidName)==data[2] then header=r;break end
+      end
+      local c=cards[i]
+      paint(c,data[2],header and header.title or data[1],header and header.attempts or 0,header and header.balance or ("0/"..data[3]))
+      c.edge:SetShown(i==cardSel)
+      c:SetScript("OnClick",function()
+        cardSel=i
+        if header and header.action then
+          state.raid=nil
+          header.action()                                  -- (opens this raid)
+          raidDetail=true
+        else
+          BT.Print(BT.Lf("rp_no_attempts",data[1]))
         end
-        if nextRaid and nextRaid.action then nextRaid.action() end
-      else state.cover=(state.cover or 1)%#raidArt+1 end
+        refresh(true)
+      end)
+      c:Show()
+    end
+  end
+  -- one raid open: its banner on top (back to the three) and its bosses
+  local function showRaid(rows)
+    local chosen
+    for _,r in ipairs(rows) do if r.raidName and r.open then chosen=r end end
+    if not chosen then raidDetail=false;return false end
+    local key=raidImage(chosen.raidName)
+    paint(hero,key,chosen.title,chosen.attempts,chosen.balance)
+    hero:SetScript("OnClick",function()
+      state.raid=false;raidDetail=false
       refresh(true)
     end)
+    return true
   end
   local teamURL=UI.EditBox(content,width,28)
   teamURL:SetPoint("TOPLEFT",x,-55)
@@ -572,7 +646,9 @@ local function build(panel, content)
     if not BT.ExperimentalVisible("spoils") then return end
     local officer=BT.RealOfficerSelf()
     local raids,points,teams=section==2,section==1,section==3
-    hero:SetShown(raids)
+    hero:SetShown(raids and raidDetail)
+    for _,c in ipairs(cards) do c:SetShown(raids and not raidDetail) end
+    list.frame:SetShown(not raids or raidDetail)
     profile:SetShown(points);status:SetShown(not points)
     if not points then
       extra:Hide()
@@ -617,14 +693,20 @@ local function build(panel, content)
       local key=table.concat({"progress",tostring(officer),P.revision,BT.Identity(),UnitGUID("player") or "",math.floor(BT.Now()/60)},":")
       if not force and lastKey==key then return end
       lastKey=key
+      if not raidDetail then state.raid=false end
       local rows=P.Rows(state)
-      showRaid(rows)
+      local open=raidDetail and showRaid(rows)
       status:SetText(#rows==0 and L.rp_empty or (officer and L.rp_note or L.rp_member_note))
-      if #rows==0 then
-        for i,r in ipairs(raidArt) do
-          rows[i]={main=r[1],crew=BT.Lf("rp_tries",0),balance="0/"..r[3],
-            action=function() state.cover=i end}
-        end
+      hero:SetShown(open or false)
+      list.frame:SetShown(open or false)
+      for _,c in ipairs(cards) do c:SetShown(not open) end
+      if open then
+        local bosses={}
+        for _,r in ipairs(rows) do if not r.raidName then bosses[#bosses+1]=r end end
+        rows=bosses
+      else
+        showCards(rows)
+        rows={}
       end
       local _,week=P.Week()
       history:SetLabel(state.week and week or L.bank_all_time)
@@ -647,7 +729,7 @@ local function build(panel, content)
   end
   history=UI.Button(content,222,30,"raid_points_history",function()
     if section==2 then
-      state={crew=state.crew,week=not state.week}
+      state={crew=state.crew,week=not state.week,raid=state.raid}
     elseif section==3 and not gowDetail then gowDetail=true
     elseif section==3 then teamIndex=(teamIndex or 1)%math.max(teamCount,1)+1
     else
@@ -658,7 +740,7 @@ local function build(panel, content)
   end)
   history:SetPoint("TOPLEFT",x,-394)
   demo=UI.Button(content,222,30,"raid_demo_new",function()
-    if section==2 then state={crew=P.NextCrew(state.crew),week=state.week}
+    if section==2 then state={crew=P.NextCrew(state.crew),week=state.week,raid=state.raid}
     elseif section==3 then reports=not reports
     elseif rolls then localRolls=not localRolls
     else
@@ -776,6 +858,12 @@ local function build(panel, content)
   end
   UI.OnRefresh(function() if panel:IsVisible() then switch(section) end end)
   panel.onAction=function(action)
+    -- the three raid banners: up / down to choose, A to open
+    if section==2 and not raidDetail and (action=="UP" or action=="DOWN" or action=="ACCEPT") then
+      if action=="ACCEPT" then cards[cardSel]:Click()
+      else cardSel=(cardSel-1+(action=="DOWN" and 1 or -1))%#cards+1;refresh(true) end
+      return
+    end
     if action=="LEFT" or action=="RIGHT" then
       local order=action=="RIGHT" and {3,1,2} or {2,3,1}
       switch(order[section])
@@ -798,6 +886,7 @@ local function build(panel, content)
   panel.OnShowTab=function()
     if destination and P then
       state={raid=destination.raid,boss=destination.id,crew=""}
+      raidDetail=true
       destination=nil
       switch(2)
       for i,row in ipairs(list.data) do if row.focus then list:Move(i-1);break end end

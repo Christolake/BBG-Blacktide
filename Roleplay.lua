@@ -452,7 +452,7 @@ local function renderCard(card, b)
   else
     card.stamp:Hide()
     card.portrait:SetDesaturated(false)
-    card.sub:SetText((b.gk and ("|cffb89a62" .. L.gk_card .. "|r  ") or "") .. ((b.expires or 0) > 0 and BT.Lf("until_date", BT.Bounty.Date(b.expires)) or L.until_slain))
+    card.sub:SetText((b.gk and ("|cffb89a62" .. (b.gkPaid and L.gk_paid_card or L.gk_card) .. "|r  ") or "") .. ((b.expires or 0) > 0 and BT.Lf("until_date", BT.Bounty.Date(b.expires)) or L.until_slain))
   end
 end
 
@@ -718,14 +718,23 @@ local function buildBoard()
   countText:SetWordWrap(false)
   countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   importBtn=UI.Button(board,210,24,"gk_import",function()
-    if not BT.GrudgeLink then return end
-    if BT.GrudgeLink.ToggleImport() then
-      searchText=""
-      search:SetText("")
-      setFilter(1)
-    else
-      R.RefreshBoard()
+    local G=BT.GrudgeLink
+    if not G then return end
+    local function toggle()
+      if G.ToggleImport() then
+        searchText=""
+        search:SetText("")
+        setFilter(1)
+      else
+        R.RefreshBoard()
+      end
     end
+    UI.Menu("Grudgekeeper",{
+      {text=G.Imported() and L.gk_import_hide or L.gk_import_show,onClick=toggle},
+      {text=BT.Lf("gk_adopt_item",#G.MineToAdopt()),onClick=G.AskAdopt},
+      {text=L.gk_wanted_item,onClick=G.ShowWanted},
+      {text=L.cancel},
+    })
   end)
   importBtn:SetPoint("BOTTOMLEFT",0,1)
   barBtns = { filterBtns[1], filterBtns[2], filterBtns[3], listModeBtn, gridModeBtn, post, importBtn }
@@ -837,7 +846,7 @@ local function buildBoard()
     local st = stampText(b)
     local seen = b.seen and b.seen ~= "" and b.seen or L.detail_seen_never
     local ago = b.seen and b.seen ~= "" and BT.Bounty.Ago(b.seenAt) or nil
-    row.seen:SetText(st or (b.gk and L.gk_card) or seen)
+    row.seen:SetText((b.gkPaid and L.gk_paid_card) or st or (b.gk and L.gk_card) or seen)
     row.ago:SetText(not st and not b.gk and ago or "")
     local total = BT.BountyPay and not b.gk and BT.BountyPay.Total(b) or (b.reward or 0)
     local reward = b.payer == BT.Bounty.DECIDE and total == 0 and L.reward_tbd or BT.Bounty.Money(total)

@@ -52,8 +52,9 @@ local THEME_OF_SOUND = {
   bounty_new = "BOUNTY", bounty_claimed = "CLAIMED",
 }
 local SOUNDS = {
-  level = { 888 },
-  level_max = { 12891, 8455, 888 },
+  level = { 888 },                          -- the game's own level-up "ding"
+  level_max = { 888 },                      -- the ding too, then the fanfare (FOLLOW)
+  level_fanfare = { 12891, 8455 },
   epic = { snd("UI_EPICLOOT_TOAST", 31578), 8454, 878 },
   legendary = { snd("UI_LEGENDARY_LOOT_TOAST", 63971), 8455, 878 },
   mount = { snd("IG_QUEST_LIST_COMPLETE", 878) },
@@ -66,13 +67,16 @@ local SOUNDS = {
   bounty_new = { snd("RAID_WARNING", 8959) },
   bounty_claimed = { snd("PVP_THROUGH_QUEUE", 8459), 8455 },
   help = { snd("RAID_WARNING", 8959) },
+  boss = { 8455, snd("READY_CHECK", 8960) },
 }
 
+local FOLLOW = { level_max = "level_fanfare" }   -- a second sound a moment later
 function BT.PlaySound(kind)
   for _, id in ipairs(SOUNDS[kind or "welcome"] or SOUNDS.welcome) do
     local ok, willPlay = pcall(PlaySound, id, "Master")
-    if ok and willPlay ~= false then return end
+    if ok and willPlay ~= false then break end
   end
+  if FOLLOW[kind] and BT.After then BT.After(0.8, function() BT.PlaySound(FOLLOW[kind]) end) end
 end
 
 local function themeColor(theme)
@@ -435,6 +439,17 @@ function A.OnUpdate(self, el)
   end
 end
 
+-- Where banners show (Rigging moves it): point, relative point, x, y on UIParent.
+-- Other centre-screen effects (KillStreak.lua) use the same spot, and wait
+-- while a banner is up (A.Busy).
+function A.BannerPoint()
+  local cp = BT.db and BT.db.alertPoint
+  if cp then return cp[1], cp[2], cp[3], cp[4] end
+  local p = POS[BT.db and BT.db.alertPos or 1] or POS[1]
+  return p[1], p[1], p[2], p[3]
+end
+function A.Busy() return current ~= nil end
+
 local function place()
   f:ClearAllPoints()
   local cp = BT.db.alertPoint
@@ -767,7 +782,7 @@ end
 
 -- a.chatOnly: only the chat line (no full-screen banner)
 -- Kinds of guild alerts, each can be turned off (Settings > Guild alerts).
-A.KINDS = { "level", "gear", "milestone", "mount", "crafting", "gathering", "secondary", "exalted", "joined", "welcome", "help" }
+A.KINDS = { "level", "gear", "milestone", "mount", "crafting", "gathering", "secondary", "exalted", "joined", "welcome", "help", "boss", "streak" }
 local professionExamples = { crafting=164, gathering=186, secondary=185 }
 function A.KindOn(kind)
   local prefs = BT.db and BT.db.alertKinds
@@ -1118,7 +1133,7 @@ function A.AnnounceLevel(name, level)
     or BT.Lf("alert_level", BT.PlayerTag(name, { noLevel = true }), level)
   local line2 = BT.Lf(isMax and "alert_count_max" or "alert_count_n", n, memberNoun(cfg), level, cfg.displayName)
   A.Push({
-    title = BT.Lf(isMax and "alert_t_level_max" or "alert_t_level_n", n, level),
+    title = BT.Lf("alert_t_ding", level),          -- "DING 40!": what everyone says in chat
     text = line1 .. "\n" .. line2,
     chat = line1 .. " " .. line2,
     sound = isMax and "level_max" or "level",
@@ -1858,7 +1873,7 @@ function A.Preview(kind)
   local maxLvl = cfg.milestones.levels[#cfg.milestones.levels]
   if kind == "level" then
     local n = math.max(1, countAtLeast(maxLvl))
-    A.Push({ title = BT.Lf("alert_t_level_max", n, maxLvl),
+    A.Push({ title = BT.Lf("alert_t_ding", maxLvl),
       text = BT.Lf("alert_level", sampleNoLvl, maxLvl) .. "\n" .. BT.Lf("alert_count_max", n, memberNoun(cfg), maxLvl, cfg.displayName),
       sound = "level_max", theme = "MAX" })
   elseif kind == "gear" then
@@ -1887,6 +1902,10 @@ function A.Preview(kind)
     A.Test()
   elseif kind == "help" and BT.HelpCall then
     BT.HelpCall.Preview()
+  elseif kind == "boss" and BT.BossKills then
+    BT.BossKills.Preview()
+  elseif kind == "streak" and BT.KillStreak then
+    BT.KillStreak.Test()
   end
 end
 

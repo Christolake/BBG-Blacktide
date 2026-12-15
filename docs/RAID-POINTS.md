@@ -8,8 +8,8 @@ must not be used to award gear in a real raid yet.
 ## 1.3.13 member views
 
 - **Raids** opens the observed encounter list. Select a raid or its banner,
-  then expand a boss and attempt for participants. The optional PorLaN
-  installation supplies the three banner textures at runtime.
+  then expand a boss and attempt for participants. The banner uses the
+  game's own loading screen for each raid (`/bt spoils screens` lists them).
 - **Dad KP** shows verified balances. Select a member for their ledger or
   History for all operations. New A, W and L operations include a signed
   suffix `|@<unix-seconds>` for attendance close or confirmed delivery.

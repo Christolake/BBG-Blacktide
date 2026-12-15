@@ -26,6 +26,11 @@ local L = BT.L
 local C = UI.colors
 local K = {}
 BT.Ranks = K
+-- A queued change can also be "expel": the same queue, the same secure button
+-- (/gremove instead of /gpromote), the same fallback to the command helper.
+local REMOVE = "remove"
+K.REMOVE = REMOVE
+local REMOVE_BATCH = 240      -- one press runs several /gremove lines, up to this many characters
 
 local MAX_RULES = 8
 local LEVEL_MAX = 60
@@ -102,6 +107,14 @@ function K.CanSet(m, to)
   local mine = myRank()
   if not mine then return false, L.rk_why_norank end
   if not m or m.rankIndex == nil or to == nil then return false, "?" end
+  if to == REMOVE then
+    local d = gdb()
+    if m.rankIndex <= mine then return false, L.rk_why_above end
+    if d and d.protected[m.rankIndex] then return false, L.rk_why_protected end
+    if m.rankIndex <= ((BT.OfficerMaxRank and BT.OfficerMaxRank()) or 2) then return false, L.rk_why_protected end
+    if not allowed("CanGuildRemove") then return false, L.rk_why_remove end
+    return true
+  end
   if to < 0 or to >= K.NumRanks() then return false, "?" end
   if m.rankIndex <= mine then return false, L.rk_why_above end         -- my rank or higher: not mine to move
   if to <= mine then return false, L.rk_why_mine end                  -- nobody up to my own rank
@@ -191,6 +204,7 @@ function K.Matches(r, m)
 end
 
 local function rankLabel(index)
+  if index == REMOVE then return "|cffd8423f" .. L.rk_expel .. "|r" end
   return UI.RankLabel(K.RankName(index),index)
 end
 
@@ -280,6 +294,7 @@ local function nextCommand()
       table.remove(K.queue, 1)
     else
       local ok, why = K.CanSet(m, j.to)
+      if ok and j.to == REMOVE then return "/gremove " .. (m.full or m.name), m, j end
       if ok then return ((j.to < m.rankIndex) and "/gpromote " or "/gdemote ") .. (m.full or m.name), m, j end
       BT.Print(BT.Lf("rk_skipped", j.name, tostring(why)))
       log("skipped " .. j.name .. ": " .. tostring(why))
@@ -298,7 +313,7 @@ local function reconcile()
     local m = BT.roster[name]
     if not m then
       expect[name] = nil
-    elseif m.rankIndex == e.rank then
+    elseif e.rank ~= REMOVE and m.rankIndex == e.rank then
       expect[name] = nil                                 -- confirmed
     elseif now - e.t >= RECON then
       expect[name] = nil                                 -- the game didn't do it
@@ -311,7 +326,7 @@ local function reconcile()
         BT.Print(BT.Lf("rk_failed", name, rankLabel(m.rankIndex)))
       end
       log("not confirmed: " .. name .. " is " .. K.RankName(m.rankIndex))
-    else
+    elseif e.rank ~= REMOVE then
       m.rankIndex, m.rank, m.pending = e.rank, K.RankName(e.rank), true   -- (assumed meanwhile)
     end
   end
@@ -360,7 +375,9 @@ local function runHelper()
   local items = {}
   for _, j in ipairs(K.queue) do
     local m = BT.roster[j.name]
-    if m and m.rankIndex and m.rankIndex ~= j.to and K.CanSet(m, j.to) then
+    if m and j.to == REMOVE and K.CanSet(m, REMOVE) then
+      items[#items + 1] = { cmd = "/gremove " .. (m.full or m.name), name = m.name }
+    elseif m and m.rankIndex and m.rankIndex ~= j.to and K.CanSet(m, j.to) then
       local verb = (j.to < m.rankIndex) and "/gpromote " or "/gdemote "
       for _ = 1, math.abs(j.to - m.rankIndex) do items[#items + 1] = { cmd = verb .. (m.full or m.name), name = m.name } end
     end
@@ -382,6 +399,24 @@ local function preClick(self, _, down)
   if blocked() then runHelper() return end
   local cmd, m, j = nextCommand()
   if not cmd then BT.Print(L.rk_nothing); changed() return end
+  if j.to == REMOVE then
+    -- expel: this one and the next ones in the queue, as many as fit in one press
+    local lines, size = {}, 0
+    while cmd and j.to == REMOVE and size + #cmd + 1 <= REMOVE_BATCH do
+      lines[#lines + 1] = cmd
+      size = size + #cmd + 1
+      log(string.format("%s: %s", m.name, L.rk_expel))
+      expect[m.name] = { rank = REMOVE, t = GetTime(), job = { name = j.name, to = REMOVE, why = j.why, tries = j.tries } }
+      table.remove(K.queue, 1)
+      cmd, m, j = nextCommand()
+    end
+    self:SetAttribute("macrotext", table.concat(lines, "\n"))
+    pressedAt = GetTime()
+    BT.After(0.5, function() BT.RequestRoster(true) end)
+    BT.After(RECON + 0.5, function() if next(expect) then BT.RequestRoster(true) end end)
+    BT.After(RECON_HARD + 0.5, function() if next(expect) then reconcile() end end)
+    return
+  end
   local step = (j.to < m.rankIndex) and (m.rankIndex - 1) or (m.rankIndex + 1)   -- one step, never past
   self:SetAttribute("macrotext", cmd)
   pressedAt = GetTime()
@@ -531,7 +566,9 @@ local function pickTarget()
       end,
     }
   end
-  if #items > 0 then UI.Menu(L.rk_pick_rank, items) end
+  -- last, apart from the ranks: expel (officers and protected ranks are refused when queued)
+  items[#items + 1] = { text = "|cffd8423f" .. L.rk_expel .. "|r", onClick = function() target = REMOVE; K.RefreshCrew() end }
+  UI.Menu(L.rk_pick_rank, items)
 end
 
 local function queueSelected()
@@ -542,7 +579,7 @@ local function queueSelected()
   for _, name in ipairs(names) do
     local m = BT.roster[name]
     local ok, why = K.CanSet(m, target)
-    if ok and m.rankIndex ~= target then K.Queue(name, target, L.rk_manual); n = n + 1
+    if ok and (target == REMOVE or m.rankIndex ~= target) then K.Queue(name, target, L.rk_manual); n = n + 1
     elseif not ok then BT.Print(BT.Lf("rk_skipped", name, why)) end
   end
   BT.Print(BT.Lf("rk_queued", n))
@@ -569,9 +606,67 @@ local function memberTip(row, m)
   GameTooltip:Show()
 end
 
+-- ---------------------------------------------------------------------------
+--  Clean-up assistant: who to expel, by answering three questions (how long
+--  offline, what level, what rank). Officers' and protected ranks are never
+--  offered. The answer goes to the queue, where each name can still be taken
+--  out before "Apply next" expels them.
+-- ---------------------------------------------------------------------------
+function K.PurgeCandidates(days, maxLevel, rank)
+  local out = {}
+  for _, m in pairs(BT.roster) do
+    local off = not m.online and m.offHours and m.offHours >= (days or 0) * 24
+    if (days == 0 or off) and (not maxLevel or (m.level or 0) <= maxLevel)
+      and (rank == nil or m.rankIndex == rank) and not BT.IsMe(m.name) and K.CanSet(m, REMOVE) then
+      out[#out + 1] = m
+    end
+  end
+  table.sort(out, function(a, b) return (a.offHours or 0) > (b.offHours or 0) end)
+  return out
+end
+function K.PurgeWizard()
+  if not BT.IsOfficerSelf() then return end
+  local function finish(days, maxLevel, rank)
+    local list = K.PurgeCandidates(days, maxLevel, rank)
+    if #list == 0 then BT.Print(L.rk_purge_none) return end
+    local why = BT.Lf("rk_purge_why", days, maxLevel or LEVEL_MAX, rank and rankLabel(rank) or L.rk_all_ranks)
+    UI.Menu(BT.Lf("rk_purge_confirm", #list), {
+      { text = L.yes, onClick = function()
+          for _, m in ipairs(list) do K.Queue(m.name, REMOVE, why) end
+          BT.Print(BT.Lf("rk_queued", #list))
+          K.OpenQueue()
+        end },
+      { text = L.no },
+    })
+  end
+  local function askRank(days, maxLevel)
+    local items = { { text = L.rk_all_ranks, onClick = function() finish(days, maxLevel, nil) end } }
+    local d = gdb()
+    for r = (myRank() or 0) + 1, K.NumRanks() - 1 do
+      if not (d and d.protected[r]) and r > ((BT.OfficerMaxRank and BT.OfficerMaxRank()) or 2) then
+        items[#items + 1] = { text = (r + 1) .. ". " .. rankLabel(r), onClick = function() finish(days, maxLevel, r) end }
+      end
+    end
+    UI.Menu(L.rk_purge_q_rank, items)
+  end
+  local function askLevel(days)
+    local items = { { text = L.rk_all_levels, onClick = function() askRank(days, nil) end } }
+    for _, lv in ipairs({ 10, 20, 30, 40, 50, LEVEL_MAX - 1 }) do
+      items[#items + 1] = { text = BT.Lf("rk_purge_level", lv), onClick = function() askRank(days, lv) end }
+    end
+    UI.Menu(L.rk_purge_q_level, items)
+  end
+  local items = {}
+  for _, d in ipairs({ 14, 30, 60, 90, 180 }) do
+    items[#items + 1] = { text = BT.Lf("rk_purge_days", d), onClick = function() askLevel(d) end }
+  end
+  UI.Menu(L.rk_purge_q_off, items)
+end
+
 -- the controller's Y: everything that isn't on a button
 function K.CrewMenu()
   local items = {
+    { text = "|cffd8423f" .. L.rk_purge .. "|r", onClick = K.PurgeWizard },
     -- the queue first (Y queues the selected ones too)
     { text = "|cffe3d8c4" .. BT.Lf("rk_queue_sel", #selectedNames()) .. "|r", onClick = queueSelected },
     { text = "|cffe3d8c4" .. BT.Lf("rk_queue_rules", #K.Plan()) .. "|r", onClick = function() BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end },

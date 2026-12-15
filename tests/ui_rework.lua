@@ -1210,6 +1210,11 @@ do
     assert(hit("Name plates","name.*plate") and hit("Chat logo","^chat") and not hit("Guild chat","^chat"), "Lua patterns")
     assert(hit("Width [px]","[px") and not hit("Width","[px") and hit("50%","%"), "a broken pattern is plain text, never an error")
     assert(hit("Level 60","%d%d") and not hit("Level","%d") and hit("Level 60","%D"), "a class letter keeps its case")
+    assert(hit("Show a pop-up when mentioned","pop-up") and hit("Bate-papo","bate-papo") and hit("a+b (c)","a+b (c)"),
+      "punctuation is looked for as written before it is a pattern")
+    local started=os.clock()
+    assert(not hit(string.rep("setting text ",20),".*.*.*.*.*.*.*.*.*.*zq") and os.clock()-started<.2,
+      "a word with many repeats is never run as a pattern")
     local full, general = #settingsCategories.data, #settingsList.data
     local box=S.SearchBox
     box:SetText("opacity"); box.scripts.OnTextChanged(box)
@@ -1230,7 +1235,22 @@ do
     S.Search("opt_sec_alerts")
     assert(#settingsCategories.data==2 and settingsCategories.data[2].key=="opt_sec_alerts"
       and settingsCategories.data[2].count==#settingsList.data-1 and settingsCategories.data[2].count>3, "a section's name finds all of its settings")
+    S.Search("")
+    for _,category in ipairs(settingsCategories.data) do
+      if category.key=="opt_sec_alerts" then settingsCategories.onClick(category); break end
+    end
+    settingsList.sel,settingsList.offset=5,1
+    S.Search("opacity")
+    assert(settingsList.offset==0 and settingsList.sel<=3, "results open from their top, not where the section was scrolled")
+    S.Search("")
+    assert(settingsList.sel==5 and settingsList.offset==1 and settingsList.data[1].label():find("opt_sec_alerts",1,true),
+      "clearing returns to the section, row and scroll left behind")
+    for _,category in ipairs(settingsCategories.data) do
+      if category.key=="opt_sec_general" then settingsCategories.onClick(category); break end
+    end
     S.Search("no such setting [")
+    settingsCategories.onActivate(settingsCategories.data[1])
+    assert(not settingsList.showSel, "the controller never steps into a list with nothing to change")
     assert(#settingsCategories.data==1 and #settingsList.data==1 and settingsList.data[1].isReadOnly
       and settingsList.data[1].label()=="settings_search_none", "nothing found says so")
     S.Search("credits")

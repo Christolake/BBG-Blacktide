@@ -685,6 +685,7 @@ local categories, categoryKey, detailFocus
 local SEARCH_ALL = "settings_search_all"
 local searchBox, searchClear
 local query, searchWords, beforeSearch = "", {}, nil
+local resetPosition, restorePosition
 local FOLD = {}
 for plain, set in pairs({ a = "áàâãäå", e = "éèêë", i = "íìîï", o = "óòôõö", u = "úùûü", c = "ç", n = "ñ",
   A = "ÁÀÂÃÄÅ", E = "ÉÈÊË", I = "ÍÌÎÏ", O = "ÓÒÔÕÖ", U = "ÚÙÛÜ", C = "Ç", N = "Ñ" }) do
@@ -705,8 +706,13 @@ function S.SearchWords(text)
 end
 function S.SearchMatches(text, words)
   for _, word in ipairs(words) do
-    local ok, hit = pcall(string.find, text, word)
-    if not ok then hit = text:find(word, 1, true) end
+    -- Plain text first: "pop-up" is a word before it is a pattern. A word with
+    -- more than two repeats is never run as a pattern (it could take seconds).
+    local hit = text:find(word, 1, true)
+    if not hit and select(2, word:gsub("[%*%+%-%?]", "")) <= 2 then
+      local ok, found = pcall(string.find, text, word)
+      hit = ok and found
+    end
     if not hit then return false end
   end
   return true
@@ -759,6 +765,11 @@ end
 
 local function focusDetails(active)
   if active and categoryKey == CREDITS_KEY then active = false end   -- (Credits: nothing to step into)
+  if active and settingsList.canSelect then                          -- (nor a search with nothing to change)
+    local any = false
+    for _, o in ipairs(settingsList.data) do if settingsList.canSelect(o) then any = true break end end
+    active = any
+  end
   detailFocus = active
   categoryList.showSel = not active
   settingsList.showSel = active
@@ -787,7 +798,14 @@ local function refreshSettings()
   categoryList.sel = selected or 1
   categoryList:EnsureVisible()
   categoryList:Refresh()
-  showCategory(categories[categoryList.sel], true)
+  showCategory(categories[categoryList.sel], not resetPosition)
+  resetPosition = nil
+  if restorePosition then
+    -- (the search is over: the section left behind, where it was left)
+    settingsList.sel, settingsList.offset = restorePosition.sel, restorePosition.offset
+    restorePosition = nil
+    settingsList:SetData(settingsList.data, true)
+  end
 end
 S.Refresh = refreshSettings
 
@@ -798,10 +816,15 @@ local function setSearch(text)
   local searching = #searchWords > 0
   query, searchWords = text, S.SearchWords(text)
   if #searchWords > 0 then
-    if not searching then beforeSearch = categoryKey end
-    categoryKey = SEARCH_ALL                               -- (a new search opens on all its results)
+    if not searching then
+      beforeSearch = { key = categoryKey, sel = settingsList and settingsList.sel, offset = settingsList and settingsList.offset }
+    end
+    categoryKey = SEARCH_ALL                               -- (a new search opens on all its results,
+    resetPosition = true                                   --  from their top)
   elseif searching then
-    categoryKey, beforeSearch = beforeSearch, nil          -- (back to the section left behind)
+    local was = beforeSearch or {}
+    categoryKey, beforeSearch = was.key, nil               -- (back to the section left behind)
+    if was.sel then restorePosition = was end
   end
   if searchClear then searchClear:SetShown(text ~= "") end
   refreshSettings()

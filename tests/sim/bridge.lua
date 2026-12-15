@@ -186,6 +186,15 @@ do
   run(5)
   check(#last()<=255 and last():find("|Hitem:1:",1,true) and last():find(" [Item2]",1,true) and not last():find("|Hitem:2",1,true),
     "a line too long for every link keeps the links that fit")
+  check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"a partly linked copy of a line already shown is hidden")
+  GetQuestLink=function() return gameQuest end           -- (an older client: asked by log position, another quest answers)
+  gp("Quiver",true,"get |Hitem:3|h[x]|h for |Hquest:9:1|h[x]|h ok")
+  run(5)
+  check(last():find("|Hitem:3:",1,true) and last():find(" for [Nine] ok",1,true) and not last():find("|Hquest",1,true),
+    "a game quest link for another quest is never sent")
+  check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"an item link beside a quest's name is hidden when already shown")
+  check(not filter(nil,"CHAT_MSG_GUILD",(last():gsub("|Hitem:3:","|Hitem:7:")),"Zed"),"a partly linked copy with a different item is shown")
+  check(not filter(nil,"CHAT_MSG_GUILD",(last():gsub("%[Nine%]","[Other]")),"Zed"),"a partly linked copy with a different name is shown")
   -- an item still loading: the bridge waits for its name, briefly
   local known=false
   C_Item={GetItemInfo=function(id) if known then return "Late","|cffffffff|Hitem:"..id.."|h[Late]|h|r",1 end end}
@@ -200,6 +209,13 @@ do
   gp("Quota",true,"look |Hitem:556|h[x]|h")
   run(6)
   check(last()=="[TTR] Quota: look [#556]","and gives up after a few seconds, as plain text")
+  before=#sent
+  gp("Queue",true,"one |Hitem:557|h[x]|h")
+  gp("Queue",true,"two")
+  gp("Queue",true,"three")
+  run(4.5)
+  check(#sent==before+3 and sent[before+1].text=="[TTR] Queue: one [#557]" and last()=="[TTR] Queue: three",
+    "an item that never loads does not delay the lines queued behind it, and order is kept")
   C_QuestLog,GetQuestLink,C_Item,GetItemInfo=oldQuest,oldLink,oldItem,oldGet
 end
 gp("Tess", true, string.rep("á", 200))

@@ -1618,9 +1618,54 @@ local function flatItemCopy(g,who,body,sender)
   return false
 end
 
+-- A bridge may send some of a line's links and write the others as names
+-- (no game link for them, or no room in 255 bytes). Such a copy is compared
+-- slot by slot: a link by its ID, a name with the name shown here.
+local shownLinked = {}
+local function slots(idText,plainText)
+  local keys,labels={},{}
+  local template=idText:gsub("%s+"," "):gsub("%[([^%[%]]+)%]",function(k) keys[#keys+1]=k; return "\1" end)
+  plainText:gsub("%s+"," "):gsub("%[([^%[%]]+)%]",function(l) labels[#labels+1]=l end)
+  if #keys~=#labels then return end
+  return template,keys,labels
+end
+local function pendingLabel(l) return l:match("^#%d+$")~=nil or l:sub(1,#QUEST_PENDING)==QUEST_PENDING end
+local function rememberLinked(g,who,text)
+  local template,keys,labels=slots(itemKeyText(text),N.PlainText(text))
+  if not template then return end
+  shownLinked[#shownLinked+1]={at=GetTime(),author=lineKey(g,who,""),scope=N.CompanyChatScope(),
+    template=template,keys=keys,labels=labels}
+  if #shownLinked>32 then table.remove(shownLinked,1) end
+end
+local function mixedCopy(g,who,idBody,plainBody,sender)
+  local template,keys,labels=slots(idBody,plainBody)
+  if not template then return false end
+  local author=lineKey(g,who,"")
+  for i=#shownLinked,1,-1 do
+    local p=shownLinked[i]
+    if GetTime()-p.at>120 then
+      table.remove(shownLinked,i)
+    elseif p.author==author and p.template==template and p.scope==N.CompanyChatScope() then
+      local same,guessed=true,false
+      for n=1,#keys do
+        if keys[n]~=labels[n] then                             -- (still a link: the same ID)
+          if keys[n]~=p.keys[n] then same=false break end
+        elseif labels[n]~=p.labels[n] and labels[n]~=p.keys[n] then
+          -- (a name where I still show a number: only the bridge's word for it)
+          if p.keys[n]==p.labels[n] or not pendingLabel(p.labels[n]) or pendingLabel(labels[n]) then same=false break end
+          guessed=true
+        end
+      end
+      if same and (not guessed or bridgeCandidate()==sender) then return true end
+    end
+  end
+  return false
+end
+
 function N.MarkShown(g, who, text)
   if not g or not BT.IsSisterGuild(g) then return end
   rememberLabels(g,who,text)
+  if hasLink(text) then rememberLinked(g,who,text) end
   shownPlain[lineKey(g, who, N.PlainText(text))] = GetTime()
   if hasLink(text) then shownPlain[lineKey(g,who,itemKeyText(text))]=GetTime() end
   prune(shownPlain, 120)
@@ -1641,7 +1686,8 @@ local function pump()
     if item.refresh then
       local line,missing=item.refresh()
       -- (the game is still loading a link's name: wait for it, briefly)
-      if missing and GetTime()<item.deadline then
+      -- Only while nothing else is queued: one unknown ID never delays other lines.
+      if missing and GetTime()<item.deadline and #bridgeQ==0 then
         table.insert(bridgeQ,1,item)
         return BT.After(.3,pump)
       end
@@ -1855,6 +1901,8 @@ function N.BridgeFilter(_, _, text, author, ...)
   if BT.IsMe(s) then return true end                          -- (mine: I showed the original)
   if idKey then
     if fresh(shownPlain,idKey,120) then return true end
+    local _,_,ids=bridgeParts(text,true)
+    if mixedCopy(g,who,ids,body,s) then return true end
   elseif fresh(shownPlain,key,120) or flatItemCopy(g,who,body,s) then return true end
   local tinted=tintBridgeCopy(text,who)
   if tinted and bridgeCandidate()==s then return false,tinted,author,... end

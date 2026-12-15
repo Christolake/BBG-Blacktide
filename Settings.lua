@@ -199,6 +199,9 @@ local function buildOptions()
     discord,
     quotes,
     toggle("alertSilent", "opt_alert_silent"),
+    cycle("companyAlerts", "opt_company_alerts", { "banner", "chat", "off" }, function(v)
+      return (v == "chat" and L.company_alerts_chat) or (v == "off" and L.off) or L.company_alerts_banner
+    end),
     toggle("alertHideCombat", "opt_alert_combat"),
     slider("alertScale", "opt_alert_height", 50, 150, 5, 100, function() if BT.Alerts.ApplySize then BT.Alerts.ApplySize() end end),
     slider("alertWidth", "opt_alert_width", 50, 200, 5, 100, function() if BT.Alerts.ApplySize then BT.Alerts.ApplySize() end end),

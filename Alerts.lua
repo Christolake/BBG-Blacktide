@@ -750,9 +750,10 @@ local function chatEcho(a)
   end
 end
 
--- The Company's other guild: its members' own milestones (level, riding,
--- exalted) arrive on the Company channel and show as one chat line, never a
--- banner. Only from a verified member of the other guild, never our own echo.
+-- The Company's other guild: its members' own milestones (level, gear,
+-- riding, exalted) arrive on the Company channel and show as ours do (see
+-- companyAlert). Only from a verified member of the other guild, never our
+-- own echo.
 local function sisterGuildOf(dist)
   if dist ~= "CHANNEL" then return nil end
   local C = BT.Comms
@@ -763,6 +764,26 @@ local function sisterGuildOf(dist)
 end
 local function toCompany(kind, ...)
   if BT.HasSisterGuild() then BT.Comms.Fleet(kind, ...) end
+end
+-- How the other guild's milestones show here (Settings > Alert display): the
+-- banner, as for our own guild (default), one chat line, or nothing. Either
+-- way the chat line carries their guild's tag; the banner names it below the
+-- text. The words are always ours: a name, a level, a kind, never their text.
+function A.CompanyMode()
+  local mode = BT.db and BT.db.companyAlerts
+  return (mode == "chat" or mode == "off") and mode or "banner"
+end
+local function companyAlert(guild, a)
+  local mode = A.CompanyMode()
+  if mode == "off" then return end
+  a.guild, a.chat = guild, a.text
+  if mode == "chat" then
+    a.chatOnly = true
+  else
+    local hex = BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(guild) or "978f9a"
+    a.text = a.text .. "\n|cff" .. hex .. guild .. "|r"
+  end
+  A.Push(a)
 end
 
 -- a.chatOnly: only the chat line (no full-screen banner)
@@ -1141,6 +1162,22 @@ BT.On("PLAYER_LEVEL_UP", function(_, newLevel)
   end
 end)
 
+function A.CompanyLevel(g, cfg, who, level)
+  if not BT.Security.Allow("company_level", who .. ":" .. level, 3600) then return end
+  local isMax = level >= cfg.milestones.levels[#cfg.milestones.levels]
+  companyAlert(g, { title = BT.L.alert_t_level, text = BT.Lf("alert_level", BT.PlayerTag(who, { noLevel = true }), level),
+    sound = isMax and "level_max" or "level", theme = isMax and "MAX" or "LEVEL", kind = "level" })
+end
+
+-- Members without the addon: the guild's chat relay passes their level
+-- milestone to the other guild (only one client does, as for chat lines).
+function A.RelayLevel(name, level)
+  if not BT.HasSisterGuild() or BT.HasAddon(name) then return end
+  local N = BT.Network
+  local relay = N and N.CompanyChatRoles and N.CompanyChatRoles()
+  if relay and BT.IsMe(relay) then toCompany("LR", name, level) end
+end
+
 BT.Comms.On("L", function(sender, dist, gk, level)
   level = tonumber(level)
   if not level or level < 1 or level > 100 or level % 1 ~= 0 then return end
@@ -1149,9 +1186,22 @@ BT.Comms.On("L", function(sender, dist, gk, level)
   local g = sisterGuildOf(dist)
   local cfg = g and BT.GuildCfgByName(g)
   if not cfg or not cfg.milestones or not milestoneOf(cfg, level) then return end
-  if not BT.Security.Allow("company_level", sender .. ":" .. level, 3600) then return end
-  A.Push({ text = BT.Lf("alert_level", BT.PlayerTag(sender, { noLevel = true }), level),
-    kind = "level", chatOnly = true, guild = g })
+  A.CompanyLevel(g, cfg, sender, level)
+end)
+
+-- A level milestone of a member of the other guild WITHOUT the addon, passed
+-- on by their guild's chat relay (it saw the level change on its own roster).
+-- The same limits as "L", and never a name from our own roster.
+BT.Comms.On("LR", function(sender, dist, gk, name, level)
+  level = tonumber(level)
+  if not level or level < 1 or level > 100 or level % 1 ~= 0 then return end
+  local g = sisterGuildOf(dist)
+  local cfg = g and BT.GuildCfgByName(g)
+  if not cfg or not cfg.milestones or not milestoneOf(cfg, level) then return end
+  -- (a character's name as it is: anything the cleaner would change is refused)
+  if type(name) ~= "string" or name == "" or BT.Security.CleanName(name, 40) ~= name or BT.roster[BT.Short(name)] then return end
+  if not BT.Security.Budget("company_level_relay:" .. sender, 10, 600) then return end
+  A.CompanyLevel(g, cfg, name, level)
 end)
 
 -- roster: compare each member's level with the last roster we saw
@@ -1167,7 +1217,7 @@ BT.On("GUILD_ROSTER_UPDATE", function()
       local before = lastLevels[name]
       if before and lvl > before and not BT.IsMe(name) then
         for _, l in ipairs(cfg.milestones.levels) do
-          if before < l and lvl >= l then A.AnnounceLevel(name, l) end
+          if before < l and lvl >= l then A.AnnounceLevel(name, l); A.RelayLevel(name, l) end
         end
       end
     end
@@ -1251,7 +1301,8 @@ BT.Comms.On("E", function(sender, dist, gk, quality, itemId)
   if quality ~= 4 and quality ~= 5 then return end
   if guild then
     if not BT.Security.Allow("company_gear", sender .. ":" .. quality, 3600) then return end
-    A.Push({ text = gearText(sender, leg), kind = "gear", guild = guild, chatOnly = true })
+    companyAlert(guild, { title = leg and BT.L.alert_t_legendary or BT.L.alert_t_epic, text = gearText(sender, leg),
+      sound = leg and "legendary" or "epic", kind = "gear" })
     return
   end
   if not BT.Security.Allow("gear", sender, 60) then return end
@@ -1377,7 +1428,7 @@ BT.Comms.On("M", function(sender, dist, gk, kind)
   local g = sisterGuildOf(dist)
   if not g or (kind ~= "epic" and kind ~= "basic") then return end
   if not BT.Security.Allow("company_mount", sender .. ":" .. kind, 3600) then return end
-  A.Push({ title = BT.L.alert_t_mount, text = BT.Lf(key, BT.PlayerTag(sender)), kind = "mount", chatOnly = true, guild = g })
+  companyAlert(g, { title = BT.L.alert_t_mount, text = BT.Lf(key, BT.PlayerTag(sender)), sound = "mount", kind = "mount" })
 end)
 
 -- --- Seeding (existing epics / mounts / levels are not announced on first run)
@@ -1838,9 +1889,8 @@ BT.Comms.On("XF", function(sender, dist, gk, faction)
   if faction == "" or not BT.Security.Budget("exalted_sender:" .. sender, 3, 600)
     or not knownFaction(faction) or not BT.Security.Allow("exalted", sender .. ":" .. faction, 3600) then return end
   if g then
-    -- the other guild: one chat line, no banner
-    A.Push({ title = BT.L.alert_t_exalted, text = BT.Lf("alert_exalted", BT.PlayerTag(sender), faction),
-      kind = "exalted", chatOnly = true, guild = g })
+    companyAlert(g, { title = BT.L.alert_t_exalted, text = BT.Lf("alert_exalted", BT.PlayerTag(sender), faction),
+      sound = "exalted", theme = "EXALTED", kind = "exalted" })
     return
   end
   A.AnnounceExalted(sender, faction)

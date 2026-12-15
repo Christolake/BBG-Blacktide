@@ -287,7 +287,7 @@ local function append(e, heading)
     text=e.text
   elseif e then
     local body=e.text or ""
-    if body:find("|Hitem:",1,true) then body,missing=BT.Security.RefreshChatItems(body,true) end
+    if body:find("|Hitem:",1,true) or body:find("|Hquest:",1,true) then body,missing=BT.Security.RefreshChatItems(body,true) end
     text,shade = lineText(e,body)
   end
   rows[#rows+1] = { text=text, shade=shade, at=e and e.at, mine=mine, heading=heading, pending=missing and e }
@@ -297,11 +297,11 @@ end
 -- Rebuild from the sanitized body, never from the rank-colored display line.
 -- Coalesce item events and retain the reader's anchor across new line wraps.
 local refreshScheduled=false
-local function itemLoaded(_,id)
+local function itemLoaded(event,id)
   if not shown or refreshScheduled or not id then return end
-  local needle="|Hitem:"..tostring(id).."|h"
+  local needle=event=="QUEST_DATA_LOAD_RESULT" and "|Hquest:"..tostring(id).."[:|]" or "|Hitem:"..tostring(id).."|h"
   for _,line in ipairs(rows) do
-    if line.pending and line.text:find(needle,1,true) then
+    if line.pending and line.text:find(needle) then
       refreshScheduled=true
       BT.After(.05,function()
         refreshScheduled=false
@@ -327,6 +327,7 @@ local function itemLoaded(_,id)
 end
 BT.On("GET_ITEM_INFO_RECEIVED",itemLoaded)
 BT.On("ITEM_DATA_LOAD_RESULT",itemLoaded)
+BT.On("QUEST_DATA_LOAD_RESULT",itemLoaded)
 
 local function build(parent)
   frame = parent

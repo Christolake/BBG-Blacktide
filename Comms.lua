@@ -737,6 +737,8 @@ BT.On("PLAYER_LOGIN",function()
 end)
 
 local warned,exactWarned = false,false
+-- guildmates who reported a newer stable version this session (roster members only)
+local newerFrom, UPDATE_REPORTERS = {}, 2
 local heardThisSession, answerPending, lastAnswer = {}, false, 0
 Comms.On("H", function(sender, dist, gk, version)
   if dist ~= "GUILD" or not BT.roster[sender] then return end
@@ -759,17 +761,27 @@ Comms.On("H", function(sender, dist, gk, version)
       end)
     end
   end
-  -- Peer hints are not signed releases. Ordinary members can trigger only
-  -- a generic notice. Only a roster-confirmed officer supplies the reported
-  -- stable version, and the template asks users to verify the official release.
+  -- Peer hints are not signed releases. Like DBM and BigWigs, wait until two
+  -- different guildmates report a newer stable version, so one tester on an
+  -- unreleased build doesn't alert the whole guild. Ordinary members can
+  -- trigger only a generic notice; the exact version comes from a
+  -- roster-confirmed officer among the reporters.
   if version:match("^%d+%.%d+%.%d+$") and versionNewer(version, BT.Config.version) then
     local officer=BT.IsOfficerName and BT.IsOfficerName(sender)==true
-    if officer and not exactWarned and type(BT.Alerts)=="table" and type(BT.Alerts.UpdateNotice)=="function" then
+    newerFrom[sender]={version=version,officer=officer}
+    local count,exact=0,nil
+    for _,r in pairs(newerFrom) do
+      count=count+1
+      if r.officer and (not exact or versionNewer(r.version,exact)) then exact=r.version end
+    end
+    if count<UPDATE_REPORTERS then return end
+    local notice=type(BT.Alerts)=="table" and type(BT.Alerts.UpdateNotice)=="function" and BT.Alerts.UpdateNotice
+    if exact and not exactWarned and notice then
       warned,exactWarned=true,true
-      BT.Alerts.UpdateNotice(version)
+      notice(exact)
     elseif not warned then
       warned=true
-      if type(BT.Alerts)=="table" and type(BT.Alerts.UpdateNotice)=="function" then BT.Alerts.UpdateNotice() else BT.Print(BT.L.update_available) end
+      if notice then notice() else BT.Print(BT.L.update_available) end
     end
   end
 end)

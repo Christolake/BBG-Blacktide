@@ -12,7 +12,7 @@ local events, got = {}, {}
 BT = setmetatable({
   U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = { versions = {} },
-  roster = { Alice = { rankIndex = 0 }, Mem = { rankIndex = 7 } },
+  roster = { Alice = { rankIndex = 0 }, Mem = { rankIndex = 7 }, Bob = { rankIndex = 7 } },
   Config = { addonPrefix = "BLKT", version = "1.3.0-beta4", community = { lobby = "BBGLobby" } },
   L = setmetatable({}, { __index = function(_, k) return k end }),
   Short = function(n) return (tostring(n):gsub("%-[^%-]*$", "")) end,
@@ -145,7 +145,15 @@ end
 hello("Stranger", "9.9.9")
 check(not BT.db.versions.Stranger and #notices==0, "version: non-roster sender rejected")
 hello("Alice", "9.9.9")
-check(BT.db.versions.Alice=="9.9.9" and #notices==1 and notices[1]==BT.L.update_available, "version: known guildmate, generic notice only")
+check(BT.db.versions.Alice=="9.9.9" and #notices==0, "version: one guildmate alone does not trigger a notice")
+hello("Alice", "9.9.9")
+check(#notices==0, "version: the same guildmate twice still counts once")
+hello("Stranger", "9.9.9")
+check(#notices==0, "version: non-roster sender does not count as a second reporter")
+hello("Bob", "9.9.9")
+check(#notices==1 and notices[1]==BT.L.update_available, "version: second guildmate triggers the generic notice")
+hello("Mem", "9.9.9")
+check(#notices==1, "version: generic notice shown once per session")
 hello("Alice", "9.9.9|Tbad")
 check(BT.db.versions.Alice=="9.9.9" and #notices==1, "version: malformed payload ignored")
 local updateVersions={}

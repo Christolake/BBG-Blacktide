@@ -800,8 +800,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
   cmd = (cmd or ""):lower()
   if cmd == "" then
     M.Toggle()
-  elseif cmd == "truco" or cmd == "games" then
-    BT.Truco.Open()
+  elseif cmd == "truco" or cmd == "games" or cmd == "pit" then
+    BT.GamePit.OpenWindow()                     -- (Truco is hidden for now)
   elseif cmd == "layer" then
     if BT.GuildMap and BT.GuildMap.Diagnose then BT.GuildMap.Diagnose() end
   elseif cmd == "mention" then
@@ -960,6 +960,11 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Intelligence.OpenDebug() -- read-only; Lakhae or actual officers
   elseif cmd == "guildlog" then
     BT.GuildLog.Open()                 -- who promoted / demoted / invited whom (officers)
+  elseif cmd == "dice" or cmd == "dados" then
+    -- /bt dice [n]: the die of that result (1-160), or one of each from 61 up
+    local n = tonumber(rest:match("^%s*(%d+)"))
+    if n then BT.DiceRolls.Preview(math.max(1, math.min(160, n)), math.max(1, math.min(160, n)))
+    else for _, v in ipairs({ 70, 90, 110, 130, 155 }) do BT.DiceRolls.Preview(v, v) end end
   elseif cmd == "blacklist" or cmd == "listanegra" then
     BT.Blacklist.Open()                -- quick exits and blacklisted ex-members (officers, both guilds)
   elseif cmd == "debug" then

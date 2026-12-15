@@ -19,7 +19,18 @@ assert(D.Decorate("Demo One tira 42 (1-160)",false,true)=="Demo One tira |cff1ef
 local function noop() end
 local function widget() return setmetatable({},{__index=function() return noop end}) end
 local frame,label=widget(),widget()
-function frame:CreateTexture() return widget() end
+local particles={}
+function frame:CreateTexture(_,layer,_,level)
+  local tex=widget()
+  if layer=="OVERLAY" and level==2 then
+    particles[#particles+1]=tex
+    function tex:SetTexture(path) self.path=path end
+    function tex:SetRotation(angle) self.angle=angle end
+    function tex:Show() self.shown=true end
+    function tex:Hide() self.shown=false end
+  end
+  return tex
+end
 local fonts=0
 function frame:CreateFontString() fonts=fonts+1;return fonts==1 and label or widget() end
 function frame:SetScript(_,f) self.tick=f end
@@ -38,10 +49,10 @@ assert(frame.visible)
 roll("Other tira 5 (1-100)")
 roll("Demo One tira 64 (1-100)")
 frame:tick(.6)
-assert(label.value==D.Format(160,false,true))
+assert(label.value=="160","plain number, inked for the die")
 frame:tick(1.4)
 frame:tick(.6)
-assert(label.value==D.Format(64,false,true))
+assert(label.value=="64")
 frame:tick(1.4)
 assert(not frame.visible)
 BT.db.diceAnimate=false
@@ -51,5 +62,25 @@ assert(D.Preview(100,160))
 frame:tick(.2)
 assert(label.value=="","no number while the die spins")
 frame:tick(1.3)
-assert(label.value==D.Format(160,false,true))
+assert(label.value=="160","plain number, inked for the die")
+-- the high dice's effects run through landing, hold and fade without errors
+for _,total in ipairs({70,90,110,130,150}) do
+  assert(D.Preview(total,total))
+  for _=1,30 do frame:tick(.1) end
+end
+assert(not frame.visible,"every effect ends with its die")
+for _,total in ipairs({160,110,160,130,60}) do
+  assert(D.Preview(total,total))
+  frame:tick(.8)
+  assert(#particles>4)
+  for i,p in ipairs(particles) do
+    assert(p.shown==(total>60))
+    if p.shown then
+      assert(p.path:match(total==160 and i>4 and "star$" or "spark$"))
+      assert(p.angle==(total==160 and i<=4 and -.52 or 0))
+    end
+  end
+  frame:tick(1.2)
+  assert(not frame.visible)
+end
 print("Dice presentation tests passed")

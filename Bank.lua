@@ -522,11 +522,11 @@ local function boardTitle()
 end
 
 function K.RefreshBoard()
-  if not bw or not bw:IsShown() then return end
+  if not bw or not bw:IsVisible() then return end
   local allowed=canSeeFirsts()
   if not allowed then firsts=false end
   bw.toggle:SetShown(not not allowed)
-  bw:UpdateHint()
+  if BT.Main then BT.Main.UpdateHint() end
   bw.period:SetShown(not firsts)
   bw.toggle:SetLabel(firsts and L.bank_board_card or L.rp_firsts)
   bw.empty:SetText(firsts and L.rp_none or L.bank_empty)
@@ -564,9 +564,12 @@ local function toggleFirsts()
 end
 
 function K.OpenBoard(showFirsts)
+  local host, width = BT.Roleplay.Section("donors", "rp_board")
+  if not host then return end
   firsts=showFirsts==true and canSeeFirsts()
   if not bw then
-    bw = UI.Window("BlacktideBankBoardFrame", 560, 520, nil, { plaqueW = 320 })
+    bw = host
+    bw.refresh = K.RefreshBoard
     local elapsed,revision,scope=0
     bw:HookScript("OnUpdate",function(_,dt)
       elapsed=elapsed+dt
@@ -583,28 +586,33 @@ function K.OpenBoard(showFirsts)
       if firsts then return L.rp_board_hint end
       return L.hint_bank_board..(canSeeFirsts() and "  [X] "..L.rp_firsts or "")
     end
-    local c = bw.content
+    local c = bw
+    bw.title = UI.Text(c, BT.Font("GameFontNormalLarge"))
+    bw.title:SetPoint("TOPLEFT", 6, -3)
+    bw.title:SetPoint("RIGHT", -220, 0)
+    bw.title:SetJustifyH("LEFT")
     bw.note = UI.Text(c, BT.Font("GameFontHighlightSmall"))
-    bw.note:SetPoint("TOPLEFT", 0, -4)
+    bw.note:SetPoint("TOPLEFT", 6, -33)
     bw.note:SetPoint("RIGHT", -110, 0)
     bw.note:SetJustifyH("LEFT")
     bw.note:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
     local per = UI.Button(c, 100, 24, nil, function() cyclePeriod(1) end)
     bw.period=per
     bw.toggle=UI.Button(c,200,24,nil,toggleFirsts)
-    bw.toggle:SetPoint("TOPRIGHT",0,-30)
+    bw.toggle:SetPoint("TOPRIGHT",0,0)
     bw.toggle:SetPadKey("PAD3")
-    per:SetPoint("TOPRIGHT", 0, 0)
+    per:SetPoint("TOPRIGHT", 0, -28)
     per:SetLabel(L.bank_period)
     per:SetPadKey("PAD4")
     bList = UI.VList(c, {
-      rows = 14, rowH = 26, width = 520,
-      cols = { { x = 8, w = 30, justify = "RIGHT" }, { x = 48, w = 200 }, { x = 250, w = 150, justify = "RIGHT" }, { x = 410, w = 90, justify = "RIGHT" } },
+      rows = 14, rowH = 25, width = width,
+      cols = { { x = 8, w = 36, justify = "RIGHT" }, { x = 56, w = width - 460 },
+        { x = width - 396, w = 242, justify = "RIGHT" }, { x = width - 146, w = 120, justify = "RIGHT" } },
     })
     bList.frame:SetPoint("TOPLEFT", 0, -58)
     bList.onClick=function(r)
       if firsts and r.raid and canSeeFirsts() then
-        bw:Hide()
+        BT.Roleplay.CloseEmbedded("donors")
         BT.RaidPoints.OpenProgress(r)
       end
     end
@@ -638,8 +646,8 @@ function K.OpenBoard(showFirsts)
     bw.empty:SetText(L.bank_empty)
     bList.onLeft = function() cyclePeriod(-1) end
     bList.onRight = function() cyclePeriod(1) end
-    bw.ctx.onAction = function(action)
-      if action == "BACK" then bw:Hide() return end
+    bw.onAction = function(action)
+      if action == "BACK" then BT.Roleplay.CloseEmbedded("donors") return end
       if action=="ALT" then toggleFirsts() return end
       if firsts then
         if action~="LEFT" and action~="RIGHT" then bList:HandleAction(action) end
@@ -652,10 +660,9 @@ function K.OpenBoard(showFirsts)
     end
   end
   bList:SetData({})
-  bw:Show()
-  bw:Raise()
+  BT.Roleplay.ShowEmbedded("donors")
   if BT.Ledger then BT.Ledger.AskBoard() end
-  K.RefreshBoard()
+  return bw
 end
 
 -- bank log and audit (officers) --------------------------------------------------

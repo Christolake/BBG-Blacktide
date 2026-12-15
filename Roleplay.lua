@@ -37,6 +37,8 @@ local section = "board"                      -- "board", or a Rivals page: "guil
 local boardList, listPreview, gridWood, listWood, boardInfo, listModeBtn, gridModeBtn
 local refreshListPreview
 local view = "hub"
+-- Built on first use. Campfire owns the controller context and Back button.
+local embedHosts = {}
 
 -- ---------------------------------------------------------------------------
 --  Drawing helpers
@@ -310,13 +312,17 @@ local function setView(v)
   if shell then shell:SetShown(v == "board" or v == "detail" or v == "rivals") end
   if campBar then
     campBar:SetShown(v ~= "hub")
-    local at = (v == "voyages") and "voyages" or "bounty"
+    local at = (v == "voyages" or embedHosts[v]) and v or "bounty"
     for _, cb in ipairs(campBtns) do cb:SetActive(cb.key == at) end
   end
   if rivalsHost then rivalsHost:SetShown(v == "rivals") end
+  for key, host in pairs(embedHosts) do host:SetShown(v == key) end
+  local embedded = embedHosts[v]
+  panel.hintFn = embedded and embedded.hintFn
+  if embedded then embedded.refresh() end
   if v ~= "rivals" then section = "board" end
   for _, sb in ipairs(sideBtns) do sb:SetActive(sb.section == section) end
-  panel.titleKey = (v == "hub") and "tab_roleplay" or (v == "voyages" and "voy_title" or "bounty_board")
+  panel.titleKey = (embedded and embedded.titleKey) or (v == "hub") and "tab_roleplay" or (v == "voyages" and "voy_title" or "bounty_board")
   panel.hintKey = (v == "hub") and "hint_roleplay"
     or (v == "voyages" and "hint_voyages" or (v == "board" and "hint_board" or (v == "rivals" and "hint_rivals" or "hint_bounty")))
   if BT.Main then
@@ -367,7 +373,8 @@ local function hubItems()
   if BT.LoreUI and BT.ExperimentalVisible("deeds") then
     items[#items+1]=hubCard("deeds","companyChronicles",L.lore_title,L.lore_card,"")
   end
-  items[#items+1]=hubCard("games","gamePit",L.tr_games,L.tr_title,L.tr_practice)
+  -- (Truco is hidden for now: the Game Pit is the guild's table games)
+  items[#items+1]=hubCard("games","gamePit",L.tr_games,L.gp_card,L.gp_card_sub)
   return items
 end
 
@@ -401,7 +408,7 @@ local function buildHub()
     if it.key == "bounty" then setView("board")
     elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages")
     elseif it.key == "donors" then BT.Bank.OpenBoard(it.hasFirsts)
-    elseif it.key == "games" then BT.Truco.Open()
+    elseif it.key == "games" then BT.GamePit.OpenWindow()
     elseif it.key=="deeds" and BT.LoreUI and BT.ExperimentalVisible("deeds") then BT.LoreUI.Open() end
   end
 end
@@ -1399,7 +1406,7 @@ local function openCamp(key)
   elseif key == "bounty" then if BT.Bounty.Enabled() then goSection("board") end
   elseif key == "voyages" then if BT.Voyages.On() then setView("voyages") else BT.Print(L.voy_soon_msg) end
   elseif key == "donors" then BT.Bank.OpenBoard(BT.RaidProgress and BT.ExperimentalVisible("spoils") and BT.RaidProgress.Firsts()[1] ~= nil)
-  elseif key == "games" then BT.Truco.Open()
+  elseif key == "games" then BT.GamePit.OpenWindow()
   elseif key == "deeds" and BT.LoreUI then BT.LoreUI.Open() end
 end
 local function buildCampBar()
@@ -1423,9 +1430,13 @@ local function buildCampBar()
 end
 local function campStep(dir)
   local keys, at = {}, 1
-  local here = (view == "hub" and "hub") or (view == "voyages" and "voyages") or "bounty"
+  local here = (view == "hub" and "hub") or ((view == "voyages" or embedHosts[view]) and view) or "bounty"
   for _, cb in ipairs(campBtns) do
-    if not cb.experimental or (BT.LoreUI and BT.ExperimentalVisible("deeds")) then
+    -- Keep the current position even if a section was disabled while open.
+    local available = (cb.key ~= "bounty" or BT.Bounty.Enabled())
+      and (cb.key ~= "voyages" or BT.Voyages.On())
+      and (not cb.experimental or (BT.LoreUI and BT.ExperimentalVisible("deeds")))
+    if available or cb.key == here then
       keys[#keys + 1] = cb.key
       if cb.key == here then at = #keys end
     end
@@ -1433,12 +1444,19 @@ local function campStep(dir)
   local to = math.max(1, math.min(#keys, at + dir))
   if to ~= at then sideFocus = false; openCamp(keys[to]) end
 end
-local function refreshCampBar()
+local function refreshCampBar(width)
   if not campBar then return end
   local prev
+  local deeds = BT.LoreUI and BT.ExperimentalVisible("deeds")
+  local count = #campBtns - (deeds and 0 or 1)
+  -- Leave extra room for the translated leaderboard title.
+  local progress = BT.RaidProgress and BT.ExperimentalVisible("spoils")
+  local extra = progress and 48 or 0
+  local buttonW = math.floor((width - 6 * (count - 1) - extra) / count)
   for _, cb in ipairs(campBtns) do
-    local show = not cb.experimental or (BT.LoreUI and BT.ExperimentalVisible("deeds")) and true or false
-    if cb.key == "donors" and BT.RaidProgress and BT.ExperimentalVisible("spoils") then cb:SetLabel(L.rp_board) end
+    local show = not cb.experimental or not not deeds
+    cb:SetWidth(buttonW + (cb.key == "donors" and extra or 0))
+    if cb.key == "donors" then cb:SetLabel(progress and L.rp_board or L.bank_board_card) end
     cb:SetShown(show)
     if show then
       cb:ClearAllPoints()
@@ -1471,6 +1489,35 @@ function R.OpenRivals(g)
   return true
 end
 
+local function campWidth()
+  local parent = panel:GetParent()
+  return parent and parent ~= UIParent and parent:GetWidth() or 740
+end
+
+-- Slash commands can arrive before the main window has been built.
+function R.Section(key, titleKey)
+  if not (panel and panel:IsVisible()) and BT.Main then BT.Main.OpenTab("roleplay") end
+  if not (panel and panel:IsVisible()) then return end
+  if not embedHosts[key] then
+    local host = CreateFrame("Frame", nil, panel)
+    host:SetPoint("TOPLEFT", campBar, "TOPLEFT", 0, -BAR_H)
+    host:SetPoint("BOTTOMRIGHT", panel:GetParent() or panel, "BOTTOMRIGHT", 0, 30)
+    host.titleKey = titleKey
+    host:Hide()
+    embedHosts[key] = host
+  end
+  return embedHosts[key], campWidth()
+end
+
+function R.ShowEmbedded(key)
+  sideFocus = false
+  setView(key)
+end
+
+function R.CloseEmbedded(key)
+  if view == key then setView("hub") end
+end
+
 function R.Build()
   panel = CreateFrame("Frame")
   buildHub()
@@ -1485,6 +1532,7 @@ function R.Build()
 
   panel.onAction = function(action)
     if action == "LTRIG" or action == "RTRIG" then campStep(action == "LTRIG" and -1 or 1) return end
+    if embedHosts[view] then embedHosts[view].onAction(action) return end
     -- the sidebar has the controller: up / down the sections, right back in
     if sideFocus and (view == "board" or view == "rivals") then
       if action == "UP" or action == "DOWN" then sectionStep(action == "UP" and -1 or 1); updateZones()
@@ -1558,6 +1606,7 @@ function R.Build()
   panel.onBack = function()
     if sideFocus then sideFocus = false; updateZones() return true end
     if view == "voyages" then setView("hub") return true end
+    if embedHosts[view] then embedHosts[view].onAction("BACK") return true end
     if view == "rivals" then
       goSection("board")
       return true
@@ -1581,7 +1630,7 @@ function R.Build()
       campBar:SetPoint("TOPRIGHT", host, "TOPRIGHT")
     end
     refreshSide()
-    refreshCampBar()
+    refreshCampBar(campWidth())
     hubList:SetData(hubItems(), true)
     setView(view)
     fitAll()

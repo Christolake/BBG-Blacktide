@@ -222,6 +222,12 @@ BT.ExperimentalVisible=function(feature) return feature=="spoils" or BT.RealOffi
 local deedsOpens=0
 BT.LoreUI={Open=function() deedsOpens=deedsOpens+1 end}
 local board=BT.Roleplay.Build()
+do
+  local content=make("Frame")
+  content:SetSize(useHorde and 740 or 852,482)
+  board:SetParent(content)
+  board:SetWidth(740)
+end
 BT.UI.Grid=originalGrid
 local campColor="a65c4e"
 -- no colour chosen by the officers: the art takes the website's blood red
@@ -291,8 +297,36 @@ do
   tinsert=table.insert
   assert(loadfile("Truco.lua"))("Blacktide",BT)
   assert(loadfile("TrucoUI.lua"))("Blacktide",BT)
+  do -- the Game Pit (its handlers are tested in tests/game_pit.lua)
+    local comms=BT.Comms or {}
+    BT.Comms=comms
+    local register=comms.On
+    comms.On=function() end
+    assert(loadfile("GamePit.lua"))("Blacktide",BT)
+    assert(loadfile("GamePitUI.lua"))("Blacktide",BT)
+    comms.On=register
+  end
   assert(campfire.cards[5].icon.texture:match("gamePit$"))
   campfire.cards[5]:Click()
+  local pit=BT.GamePit.OpenWindow()
+  assert(pit:IsShown(),"the Game Pit card opens the guild's table games")
+  assert(pit:GetParent()==board and board.titleKey=="gp_title" and board.canBack())
+  assert(#BT.GamePit.GAMES==3 and not BT.GamePit.GAME.truco)
+  assert(board.hintFn()==BT.L.gp_hint_lobby and button("tr_games"))
+  board.onAction("RIGHT")
+  assert(hasText("gp_desc_highlow"))
+  board.onAction("RIGHT")
+  assert(hasText("gp_desc_ttt"))
+  assert(board.onBack() and not pit:IsShown() and not board.canBack())
+  local originalMain=BT.Main
+  board:Hide()
+  BT.Main={OpenTab=function(key) assert(key=="roleplay"); board:Show(); board.OnShowTab() end,
+    UpdateTitle=noop,UpdateHint=noop}
+  assert(BT.GamePit.OpenWindow()==pit and pit:IsVisible(),"direct open reuses Campfire")
+  board.onAction("LEFT")
+  assert(hasText("gp_desc_highlow") and board.onBack())
+  BT.Main=originalMain
+  assert(board.titleKey=="tab_roleplay" and not rawget(board,"hintFn"))
   local tableFrame=BT.Truco.Open()
   assert(tableFrame:IsShown())
   for _,action in ipairs({"ALT","BACK","RIGHT","LEFT","ACCEPT","BACK"}) do tableFrame.ctx.onAction(action) end
@@ -301,7 +335,7 @@ do
   BT.RealOfficerSelf=function() return false end
   BT.Roleplay.RefreshHub()
   assert(#campfire.data==4 and campfire.data[4].key=="games")
-  campfire.cards[4]:Click();assert(tableFrame:IsShown());tableFrame:Hide()
+  campfire.cards[4]:Click();assert(pit:IsShown() and board.onBack())
   BT.RealOfficerSelf=officer
 end
 mustersOn=false;BT.Roleplay.RefreshHub()
@@ -310,6 +344,8 @@ campfire.cards[2]:Click();assert(not board.canBack())
 BT.db.voyagesOn=false; bountyOn=false; BT.Roleplay.RefreshHub()
 assert(campfire.data[1].dim and campfire.data[2].key=="off")
 campfire.cards[1]:Click();assert(not board.canBack())
+board.onAction("RTRIG")
+assert(donorsOpens==3,"triggers skip disabled modules")
 BT.db.voyagesOn=nil;bountyOn=true;BT.Network=nil
 BT.Roleplay.RefreshHub()
 print("Campfire: public Game Pit, officer tools, live tint, gamepad and mouse OK")
@@ -2003,10 +2039,25 @@ do
     end
     assert(loadfile("Bank.lua"))("BlacktideDev",BT)
     BT.Bank.BoardRows=function() return {{name="Donor",gold=0,items=0}} end
-    BT.Bank.OpenBoard()
-    local leaderboard,entries=window,list
-    assert(entries.data[1].name=="Donor")
-    leaderboard.ctx.onAction("ALT")
+    board:Show()
+    local leaderboard=BT.Bank.OpenBoard()
+    local entries=list
+    assert(leaderboard:GetParent()==board and window==pointsWindow)
+    assert(entries.frame:GetWidth()==board:GetParent():GetWidth())
+    assert(entries.data[1].name=="Donor" and board.titleKey=="rp_board")
+    local match={game="ttt",host="Mine",players={"Mine","Other"},status="play",turn=1}
+    local isMe=BT.IsMe
+    BT.IsMe=function(name) return name=="Mine" end
+    BT.GamePit.mine=match
+    board.onAction("RTRIG")
+    assert(not leaderboard:IsShown() and board.titleKey=="gp_title")
+    assert(board.hintFn()==BT.L.gp_hint_table and hasText("gp_your_move") and hasText("gp_desc_ttt"))
+    board.onAction("LTRIG")
+    assert(leaderboard:IsShown() and board.titleKey=="rp_board" and BT.GamePit.mine==match)
+    BT.GamePit.mine=nil
+    BT.IsMe=isMe
+    BT.Bank.OpenBoard(false)
+    board.onAction("ALT")
     assert(entries.data[1].name=="Boss")
     BT.RealOfficerSelf=function() return false end
     BT.Bank.RefreshBoard()
@@ -2015,8 +2066,9 @@ do
     assert(entries.data[1].name=="Boss")
     BT.RealOfficerSelf=function() return true end
     BT.Bank.OpenBoard(true)
-    leaderboard.ctx.onAction("ACCEPT")
+    board.onAction("ACCEPT")
     assert(not leaderboard:IsShown() and pointsList.data[1].crew=="all")
+    board:Hide()
     window,list=pointsWindow,pointsList
     window.ctx.onAction("RIGHT")
     BT.Bank,BT.IsOfficerSelf,BT.Ledger=oldBank,oldOfficer,oldLedger
@@ -2279,9 +2331,12 @@ do
   assert(#b.warParts == 3, "three slices: point, middle, point")
   for _, t in ipairs(b.warParts) do assert(t.texture:find("war_button.tga", 1, true)) end
   assert(b.label:GetText() == U.SpacedCaps("raid_points_history"), "the label in spaced capitals")
-  b.scripts.OnEnter(b); assert(b.warParts[2].texCoord[3] == 0.5, "hovered: the crimson row")
-  b.scripts.OnLeave(b); assert(b.warParts[2].texCoord[3] == 0, "at rest: the dark row")
-  b:SetActive(true); b.scripts.OnLeave(b); assert(b.warParts[2].texCoord[3] == 0.5, "active stays crimson")
+  assert(b.warParts[2].texCoord[3] == 0 and b.warLitParts[2].texCoord[3] == 0.5, "the dark row, the crimson row over it")
+  b.scripts.OnEnter(b); assert(b.warGoal == 1 and b.warLit == 0, "hovered: fading in")
+  U.WarFadeStep(0.09); assert(b.warLit > 0.4 and b.warLit < 0.6, "half way")
+  U.WarFadeStep(0.2); assert(b.warLit == 1 and b.warLitParts[2].alpha == 1, "hovered: the crimson row")
+  b.scripts.OnLeave(b); U.WarFadeStep(1); assert(b.warLit == 0, "at rest: the dark row")
+  b:SetActive(true); b.scripts.OnLeave(b); U.WarFadeStep(1); assert(b.warLit == 1, "active stays crimson")
   b:SetLabel("Close session"); assert(b.label:GetText() == U.SpacedCaps("Close session") and rawget(b, "warKey") == nil)
   b:Click(); assert(clicks == 1, "still a working button")
   local narrow = U.WarStyle(U.Button(make("Frame"), 120, 30, nil))

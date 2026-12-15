@@ -739,6 +739,36 @@ local function spaced(text)
 end
 UI.SpacedCaps = spaced
 
+-- the war buttons fade between at rest and lit (one shared driver, only while
+-- some button is changing)
+local WAR_FADE = 0.18
+local warMoving, warDriver = {}, nil
+local function warStep(b, dt)
+  local goal = b.warGoal or 0
+  local v = b.warLit or 0
+  if v < goal then v = math.min(goal, v + dt / WAR_FADE) elseif v > goal then v = math.max(goal, v - dt / WAR_FADE) end
+  b.warLit = v
+  for _, t in ipairs(b.warLitParts) do t:SetAlpha(v) end
+  b.label:SetTextColor(0.89 + 0.11 * v, 0.85 + 0.01 * v, 0.77 + 0.09 * v)
+  return v == goal
+end
+local function warFade(b, lit)
+  b.warGoal = lit and 1 or 0
+  if not CreateFrame then warStep(b, WAR_FADE) return end
+  if not warDriver then
+    warDriver = CreateFrame("Frame")
+    warDriver:SetScript("OnUpdate", function(self, dt)
+      for btn in pairs(warMoving) do if warStep(btn, dt) then warMoving[btn] = nil end end
+      if not next(warMoving) then self:Hide() end
+    end)
+  end
+  warMoving[b] = true
+  warDriver:Show()
+end
+
+-- (tests: advance the fade without frames)
+function UI.WarFadeStep(dt) for btn in pairs(warMoving) do if warStep(btn, dt) then warMoving[btn] = nil end end end
+
 function UI.WarStyle(b)
   if not b or b.warStyled == true then return b end
   b.warStyled = true
@@ -754,6 +784,16 @@ function UI.WarStyle(b)
     parts[i] = t
   end
   b.warParts = parts
+  -- the lit row over the rest row, faded in and out
+  local lit = {}
+  for i = 1, 3 do
+    local t = b:CreateTexture(nil, "BACKGROUND", nil, 1)
+    t:SetTexture(WAR_TEX)
+    t:SetAllPoints(parts[i])
+    t:SetAlpha(0)
+    lit[i] = t
+  end
+  b.warLitParts = lit
   local function layout()
     local h = b:GetHeight() or 30
     local cap = math.floor(h * 40 / 64 + 0.5)
@@ -761,13 +801,13 @@ function UI.WarStyle(b)
     parts[3]:ClearAllPoints(); parts[3]:SetPoint("TOPRIGHT"); parts[3]:SetPoint("BOTTOMRIGHT"); parts[3]:SetWidth(cap)
     parts[2]:ClearAllPoints(); parts[2]:SetPoint("TOPLEFT", parts[1], "TOPRIGHT"); parts[2]:SetPoint("BOTTOMRIGHT", parts[3], "BOTTOMLEFT")
   end
-  local function look(lit)
-    local top = lit and 0.5 or 0
-    parts[1]:SetTexCoord(0, WAR_CAP, top, top + 0.5)
-    parts[2]:SetTexCoord(WAR_CAP, 1 - WAR_CAP, top, top + 0.5)
-    parts[3]:SetTexCoord(1 - WAR_CAP, 1, top, top + 0.5)
-    b.label:SetTextColor(lit and 1 or 0.89, lit and 0.86 or 0.85, lit and 0.86 or 0.77)
+  for i, p in ipairs({ parts, lit }) do
+    local top = i == 1 and 0 or 0.5
+    p[1]:SetTexCoord(0, WAR_CAP, top, top + 0.5)
+    p[2]:SetTexCoord(WAR_CAP, 1 - WAR_CAP, top, top + 0.5)
+    p[3]:SetTexCoord(1 - WAR_CAP, 1, top, top + 0.5)
   end
+  local function look(on) warFade(b, on) end
   b.warLook = look
   layout()
   b:HookScript("OnSizeChanged", layout)
@@ -795,7 +835,8 @@ function UI.WarStyle(b)
   b:HookScript("OnEnter", function() look(true) end)
   b:HookScript("OnLeave", function(s) look(s.warActive == true) end)
   function b:SetActive(on) self.warActive = on and true or false; look(self.warActive) end
-  look(false)
+  b.warGoal, b.warLit = 0, 0
+  warStep(b, 0)
   return b
 end
 

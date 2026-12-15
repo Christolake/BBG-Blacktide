@@ -67,6 +67,8 @@ LoreInboxUI.lua
 LoreDraftsUI.lua
 Truco.lua
 TrucoUI.lua
+GamePit.lua
+GamePitUI.lua
 Roleplay.lua
 Bank.lua
 Ledger.lua

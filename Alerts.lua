@@ -777,7 +777,11 @@ local function companyAlert(guild, a)
   local mode = A.CompanyMode()
   if mode == "off" then return end
   a.guild, a.chat = guild, a.text
-  if mode == "chat" then
+  -- A banner only where our officers allow that guild's banners, and at most
+  -- four in ten minutes from the whole guild: past that, the chat line alone.
+  local N = BT.Network
+  if mode == "chat" or a.chatOnly or (N and N.ShowsBanners and not N.ShowsBanners(guild))
+    or not BT.Security.Budget("company_banner:" .. guild:lower(), 4, 600) then
     a.chatOnly = true
   else
     local hex = BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(guild) or "978f9a"
@@ -840,7 +844,11 @@ function A.Push(a)
   if not (a.verified and not a.test) and (not BT.db.alerts or (a.kind and not A.KindOn(a.kind))) then return end
   if #queue >= 6 then
     local drop
-    for i,q in ipairs(queue) do if not q.update and (not q.verified or q.test) then drop=i;break end end
+    -- (another guild's milestone never pushes out a banner of our own)
+    local guest = a.guild and not a.verified
+    for i,q in ipairs(queue) do
+      if not q.update and (not q.verified or q.test) and (not guest or q.guild) then drop=i;break end
+    end
     if not drop then return end
     table.remove(queue,drop)
   end
@@ -1162,10 +1170,10 @@ BT.On("PLAYER_LEVEL_UP", function(_, newLevel)
   end
 end)
 
-function A.CompanyLevel(g, cfg, who, level)
-  if not BT.Security.Allow("company_level", who .. ":" .. level, 3600) then return end
+function A.CompanyLevel(g, cfg, who, level, chatOnly)
+  if not BT.Security.Allow("company_level", who:lower() .. ":" .. level, 3600) then return end
   local isMax = level >= cfg.milestones.levels[#cfg.milestones.levels]
-  companyAlert(g, { title = BT.L.alert_t_level, text = BT.Lf("alert_level", BT.PlayerTag(who, { noLevel = true }), level),
+  companyAlert(g, { chatOnly = chatOnly, title = BT.L.alert_t_level, text = BT.Lf("alert_level", BT.PlayerTag(who, { noLevel = true }), level),
     sound = isMax and "level_max" or "level", theme = isMax and "MAX" or "LEVEL", kind = "level" })
 end
 
@@ -1175,7 +1183,9 @@ function A.RelayLevel(name, level)
   if not BT.HasSisterGuild() or BT.HasAddon(name) then return end
   local N = BT.Network
   local relay = N and N.CompanyChatRoles and N.CompanyChatRoles()
-  if relay and BT.IsMe(relay) then toCompany("LR", name, level) end
+  if not relay or not BT.IsMe(relay) then return end
+  if type(BT.ChatRelay) == "table" and BT.ChatRelay.Guard and not BT.ChatRelay.Guard() then return end   -- (as for chat lines)
+  toCompany("LR", name, level)
 end
 
 BT.Comms.On("L", function(sender, dist, gk, level)
@@ -1191,17 +1201,30 @@ end)
 
 -- A level milestone of a member of the other guild WITHOUT the addon, passed
 -- on by their guild's chat relay (it saw the level change on its own roster).
--- The same limits as "L", and never a name from our own roster.
+-- The same limits as "L", and never a name from our own roster. The name is
+-- the sender's word: a banner only when the other guild's roster, as our
+-- officers hold it, has that member; otherwise one chat line. A name is
+-- letters, spaces, apostrophes and hyphens, and nothing else.
+local function rosterHas(members, name)
+  if type(members) ~= "table" then return false end
+  if members[name] then return true end
+  local lower = name:lower()
+  for who in pairs(members) do
+    if type(who) == "string" and (BT.Short(who) or who):lower() == lower then return true end
+  end
+  return false
+end
 BT.Comms.On("LR", function(sender, dist, gk, name, level)
   level = tonumber(level)
   if not level or level < 1 or level > 100 or level % 1 ~= 0 then return end
   local g = sisterGuildOf(dist)
   local cfg = g and BT.GuildCfgByName(g)
   if not cfg or not cfg.milestones or not milestoneOf(cfg, level) then return end
-  -- (a character's name as it is: anything the cleaner would change is refused)
-  if type(name) ~= "string" or name == "" or BT.Security.CleanName(name, 40) ~= name or BT.roster[BT.Short(name)] then return end
-  if not BT.Security.Budget("company_level_relay:" .. sender, 10, 600) then return end
-  A.CompanyLevel(g, cfg, name, level)
+  if type(name) ~= "string" or #name > 40 or not name:match("^[%a\128-\255][%a\128-\255' %-]*$") then return end
+  if rosterHas(BT.roster, name) then return end
+  if not BT.Security.Budget("company_level_relay:" .. sender, 6, 600) then return end
+  local theirs = type(BT.Fleet) == "table" and BT.Fleet.MentionMembers and BT.Fleet.MentionMembers(BT.Comms.fromGuild)
+  A.CompanyLevel(g, cfg, name, level, not rosterHas(theirs, name))
 end)
 
 -- roster: compare each member's level with the last roster we saw

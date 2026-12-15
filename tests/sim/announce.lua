@@ -387,25 +387,47 @@ do
   local oldTag,oldShort=BT.PlayerTag,BT.Short
   BT.PlayerTag=function(n) return n end
   BT.Short=function(n) return n end
+  local oldFleet,oldShows=BT.Fleet,BT.Network.ShowsBanners
+  local members={["Quiet One"]={},["Loud Two"]={},["Third-Realm"]={}}
+  for i=1,12 do members["Name"..string.rep("a",i)]={} end
+  BT.Fleet={MentionMembers=function(g) return g=="The Tide Rises" and members or nil end}
+  clock=clock+700                                        -- (a fresh ten minutes for the guild's banners)
   handlers.LR("Relay", "CHANNEL", "x", "Quiet One", 60)
   last=pushed[#pushed]
-  check(#pushed==before+6 and last.kind=="level" and last.guild=="The Tide Rises" and last.chat:find("Quiet One",1,true), "relayed level of a member without the addon: banner")
+  check(#pushed==before+6 and not last.chatOnly and last.kind=="level" and last.guild=="The Tide Rises" and last.chat:find("Quiet One",1,true),
+    "relayed level of a member on the other guild's roster: banner")
   handlers.LR("Relay", "CHANNEL", "x", "Quiet One", 60)
+  handlers.LR("Relay", "CHANNEL", "x", "QUIET ONE", 60)
   handlers.L("Quiet One", "CHANNEL", "x", 60)
-  check(#pushed==before+6, "relayed level: once per member and level, whoever says it")
-  handlers.LR("Relay", "CHANNEL", "x", "Quiet Two", 37)
+  check(#pushed==before+6, "relayed level: once per member and level, whoever says it and however it is written")
+  handlers.LR("Relay", "CHANNEL", "x", "Stranger", 60)
+  last=pushed[#pushed]
+  check(#pushed==before+7 and last.chatOnly, "relayed level of a name not on their roster: a chat line, never a banner")
+  handlers.LR("Relay", "CHANNEL", "x", "Loud Two", 37)
   handlers.LR("Relay", "CHANNEL", "x", "bad|cffff0000name", 60)
+  handlers.LR("Relay", "CHANNEL", "x", "[Officer] Loud Two", 60)
+  handlers.LR("Relay", "CHANNEL", "x", "Loud Two: free gold", 60)
+  handlers.LR("Relay", "CHANNEL", "x", string.rep("a",41), 60)
   handlers.LR("Relay", "CHANNEL", "x", "", 60)
   BT.roster.OurOwn={level=60}
   handlers.LR("Relay", "CHANNEL", "x", "OurOwn", 60)
+  handlers.LR("Relay", "CHANNEL", "x", "ourown", 60)
   BT.roster.OurOwn=nil
-  check(#pushed==before+6, "relayed level: other levels, markup, empty names and our own members are dropped")
+  check(#pushed==before+7, "relayed level: other levels, markup, brackets, punctuation, long or empty names and our own members are dropped")
   BT.Comms.fromVerified=false
-  handlers.LR("Fake", "CHANNEL", "x", "Quiet Three", 60)
+  handlers.LR("Fake", "CHANNEL", "x", "Loud Two", 60)
   BT.Comms.fromVerified=true
-  check(#pushed==before+6, "relayed level: an unverified sender is dropped")
+  check(#pushed==before+7, "relayed level: an unverified sender is dropped")
   for i=1,12 do handlers.LR("Flood", "CHANNEL", "x", "Name"..string.rep("a",i), 60) end
-  check(#pushed==before+16, "relayed level: at most ten from one sender in ten minutes")
+  local banners=0
+  for i=before+8,#pushed do if not pushed[i].chatOnly then banners=banners+1 end end
+  check(#pushed==before+13, "relayed level: at most six from one sender in ten minutes")
+  check(banners==3, "at most four banners from the whole guild in ten minutes: the rest are chat lines ("..banners..")")
+  clock=clock+700
+  BT.Network.ShowsBanners=function() return false end
+  handlers.M("Blocked Rider", "CHANNEL", "x", "epic")
+  check(pushed[#pushed].chatOnly and pushed[#pushed].kind=="mount", "a guild whose banners our officers turned off: chat line only")
+  BT.Fleet,BT.Network.ShowsBanners=oldFleet,oldShows
   BT.PlayerTag,BT.Short=oldTag,oldShort
   -- sending: only the guild's relay passes on a member without the addon
   local oldRoles,oldHas=BT.Network.CompanyChatRoles,BT.HasAddon

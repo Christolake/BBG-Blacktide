@@ -1188,7 +1188,7 @@ end)
 function A.CompanyLevel(g, cfg, who, level, chatOnly)
   if not BT.Security.Allow("company_level", who:lower() .. ":" .. level, 3600) then return end
   local isMax = level >= cfg.milestones.levels[#cfg.milestones.levels]
-  companyAlert(g, { chatOnly = chatOnly, title = BT.L.alert_t_level, text = BT.Lf("alert_level", BT.PlayerTag(who, { noLevel = true }), level),
+  companyAlert(g, { chatOnly = chatOnly, title = BT.Lf("alert_t_ding", level), text = BT.Lf("alert_level", BT.PlayerTag(who, { noLevel = true }), level),
     sound = isMax and "level_max" or "level", theme = isMax and "MAX" or "LEVEL", kind = "level" })
 end
 

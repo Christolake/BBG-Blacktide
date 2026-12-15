@@ -338,7 +338,7 @@ do
   BT.Comms.fromChannel, BT.Comms.fromOwn, BT.Comms.fromGuild, BT.Comms.fromVerified = "fleet", false, "The Tide Rises", true
   handlers.L("TideMember", "CHANNEL", "x", 60)
   local p = pushed[#pushed]
-  check(#pushed == before + 1 and not p.chatOnly and p.guild == "The Tide Rises" and p.kind == "level" and p.title == "alert_t_level"
+  check(#pushed == before + 1 and not p.chatOnly and p.guild == "The Tide Rises" and p.kind == "level" and p.title == BT.Lf("alert_t_ding", 60)
     and p.sound == "level_max" and p.text:find("\n", 1, true) and p.text:find("The Tide Rises", 1, true) and not p.chat:find("\n", 1, true),
     "company level milestone: a banner naming the other guild, and a one-line chat copy")
   handlers.L("TideMember", "CHANNEL", "x", 60)

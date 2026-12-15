@@ -836,7 +836,7 @@ function S.BuildSettings()
   settingsPanel:SetScript("OnHide", function() if query ~= "" then S.Search("") end end)
   categoryList.frame:SetPoint("TOPLEFT", searchBox, "BOTTOMLEFT", 0, -6)
   categoryList.render = function(row, category)
-    row.cols[1]:SetText(L[category.key] .. (category.count and (" |cff8a8478(" .. category.count .. ")|r") or ""))
+    row.cols[1]:SetText(L[category.key] .. (category.count and (" |cff978f9a(" .. category.count .. ")|r") or ""))
   end
   categoryList.onSelect = function(category) showCategory(category, false) end
   categoryList.onActivate = function() focusDetails(true) end

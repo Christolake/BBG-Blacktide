@@ -1200,6 +1200,51 @@ do
   end
   assert(settingsList.data[3].label()=="opt_my_chars" and settingsList.rows[3].headBg:IsShown())
   assert(settingsList.data[4].label()=="opt_bg_opacity" and not settingsList.rows[4].headBg:IsShown())
+  -- Search: both lists narrow to the settings that match, and come back.
+  do
+    local S=BT.Settings
+    assert(S.SearchText("|cffe3d8c4CRÉDITOS|r |TInterface\\x:0|t Ñandú")=="creditos  nandu", "no colours, icons, capitals or accents")
+    local function hit(text,typed) return S.SearchMatches(S.SearchText(text),S.SearchWords(typed)) end
+    assert(hit("Background opacity","OPAC back") and not hit("Background opacity","opac chat"), "every word, any order, any case")
+    assert(hit("Mensajes de la Compañía","compania") and hit("Compania","COMPAÑÍA"), "accents ignored both ways")
+    assert(hit("Name plates","name.*plate") and hit("Chat logo","^chat") and not hit("Guild chat","^chat"), "Lua patterns")
+    assert(hit("Width [px]","[px") and not hit("Width","[px") and hit("50%","%"), "a broken pattern is plain text, never an error")
+    assert(hit("Level 60","%d%d") and not hit("Level","%d") and hit("Level 60","%D"), "a class letter keeps its case")
+    local full, general = #settingsCategories.data, #settingsList.data
+    local box=S.SearchBox
+    box:SetText("opacity"); box.scripts.OnTextChanged(box)
+    assert(settingsCategories.data[1].key=="settings_search_all" and settingsCategories.sel==1, "a search opens on all results")
+    assert(#settingsCategories.data<full+1 and #settingsCategories.data>=2, "only sections with a match are listed")
+    local rows=0
+    for _,o in ipairs(settingsList.data) do
+      if not o.isHeader then rows=rows+1; assert(o.label():find("opacity",1,true), "only matching settings: "..o.label()) end
+    end
+    assert(rows>=1 and rows==settingsCategories.data[1].count, "the count beside All results")
+    assert(settingsList.data[1].isHeader and settingsList.data[1].label():find("opt_sec_general",1,true), "results sit under their section")
+    settingsCategories.onClick(settingsCategories.data[2])
+    assert(settingsList.data[1].isHeader and #settingsList.data==settingsCategories.data[2].count+1, "a section shows its own matches")
+    S.Search("reopen")
+    local before,changed=BT.db.reopenLast,false
+    for _,o in ipairs(settingsList.data) do if o.label()=="opt_reopen_last" then o.change(1); changed=true end end
+    assert(changed and BT.db.reopenLast~=before, "a result is the live setting"); BT.db.reopenLast=before
+    S.Search("opt_sec_alerts")
+    assert(#settingsCategories.data==2 and settingsCategories.data[2].key=="opt_sec_alerts"
+      and settingsCategories.data[2].count==#settingsList.data-1 and settingsCategories.data[2].count>3, "a section's name finds all of its settings")
+    S.Search("no such setting [")
+    assert(#settingsCategories.data==1 and #settingsList.data==1 and settingsList.data[1].isReadOnly
+      and settingsList.data[1].label()=="settings_search_none", "nothing found says so")
+    S.Search("credits")
+    assert(#settingsCategories.data==2 and settingsCategories.data[2].key=="opt_sec_credits", "Credits is found by name")
+    settingsCategories.onClick(settingsCategories.data[2])
+    assert(S.CreditsPage:IsShown(), "and opens its page")
+    box:SetText("x"); box.scripts.OnTextChanged(box)
+    box.scripts.OnEscapePressed(box)
+    assert(box:GetText()=="" and #settingsCategories.data==full and #settingsList.data==general
+      and settingsList.data[2].label()=="opt_crew_guide" and not S.CreditsPage:IsShown(), "Escape clears the search and returns to the section left behind")
+    S.Search("opacity"); settings.scripts.OnHide(settings)
+    assert(#settingsCategories.data==full and box:GetText()=="", "leaving Settings clears the search")
+    print("Settings search: words, accents, patterns, narrowing, Credits and clearing OK")
+  end
   for _, category in ipairs(settingsCategories.data) do
     if category.key=="opt_sec_alerts" then settingsCategories.onClick(category); break end
   end

@@ -54,6 +54,7 @@
 - Settings can hide chat logos, speech bubble logos, nameplate crests and minimap effects. Banner messages stay in chat and verified officer announcements remain on screen.
 - The third radial menu page offers D-pad shortcuts for Blacktide and Whisper Messenger outside combat.
 - Animated rolls now support combat and `/roll 160`. Spoils of War still requires a standard 1–100 roll before bonuses.
+- Settings has a search box above its sections: type a word or two and both lists narrow to the settings that match, in every section at once, with the number found beside each section. It looks at a setting's name, its section and its current value, ignores capitals and accents, and accepts Lua patterns (`name.*plate`). Escape or the x clears it.
 
 ## 1.3.12
 

@@ -44,11 +44,137 @@ assert(loadfile("Config.lua"))("Blacktide", productionConfig)
 BT.CompanyOfficerMaxRank = productionConfig.CompanyOfficerMaxRank
 load("Security.lua"); load("Officers.lua"); load("Alerts.lua")
 do
+  local oldClub,oldChatInfo=C_Club,C_ChatInfo
+  local oldGetter,oldSecret=GetGuildRosterMOTD,issecretvalue
+  local calls=0
+  GetGuildRosterMOTD=function() calls=calls+1;error("protected query") end
+  issecretvalue=function(v) return v=="hidden" end
+  for _,mode in ipairs({"normal","missing","secret","late","changed","early","afterGreeting","reload","locked","otherClub","hiddenClub"}) do
+    local login,callbacks,timers,alerts={},{},{},{}
+    local guild="Home"
+    C_ChatInfo={InChatMessagingLockdown=function() return mode=="locked" end}
+    C_Club={GetGuildClubId=function() return 1 end,GetClubInfo=function()
+      if mode=="locked" then calls=calls+1 end
+      return {name=mode=="otherClub" and "Other" or "Home",
+        broadcast=mode=="hiddenClub" and "hidden" or (mode=="reload" or mode=="otherClub" or mode=="locked") and " Rally here " or ""}
+    end}
+    local client=setmetatable({
+      db={},me="Demo",GuildName=function() return guild end,
+      MyGuildCfg=function() return {displayName=guild} end,
+      On=function(event,fn)
+        if event=="PLAYER_LOGIN" then login[#login+1]=fn else callbacks[event]=fn end
+      end,
+      After=function(delay,fn) timers[delay]=fn end,
+      Comms=setmetatable({On=noop},{__index=function() return noop end}),
+    },{__index=BT})
+    assert(loadfile("Alerts.lua"))("Blacktide",client)
+    client.Alerts.Push=function(a) alerts[#alerts+1]=a end
+    for _,fn in ipairs(login) do fn("PLAYER_LOGIN") end
+    local function message(value) callbacks.GUILD_MOTD("GUILD_MOTD",value) end
+    if mode=="normal" or mode=="changed" then message("  Rally here  ") end
+    if mode=="early" then
+      guild=nil;message("Rally here");guild="Home"
+      callbacks.PLAYER_GUILD_UPDATE("PLAYER_GUILD_UPDATE")
+    end
+    if mode=="secret" then message("hidden") end
+    if mode=="changed" then guild="Other";callbacks.PLAYER_GUILD_UPDATE("PLAYER_GUILD_UPDATE") end
+    timers[18]()
+    check(#alerts==((mode=="normal" or mode=="early" or mode=="reload") and 1 or 0),"welcome first timer: "..mode)
+    if mode=="late" then message("Rally here") end
+    timers[24]()
+    if mode=="afterGreeting" then
+      message("Late bulletin")
+      check(#alerts==2 and alerts[2].bannerOnly and alerts[2].text=="Late bulletin","late MOTD without repeating the greeting")
+    else timers[90]() end
+    message("Updated")
+    check(#alerts==(mode=="afterGreeting" and 2 or 1) and alerts[1].kind=="welcome" and client.Alerts.CurrentMotd()=="Updated","one greeting and fresh editor value: "..mode)
+    check((alerts[1].text:find("Rally here",1,true)~=nil)==(mode=="normal" or mode=="late" or mode=="early" or mode=="reload"),"welcome guild scope: "..mode)
+    if mode=="reload" then
+      check(alerts[1].text:sub(alerts[1].typeFrom)=="Rally here","only the bulletin is animated")
+    end
+    message("   ")
+    check(not client.Alerts.CurrentMotd(),"empty MOTD clears editor")
+  end
+  check(calls==0,"welcome never calls the protected MOTD getter")
+  -- once a day per character: a reconnect the same day stays quiet unless the guild message changed
+  do
+    local db,bulletin={}, "Rally here"
+    local function at(day,hour,min) return os.time({year=2026,month=12,day=day,hour=hour,min=min or 0}) end
+    local now=at(14,22)
+    local oldDate,oldTime=date,time
+    date,time=os.date,function() return now end
+    C_ChatInfo={InChatMessagingLockdown=function() return false end}
+    C_Club={GetGuildClubId=function() return 1 end,GetClubInfo=function() return {name="Home",broadcast=bulletin} end}
+    local function login()
+      local hooks,timers,alerts={},{},{}
+      local client=setmetatable({
+        db=db,me="Demo",GuildName=function() return "Home" end,
+        MyGuildCfg=function() return {displayName="Home"} end,
+        On=function(event,fn) if event=="PLAYER_LOGIN" then hooks[#hooks+1]=fn end end,
+        After=function(delay,fn) timers[delay]=fn end,
+        Comms=setmetatable({On=noop},{__index=function() return noop end}),
+      },{__index=BT})
+      assert(loadfile("Alerts.lua"))("Blacktide",client)
+      client.Alerts.Push=function(a) alerts[#alerts+1]=a end
+      for _,fn in ipairs(hooks) do fn("PLAYER_LOGIN") end
+      timers[18]();timers[24]()
+      return alerts
+    end
+    local a=login()
+    check(#a==1 and a[1].kind=="welcome" and not a[1].bannerOnly,"first login of the day: greeting")
+    now=at(15,3)
+    check(#login()==0,"reconnect after midnight, before 6 am: still the same day")
+    bulletin="New plan"
+    now=at(15,5,59)
+    a=login()
+    check(#a==1 and a[1].bannerOnly and a[1].text=="New plan","same day, new guild message: only the message")
+    check(#login()==0,"... and only once")
+    now=at(15,6,1)
+    a=login()
+    check(#a==1 and not a[1].bannerOnly,"after 6 am: greeting again")
+    now=at(15,23)
+    check(#login()==0,"... once until the next 6 am")
+    date,time=oldDate,oldTime
+  end
+  C_Club,C_ChatInfo=oldClub,oldChatInfo
+  GetGuildRosterMOTD,issecretvalue=oldGetter,oldSecret
+end
+do
   local A = BT.Alerts
+  local decorated=A.DiscordText("Check Discord in #valley-of-wisdom!")
+  local oldFonts=BT.GameFonts
+  BT.GameFonts=function() return false end
+  check(A.DiscordText("Discord",true):find("Discord:14:14:0:3|t",1,true),"banner icon aligned to custom font")
+  BT.GameFonts=function() return true end
+  check(A.DiscordText("#valley-of-wisdom",true):find("Discord:12:12:0:2|t",1,true),"channel icon aligned to game font")
+  BT.GameFonts=oldFonts
+  check(decorated:find("Discord:20:20:0:0|t",1,true),"chat retains original icon metrics")
+  local _,icons=decorated:gsub("|T","")
+  check(icons==1 and decorated:find("5865f2Discord|r",1,true) and decorated:find("a5afff#valley-of-wisdom|r!",1,true),"Discord brand and channel share a single icon")
+  check(A.DiscordText("#valley-of-wisdom"):find("Media\\Discord:",1,true),"standalone Discord channel gets its own icon")
+  local untouched="https://discord.gg/test #123 |Hitem:99|h[Discord #test-room]|h discordance"
+  check(A.DiscordText(untouched)==untouched,"links, numeric IDs and word fragments unchanged")
+  BT.db.discordLabels=false
+  check(A.DiscordText("DISCORD #test-room")=="DISCORD #test-room","Discord presentation can be disabled")
+  BT.db.discordLabels=nil
+  local gold="|cffb89a62"
+  local sample=A.BannerText('Read "Raid and Loot Rules" and “BBG Blacktide” in «Discord».')
+  check(sample:find(gold.."Raid and Loot Rules|r",1,true) and sample:find(gold.."BBG Blacktide|r",1,true)
+    and sample:find("5865f2Discord|r",1,true),"paired quotations in gold preserve Discord branding")
+  local item='|cff0070dd|Hitem:1|h[The "Blue" Ring]|h|r'
+  check(A.BannerText(item)==item and A.BannerText('"'..item..' and more"'):find(item..gold.." and more|r",1,true),"quoted item links intact and gold resumed")
+  check(A.BannerText([[Don't change "unfinished]])==[[Don't change "unfinished]] and
+    A.BannerText("Read 'the rules'"):find(gold.."the rules|r",1,true),"apostrophes and unpaired quotes preserved")
+  BT.db.quoteHighlight=false
+  check(A.BannerText('"Rules"')=='"Rules"',"quote highlighting can be disabled")
+  BT.db.quoteHighlight=nil
   local oldCfg, oldTag = BT.MyGuildCfg, BT.PlayerTag
   local oldChat, oldNext = DEFAULT_CHAT_FRAME, A.Next
+  local oldWM,wm=BT.WhisperLink,{}
+  BT.WhisperLink={Alert=function(line) wm[#wm+1]=line end}
   local shown, echoes = 0, 0
-  DEFAULT_CHAT_FRAME = {AddMessage=function() echoes=echoes+1 end}
+  local lastLine
+  DEFAULT_CHAT_FRAME = {AddMessage=function(_,line) echoes=echoes+1;lastLine=line end}
   BT.MyGuildCfg = function() return BT.Config.guilds.blacktide end
   BT.PlayerTag = function(who) return who end
   BT.BannerIcon = function() return "icon" end
@@ -61,13 +187,29 @@ do
   for _,id in ipairs({164,186,182,393,185,356,129}) do
     A.AnnounceProfession("Member"..id,A.ProfessionName(id),300,id)
   end
-  check(shown==3 and echoes==3,"only gathering banners and local echoes")
+  check(shown==3 and echoes==7,"only gathering banners, all professions in chat")
   A.SetKind("gathering",false)
   A.SetKind("secondary",true)
   for _,id in ipairs({171,186,185,356,129}) do
     A.AnnounceProfession("Other"..id,A.ProfessionName(id),300,id)
   end
-  check(shown==6 and echoes==6,"cooking, fishing and first aid are secondary")
+  check(shown==6 and echoes==12,"secondary banners with all categories in chat")
+  BT.db.alerts,BT.db.alertChat,BT.db.emblemChat=false,false,false
+  A.Push({title="Test",text="Optional"})
+  check(shown==6 and echoes==13 and not lastLine:find("|T",1,true),"legacy chat mute ignored, logo hidden")
+  A.Push({title="Test",text="Unverified",sound="officer"})
+  check(shown==6 and echoes==14,"sound alone does not force a banner")
+  A.Push({title="Test",text="Council",sound="officer",verified=true})
+  A.Push({title="Test",text="Council",sound="officer",verified=true})
+  check(shown==7 and echoes==15,"verified announcement mandatory and deduplicated")
+  check(#wm==15 and wm[15]==lastLine,"WM receives deduplicated banner text")
+  A.Push({kind="welcome",text="Welcome"})
+  check(#wm==15,"greeting stays out of WM")
+  DEFAULT_CHAT_FRAME=nil
+  A.Push({kind="level",chatOnly=true,text="Remote milestone",guild="Other"})
+  check(#wm==16 and wm[16]:find("Remote milestone",1,true),"remote milestone reaches WM independently")
+  BT.WhisperLink=oldWM
+  BT.db.emblemChat=nil
   BT.db.alertKinds, BT.db.alerts, BT.db.alertChat = nil,nil,nil
   DEFAULT_CHAT_FRAME, A.Next = oldChat, oldNext
   BT.MyGuildCfg, BT.PlayerTag = oldCfg, oldTag
@@ -206,6 +348,7 @@ do
   handlers.M("TideRider", "CHANNEL", "x", "<script>")
   check(#pushed == before + 2, "company riding: unknown kind dropped")
   BT.Comms.fromVerified = false
+  handlers.E("Fake","CHANNEL","x",4)
   handlers.L("Fake", "CHANNEL", "x", 10)
   handlers.M("Fake", "CHANNEL", "x", "basic")
   check(#pushed == before + 2, "company milestones: an unverified sender is dropped")
@@ -217,5 +360,14 @@ do
   check(#pushed == before + 2, "company milestones: a guild outside the Company is dropped")
   BT.Comms.fromChannel, BT.Comms.fromGuild = "community", "The Tide Rises"
   handlers.M("Ally", "CHANNEL", "x", "basic")
+  handlers.E("Ally","CHANNEL","x",4)
   check(#pushed == before + 2, "company milestones: only on the Company channel")
+  BT.Comms.fromChannel="fleet"
+  handlers.E("Member","CHANNEL","x",3)
+  handlers.E("Member","CHANNEL","x",4)
+  handlers.E("Member","CHANNEL","x",4)
+  handlers.E("Member","CHANNEL","x",5)
+  local last=pushed[#pushed]
+  check(#pushed==before+4 and last.kind=="gear" and last.chatOnly and last.guild=="The Tide Rises",
+    "verified Company gear milestones once per quality, chat only")
 end

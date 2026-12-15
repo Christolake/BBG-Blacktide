@@ -634,14 +634,14 @@ function K.BuildCrew(parent)
 
   crew.search = UI.EditBox(f, 200, 24)
   crew.search:SetPoint("TOPLEFT", 0, 0)
-  UI.Placeholder(crew.search, "rk_search")
+  UI.Placeholder(crew.search, "rk_search", K.CrewMenu)
   crew.search:SetScript("OnTextChanged", function(s) F.search = s:GetText() or ""; K.RefreshCrew() end)
-  local filt = UI.Button(f, 120, 24, "rk_filters", function() K.CrewMenu() end)
+  local filt = UI.Button(f, 220, 24, "rk_filters", function() K.CrewMenu() end)
   filt:SetPadKey("PADRSTICK")                            -- R3 (right stick click)
   filt:SetPoint("LEFT", crew.search, "RIGHT", 6, 0)
   crew.filters = UI.Text(f, BT.Font("GameFontHighlightSmall"))
   crew.filters:SetPoint("LEFT", filt, "RIGHT", 8, 0)
-  crew.filters:SetWidth(390)
+  crew.filters:SetWidth(296)
   crew.filters:SetJustifyH("LEFT")
   crew.filters:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
@@ -692,18 +692,23 @@ function K.BuildCrew(parent)
   -- bottom: rank for the selection, queue, apply
   -- (bigger buttons; the controller reaches them going Down past the last
   -- row of the list: Left / Right choose, A presses, Up goes back)
-  crew.rankBtn = UI.Button(f, 140, 32, nil, pickTarget)
+  crew.rankBtn = UI.Button(f, 154, 40, nil, pickTarget)
   crew.rankBtn:SetPoint("BOTTOMLEFT", 0, 28)
-  crew.queueBtn = UI.Button(f, 140, 32, nil, queueSelected)
+  crew.queueBtn = UI.Button(f, 180, 40, nil, queueSelected)
   crew.queueBtn:SetPoint("LEFT", crew.rankBtn, "RIGHT", 6, 0)
   crew.queueBtn:SetPadKey("PAD4")                        -- Y: queue the selected members
-  crew.planBtn = UI.Button(f, 150, 32, nil, function() BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end)
+  crew.planBtn = UI.Button(f, 192, 40, nil, function() BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end)
   crew.planBtn:SetPoint("LEFT", crew.queueBtn, "RIGHT", 6, 0)
-  crew.apply = makeApply(f, 170, 32, "BlacktideRankApply")          -- (Back fits on the right)
+  crew.apply = makeApply(f, 180, 40, "BlacktideRankApply")
   crew.apply:SetPoint("LEFT", crew.planBtn, "RIGHT", 12, 0)
   crew.apply:SetActive(true)
   crew.apply:SetPadKey("PAD3")                           -- X (from anywhere)
   crew.bar = { crew.rankBtn, crew.queueBtn, crew.planBtn, crew.apply }
+
+  for _,button in ipairs(crew.bar) do
+    button.label:SetWordWrap(true)
+    button.label:SetMaxLines(2)
+  end
 
   crew.status = UI.Text(f, BT.Font("GameFontHighlightSmall"))
   crew.status:SetPoint("BOTTOMLEFT", 0, 6)
@@ -929,8 +934,8 @@ local function protectedMenu()
   local d = gdb()
   local items = {}
   for r = 0, K.NumRanks() - 1 do
-    items[#items + 1] = { text = (d.protected[r] and "[x] " or "[  ] ") .. (r + 1) .. ". " .. rankLabel(r), keepOpen = true,
-      getText = function() return (d.protected[r] and "[x] " or "[  ] ") .. (r + 1) .. ". " .. rankLabel(r) end,
+    items[#items + 1] = { text = (r + 1) .. ". " .. rankLabel(r), keepOpen = true,
+      isChecked = function() return d.protected[r] end,
       onClick = function() d.protected[r] = (not d.protected[r]) or nil; K.RefreshRules() end }
   end
   items[#items + 1] = { text = L.rk_done }

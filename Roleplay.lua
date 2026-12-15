@@ -20,7 +20,7 @@ local PARCH = { 0.87, 0.78, 0.58 }
 local PARCH_DARK = { 0.60, 0.46, 0.28 }
 local INK = { 0.20, 0.11, 0.05 }
 local INK_RED = { 0.58, 0.07, 0.04 }
-local WOOD = { 0.17, 0.10, 0.06, 1 }
+local WOOD = { 0.07, 0.05, 0.05, 1 }        -- (the board's frame: near black, as Blacktide's)
 local RACE_SHEET = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Races"
 local MORPHEUS = "Fonts\\MORPHEUS.TTF"
 
@@ -29,6 +29,11 @@ local PER_PAGE = COLS * ROWS
 local FILTERS = { "active", "closed", "all" }
 
 local panel, hub, board, detail, voy
+local shell, area, rivalsHost                -- the Bounty Board's sections (sidebar + the chosen one)
+local sideBtns, SECTIONS = {}, nil
+local campBar, campBtns, BAR_H = nil, {}, 34     -- the Campfire's sections, along the top
+local sideFocus = false                      -- (controller: the Bounty Board's sidebar has it)
+local section = "board"                      -- "board", or a Rivals page: "guilds", "hunters", "unpaid", "audit"
 local boardList, listPreview, gridWood, listWood, boardInfo, listModeBtn, gridModeBtn
 local refreshListPreview
 local view = "hub"
@@ -54,7 +59,7 @@ local function makeWood(parent, top)
         local t=tiles[n]
         if not t then
           t=wood:CreateTexture(nil,"BACKGROUND",nil,1)
-          t:SetTexture("Interface\\AddOns\\Blacktide\\Media\\bountyBoardWood")
+          t:SetTexture("Interface\\AddOns\\Blacktide\\Media\\bountyBoardDark")
           tiles[n]=t
         end
         local tw,th=math.min(tileSize,w-x*tileSize),math.min(tileSize,h-y*tileSize)
@@ -147,7 +152,6 @@ end
 -- Race / gender of a bounty: from the saved likeness, else from the form.
 local RACE_FILE = {}
 for file, id in pairs(BT.Bounty.RACE_ID) do RACE_FILE[id] = file end
-local ATLAS_RACE = { Scourge = "undead", NightElf = "nightelf" }
 
 local function raceOf(b)
   local race = b.race
@@ -159,17 +163,11 @@ end
 -- modern race portrait atlas ("raceicon128-orc-male"), when the client has it
 local function setRaceAtlas(tex, race, sex)
   if not race or race == "" or not tex.SetAtlas then return false end
-  local r = ATLAS_RACE[race] or race:lower()
-  local g = (sex == 3) and "female" or "male"
-  for _, name in ipairs({ "raceicon128-" .. r .. "-" .. g, "raceicon-" .. r .. "-" .. g }) do
-    local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name)
-    if info then
-      tex:SetTexCoord(0, 1, 0, 1)
-      tex:SetAtlas(name)
-      return true
-    end
-  end
-  return false
+  local name = BT.RaceAtlas(race, sex)                -- (Core.lua: Skyborne too)
+  if not name then return false end
+  tex:SetTexCoord(0, 1, 0, 1)
+  tex:SetAtlas(name)
+  return true
 end
 
 -- Rebuild the 3D model from the saved likeness (race, gender, gear).
@@ -288,9 +286,15 @@ local function updateZones()
   if detailIdx > #shown then detailIdx = math.max(1, #shown) end
   for _, b in ipairs(detailBtns) do b:SetFocused(false) end
   if view == "detail" and detailZone == "buttons" and shown[detailIdx] then shown[detailIdx]:SetFocused(true) end
+  local inShell = view == "board" or view == "rivals"
+  if not inShell then sideFocus = false end
+  for _, sb in ipairs(sideBtns) do sb:SetFocused(sideFocus and sb.section == section) end
+  if rivalsHost and rivalsHost.SetPadActive then rivalsHost.SetPadActive(not sideFocus) end
   if panel then
-    if view == "board" and boardZone == "bar" then panel.hintKey = "hint_board_bar"
+    if sideFocus and inShell then panel.hintKey = "hint_side"
+    elseif view == "board" and boardZone == "bar" then panel.hintKey = "hint_board_bar"
     elseif view == "board" then panel.hintKey = "hint_board"
+    elseif view == "rivals" then panel.hintKey = "hint_rivals"
     elseif view == "detail" and detailZone == "buttons" then panel.hintKey = "hint_bounty_buttons" end
     if BT.Main then BT.Main.UpdateHint() end
   end
@@ -303,9 +307,18 @@ local function setView(v)
   board:SetShown(v == "board")
   detail:SetShown(v == "detail")
   voy:SetShown(v == "voyages")
+  if shell then shell:SetShown(v == "board" or v == "detail" or v == "rivals") end
+  if campBar then
+    campBar:SetShown(v ~= "hub")
+    local at = (v == "voyages") and "voyages" or "bounty"
+    for _, cb in ipairs(campBtns) do cb:SetActive(cb.key == at) end
+  end
+  if rivalsHost then rivalsHost:SetShown(v == "rivals") end
+  if v ~= "rivals" then section = "board" end
+  for _, sb in ipairs(sideBtns) do sb:SetActive(sb.section == section) end
   panel.titleKey = (v == "hub") and "tab_roleplay" or (v == "voyages" and "voy_title" or "bounty_board")
   panel.hintKey = (v == "hub") and "hint_roleplay"
-    or (v == "voyages" and "hint_voyages" or (v == "board" and "hint_board" or "hint_bounty"))
+    or (v == "voyages" and "hint_voyages" or (v == "board" and "hint_board" or (v == "rivals" and "hint_rivals" or "hint_bounty")))
   if BT.Main then
     BT.Main.UpdateTitle()
     BT.Main.UpdateHint()
@@ -344,9 +357,17 @@ local function hubItems()
     -- Names and totals published by officers; visible to every member.
     hubCard("donors", "topDonors", L.bank_board_card, L.bank_board_card_sub, ""),
   }
+  if BT.RaidProgress and BT.ExperimentalVisible("spoils") then
+    local latest=BT.RaidProgress.Firsts()[1]
+    items[3].title=L.rp_board
+    items[3].desc=L.bank_board_card.." · "..L.rp_firsts
+    items[3].sub=latest and latest.name or ""
+    items[3].hasFirsts=latest~=nil
+  end
   if BT.LoreUI and BT.ExperimentalVisible("deeds") then
     items[#items+1]=hubCard("deeds","companyChronicles",L.lore_title,L.lore_card,"")
   end
+  items[#items+1]=hubCard("games","gamePit",L.tr_games,L.tr_title,L.tr_practice)
   return items
 end
 
@@ -366,14 +387,21 @@ local function buildHub()
 
   -- Implemented Campfire tools share War Council's floating art and live
   -- guild tint. Deeds reuses the approved chronicle artwork.
-  local lore=BT.LoreUI~=nil
-  hubList = UI.Grid(hub, { cols = lore and 4 or 3, cardW = lore and 171 or 232, cardH = 202, gap = 12,
-    max = lore and 4 or 3, artOverhang = 30, iconSize = lore and 96 or 108, layeredArt = true })
+  hubList = UI.Grid(hub, { cols = 5, cardW = 136, cardH = 218, gap = 10,
+    max = 5, artOverhang = 30, iconSize = 96, layeredArt = true })
   hubList.frame:SetPoint("TOP", 0, -184)
+  -- Keep the four public cards centred when the officer card is hidden.
+  local setData=hubList.SetData
+  function hubList:SetData(items,keep)
+    self.frame:ClearAllPoints()
+    self.frame:SetPoint("TOP", #items==4 and 73 or 0, -184)
+    setData(self,items,keep)
+  end
   hubList.onActivate = function(it)
     if it.key == "bounty" then setView("board")
     elseif it.key == "voyages" and BT.Voyages.On() then setView("voyages")
-    elseif it.key == "donors" then BT.Bank.OpenBoard()
+    elseif it.key == "donors" then BT.Bank.OpenBoard(it.hasFirsts)
+    elseif it.key == "games" then BT.Truco.Open()
     elseif it.key=="deeds" and BT.LoreUI and BT.ExperimentalVisible("deeds") then BT.LoreUI.Open() end
   end
 end
@@ -383,7 +411,8 @@ end
 -- ============================================================================
 local cards = {}
 local boardData, boardSel, filterIdx = {}, 1, 1
-local filterBtn, countText, huntersText, pageText
+local filterBtns, countText, huntersText, pageText, importBtn = {}, nil, nil, nil
+local searchText = ""                          -- the board's search box (lower case)
 local function chooseMode(mode)
   BT.db.bountyBoardView = mode
   if mode == "list" and boardList then
@@ -422,11 +451,25 @@ end
 
 function R.RefreshBoard()
   if not board or not board:IsVisible() then return end
+  local imported=BT.GrudgeLink and BT.GrudgeLink.Imported and BT.GrudgeLink.Imported()
+  if importBtn then
+    importBtn:SetActive(imported or false)
+    importBtn:SetLabel(imported and L.gk_stop or L.gk_import)
+  end
   local previous = boardData[boardSel]
   boardData = BT.Bounty.List(FILTERS[filterIdx])
   -- guildmates' Grudgekeeper kill orders, read only (GrudgeLink.lua)
   if FILTERS[filterIdx] ~= "closed" and BT.GrudgeLink and BT.GrudgeLink.BoardItems then
     for _, x in ipairs(BT.GrudgeLink.BoardItems()) do boardData[#boardData + 1] = x end
+  end
+  -- the search box: a part of the target's name, guild or poster
+  if searchText ~= "" then
+    local kept = {}
+    for _, b in ipairs(boardData) do
+      local hay = ((BT.Bounty.Display(b) or "") .. " " .. (b.target or "") .. " " .. (b.guild or "") .. " " .. (b.by or "") .. (b.gk and " Grudgekeeper" or "")):lower()
+      if hay:find(searchText, 1, true) then kept[#kept + 1] = b end
+    end
+    boardData = kept
   end
   if previous then
     for i, b in ipairs(boardData) do if b.id == previous.id then boardSel = i; break end end
@@ -457,7 +500,7 @@ function R.RefreshBoard()
     if boardList.sel ~= boardSel then boardList.sel = boardSel end
     refreshListPreview(boardData[boardSel])
   end
-  filterBtn:SetLabel(L["filter_" .. FILTERS[filterIdx]])
+  for i, fb in ipairs(filterBtns) do fb:SetActive(i == filterIdx) end
   countText:SetText(BT.Lf("bounty_count", #boardData))
   local pages = math.max(1, math.ceil(#boardData / PER_PAGE))
   pageText:SetText(not listMode and pages > 1 and BT.Lf("page_n", boardPage() + 1, pages) or "")
@@ -478,13 +521,14 @@ local function moveSel(d)
   R.RefreshBoard()
 end
 
-local function cycleFilter()
-  filterIdx = filterIdx % #FILTERS + 1
+local function setFilter(i)
+  filterIdx = i
   boardData = {}
   boardSel = 1
   if boardList then boardList.offset = 0 end
   R.RefreshBoard()
 end
+local function cycleFilter() setFilter(filterIdx % #FILTERS + 1) end
 
 local function openSelected()
   if boardData[boardSel] then setView("detail") end
@@ -622,27 +666,62 @@ local function buildBoard()
   board:Hide()
 
   -- (Back: the window's own button, bottom right)
-  filterBtn = UI.Button(board, 130, 24, nil, cycleFilter)
-  filterBtn:SetPoint("TOPLEFT", 0, 0)
-  countText = UI.Text(board, BT.Font("GameFontHighlightSmall"))
-  countText:SetPoint("LEFT", filterBtn, "RIGHT", 6, 0)
-  countText:SetWidth(110)
-  countText:SetJustifyH("LEFT")
-  countText:SetWordWrap(false)
-  countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+  -- Laid out like Grudgekeeper's ledger, in the guild website's buttons:
+  -- the filters, the search and the views on top, the sections at the foot.
+  local prev
+  for i, f in ipairs(FILTERS) do
+    local fb = UI.Button(board, 82, 24, "filter_" .. f, function() setFilter(i) end)
+    if prev then fb:SetPoint("LEFT", prev, "RIGHT", 4, 0) else fb:SetPoint("TOPLEFT", 0, 0) end
+    filterBtns[i], prev = fb, fb
+  end
+  local search = UI.EditBox(board, 128, 22)
+  search:SetPoint("LEFT", prev, "RIGHT", 8, 0)
+  UI.Placeholder(search, "bounty_search_ph", function()
+    local items={}
+    for i,k in ipairs(FILTERS) do
+      items[i]={text=L["filter_"..k],onClick=function() setFilter(i) end}
+    end
+    return items
+  end)
+  search:SetScript("OnTextChanged", function(s)
+    searchText = BT.Trim((s:GetText() or ""):lower())
+    boardSel = 1
+    if boardList then boardList.offset = 0 end
+    R.RefreshBoard()
+  end)
+  search:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+  board.search = search
+  -- Grudgekeeper may close or edit an order while the board is visible.
+  local elapsed=0
+  board:SetScript("OnUpdate",function(_,dt)
+    elapsed=elapsed+dt
+    if elapsed<5 then return end
+    elapsed=0
+    if BT.GrudgeLink and BT.GrudgeLink.Imported and BT.GrudgeLink.Imported() then R.RefreshBoard() end
+  end)
+  listModeBtn = UI.Button(board, 60, 24, "bounty_view_list", function() chooseMode("list") end)
+  listModeBtn:SetPoint("LEFT", search, "RIGHT", 8, 0)
+  gridModeBtn = UI.Button(board, 60, 24, "bounty_view_grid", function() chooseMode("grid") end)
+  gridModeBtn:SetPoint("LEFT", listModeBtn, "RIGHT", 4, 0)
   local post = UI.Button(board, 150, 24, "bounty_post", function() R.OpenForm() end)
   post:SetPoint("TOPRIGHT", 0, 0)
-  listModeBtn = UI.Button(board, 74, 24, "bounty_view_list", function() chooseMode("list") end)
-  listModeBtn:SetPoint("TOPLEFT", 252, 0)
-  gridModeBtn = UI.Button(board, 96, 24, "bounty_view_grid", function() chooseMode("grid") end)
-  gridModeBtn:SetPoint("LEFT", listModeBtn, "RIGHT", 4, 0)
-  local rivals = UI.Button(board, 100, 24, "rivals_button", function() BT.Rivals.Open() end)
-  rivals:SetPoint("BOTTOMLEFT", 0, 2)
-  local slayers = UI.Button(board, 100, 24, "hunters_button", function() BT.Rivals.Open("hunters") end)
-  slayers:SetPoint("LEFT", rivals, "RIGHT", 6, 0)
-  local unpaid = UI.Button(board, 110, 24, "unpaid_button", function() BT.Rivals.Open("unpaid") end)
-  unpaid:SetPoint("LEFT", slayers, "RIGHT", 6, 0)
-  barBtns = { filterBtn, listModeBtn, gridModeBtn, post, rivals, slayers, unpaid }
+  countText = UI.Text(board, BT.Font("GameFontHighlightSmall"))
+  countText:SetPoint("BOTTOMRIGHT", -112, 8)                 -- (left of Back)
+  countText:SetJustifyH("RIGHT")
+  countText:SetWordWrap(false)
+  countText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+  importBtn=UI.Button(board,210,24,"gk_import",function()
+    if not BT.GrudgeLink then return end
+    if BT.GrudgeLink.ToggleImport() then
+      searchText=""
+      search:SetText("")
+      setFilter(1)
+    else
+      R.RefreshBoard()
+    end
+  end)
+  importBtn:SetPoint("BOTTOMLEFT",0,1)
+  barBtns = { filterBtns[1], filterBtns[2], filterBtns[3], listModeBtn, gridModeBtn, post, importBtn }
   for _, b in ipairs(barBtns) do UI.AddFocus(b, 2) end
   pageText = UI.Text(board, BT.Font("GameFontHighlightSmall"))
   pageText:SetPoint("RIGHT", post, "LEFT", -10, 0)
@@ -679,8 +758,8 @@ local function buildBoard()
   board.empty:SetShadowOffset(1, -1)
 
   huntersText = UI.Text(board, BT.Font("GameFontHighlightSmall"))
-  huntersText:SetPoint("BOTTOMLEFT", 0, 29)
-  huntersText:SetPoint("RIGHT", board, "RIGHT", -110, 0)          -- (room for Back)
+  huntersText:SetPoint("BOTTOMLEFT", 216, 8)
+  huntersText:SetPoint("RIGHT", countText, "LEFT", -8, 0)
   huntersText:SetJustifyH("LEFT")
   huntersText:SetWordWrap(false)
   huntersText:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
@@ -778,7 +857,7 @@ local function buildBoard()
   local function selectBounty(b, i)
     boardSel = i
     boardZone = "cards"
-    BT.Bounty.MarkRead(b.id)
+    if not b.gk then BT.Bounty.MarkRead(b.id) end
     boardList:Refresh()
     refreshListPreview(b)
     updateZones()
@@ -813,6 +892,26 @@ local function buildBoard()
   local who = text(preview, 12, nil, false, "LEFT")
   who:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -5)
   who:SetPoint("RIGHT", preview, "RIGHT", -65, 0)
+  -- Grudgekeeper's row of four: the bounty, how often we killed them, how
+  -- often they killed one of us (Rivals), and when they were last seen
+  local stats, statKeys = {}, { "bounty_stat_bounty", "bounty_stat_kills", "bounty_stat_deaths", "bounty_stat_seen" }
+  local statsBar = CreateFrame("Frame", nil, preview)
+  statsBar:SetHeight(36)
+  for i, key in ipairs(statKeys) do
+    local v = text(statsBar, 15, nil, i == 3, "CENTER")
+    font(v, STANDARD_TEXT_FONT, 15, "")
+    local lab = text(statsBar, 9, nil, false, "CENTER")
+    lab:SetText(L[key])
+    v:SetWordWrap(false); lab:SetWordWrap(false)
+    stats[i] = { v = v, lab = lab }
+  end
+  statsBar:SetScript("OnSizeChanged", function(_, w)
+    local col = (w or 0) / #stats
+    for i, st in ipairs(stats) do
+      st.v:ClearAllPoints(); st.v:SetPoint("TOP", statsBar, "TOPLEFT", col * (i - 0.5), 0); st.v:SetWidth(col - 4)
+      st.lab:ClearAllPoints(); st.lab:SetPoint("TOP", st.v, "BOTTOM", 0, -2); st.lab:SetWidth(col - 4)
+    end
+  end)
   local sc = CreateFrame("ScrollFrame", nil, preview)
   sc:SetPoint("TOPLEFT", 25, -119)
   sc:SetPoint("BOTTOMRIGHT", -33, 48)
@@ -856,7 +955,7 @@ local function buildBoard()
   local previousId
   refreshListPreview = function(b)
     portrait:SetShown(b ~= nil); name:SetShown(b ~= nil); who:SetShown(b ~= nil)
-    title:SetShown(b~=nil);levelLabel:SetShown(b~=nil);level:SetShown(b~=nil)
+    title:SetShown(b~=nil);levelLabel:SetShown(b~=nil);level:SetShown(b~=nil);statsBar:SetShown(b~=nil)
     sc:SetShown(b ~= nil); open:SetShown(b ~= nil); empty:SetShown(b == nil)
     gold:SetShown(b ~= nil and BT.BountyPay ~= nil and not b.gk and not b.from)
     if not b then previousId = nil; return end
@@ -866,16 +965,27 @@ local function buildBoard()
     showLevel(level, b)
     who:SetText(whoLine(b,true) .. "\n" .. guildLine(b))
     -- Let long names and guilds wrap without colliding with the reward.
+    local top = math.max(119, 49 + title:GetStringHeight() + name:GetStringHeight() + who:GetStringHeight())
+    statsBar:ClearAllPoints()
+    statsBar:SetPoint("TOPLEFT", 25, -top)
+    statsBar:SetPoint("RIGHT", preview, "RIGHT", -33, 0)
+    local score = type(BT.Rivals) == "table" and BT.Rivals.PlayerScore and BT.Rivals.PlayerScore(b.target) or { weKilled = 0, killedUs = 0 }
+    local pot = BT.BountyPay and not b.gk and BT.BountyPay.Total(b) or (b.reward or 0)
+    stats[1].v:SetText(b.payer == BT.Bounty.DECIDE and pot == 0 and "-" or BT.Bounty.Money(pot))
+    stats[2].v:SetText(tostring(score.weKilled or 0))
+    stats[3].v:SetText(tostring(score.killedUs or 0))
+    stats[4].v:SetText(b.seenAt and b.seenAt > 0 and BT.Bounty.Ago(b.seenAt) or "-")
     sc:ClearAllPoints()
-    sc:SetPoint("TOPLEFT", 25, -math.max(119, 49 + title:GetStringHeight() + name:GetStringHeight() + who:GetStringHeight()))
+    sc:SetPoint("TOPLEFT", 25, -(top + 42))
     sc:SetPoint("BOTTOMRIGHT", -33, 48)
     local total = BT.BountyPay and not b.gk and BT.BountyPay.Total(b) or (b.reward or 0)
-    local reward = b.payer == BT.Bounty.DECIDE and total == 0 and L.reward_tbd or BT.Lf("detail_reward", BT.Bounty.Money(total), BT.Bounty.PayerText(b))
+    local reward = b.gkLocal and (L.gk_card.." · "..BT.Bounty.Money(total))
+      or (b.payer == BT.Bounty.DECIDE and total == 0 and L.reward_tbd or BT.Lf("detail_reward", BT.Bounty.Money(total), BT.Bounty.PayerText(b)))
     local seen = b.seen and b.seen ~= "" and BT.Lf("detail_seen", b.seen, BT.Bounty.Ago(b.seenAt), b.seenBy or "?") or L.detail_seen_never
     local status = stampText(b)
-    if b.gk then status = L.gk_detail
+    if b.gk then status = b.gkLocal and L.gk_local_detail or L.gk_detail
     elseif BT.Bounty.State(b) == "slain" then
-      status = BT.Lf("detail_slain", b.slainBy or "?", BT.Bounty.Date(b.slainAt), b.slainZone or "") .. "\n" .. (b.verified and BT.Lf("detail_verified", b.verifiedBy or "?") or L.bounty_unverified)
+      status = BT.Lf("detail_slain", b.slainBy or "?", BT.Bounty.Date(b.slainAt), b.slainZone or "") .. "\n" .. BT.Bounty.ClaimLabel(b)
     elseif b.claim then status = BT.Lf("detail_claim_pending", b.claim.by, b.claim.guild or "?") end
     rewardLine:SetText(reward)
     desc:SetText(L.wanted_for .. "\n" .. (b.reason or "") .. "\n\n" ..
@@ -897,7 +1007,7 @@ function R.RefreshDetail()
   if not detail or not detail:IsVisible() then return end
   local b = current()
   if not b then setView("board") return end
-  BT.Bounty.MarkRead(b.id)                      -- (the minimap's unread count)
+  if not b.gk then BT.Bounty.MarkRead(b.id) end
 
   local unit = BT.Bounty.FindUnit(b.target)
   if unit then
@@ -925,7 +1035,8 @@ function R.RefreshDetail()
   D.who:SetText(whoLine(b,true))
   D.guild:SetText(guildLine(b))
   D.reason:SetText(b.reason or "")
-  D.reward:SetText(b.payer == BT.Bounty.DECIDE and L.reward_tbd or BT.Lf("detail_reward", BT.Bounty.Money(b.reward), BT.Bounty.PayerText(b)))
+  D.reward:SetText(b.gkLocal and (L.gk_card.." · "..BT.Bounty.Money(b.reward))
+    or (b.payer == BT.Bounty.DECIDE and L.reward_tbd or BT.Lf("detail_reward", BT.Bounty.Money(b.reward), BT.Bounty.PayerText(b))))
   local Pay = BT.BountyPay
   if Pay and not b.gk then
     local pot, n = Pay.Pot(b)
@@ -951,23 +1062,23 @@ function R.RefreshDetail()
   end
   if st == "slain" then
     D.status:SetText(BT.Lf("detail_slain", b.slainBy or "?", BT.Bounty.Date(b.slainAt), b.slainZone or "") .. "\n" ..
-      (b.verified and BT.Lf("detail_verified", b.verifiedBy or "?") or L.bounty_unverified))
+      BT.Bounty.ClaimLabel(b))
   else
     D.status:SetText(b.claim and BT.Lf("detail_claim_pending", b.claim.by, b.claim.guild or "?") or "")
   end
 
   local manage = BT.Bounty.CanManage(b) and not b.gk      -- (a Grudgekeeper order: read only)
-  if b.gk then D.status:SetText(L.gk_detail) end
-  -- who owes the hunter what, once the kill is verified
+  if b.gk then D.status:SetText(b.gkLocal and L.gk_local_detail or L.gk_detail) end
+  -- Voluntary offers are separate from enforceable debts.
   if Pay and not b.gk then
-    local debts = Pay.Debts(b)
+    local debts = Pay.Debts(b,true)
     if #debts > 0 then
       local parts = {}
       for _, d in ipairs(debts) do
-        local col = (d.state == "received" or d.state == "forgiven") and "66dd66" or (d.state == "paid" and "ffd100" or "ff7766")
+        local col = d.state=="offer" and "ddd6cc" or (d.state == "received" or d.state == "forgiven") and "66dd66" or (d.state == "paid" and "ffd100" or "ff7766")
         parts[#parts + 1] = "|cff" .. col .. d.payer .. " " .. BT.Bounty.Money(d.amount) .. " (" .. L["pay_state_" .. d.state] .. ")|r"
       end
-      D.status:SetText((D.status:GetText() or "") .. "\n" .. BT.Lf("pay_owed_to", debts[1].to) .. " " .. table.concat(parts, ", "))
+      D.status:SetText((D.status:GetText() or "") .. "\n" .. BT.Lf(b.verified and "pay_owed_to" or "pay_offer_to", debts[1].to) .. " " .. table.concat(parts, ", "))
     end
   end
   D.resizeHeader()
@@ -1195,20 +1306,207 @@ BT.On("NAME_PLATE_UNIT_ADDED", function() if panel and panel:IsVisible() and vie
 -- ============================================================================
 --  Panel
 -- ============================================================================
+-- ============================================================================
+--  The Bounty Board's sections, as War Council and Spoils of War: a sidebar on
+--  the left (Bounties, Rivals, Slayers, Unpaid; Audit for officers), the chosen
+--  section on the right, scaled to its room (the board is laid out at 740
+--  wide, the Rivals pages at 724).
+-- ============================================================================
+local SIDE_W = 150
+local function fit(f, w)
+  if not (f and area) then return end
+  local aw, ah = area:GetWidth() or 0, area:GetHeight() or 0
+  if aw <= 0 or ah <= 0 then return end
+  local sc = math.min(1, aw / w)
+  f:SetScale(sc)
+  f:SetSize(w, ah / sc)
+end
+local function fitAll()
+  fit(board, 740); fit(detail, 740); fit(rivalsHost, 724)
+end
+
+local function ensureRivals()
+  if rivalsHost or not (type(BT.Rivals) == "table" and BT.Rivals.Embed) then return rivalsHost end
+  rivalsHost = BT.Rivals.Embed(area)
+  rivalsHost:ClearAllPoints()
+  rivalsHost:SetPoint("TOPLEFT")
+  rivalsHost.onExit = function() setView("board") end
+  rivalsHost.onEdge = function() sideFocus = true; updateZones() end
+  fitAll()
+  return rivalsHost
+end
+
+local function goSection(id)
+  if id == "board" then section = "board"; setView("board") return end
+  if not ensureRivals() then return end
+  section = id
+  setView("rivals")
+  BT.Rivals.Show(id ~= "guilds" and id or nil)
+  for _, sb in ipairs(sideBtns) do sb:SetActive(sb.section == section) end
+end
+local function sectionStep(dir)
+  local list = {}
+  for _, sb in ipairs(sideBtns) do if sb:IsShown() then list[#list + 1] = sb.section end end
+  local at = 1
+  for i, id in ipairs(list) do if id == section then at = i end end
+  local to = math.max(1, math.min(#list, at + dir))   -- (no going round: the ends stop, as LB / RB)
+  if to ~= at then goSection(list[to]) end
+end
+
+local function buildShell()
+  shell = CreateFrame("Frame", nil, panel)
+  shell:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -BAR_H)
+  shell:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT")
+  shell:Hide()
+  local side = CreateFrame("Frame", nil, shell)
+  side:SetPoint("TOPLEFT")
+  side:SetPoint("BOTTOMLEFT")
+  side:SetWidth(SIDE_W)
+  area = CreateFrame("Frame", nil, shell)
+  area:SetPoint("TOPLEFT", SIDE_W + 10, 0)
+  area:SetPoint("BOTTOMRIGHT")
+  for _, f in ipairs({ board, detail }) do
+    f:SetParent(area)
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT")
+  end
+  area:SetScript("OnSizeChanged", fitAll)
+  SECTIONS = {
+    { id = "board",   key = "bounty_section" },
+    { id = "guilds",  key = "rivals_button" },
+    { id = "news",    key = "rivals_news" },
+    { id = "grudges", key = "rivals_grudges" },
+    { id = "hunters", key = "hunters_button" },
+    { id = "you",     key = "rivals_you" },
+    { id = "unpaid",  key = "unpaid_button" },
+    { id = "audit",   key = "rivals_audit", officer = true },
+  }
+  for i, d in ipairs(SECTIONS) do
+    local sb = UI.Button(side, SIDE_W, 36, d.key, function() sideFocus = false; goSection(d.id) end)
+    sb.label:SetWordWrap(true)
+    sb:SetPoint("TOPLEFT", 0, -(i - 1) * 42)
+    sb.section, sb.officer = d.id, d.officer
+    UI.AddFocus(sb, 2)
+    sideBtns[i] = sb
+  end
+end
+
+-- The Campfire's own sections as a bar along the top (Grudgekeeper's tabs):
+-- the hub, the Bounty Board, Voyages, the Spoils of War board, the Game Pit,
+-- Deeds. The ones that open a window of their own still do.
+local function openCamp(key)
+  if key == "hub" then setView("hub")
+  elseif key == "bounty" then if BT.Bounty.Enabled() then goSection("board") end
+  elseif key == "voyages" then if BT.Voyages.On() then setView("voyages") else BT.Print(L.voy_soon_msg) end
+  elseif key == "donors" then BT.Bank.OpenBoard(BT.RaidProgress and BT.ExperimentalVisible("spoils") and BT.RaidProgress.Firsts()[1] ~= nil)
+  elseif key == "games" then BT.Truco.Open()
+  elseif key == "deeds" and BT.LoreUI then BT.LoreUI.Open() end
+end
+local function buildCampBar()
+  campBar = CreateFrame("Frame", nil, panel)
+  campBar:SetPoint("TOPLEFT")
+  campBar:SetPoint("TOPRIGHT")
+  campBar:SetHeight(BAR_H - 6)
+  campBar:Hide()
+  local defs = {
+    { "hub", "tab_roleplay" }, { "bounty", "bounty_board" }, { "voyages", "voy_title" },
+    { "donors", "bank_board_card" }, { "games", "tr_games" }, { "deeds", "lore_title", true },
+  }
+  local prev
+  for _, d in ipairs(defs) do
+    local cb = UI.Button(campBar, 132, BAR_H - 6, d[2], function() openCamp(d[1]) end)
+    if prev then cb:SetPoint("LEFT", prev, "RIGHT", 6, 0) else cb:SetPoint("LEFT", 0, 0) end
+    cb.key, cb.experimental = d[1], d[3]
+    campBtns[#campBtns + 1] = cb
+    prev = cb
+  end
+end
+local function campStep(dir)
+  local keys, at = {}, 1
+  local here = (view == "hub" and "hub") or (view == "voyages" and "voyages") or "bounty"
+  for _, cb in ipairs(campBtns) do
+    if not cb.experimental or (BT.LoreUI and BT.ExperimentalVisible("deeds")) then
+      keys[#keys + 1] = cb.key
+      if cb.key == here then at = #keys end
+    end
+  end
+  local to = math.max(1, math.min(#keys, at + dir))
+  if to ~= at then sideFocus = false; openCamp(keys[to]) end
+end
+local function refreshCampBar()
+  if not campBar then return end
+  local prev
+  for _, cb in ipairs(campBtns) do
+    local show = not cb.experimental or (BT.LoreUI and BT.ExperimentalVisible("deeds")) and true or false
+    if cb.key == "donors" and BT.RaidProgress and BT.ExperimentalVisible("spoils") then cb:SetLabel(L.rp_board) end
+    cb:SetShown(show)
+    if show then
+      cb:ClearAllPoints()
+      if prev then cb:SetPoint("LEFT", prev, "RIGHT", 6, 0) else cb:SetPoint("LEFT", 0, 0) end
+      prev = cb
+    end
+  end
+end
+
+-- the sections that show: Audit for officers only
+local function refreshSide()
+  for _, sb in ipairs(sideBtns) do
+    sb:SetShown(not sb.officer or BT.RealOfficerSelf() == true)
+    sb:SetActive(sb.section == section)
+  end
+end
+
+-- From anywhere (/bt rivals, the Rivals window's callers): the Campfire tab,
+-- the Bounty Board, the Rivals section. false when it can't (no panel yet).
+function R.OpenRivals(g)
+  if not panel and BT.Main and BT.Main.OpenTab then BT.Main.OpenTab("roleplay") end
+  if not panel or not shell then return false end
+  if BT.Main and BT.Main.OpenTab and not panel:IsVisible() then BT.Main.OpenTab("roleplay") end
+  if not ensureRivals() then return false end
+  local pages = { hunters = true, unpaid = true, audit = true, news = true, grudges = true, you = true }
+  section = pages[g] and g or "guilds"
+  setView("rivals")
+  BT.Rivals.Show(g)
+  refreshSide()
+  return true
+end
+
 function R.Build()
   panel = CreateFrame("Frame")
   buildHub()
   buildBoard()
   buildDetail()
+  buildShell()
+  buildCampBar()
   voy = BT.Voyages.Build(panel)
+  voy:ClearAllPoints()
+  voy:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -BAR_H)
+  voy:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT")
 
   panel.onAction = function(action)
+    if action == "LTRIG" or action == "RTRIG" then campStep(action == "LTRIG" and -1 or 1) return end
+    -- the sidebar has the controller: up / down the sections, right back in
+    if sideFocus and (view == "board" or view == "rivals") then
+      if action == "UP" or action == "DOWN" then sectionStep(action == "UP" and -1 or 1); updateZones()
+      elseif action == "RIGHT" or action == "ACCEPT" then sideFocus = false; updateZones() end
+      return
+    end
+    -- the Bounty Board's sections: PAGEUP / PAGEDOWN step through the sidebar
+    if (view == "rivals" or (view == "board" and (boardZone == "bar" or isListMode()))) and (action == "PAGEUP" or action == "PAGEDOWN") then
+      sectionStep(action == "PAGEUP" and -1 or 1)
+      return
+    end
+    if view == "rivals" then
+      if rivalsHost and rivalsHost.ctx.onAction then rivalsHost.ctx.onAction(action) end
+      return
+    end
     if view == "voyages" then
       BT.Voyages.OnAction(action)
     elseif view == "hub" then
       hubList:HandleAction(action)
     elseif view == "board" and boardZone == "bar" then
-      if action == "LEFT" then barIdx = math.max(1, barIdx - 1); updateZones()
+      if action == "LEFT" and barIdx == 1 then sideFocus = true; updateZones()
+      elseif action == "LEFT" then barIdx = math.max(1, barIdx - 1); updateZones()
       elseif action == "RIGHT" then barIdx = math.min(#barBtns, barIdx + 1); updateZones()
       elseif action == "ACCEPT" then barBtns[barIdx]:Click(); updateZones()
       elseif action == "DOWN" then boardZone = "cards"; setView("board")
@@ -1220,9 +1518,11 @@ function R.Build()
       elseif action == "ALT" then R.OpenForm()
       elseif action == "ALT2" then cycleFilter()
       elseif action == "RIGHT" then openSelected()
+      elseif action == "LEFT" then sideFocus = true; updateZones()
       else boardList:HandleAction(action) end
     elseif view == "board" then
-      if action == "LEFT" then moveSel(-1)
+      if action == "LEFT" and (#boardData == 0 or (boardSel - 1) % COLS == 0) then sideFocus = true; updateZones()
+      elseif action == "LEFT" then moveSel(-1)
       elseif action == "RIGHT" then moveSel(1)
       elseif action == "UP" and (#boardData == 0 or (boardSel - 1) % PER_PAGE < COLS) then
         boardZone = "bar"; R.RefreshBoard(); updateZones()      -- the top row: up to the bar
@@ -1256,7 +1556,12 @@ function R.Build()
   panel.ResetView = function() view = "hub" end
   panel.canBack = function() return view ~= "hub" end
   panel.onBack = function()
+    if sideFocus then sideFocus = false; updateZones() return true end
     if view == "voyages" then setView("hub") return true end
+    if view == "rivals" then
+      goSection("board")
+      return true
+    end
     if D.slainBox and D.slainBox:HasFocus() then D.slainBox:ClearFocus() return true end
     if view == "board" and boardZone == "bar" then setView("board") return true end
     if view == "detail" and detailZone == "buttons" then setView("detail") return true end
@@ -1265,8 +1570,21 @@ function R.Build()
     return false
   end
   panel.OnShowTab = function()
+    -- the sections use the whole window's width (the Campfire's own panel is narrower)
+    local host = panel:GetParent()
+    if host and host ~= UIParent and shell:GetParent() == panel then
+      shell:ClearAllPoints()
+      shell:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -BAR_H)
+      shell:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT")
+      campBar:ClearAllPoints()
+      campBar:SetPoint("TOPLEFT", host, "TOPLEFT")
+      campBar:SetPoint("TOPRIGHT", host, "TOPRIGHT")
+    end
+    refreshSide()
+    refreshCampBar()
     hubList:SetData(hubItems(), true)
     setView(view)
+    fitAll()
   end
   panel.titleKey = "tab_roleplay"
   panel.hintKey = "hint_roleplay"
@@ -1274,6 +1592,9 @@ function R.Build()
   BT.Voyages.OnChange(function()
     if panel:IsVisible() and view == "hub" then hubList:SetData(hubItems(), true) end
   end)
+  if BT.GrudgeLink and BT.GrudgeLink.OnChange then
+    BT.GrudgeLink.OnChange(function() if view=="board" then R.RefreshBoard() end end)
+  end
   BT.Bounty.OnChange(function()
     if not panel:IsVisible() then return end
     if view == "hub" then hubList:SetData(hubItems(), true) else liveRefresh() end
@@ -1344,14 +1665,14 @@ function R.MoneyMenu(b)
     end }
     if mine > 0 then items[#items + 1] = { text = BT.Lf("pot_take_out", BT.Bounty.Money(mine)), onClick = function() Pay.Back(b.id, 0); R.RefreshDetail() end } end
   end
-  for _, d in ipairs(Pay.Debts(b)) do
-    if d.payer:lower() == me:lower() and d.state == "owed" then
+  for _, d in ipairs(Pay.Debts(b,true)) do
+    if d.payer:lower() == me:lower() and (d.state == "owed" or d.state=="offer") then
       items[#items + 1] = { text = BT.Lf("pay_fill_mail", BT.Bounty.Money(d.amount), d.to), onClick = function()
         if MailFrame and MailFrame:IsShown() then Pay.FillMail(d) else BT.Print(L.pay_open_mailbox) end
       end }
       items[#items + 1] = { text = L.pay_i_paid, onClick = function() Pay.SayPaid(b.id); R.RefreshDetail() end }
     end
-    if d.to:lower() == me:lower() and (d.state == "owed" or d.state == "paid") then
+    if d.to:lower() == me:lower() and (d.state == "owed" or d.state=="offer" or d.state == "paid") then
       items[#items + 1] = { text = BT.Lf("pay_got", d.payer, BT.Bounty.Money(d.amount)), onClick = function() Pay.SayGot(b.id, d.payer, true); R.RefreshDetail() end }
       items[#items + 1] = { text = BT.Lf("pay_not_got", d.payer), onClick = function() Pay.SayGot(b.id, d.payer, false); R.RefreshDetail() end }
     end
@@ -1392,7 +1713,7 @@ end
 -- ============================================================================
 local form, fRows, fSel = nil, {}, 1
 local fState = {}
-local PAYERS = { "me", "bank", "other", "decide" }
+local PAYERS = { "me", "bank", "other" }
 
 local function cycleList(list, cur, dir)
   local idx = 1
@@ -1694,7 +2015,9 @@ local function buildForm()
   -- payer
   local function setPayer(dir)
     local p = cycleList(PAYERS, fState.payer, dir)
-    if p == "bank" and not BT.IsOfficerSelf() then p = cycleList(PAYERS, p, dir) end
+    local canBank
+    if type(BT.Bounty.CanUseBank) == "function" then canBank = BT.Bounty.CanUseBank() else canBank = BT.IsOfficerSelf() == true end
+    if p == "bank" and not canBank then p = cycleList(PAYERS, p, dir) end   -- (officers with the guild bank only)
     fState.payer = p
     updateForm()
   end
@@ -1813,13 +2136,10 @@ function R.OpenForm(id, prefill)
   f.silver:SetText((reward % 10000 >= 100) and tostring(math.floor(reward / 100) % 100) or "")
   if b then
     if b.payer == BT.Bounty.GUILDBANK then fState.payer = "bank"
-    elseif b.payer == BT.Bounty.DECIDE then fState.payer = "decide"
     elseif b.payer and b.payer ~= "" and b.payer ~= b.by then
       fState.payer = "other"
       f.payerOther:SetText(b.payer)
     end
-  elseif prefill and prefill.payer == BT.Bounty.DECIDE then
-    fState.payer = "decide"
   end
   f.title.labelKey = b and "bounty_form_edit" or "bounty_form_title"
   f.title:SetText(L[f.title.labelKey])
@@ -1845,12 +2165,11 @@ end
 --  Post it as it is, edit it first, or let it go.
 -- ============================================================================
 local ab, abInfo
--- the reward: "Let an officer decide" or what I pay (copper)
-local AB_REWARDS = { "decide", 10000, 50000, 100000, 250000, 500000, 1000000 }
+-- the reward: what I pay (copper)
+local AB_REWARDS = { 10000, 50000, 100000, 250000, 500000, 1000000 }
 local abReward = 1
 local function abRewardText()
   local r = AB_REWARDS[abReward]
-  if r == "decide" then return L.payer_decide end
   return BT.Lf("autobounty_i_pay", BT.Bounty.Money(r))
 end
 
@@ -1860,7 +2179,7 @@ local function postAuto()
   local b, err = BT.Bounty.Save({
     target = abInfo.target, race = abInfo.race, class = abInfo.class, sex = abInfo.sex,
     level = abInfo.level, guild = abInfo.guild, rank = abInfo.rank, reason = abInfo.reason,
-    days = 7, reward = (r == "decide") and 0 or r, payer = (r == "decide") and BT.Bounty.DECIDE or BT.me,
+    days = 7, reward = r, payer = BT.me,
     seen = abInfo.seen, share = true,
   })
   if not b then
@@ -1875,8 +2194,8 @@ local function editAuto()
   if not abInfo then return end
   ab:Hide()
   local r = AB_REWARDS[abReward]
-  abInfo.payer = (r == "decide") and BT.Bounty.DECIDE or BT.me
-  abInfo.reward = (r == "decide") and 0 or r
+  abInfo.payer = BT.me
+  abInfo.reward = r
   R.OpenForm(nil, abInfo)
 end
 
@@ -1964,7 +2283,7 @@ function R.OfferAutoBounty(info)
   ab.guild:SetText(guildLine(info))
   ab.reason:SetText(info.reason or "")
   ab.msg:SetText("")
-  abReward = 1                                   -- "Let an officer decide" until changed
+  abReward = 1                                   -- (the smallest reward until changed)
   ab.reward:SetLabel("< " .. abRewardText() .. " >")
   ab:Show()
   ab:Raise()

@@ -109,8 +109,12 @@ local function count(t) local n=0;for _ in pairs(t) do n=n+1 end;return n end
 local function key(sender,r,raid,kind) return (raid and "D:" or "T:")..kind..":"..r..":"..sender end
 
 local function auxiliary(kind) return kind=="D" or kind=="J" end
-local function auxiliaryEnabled()
-  return BT.Config and BT.Config.experimental and BT.Config.experimental.sync == true
+local function auxiliaryEnabled(kind)
+  local cfg=BT.Config and BT.Config.experimental
+  if not cfg then return false end
+  if cfg.sync==true then return true end
+  -- Independent rollout for signed raid journals. Never enable Lore with it.
+  return cfg.raidSync==true and (kind==nil or kind=="D")
 end
 local function module(kind) return kind=="D" and BT.RaidPoints or kind=="J" and BT.Lore or nil end
 local function documents()
@@ -118,12 +122,12 @@ local function documents()
   if not auxiliaryEnabled() then return docs end
   local d=BT.RaidPoints and BT.RaidPoints.SyncDocument()
   if d then docs[#docs+1]=d end
-  local j=BT.Lore and BT.Lore.SyncDocument()
+  local j=auxiliaryEnabled("J") and BT.Lore and BT.Lore.SyncDocument()
   if j then docs[#docs+1]=j end
   return docs
 end
 local function wants(kind,guild,p,s,r,hash)
-  if auxiliary(kind) then local m=module(kind);return auxiliaryEnabled() and r~="RECOVERY" and m and m.WantsDocument(guild,p,s,hash) end
+  if auxiliary(kind) then local m=module(kind);return auxiliaryEnabled(kind) and r~="RECOVERY" and m and m.WantsDocument(guild,p,s,hash) end
   return T.WantsDocument(kind,guild,p,s)
 end
 
@@ -223,7 +227,7 @@ function S.AnnounceSoon()
 end
 
 local function offer(raid,packed,sender,dist,gk,kind,guild,policy,seq,hash,size,wireSize,...)
-  if raid~=auxiliary(kind) or (raid and not auxiliaryEnabled()) or (packed and not BT.Compression) then return end
+  if raid~=auxiliary(kind) or (raid and not auxiliaryEnabled(kind)) or (packed and not BT.Compression) then return end
   if not ready() or select("#",...)~=0 or (not packed and wireSize~=nil) then return end
   local r=route(dist)
   if not r or not digest(hash) then return end
@@ -278,7 +282,7 @@ C.On("RPA2",function(...) offer(true,true,...) end)
 local function step(job)
   if not ready() or outbound[job.route]~=job then return end
   if auxiliary(job.kind) then
-    if not auxiliaryEnabled() then outbound[job.route]=nil;return end
+    if not auxiliaryEnabled(job.kind) then outbound[job.route]=nil;return end
     local m=module(job.kind)
     local d=m and m.SyncDocument()
     if not d or d.raw~=job.raw or d.policy~=job.policy then outbound[job.route]=nil;return end
@@ -316,7 +320,7 @@ local function request(raid,sender,dist,gk,target,hash,...)
   local r=route(dist)
   if not r or (outbound[r] and (raid or not auxiliary(outbound[r].kind))) or type(target)~="string" or not BT.IsMe(target) or not digest(hash) then return end
   local offer=offers[hash]
-  if not offer or raid~=auxiliary(offer.doc.kind) or (raid and r=="RECOVERY") then return end
+  if not offer or (raid and not auxiliaryEnabled(offer.doc.kind)) or raid~=auxiliary(offer.doc.kind) or (raid and r=="RECOVERY") then return end
   for k,v in pairs(served) do if now()-v>120 then served[k]=nil end end
   local k=(raid and "D:" or "T:")..context()..":"..r..":"..hash
   local servedOfKind=0
@@ -343,7 +347,7 @@ local function packedRequest(raid,sender,dist,gk,target,hash,mask,...)
   if not r or (raid and r=="RECOVERY") or (r=="GUILD" and not BT.roster[sender])
     or (outbound[r] and (raid or not auxiliary(outbound[r].kind))) then return end
   local o=offers[hash]
-  if not o or not o.wire or raid~=auxiliary(o.doc.kind) then return end
+  if not o or not o.wire or (raid and not auxiliaryEnabled(o.doc.kind)) or raid~=auxiliary(o.doc.kind) then return end
   local total=math.ceil(#o.wire/PACK_CHUNK)
   local at=now()
   for k,v in pairs(packedServed) do if at-v.start>300 then packedServed[k]=nil end end

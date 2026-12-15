@@ -300,6 +300,15 @@ function Comms.Broadcast(kind, ...)
   end
 end
 
+-- My raid, or my party (master loot rolls, LootRoll.lua). Works without a
+-- guild: groups may include players of any guild.
+function Comms.Group(kind, ...)
+  local dist = (IsInRaid and IsInRaid()) and "RAID" or ((IsInGroup and IsInGroup()) and "PARTY" or nil)
+  if not dist then return false end
+  enqueue(dist, nil, build(kind, ...))
+  return true
+end
+
 function Comms.Whisper(target, kind, ...)
   if not target or isGone(target) then return end
   enqueue("WHISPER", target, build(kind, ...))
@@ -448,6 +457,7 @@ local FLEET_KINDS = {
   GP2 = true, GP3=true,GH3=true,GR3=true,CZ1=true, -- BST chat and compact capability
   GP = true,                   -- guild chat shared across the Fleet
   PM = true,                   -- verified member profession milestone (not officer authority)
+  E = true, -- first epic or legendary, quality only
   L = true, M = true, XF = true, -- a member's own level milestone / riding / exalted: one chat line in the other guild (Alerts.lua)
   PS = true,                   -- "who crafts what?": the other guild's members answer me by whisper (Professions.lua)
   AP = true,                   -- officer announcement to the rest of the Fleet
@@ -456,9 +466,17 @@ local FLEET_KINDS = {
   OV = true, OD = true,        -- the signed officer list (Officers.lua)
   RK = true, RDE = true,        -- a member's own kill / death of an enemy player (Rivals.lua)
   RW = true, RX = true,        -- a witness for one of them; an officer voiding a member's (Rivals.lua)
+  HLP = true,                  -- a member's call for help after a PvP death (HelpCall.lua)
+}
+-- the group's own addon channel (RAID / PARTY): only master loot rolls
+-- (LootRoll.lua). The game guarantees the sender is in my group; the master
+-- looter's kinds are checked against the game's master looter there.
+local GROUP_KINDS = {
+  MLO = true, MLR = true, MLW = true,   -- master looter: roll open / roll now / result
+  MLC = true,                           -- a member's Need / Greed / Pass
 }
 -- per sender, per minute (received)
-local LIMITS = { lobby = 10, community = 300, fleet = 300, WHISPER = 200, GUILD = 600 }
+local LIMITS = { lobby = 10, community = 300, fleet = 300, WHISPER = 200, GUILD = 600, GROUP = 120 }
 
 local function channelId(name)
   if not name or name == "" or not GetChannelName then return nil end
@@ -673,6 +691,9 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
     -- guildmates too: an honest addon never sends more than 480 a minute
     -- (8 a second, see pump), so this only stops a flood from a modified one
     if not BT.Security.Budget("g:" .. who, LIMITS.GUILD, 60) then return end
+  elseif dist == "RAID" or dist == "PARTY" then
+    if not GROUP_KINDS[kind] then return end
+    if not BT.Security.Budget("grp:" .. who, LIMITS.GROUP, 60) then return end
   else
     return
   end

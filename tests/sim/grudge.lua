@@ -114,5 +114,38 @@ for _, x in ipairs(items) do if x.target == "Jefix Valor" then jv = x end; if x.
 check(#items > 0 and items[1].gk == true and gb == nil, "gk board: their orders show as read-only cards, never over a bounty of ours on the same player")
 BT.db.grudgeLink = false
 check(#G.BoardItems() == 0, "gk board: none when turned off")
-BT.db.grudgeLink = true
+-- Local imports are separate even with passive integration switched off.
+local oldDB=GrudgekeeperDB
+local guild="Fixture"
+BT.GuildName=function() return guild end
+gkLoaded=true
+local original={id=200,n="Grimgor Bloodfang",by="Dale",t=NOW-90,exp=NOW+60,state="o",
+  note="test|Tescape",c="ROGUE",l=53,reward=12345,pot={Me=5}}
+local function copy(by,id,state,exp)
+  return {id=id,n=original.n,by=by,t=original.t,exp=exp or original.exp,state=state,reward=2}
+end
+GrudgekeeperDB={guilds={Fixture={orders={original,original,copy("Rip",201,"o"),
+  copy("Me",202,"x"),copy("Stranger",203,"o"),copy("Me",204,"o",NOW-1)}},
+  Other={orders={copy("Me",205,"o")}}}}
+local sent=#sentOut
+check(G.ToggleImport() and not G.Enabled(),"gk: explicit local import does not enable communications")
+local cards=G.BoardItems()
+check(#cards==2 and cards[1].by=="Dale" and cards[2].by=="Rip" and cards[1].target==ours.target,"gk: preserve original posters for same target, deduplicate own IDs")
+check(cards[1].reward==12350 and not cards[1].reason:find("|",1,true) and cards[1].gkLocal,"gk: total, clean note and provenance")
+cards[1].reason="edited"
+check(original.note=="test|Tescape" and #sentOut==sent and not BT.db.gkOrders["dale#200"],"gk: local view is isolated from source, saved orders and traffic")
+original.state="d"
+check(#G.BoardItems()==1,"gk: locally completed orders disappear")
+guild="Other"
+check(not G.Imported() and #G.BoardItems()==0,"gk: no imports follow a guild change")
+guild="Fixture"
+check(not G.ToggleImport() and #G.BoardItems()==0,"gk: end import")
+BT.db.grudgeLink=true
+local passive=#G.BoardItems()
+check(G.ToggleImport() and G.Enabled() and #G.BoardItems()==1,"gk: manual view takes precedence without double counting")
+check(not G.ToggleImport() and G.Enabled() and #G.BoardItems()==passive,"gk: return to passive view unchanged")
+BT.db.grudgeLink=false
+gkLoaded=false
+check(not G.ToggleImport() and not G.Imported(),"gk: cannot import without Grudgekeeper loaded")
+GrudgekeeperDB=oldDB
 BT = nil

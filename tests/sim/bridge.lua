@@ -185,6 +185,12 @@ do
   local original="just dropped |cffffffff|Hitem:18600|h[#18600]|h|r in the guild bank if any mage needs =)"
   local function hidden(body,author) return filter(nil,"CHAT_MSG_GUILD",prefix..body,author or "Ana") end
   check(not hidden(message),"show elected bridge copy if the original was missed")
+  local hide,tinted,sender,lang,extra=filter(nil,"CHAT_MSG_GUILD",prefix..original,"Ana","Orcish",42)
+  check(not hide and sender=="Ana" and lang=="Orcish" and extra==42 and tinted
+    and tinted:find("|cff978f9a (via Relay Name)|r",1,true) and tinted:sub(-#original)==original
+    and N.PlainText(tinted)==N.PlainText(prefix..original),"fallback tint preserves sender, item links and chat metadata")
+  local _,untouched=filter(nil,"CHAT_MSG_GUILD",prefix..original,"NoAddon")
+  check(untouched==nil,"ordinary guild chat is never restyled")
   N.MarkShown("The Tide Rises","Test Mage",original)
   check(hidden(message),"elected bridge: plain localized item matches uncached clickable original")
   check(not hidden(message,"Zed"),"no fuzzy matching for another addon user")
@@ -285,7 +291,15 @@ gp("Tess", true, "una nueva")
 gp("Tess", true, "otra nueva")
 check(registered.p.badge() == 1 and refreshed == 1, "whisper messenger: optional unread badge coalesces messages")
 registered.p.onShow(setmetatable({}, { __index = function() return noop end }))
-check(registered.p.badge() == 0 and #lines >= 2 and lines[#lines]:find("otra nueva", 1, true) and lines[#lines]:find("[TTR]", 1, true), "whisper messenger: opening the panel shows the lines with their ship, and clears the badge")
+check(registered.p.badge() == 0 and #lines >= 2 and lines[#lines]:find("otra nueva", 1, true) and lines[#lines]:find("[The Tide Rises]", 1, true) and not lines[#lines]:find("[TTR]", 1, true), "whisper messenger: opening the panel shows the lines with their guild's real name, and clears the badge")
+do -- the panel's box writes to my guild chat (the bridge carries it on)
+  local said, oldSay = {}, SendChatMessage
+  SendChatMessage = function(text, kind) said[#said + 1] = { text, kind } end
+  local W = BT.WhisperLink
+  check(W.Send("  hola Compañía \n ") and said[1][1] == "hola Compañía" and said[1][2] == "GUILD", "whisper messenger: the box sends to guild chat, trimmed")
+  check(not W.Send("/reload") and not W.Send("   ") and #said == 1, "whisper messenger: no commands, no empty lines")
+  SendChatMessage = oldSay
+end
 BT.ChatProfile=function()return "Moonlight","123abc","Orc",3 end
 BT.ChatIcons=function(class,race,sex) return race=="Orc" and sex==3 and class=="MAGE" and "ICONS " or "" end
 N.AddFleetLine("The Tide Rises","Tess","MAGE","profile check",false)

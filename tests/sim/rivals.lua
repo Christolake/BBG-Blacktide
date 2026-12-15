@@ -185,55 +185,30 @@ check(R.Tracked() == nil, "rivals: an RT from the future is ignored")
 handlers.RT("Boss", "GUILD", "x", NOW + clock, "Bloodfang")
 check(R.Tracked() == "Bloodfang", "rivals: an officer's RT marks our rival")
 
--- 8. witnesses: what MY game showed me about a groupmate's kill (PARTY_KILL names the killer)
+-- 8. no witnesses (as Grudgekeeper): a guildmate's kill or death counts as
+-- reported; nobody vouches, an old client's RW changes nothing
 local function rk(sender, t, enemy, vg)
   BT.Comms.fromChannel, BT.Comms.fromOwn = nil, true
   handlers.RK(sender, "GUILD", "x", t, enemy, "Bloodfang", "ROGUE", 60, "Hillsbrad", "Orc", vg)
 end
 local function evOf(m, k, t, e) return BT.db.rivals.ev[R.EventKey(m, k, t, e)] end
 GUIDS["Player-1-CCC"] = "Witnessed One"
-GUIDS["Player-1-DDD"] = "Pet Victim"
-GUIDS["Player-1-EEE"] = "Late Witness"
 clock = clock + 700                                    -- (a new budget window for Mem)
 T = NOW + clock
 local sentBefore = #sent
 events.PARTY_KILL(nil, "Player-1-OWN", "Player-1-CCC")          -- I saw Mem's killing blow ...
 rk("Mem", T, "Witnessed One", "Player-1-CCC")                     -- ... then Mem says so
-check(R.Verified(evOf("Mem", "K", T, "Witnessed One")) and sent[#sent][1] == "RW" and sent[#sent][2] == "Mem",
-  "witness: a groupmate's kill my own game showed me is vouched for (RW)")
-rk("Mem", T + 1, "Late Witness", "Player-1-EEE")                  -- Mem says it first ...
-events.PARTY_KILL(nil, "Player-1-OWN", "Player-1-EEE")           -- ... then my game shows it
-check(R.Verified(evOf("Mem", "K", T + 1, "Late Witness")), "witness: also when the message comes before my game's event")
-events.PARTY_KILL(nil, "Pet-1-MEMCAT", "Player-1-DDD")           -- Mem's pet's blow
-rk("Mem", T + 2, "Pet Victim", "Player-1-DDD")
-check(R.Verified(evOf("Mem", "K", T + 2, "Pet Victim")), "witness: a groupmate's pet's killing blow is theirs")
+local rw = false
+for k = sentBefore + 1, #sent do if sent[k][1] == "RW" then rw = true end end
+check(evOf("Mem", "K", T, "Witnessed One") and not rw, "no witnesses: a guildmate's kill counts, nobody vouches (no RW)")
 rk("Mem", T + 3, "Grimgor", "Player-1-AAA")                       -- nobody of us saw that one
-check(not R.Verified(evOf("Mem", "K", T + 3, "Grimgor")), "witness: a kill nobody saw stays unverified")
-rk("Mem", T + 4, "Snik Toby", "Player-1-BBB")
-events.PARTY_KILL(nil, "Player-1-SOMEONE", "Player-1-BBB")       -- someone else's blow on that victim
-check(not R.Verified(evOf("Mem", "K", T + 4, "Snik Toby")), "witness: a kill by someone else is no witness for Mem")
--- a death: I saw one of us die (UNIT_DIED), then their RD comes
-events.UNIT_DIED(nil, "Player-1-OWN")
+check(evOf("Mem", "K", T + 3, "Grimgor") ~= nil, "no witnesses: a kill nobody saw counts all the same")
 BT.Comms.fromChannel, BT.Comms.fromOwn = nil, true
 handlers.RDE("Mem", "GUILD", "x", T + 5, "Grimgor", "Bloodfang", "ROGUE", 60, "Hillsbrad", "Orc")
-check(R.Verified(evOf("Mem", "D", T + 5, "Grimgor")), "witness: seeing one of us die vouches for their death")
--- someone else's RW
-local e6 = evOf("Mem", "K", T + 3, "Grimgor")
+check(evOf("Mem", "D", T + 5, "Grimgor") ~= nil, "no witnesses: a guildmate's death counts")
+local c8 = #R.Counted(0)
 handlers.RW("Boss", "GUILD", "x", "Mem", T + 3, "K", "Grimgor")
-check(e6.w and e6.w.Boss, "witness: a guildmate's RW is counted")
-local e7 = evOf("Mem", "K", T + 4, "Snik Toby")
-handlers.RW("Mem", "GUILD", "x", "Mem", T + 4, "K", "Snik Toby")
-check(not R.Verified(e7), "witness: nobody witnesses for themselves")
-BT.Links = { Group = function(n) if n == "Mem" or n == "Mem Alt" then return { "Mem", "Mem Alt" } end end }
-BT.roster["Mem Alt"] = { rankIndex = 7 }
-handlers.RW("Mem Alt", "GUILD", "x", "Mem", T + 4, "K", "Snik Toby")
-check(not R.Verified(e7), "witness: a linked alt of the same player is no witness")
-handlers.RW("Stranger", "GUILD", "x", "Mem", T + 4, "K", "Snik Toby")
-check(not R.Verified(e7), "witness: someone not on the roster is no witness")
--- a witness that comes before the event is kept for it
-handlers.RW("Boss", "GUILD", "x", "Mem", T + 6, "K", "Early Bird")
-rk("Mem", T + 6, "Early Bird", "Player-1-ZZZ")
-check(R.Verified(evOf("Mem", "K", T + 6, "Early Bird")), "witness: a witness heard before the event still counts")
+check(#R.Counted(0) == c8, "no witnesses: an old client's RW changes nothing")
 
 -- 9. live events only just happened; a day's farming of one enemy counts 3
 clock = clock + 700
@@ -250,22 +225,27 @@ local many = 0
 for _, e in pairs(BT.db.rivals.ev) do if e.e:find("^Many") then many = many + 1 end end
 check(many < 20, "limits: at most 12 own events in 10 minutes (" .. many .. " of 20 taken, with the 7 before)")
 
--- 10. the counts: their worst and the bounty by WITNESSED deaths only
+-- 10. the counts: their worst and the bounty by every death they caused
 local gs = R.Guilds(0)
 check(gs[1].g == "Bloodfang" and gs[1].tracked and gs[1].killedUs >= 2, "rivals: the marked rival first, with what they did to us")
-check(gs[1].worst and gs[1].worst.name == "Grimgor", "rivals: their worst is by witnessed deaths")
+check(gs[1].worst and gs[1].worst.name == "Grimgor", "rivals: their worst is by the deaths they caused")
 check(gs[#gs].g == "", "rivals: 'no guild seen' goes last")
 local v = R.Versus("Bloodfang", 0)
-check(v.killedUs >= 2 and v.killedUsV == 1 and v.weKilled >= 1 and v.worst.name == "Grimgor" and v.fights[1].t >= v.fights[#v.fights].t,
-  "rivals: one guild versus the Fleet: the score, witnessed ones apart, the latest fights first")
-local vo = R.Versus("Bloodfang", 0, true)
-check(vo.killedUs == 1, "rivals: 'witnessed only' counts only those")
+check(v.killedUs >= 2 and v.weKilled >= 1 and v.worst.name == "Grimgor" and v.fights[1].t >= v.fights[#v.fights].t,
+  "rivals: one guild versus the Fleet: the score, the latest fights first")
+do
+  local gp
+  for _, p in ipairs(v.players) do if p.name == "Grimgor" then gp = p end end
+  local sc = R.PlayerScore("Grimgor")
+  check(gp and sc.killedUs == gp.killedUs and sc.weKilled == gp.weKilled and sc.last > 0, "rivals: one enemy's score for the bounty poster matches the guild's view")
+  check(R.PlayerScore("Nobody At All").killedUs == 0 and R.PlayerScore(nil).weKilled == 0, "rivals: someone never fought scores nothing")
+end
 local offered
 BT.Roleplay = { OfferAutoBounty = function(info) offered = info end }
-R.OfferBounty({ name = "Red Hand", killedUs = 4, killedUsV = 0 }, "Bloodfang")
-check(offered and offered.reason == "rivals_bounty_reason_none", "bounty: a reason never claims deaths nobody witnessed")
+R.OfferBounty({ name = "Red Hand", killedUs = 0 }, "Bloodfang")
+check(offered and offered.reason == "rivals_bounty_reason_none", "bounty: no deaths, no count in the reason")
 R.OfferBounty(v.worst, "Bloodfang")
-check(offered.reason == "rivals_bounty_reason", "bounty: witnessed deaths go in the reason")
+check(offered.reason == "rivals_bounty_reason", "bounty: the deaths they caused go in the reason")
 
 -- 11. officers void a member's events; the audit
 officer = false
@@ -286,13 +266,75 @@ for _, a in ipairs(audit) do if a.name == "Mem" then am = a end end
 check(am and am.flags.farm and am.flags.burst and am.flagged and audit[1].flagged, "audit: farming and bursts are flagged, flagged members first")
 officer = true
 check(R.Void("Mem", 24) == true and sent[#sent][1] == "RX", "void: an officer voids and tells the Fleet")
--- 12. the leaderboard: only witnessed kills and verified bounties score
+-- 12. the leaderboard: every kill and every verified bounty score
 BT.db.bounties = { bb = { id = "bb", target = "X", status = "slain", verified = true, slainBy = "Mem", slainAt = NOW + clock, reward = 100 } }
 local lb = R.Leaderboard(0)
 local mem
 for _, r in ipairs(lb) do if r.name == "Mem" then mem = r end end
-check(mem and mem.bounties == 1 and mem.points == mem.killsV * R.POINTS.kill + R.POINTS.bounty and mem.kills >= mem.killsV, "leaderboard: points = witnessed kills and verified bounties only")
+check(mem and mem.bounties == 1 and mem.points == mem.kills * R.POINTS.kill + R.POINTS.bounty, "leaderboard: points = every kill and verified bounties")
+-- Grudgekeeper's pages: News, my Grudges, my record
+local news = R.News(0)
+check(#news > 0 and news[1].t >= news[#news].t, "news: the latest kills and deaths, newest first")
+check(#R.News(0, 2) == 2, "news: as many as asked")
+local savedMe = BT.me
+R.Void("Mem", nil, true)                               -- (the audit above voided Mem: restored)
+BT.me = "Mem"
+local gr = R.Grudges(0)
+local gg
+for _, g in ipairs(gr) do if g.name == "Grimgor" then gg = g end end
+check(gg and gg.killedMe >= 1 and gg.iKilled >= 1 and gg.guild == "Bloodfang", "grudges: my own enemies, who killed me and whom I killed")
+local prof = R.Profile("Mem", 0)
+check(prof and prof.name == "Mem" and prof.rank >= 1, "you: my record is my leaderboard row")
+check(R.Profile("Nobody At All", 0) == nil, "you: never fought, no record")
+BT.me = savedMe
 check(lb[1].points >= lb[#lb].points and lb[1].rank == 1, "leaderboard: sorted by points")
+-- the pages themselves (the real UI code on stand-in frames): every page
+-- builds, refreshes and draws its rows from the real counts
+do
+  local function any()
+    return setmetatable({}, { __index = function(t, k) local v = any(); rawset(t, k, v); return v end,
+                              __call = function() return any() end })
+  end
+  local lists = {}
+  local savedMT, savedCF, savedPlates = getmetatable(BT.UI), CreateFrame, BT.Plates
+  BT.UI.VList = function() local l = any(); lists[#lists + 1] = l; return l end      -- (Rivals.lua holds this very table)
+  setmetatable(BT.UI, { __index = function() return function() return any() end end })
+  CreateFrame = function() return any() end
+  BT.Plates = any()
+  BT.BountyPay = { Unpaid = function() return {} end, Total = function(b) return b.reward or 0 end }
+  local host = R.Embed(any())
+  check(host and host.embedded and #lists == 7, "rivals ui: the pages build inside the board (" .. #lists .. " lists)")
+  local list, pList, nList, gList, hList, uList, aList = lists[1], lists[2], lists[3], lists[4], lists[5], lists[6], lists[7]
+  local function row() return { cols = { any(), any(), any(), any(), any(), any() } } end
+  officer = true
+  local ok, err = pcall(function()
+    for _, page in ipairs({ "guilds", "news", "grudges", "hunters", "you", "unpaid", "audit", "Bloodfang" }) do
+      R.Show(page)
+      host.ctx.onAction("DOWN")
+    end
+    local m, g = R.Mode()
+    assert(m == "guilds" and g == "Bloodfang", "a guild's name opens it on the guilds page")
+    list.render(row(), R.Guilds(0)[1])
+    pList.render(row(), R.Versus("Bloodfang", 0).players[1])
+    for _, e in ipairs(R.News(0, 20)) do nList.render(row(), e) end
+    hList.render(row(), R.Leaderboard(0)[1])
+    aList.render(row(), R.Audit(0)[1])
+    local savedMe = BT.me
+    BT.me = "Mem"
+    R.Show("grudges")
+    gList.render(row(), R.Grudges(0)[1])
+    R.Show("you")
+    BT.me = savedMe
+    host.ctx.onAction("ACCEPT")
+    host.ctx.onAction("BACK")
+  end)
+  check(ok, "rivals ui: every page refreshes and draws its rows" .. (ok and "" or (": " .. tostring(err))))
+  officer = false
+  BT.UI.VList = nil
+  setmetatable(BT.UI, savedMT)
+  CreateFrame, BT.Plates, BT.BountyPay = savedCF, savedPlates, nil
+  host.IsShown = function() return false end          -- (the rest of this file runs with the pages closed)
+end
 -- 13. Hunter / warlock pet kills survive a delayed final blow, but only
 -- for a GUID we actually observed as our own pet, and only briefly.
 BT.db.rivals.ev = {}

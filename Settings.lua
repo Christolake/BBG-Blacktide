@@ -119,6 +119,27 @@ local function refreshPlates()
   BT.Plates.RefreshAll()
 end
 local EMBLEM_SIZES = { "shield", 1, 2, 3 }
+-- The switch and size picker share a flag. Hiding preserves the chosen size.
+local function emblemSize(key,enabled,label)
+  return {
+    label=function() return L[label] end,
+    value=function()
+      if BT.db[enabled]==false then return L.opt_hide end
+      return L["esize_"..tostring(BT.db[key] or BT.db.emblemSize or 3)]
+    end,
+    change=function(dir)
+      local i=0
+      if BT.db[enabled]~=false then
+        for n,size in ipairs(EMBLEM_SIZES) do
+          if size==(BT.db[key] or BT.db.emblemSize or 3) then i=n end
+        end
+      end
+      i=(i+(dir or 1))%(#EMBLEM_SIZES+1)
+      BT.db[enabled]=i~=0
+      if i~=0 then BT.db[key]=EMBLEM_SIZES[i] end
+    end,
+  }
+end
 
 local function buildOptions()
   local main = BT.Links and BT.Links.ChosenMain and BT.Links.ChosenMain()
@@ -147,8 +168,8 @@ local function buildOptions()
 
     header("opt_sec_notices"),
   }
-  local effect = cycle("noticeEffect", "opt_notice_effect", { "tentacles", "swirl", "glow" },
-    function(v) return L["opt_notice_" .. (v or "tentacles")] or L.opt_notice_tentacles end)
+  local effect = cycle("noticeEffect", "opt_notice_effect", { "tentacles", "swirl", "glow", "off" },
+    function(v) return v=="off" and L.opt_hide or L["opt_notice_" .. (v or "tentacles")] or L.opt_notice_tentacles end)
   effect.preview = function() BT.Main.PreviewNotice() end
   effect.noticeSample = true
   options[#options+1] = effect
@@ -165,12 +186,18 @@ local function buildOptions()
   mapPin.mapPin = true
   options[#options+1]=header("opt_sec_alerts")
   for _, kind in ipairs(BT.Alerts.KINDS) do options[#options + 1] = alertKind(kind) end
+  local discord = toggle("discordLabels","opt_discord_labels")
+  discord.preview = function() BT.Alerts.Preview("discord") end
+  local quotes = toggle("quoteHighlight","opt_quote_highlight")
+  quotes.preview = discord.preview
   local rest = {
     header("opt_sec_alertdisp"),
+    { isReadOnly=true, label=function() return L.opt_alert_chat end, value=function() return "" end },
     toggle("alerts", "opt_alerts"),
     action("opt_preview_update", function() BT.Alerts.UpdateNotice("1.3.99",true) end),
-    toggle("alertChat", "opt_alert_chat"),
     toggle("alertSound", "opt_alert_sound"),
+    discord,
+    quotes,
     toggle("alertSilent", "opt_alert_silent"),
     toggle("alertHideCombat", "opt_alert_combat"),
     slider("alertScale", "opt_alert_height", 50, 150, 5, 100, function() if BT.Alerts.ApplySize then BT.Alerts.ApplySize() end end),
@@ -181,9 +208,13 @@ local function buildOptions()
 
     header("opt_sec_chat"),
     toggle("emblemChat", "opt_emblem_chat"),
-    cycle("emblemSize", "opt_emblem_size", EMBLEM_SIZES, function(v) return L["esize_" .. v] end),
+    emblemSize("emblemSize","emblemChat","opt_emblem_size"),
     toggle("emblemBubbles", "opt_emblem_bubbles"),
-    cycle("emblemBubbleSize", "opt_emblem_bubble_size", EMBLEM_SIZES, function(v) return L["esize_" .. tostring(v or BT.db.emblemSize)] end),
+    emblemSize("emblemBubbleSize","emblemBubbles","opt_emblem_bubble_size"),
+    toggle("mentionHighlight", "opt_mention_highlight"),
+    toggle("mentionPlain", "opt_mention_plain"),
+    toggle("mentionNotice", "opt_mention_notice"),
+    toggle("mentionSound", "opt_mention_sound"),
     toggle("communityChat", "opt_community_chat"),
     toggle("chatBridgeFullName", "opt_chat_via"),
     toggle("bstLiveConfirm", "opt_bst_live_confirm"),
@@ -192,6 +223,8 @@ local function buildOptions()
     toggle("bstLiveRelay", "opt_bst_live_relay"),
     toggle("wmPanel", "opt_wm_panel", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
     toggle("wmNotify", "opt_wm_notify", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
+    toggle("wmMentions", "opt_wm_mentions", function() if BT.WhisperLink then BT.WhisperLink.Setup() end end),
+    action("wm_mention_test", function() BT.Mentions.Preview(false) end),
     toggle("wmHistory", "opt_wm_history", function() if BT.WhisperLink then BT.WhisperLink.UpdateHistory() end end),
 
     header("opt_sec_dice"),
@@ -212,6 +245,10 @@ local function buildOptions()
     toggle("plateTags", "opt_plate_tags", function() if BT.Plates then BT.Plates.RefreshAll() end end),
     cycle("plateGuilds", "opt_plate_guilds", { "all", "allies", "own" }, function(v) return L["plate_guilds_" .. (v or "allies")] end,
       function() if BT.Plates then BT.Plates.RefreshAll() end end),
+    cycle("platePvPWho", "opt_plate_pvp", { "all", "enemy", "off" }, function(v) return L["plate_pvp_" .. (v or "all")] end,
+      function() if BT.Plates then BT.Plates.RefreshPvP(); refreshPlates() end end),
+    cycle("platePvPShow", "opt_plate_pvp_show", { "both", "faction", "rank" }, function(v) return L["plate_pvp_show_" .. (v or "both")] end,
+      function() if BT.Plates then BT.Plates.RefreshPvP(); refreshPlates() end end),
 
   }
   for _, o in ipairs(rest) do options[#options + 1] = o end
@@ -227,12 +264,27 @@ local function buildOptions()
       end
       options[#options+1]=slider(spec[1],spec[2],spec[3],spec[4],1,default,refreshPlates,visible and "%" or " px")
     end
-    options[#options+1]=cycle("plateCrestColor","opt_crest_color",{"white","tabard"},
-      function(v) return v=="tabard" and L.crest_tabard or L.crest_white end,refreshPlates)
+    options[#options+1]=cycle("plateCrestColor","opt_crest_color",{"white","tabard","off"},
+      function(v) return v=="off" and L.opt_hide or v=="tabard" and L.crest_tabard or L.crest_white end,refreshPlates)
     local reset=action("opt_crest_reset",function()
       for _,spec in ipairs(BT.Plates.crestOptions) do BT.db[spec[1]]=nil end
       BT.db.plateCrestColor=nil
       refreshPlates()
+    end)
+    reset.besideSample=true
+    options[#options+1]=reset
+  end
+  if BT.Plates and BT.Plates.pvpOptions then
+    local function moved() BT.Plates.RefreshPvP(); refreshPlates() end
+    options[#options+1]=cycle("platePvPSide","opt_pvp_side",BT.Plates.PVP_SIDES,
+      function(v) return L["opt_pvp_side_"..(v or "right")] end,moved)
+    for _,spec in ipairs(BT.Plates.pvpOptions) do
+      options[#options+1]=slider(spec[1],spec[2],spec[3],spec[4],1,spec[5],moved," px")
+    end
+    local reset=action("opt_pvp_reset",function()
+      for _,spec in ipairs(BT.Plates.pvpOptions) do BT.db[spec[1]]=nil end
+      BT.db.platePvPSide=nil
+      moved()
     end)
     reset.besideSample=true
     options[#options+1]=reset
@@ -288,6 +340,268 @@ local function framedBox(parent)
   return box
 end
 
+-- ---------------------------------------------------------------------------
+--  The picture comes alive: light added over it (additive blending) - sparks
+--  rising from the fire, lightning about the shaman's hammer, glints on the
+--  paladin's armour, the priest's staff and the other glows pulsing. Runs
+--  only while the Credits page shows (an OnUpdate on a hidden frame does
+--  nothing). Points are in the picture as shown (520x293), from its top left.
+-- ---------------------------------------------------------------------------
+local FX = "Interface\\AddOns\\" .. ADDON .. "\\Media\\fx\\"
+local FIRE, HAMMER, PRIEST, DRUID = { 283, 172 }, { 155, 70 }, { 356, 62 }, { 25, 55 }
+local GLINTS = { { 237, 92 }, { 305, 92 }, { 245, 57 }, { 272, 130 }, { 222, 150 } }
+local HANDS = { { 244, 112 }, { 296, 124 } }                       -- the paladin's hands
+
+-- the warlocks' demons (the skull by the warlock, the demon behind the troll):
+-- their glowing eyes, and where their fel smoke rises from
+local DEMON_EYES = { { 491, 77 }, { 498, 76 }, { 105, 76 }, { 111, 76 } }
+local DEMONS = { { 107, 74 }, { 500, 70 } }
+local AXE_EDGE = { { 396, 144 }, { 390, 157 }, { 388, 170 }, { 392, 183 } }   -- the warrior's axe
+local AXE = { 396, 163 }                                                        -- the warrior's axe blade
+-- x, y, size, r, g, b, speed, base alpha, swing, flicker (random) instead of a pulse
+local PULSES = {
+  { 107, 72, 62, 0.7, 0.3, 1,    1.3, 0.50, 0.30 },          -- warlock's skull
+  { 507, 65, 72, 0.7, 0.25, 1,   1.0, 0.45, 0.30 },          -- the demon
+  { 25, 52, 44,  0.4, 1, 0.4,    0.9, 0.40, 0.25 },          -- druid's staff
+  { 500, 180, 34, 1, 0.85, 0.3,  0,   0.45, 0.30, true },    -- lantern
+  { 356, 62, 64, 1, 0.8, 0.35,   1.6, 0.60, 0.35 },          -- priest's staff
+  { 155, 70, 52, 0.35, 0.6, 1,   2.2, 0.35, 0.25 },          -- shaman's hammer
+}
+local function creditsFx(p, art)
+  local fx = CreateFrame("Frame", nil, p)
+  fx:SetAllPoints(art)
+  if fx.SetClipsChildren then fx:SetClipsChildren(true) end
+  local function tex(file, blend)
+    local t = fx:CreateTexture(nil, "OVERLAY")
+    t:SetTexture(FX .. file)
+    t:SetBlendMode(blend or "ADD")
+    return t
+  end
+  local function at(t, x, y, w, h)
+    t:ClearAllPoints()
+    t:SetPoint("CENTER", fx, "TOPLEFT", x, -y)
+    t:SetSize(w, h or w)
+  end
+  local function rotate(t, r) if t.SetRotation then t:SetRotation(r) end end
+  local pulses = {}
+  for i, d in ipairs(PULSES) do
+    local t = tex("glow.tga")
+    at(t, d[1], d[2], d[3])
+    t:SetVertexColor(d[4], d[5], d[6])
+    pulses[i] = { t = t, d = d, ph = math.random() * 6.28 }
+  end
+  local fireGlow = tex("glow.tga")
+  at(fireGlow, FIRE[1], FIRE[2] - 6, 120, 90)
+  fireGlow:SetVertexColor(1, 0.55, 0.15)
+  -- particles: a texture that rises from a point, sways, (spins,) fades
+  local function particles(n, file, from, spread, setup)
+    local list = {}
+    for i = 1, n do
+      local q = { t = tex(file) }
+      local function launch()
+        q.x, q.y = from[1] + (math.random() - 0.5) * spread, from[2] + (math.random() - 0.3) * spread * 0.4
+        setup(q)
+        q.life, q.ph = 0, math.random() * 6.28
+      end
+      q.launch = launch
+      launch()
+      q.life = math.random() * q.max
+      list[i] = q
+    end
+    return list
+  end
+  local sparks = particles(16, "spark.tga", FIRE, 30, function(q)
+    q.vy, q.vx, q.sway = 28 + math.random() * 30, 0, (math.random() - 0.5) * 16
+    q.size, q.max, q.spin = 2 + math.random() * 3, 1.6 + math.random() * 1.6, 0
+    q.t:SetVertexColor(1, 0.7, 0.25)
+  end)
+  -- the druid's staff: magic leaves drifting up and out, turning
+  local leaves = particles(9, "leaf.tga", DRUID, 14, function(q)
+    q.vy, q.vx, q.sway = 10 + math.random() * 14, (math.random() - 0.3) * 14, 6 + math.random() * 6
+    q.size, q.max, q.spin = 8 + math.random() * 5, 2.2 + math.random() * 1.6, (math.random() - 0.5) * 4
+    q.t:SetVertexColor(0.45 + math.random() * 0.2, 1, 0.35 + math.random() * 0.2)
+  end)
+  -- the paladin's hands: something wicked - a black and dark red aura (normal
+  -- blending: it darkens), dark embers and smoke rising, and small bolts of
+  -- holy yellow lightning crackling on the hands alone
+  local hands, motes = {}, {}
+  for h, hand in ipairs(HANDS) do
+    local dark = tex("glow.tga", "BLEND")
+    at(dark, hand[1], hand[2], 50)
+    dark:SetVertexColor(0.1, 0, 0.02)
+    local red = tex("glow.tga")
+    at(red, hand[1], hand[2], 30)
+    red:SetVertexColor(0.65, 0.04, 0.04)
+    local zap = tex("bolts_soft.tga")
+    zap:SetVertexColor(1, 0.9, 0.35)
+    zap:SetAlpha(0)
+    hands[h] = { dark = dark, red = red, zap = zap, x = hand[1], y = hand[2], t = 0, next = math.random(), on = false }
+    for _, q in ipairs(particles(8, "spark.tga", hand, 10, function(q)
+      q.vy, q.vx, q.sway = 10 + math.random() * 12, 0, (math.random() - 0.5) * 10
+      q.size, q.max, q.spin = 3 + math.random() * 3, 1 + math.random() * 0.9, 0
+      q.t:SetVertexColor(0.55 + math.random() * 0.25, 0.03, 0.03)
+    end)) do motes[#motes + 1] = q end
+    for _, q in ipairs(particles(4, "glow.tga", hand, 10, function(q)
+      q.vy, q.vx, q.sway = 8 + math.random() * 8, 0, 4 + math.random() * 4
+      q.size, q.max, q.spin = 10 + math.random() * 8, 1.4 + math.random() * 1, 0
+      q.t:SetBlendMode("BLEND")
+      q.t:SetVertexColor(0.08, 0, 0.02)
+    end)) do motes[#motes + 1] = q end
+  end
+  local function moveParticles(list, e, clock, glow)
+    for _, q in ipairs(list) do
+      q.life = q.life + e
+      if q.life >= q.max then q.launch() end
+      local k = q.life / q.max
+      at(q.t, q.x + q.vx * q.life + math.sin(clock * 2 + q.ph) * q.sway * k, q.y - q.vy * q.life, q.size * (1 - k * 0.4))
+      q.t:SetAlpha((k < 0.15 and k / 0.15 or 1) * (1 - k) * (glow or 0.95))
+      if q.spin ~= 0 then rotate(q.t, q.ph + q.spin * q.life) end
+    end
+  end
+  -- lightning: a short flash now and then, one of four bolts
+  local bolt = tex("bolts.tga")
+  at(bolt, HAMMER[1], HAMMER[2] + 4, 30, 34)
+  bolt:SetVertexColor(0.55, 0.75, 1)
+  bolt:SetAlpha(0)
+  local boltT, boltNext, boltOn = 0, 1, false
+  -- glints: one at a time, on the paladin's armour
+  local glint = tex("star.tga")
+  glint:SetVertexColor(1, 0.92, 0.7)
+  glint:SetAlpha(0)
+  local gT, gNext, gi = 0, 0.8, 1
+  -- the priest's staff: a bright star and a slow turning ray
+  local priestStar, priestRays = tex("star.tga"), tex("star.tga")
+  at(priestStar, PRIEST[1], PRIEST[2], 34)
+  priestStar:SetVertexColor(1, 0.88, 0.55)
+  at(priestRays, PRIEST[1], PRIEST[2], 54)
+  priestRays:SetVertexColor(1, 0.8, 0.4)
+  -- the demons: fel smoke rising, motes circling them, their eyes burning
+  local smoke, orbits, eyes = {}, {}, {}
+  for _, dm in ipairs(DEMONS) do
+    for _, q in ipairs(particles(7, "glow.tga", dm, 22, function(q)
+      q.vy, q.vx, q.sway = 8 + math.random() * 10, (math.random() - 0.5) * 6, 5 + math.random() * 5
+      q.size, q.max, q.spin = 10 + math.random() * 10, 1.8 + math.random() * 1.4, 0
+      if math.random() < 0.3 then q.t:SetVertexColor(0.95, 0.3, 0.85) else q.t:SetVertexColor(0.6, 0.2, 1) end
+    end)) do smoke[#smoke + 1] = q end
+    for i = 1, 4 do
+      local t = tex("spark.tga")
+      t:SetVertexColor(0.8, 0.45, 1)
+      orbits[#orbits + 1] = { t = t, c = dm, a = i * 1.57, r = 16 + math.random() * 6, s = 1.2 + math.random() * 0.8 }
+    end
+  end
+  for i, eye in ipairs(DEMON_EYES) do
+    local t = tex("spark.tga")
+    at(t, eye[1], eye[2], 7)
+    t:SetVertexColor(0.85, 0.5, 1)
+    eyes[i] = t
+  end
+  -- the orc warrior's axe: the blade heating red, embers coming off its edge
+  local heat = tex("glow.tga")
+  at(heat, AXE[1], AXE[2], 40, 52)
+  heat:SetVertexColor(1, 0.3, 0.08)
+  local axeEmbers = particles(8, "spark.tga", AXE, 14, function(q)
+    q.x = AXE[1] - 6 + (math.random() - 0.5) * 6
+    q.vy, q.vx, q.sway = 16 + math.random() * 16, -(2 + math.random() * 6), (math.random() - 0.5) * 8
+    q.size, q.max, q.spin = 2 + math.random() * 2.5, 0.9 + math.random() * 1, 0
+    q.t:SetVertexColor(1, 0.35 + math.random() * 0.25, 0.08)
+  end)
+  -- the warrior's axe: light running down the edge
+  local edge = tex("star.tga")
+  edge:SetVertexColor(1, 0.95, 0.85)
+  edge:SetAlpha(0)
+  local aT, aNext = 0, 2
+  local clock = 0
+  fx:SetScript("OnUpdate", function(_, e)
+    e = math.min(e or 0, 0.1)
+    clock = clock + e
+    for _, q in ipairs(pulses) do
+      local d = q.d
+      local a = d[10] and (d[8] + d[9] * math.random()) or (d[8] + d[9] * math.sin(clock * d[7] + q.ph))
+      q.t:SetAlpha(math.max(0, a))
+    end
+    fireGlow:SetAlpha(0.35 + 0.12 * math.sin(clock * 7) + 0.08 * math.random())
+    moveParticles(sparks, e, clock)
+    moveParticles(leaves, e, clock, 0.9)
+    moveParticles(motes, e, clock, 1)
+    -- the hands: the dark aura breathes, the red throbs, holy bolts crackle
+    for h, hd in ipairs(hands) do
+      hd.dark:SetAlpha(0.6 + 0.25 * math.sin(clock * 1.6 + h))
+      hd.red:SetAlpha(0.35 + 0.25 * math.sin(clock * 4 + h) + 0.1 * math.random())
+      -- a soft, blurred holy flicker: fades in and out over half a second
+      hd.t = hd.t + e
+      if hd.t >= hd.next then
+        local k = (hd.t - hd.next) / 0.5
+        if not hd.on then
+          hd.on = true
+          local f = math.random(0, 3)
+          hd.zap:SetTexCoord(f / 4, (f + 1) / 4, 0, 1)
+          at(hd.zap, hd.x + (math.random() - 0.5) * 6, hd.y - 3 + (math.random() - 0.5) * 4, 22, 26)
+        end
+        if k >= 1 then
+          hd.on, hd.t, hd.next = false, 0, 0.4 + math.random() * 1.4
+          hd.zap:SetAlpha(0)
+        else
+          hd.zap:SetAlpha(math.sin(k * math.pi) * 0.55)
+        end
+      end
+    end
+    boltT = boltT + e
+    if boltT >= boltNext then
+      if boltT < boltNext + 0.12 then
+        if not boltOn then
+          boltOn = true
+          local f = math.random(0, 3)
+          bolt:SetTexCoord(f / 4, (f + 1) / 4, 0, 1)
+        end
+        bolt:SetAlpha(0.6 + 0.4 * math.random())
+      else
+        boltOn, boltT, boltNext = false, 0, 0.5 + math.random() * 2.2
+        bolt:SetAlpha(0)
+      end
+    end
+    gT = gT + e
+    if gT >= gNext then
+      local k = (gT - gNext) / 0.7
+      if k >= 1 then
+        gT, gNext, gi = 0, 1 + math.random() * 2, gi % #GLINTS + 1
+        glint:SetAlpha(0)
+      else
+        local g, s = GLINTS[gi], math.sin(k * math.pi)
+        at(glint, g[1], g[2], 10 + 18 * s)
+        glint:SetAlpha(s)
+      end
+    end
+    priestStar:SetAlpha(0.6 + 0.35 * math.sin(clock * 2.3))
+    priestRays:SetAlpha(0.35 + 0.15 * math.sin(clock * 1.7))
+    rotate(priestRays, clock * 0.4)
+    moveParticles(smoke, e, clock, 0.55)
+    for _, o in ipairs(orbits) do
+      local ang = o.a + clock * o.s
+      at(o.t, o.c[1] + math.cos(ang) * o.r, o.c[2] + math.sin(ang) * o.r * 0.45, 4)
+      o.t:SetAlpha(0.55 + 0.45 * math.sin(ang))            -- (brighter in front)
+    end
+    for i, t in ipairs(eyes) do t:SetAlpha(0.65 + 0.35 * math.sin(clock * 3 + i)) end
+    heat:SetAlpha(0.35 + 0.2 * math.sin(clock * 2.2) + 0.08 * math.random())
+    moveParticles(axeEmbers, e, clock, 1)
+    aT = aT + e
+    if aT >= aNext then
+      local k = (aT - aNext) / 0.6
+      if k >= 1 then
+        aT, aNext = 0, 3 + math.random() * 2.5
+        edge:SetAlpha(0)
+      else
+        -- along the edge, point to point
+        local seg = k * (#AXE_EDGE - 1)
+        local i = math.min(#AXE_EDGE - 1, math.floor(seg) + 1)
+        local f, a, b = seg - (i - 1), AXE_EDGE[i], AXE_EDGE[i + 1]
+        at(edge, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, 8 + 10 * math.sin(k * math.pi))
+        edge:SetAlpha(math.sin(k * math.pi))
+      end
+    end
+  end)
+  return fx
+end
+
 -- The Credits page: the creators' picture fading into one box with everyone
 -- who made the addon (each heading centred, its names under it), the thanks
 -- and, at the bottom right, the version and the repository. Text only: the
@@ -301,6 +615,7 @@ local function buildCredits(parent)
   art:SetTexCoord(0, 1, 0, 288 / 512)
   art:SetPoint("TOP", 0, 0)
   p.art = art
+  p.fx = creditsFx(p, art)
   local box = framedBox(p)
   box:SetPoint("TOPLEFT", 24, -232)            -- (under the picture: all of it shows)
   box:SetPoint("TOPRIGHT", -24, -232)
@@ -491,7 +806,7 @@ function S.BuildSettings()
       refresh(self)
       noticeSample:Hide()
       for _, row in ipairs(self.rows) do
-        if row.item and row.item.noticeSample then
+        if row.item and row.item.noticeSample and BT.db.noticeEffect~="off" then
           noticeSample:ClearAllPoints()
           noticeSample:SetPoint("RIGHT", row, "RIGHT", -4, 0)
           noticeSample:Show()
@@ -501,6 +816,7 @@ function S.BuildSettings()
     end
   end
   local function change(o, dir)
+    if not o or not o.change then return end
     o.change(dir)
     settingsList:Refresh()
   end
@@ -560,6 +876,7 @@ local function annItems()
       items[#items + 1] = { kind = "chatrelay" }
     end
     items[#items + 1] = { kind = "glog", text = L.glog_item }
+    items[#items + 1] = { kind = "blacklist", text = L.bl_item }
     items[#items + 1] = { kind = "unlinked", text = L.links_unlinked_item }
     items[#items + 1] = { kind = "header", text = L.opt_sec_notices }
     for _,o in ipairs(noticeOptions(true)) do items[#items+1]={kind="notice",option=o} end
@@ -763,8 +1080,7 @@ function S.BuildAnnounce()
     elseif it.kind == "motd" then
       local text = BT.Clip(BT.Trim(annBox:GetText() or ""), 128)
       if text == "" then
-        local motd = GetGuildRosterMOTD and GetGuildRosterMOTD() or ""
-        if type(motd) == "string" and not (issecretvalue and issecretvalue(motd)) then annBox:SetText(motd) end
+        annBox:SetText(BT.Alerts.CurrentMotd() or "")
         BT.Print(L.qd_motd_help)
         return
       end
@@ -795,6 +1111,7 @@ function S.BuildAnnounce()
       UI.Menu(L.off_orank_menu, items)
     elseif it.kind == "bankinfo" then BT.Print(L.bank_how)
     elseif it.kind == "glog" then BT.GuildLog.Open()
+    elseif it.kind == "blacklist" then BT.Blacklist.Open()
     elseif it.kind == "unlinked" then BT.Links.OpenUnlinked()
     elseif it.kind == "bankboard" then BT.Bank.OpenBoard()
     elseif it.kind == "banklog" then BT.Bank.OpenLog()

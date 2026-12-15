@@ -1,64 +1,815 @@
 local ADDON,BT=...
 local R,UI,L=BT.RaidPoints,BT.UI,BT.L
-local win
+local win, destination, reader
+local function readCopy()
+  if BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then return end
+  if not reader then
+    reader=UI.Window(ADDON.."RaidPointsReader",660,350,"raid_read_copy")
+    local note=UI.Text(reader.content,BT.Font("GameFontHighlight"),"raid_read_note")
+    note:SetPoint("TOPLEFT",0,0);note:SetWidth(600)
+    local input,area=UI.ScrollEditBox(reader.content,600,110)
+    area:SetPoint("TOPLEFT",0,-50)
+    input:SetMaxLetters((R.MaxBytes+514)*2+10)
+    UI.Placeholder(input,"raid_points_paste")
+    local function check()
+      if R.ReadCopy(input:GetText()) then reader:Hide()
+      else BT.Print(L.raid_points_rejected) end
+    end
+    local button=UI.Button(reader.content,220,26,"raid_read_copy",check)
+    button:SetPoint("TOPLEFT",0,-172)
+    reader.ctx.onAction=function(action)
+      if action=="BACK" then reader:Hide()
+      elseif action=="ACCEPT" then check()
+      elseif action=="ALT2" then input:SetFocus() end
+    end
+    reader.hintFn=function() return L.raid_read_hint end
+    reader:HookScript("OnHide",function() input:ClearFocus();input:SetText("") end)
+    reader:SetScript("OnUpdate",function()
+      if BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then reader:Hide() end
+    end)
+  end
+  reader:Show()
+end
+-- Read-only projections of Guilds of WoW. Never load its private files or run
+-- roster syncing, invites, officer-note edits, or wishlist mutation helpers.
+local function plain(v)
+  if (issecretvalue and issecretvalue(v)) or type(v)~="string" then return "" end
+  return (v:gsub("[|%c]"," "))
+end
+local function itemName(id)
+  local get=C_Item and C_Item.GetItemInfo or GetItemInfo
+  local name=get and get(id)
+  return name or ("#"..id)
+end
+
+local function personalWishlist()
+  local gow=rawget(_G,"GuildsOfWow")
+  local w=gow and gow.Wishlists
+  local state=w and w.state
+  local rows={}
+  local me=plain(BT.me):lower()
+  if not state or me=="" then return rows end
+  local realm=plain(GetNormalizedRealmName and GetNormalizedRealmName()):lower()
+  local seen={}
+  local function include(item)
+    local id=tonumber(item.itemId)
+    if not id or id<=0 or id>99999999 or id%1~=0 or item.isObtained or seen[id] then return end
+    seen[id]=true
+    rows[#rows+1]={main=itemName(id),crew=plain(item.sourceBossName),balance="#"..id,item=id}
+  end
+  for _,item in ipairs(state.allItems or {}) do
+    if plain(item.characterName):lower()==me and plain(item.characterRealmNormalized):lower()==realm then include(item) end
+  end
+  local data=state.guildWishlistData
+  if data and data.guild==BT.GuildName() and plain(data.guildRealmNormalized):lower()==realm
+    and data.guildRegionId==GetCurrentRegion() then
+    for _,entry in ipairs(data.wishlists or {}) do
+      if plain(entry.name):lower()==me and plain(entry.realmNameNormalized):lower()==realm then
+        for _,item in ipairs(entry.wishlist or {}) do include(item) end
+      end
+    end
+  end
+  return rows
+end
+
+-- The public wishlist helpers expose team names and roster keys. GoW supplies
+-- roles and specs only when its own Teams view renders an authorized roster.
+local captured,hooked={},nil
+local function observeTeams()
+  local gow=rawget(_G,"GuildsOfWow")
+  local teams=gow and gow.teams
+  if not teams or hooked==teams or not hooksecurefunc or type(teams.AppendTeam)~="function" then return end
+  hooksecurefunc(teams,"AppendTeam",function(_,team)
+    if type(team)=="table" and type(team.members)=="table" and tonumber(team.id) and tonumber(team.id)>0 then
+      captured[tostring(team.id)]=team
+    end
+  end)
+  hooked=teams
+end
+if type(BT.On)=="function" then
+  BT.On("PLAYER_LOGIN",observeTeams)
+  BT.On("PLAYER_GUILD_UPDATE",function() captured={} end)
+end
+
+-- The guild supplied this dated, aggregate GoW report. Never use it as a
+-- roster, a live count, an attendance source or a points identity.
+local function teamSnapshot()
+  local rows={}
+  for _,v in ipairs({
+    {"rewards_roles","raid_crew_tank",5},{"rewards_roles","raid_crew_healer",4},
+    {"rewards_roles","raid_crew_dps",25},{"rewards_armor","rewards_plate",11},
+    {"rewards_armor","rewards_cloth",10},{"rewards_armor","rewards_mail",7},
+    {"rewards_armor","rewards_leather",6},
+  }) do
+    rows[#rows+1]={main=L[v[1]],crew=L[v[2]],balance=("%d · %.0f%%"):format(v[3],v[3]*100/34),health=v[3]*100/34}
+  end
+  return rows
+end
+
+local function teamsView(index,reports)
+  local teams=BT.GoWBridge and BT.GoWBridge.Teams() or {}
+  local guild=BT.GuildName()
+  local realm=plain(GetNormalizedRealmName and GetNormalizedRealmName()):lower()
+  local function matches(t)
+    return t and t.guild==guild and plain(t.guildRealmNormalized):lower()==realm and t.guildRegionId==GetCurrentRegion()
+  end
+  local ids,choices={},{}
+  for _,t in ipairs(teams) do
+    ids[t.id]=true
+    choices[#choices+1]={id=t.id,name=t.name,data=matches(captured[t.id]) and captured[t.id] or nil}
+  end
+  for id,t in pairs(captured) do
+    if not ids[id] and matches(t) then choices[#choices+1]={id=id,name=plain(t.name),data=t} end
+  end
+  table.sort(choices,function(a,b) return a.id<b.id end)
+  local example=BT.RaidPointsDemo and BT.RaidPointsDemo.PreviewTeam()
+  if example then choices={{id=example.id,name=example.name,data=example}} end
+  if not index or not choices[index] then
+    index=1
+    for i,t in ipairs(choices) do
+      local found=false
+      for _,m in ipairs(t.data and t.data.members or BT.GoWBridge.Members(t.id) or {}) do
+        if BT.IsMe and BT.IsMe(m.name) then found=true;break end
+      end
+      if found then index=i;break end
+    end
+  end
+  local team=choices[index]
+  if not team then
+    return teamSnapshot(),BT.Lf("rewards_snapshot","2026-12-13",34).."\n"..L.rewards_teamMissing,0
+  end
+  local rows,counts,specs,classes,armor={}, {}, {}, {}, {}
+  local armorByClass={[1]="plate",[2]="plate",[3]="mail",[4]="leather",[5]="cloth",[7]="mail",[8]="cloth",[9]="cloth",[11]="leather"}
+  local function member(name,role,spec,class)
+    local label=L["raid_crew_"..(({[1]="tank",[2]="healer",[3]="dps"})[role] or "unknown")]
+    counts[label]=(counts[label] or 0)+1
+    if spec~="" then specs[spec]=(specs[spec] or 0)+1 end
+    if class and class~="" then classes[class]=(classes[class] or 0)+1 end
+    rows[#rows+1]={main=name,mine=BT.IsMe and BT.IsMe(name),crew=spec,balance=label,role=role or 4}
+  end
+  if team.data then
+    for _,m in ipairs(team.data.members) do
+      local class=m.classId and GetClassInfo and GetClassInfo(m.classId)
+      local kind=armorByClass[tonumber(m.classId)]
+      if kind then
+        local label=L["rewards_"..kind]
+        armor[label]=(armor[label] or 0)+1
+      end
+      member(plain(m.name),tonumber(m.specRoleId),plain(m.spec),class)
+    end
+  else
+    for _,m in ipairs(BT.GoWBridge.Members(team.id) or {}) do
+      local r=BT.roster and BT.roster[m.name]
+      member(m.name,nil,"",r and r.class)
+    end
+  end
+  table.sort(rows,function(a,b)
+    if a.role==b.role then return a.main<b.main end
+    return a.role<b.role
+  end)
+  local total=#rows
+  if reports then
+    rows={}
+    local function breakdown(title,values)
+      local keys={}
+      for key in pairs(values) do keys[#keys+1]=key end
+      table.sort(keys,function(a,b)
+        if values[a]==values[b] then return a<b end
+        return values[a]>values[b]
+      end)
+      for _,key in ipairs(keys) do
+        local n=values[key]
+        rows[#rows+1]={main=title,crew=key,balance=("%d · %.0f%%"):format(n,n*100/total),health=n*100/total}
+      end
+    end
+    breakdown(L.rewards_roles,counts)
+    breakdown(L.rewards_armor,armor)
+    breakdown(L.rk_st_class,classes)
+    breakdown(L.rewards_spec,specs)
+  end
+  local title=team.name.."  ·  "..total
+  if team.data and plain(team.data.purpose)~="" then title=title.."  ·  "..plain(team.data.purpose) end
+  return rows,title,#choices,team.id,team.data and plain(team.data.description) or "",index
+end
+
+local raidArt={
+  {"The Barrow Deeps","cavernas",8},{"Hyjal Summit","hyjal",11},{"Onyxia's Lair","onyxia",1}
+}
+local function raidImage(name)
+  local lower=name:lower()
+  for _,data in ipairs(raidArt) do
+    if lower==data[1]:lower() or lower:find(data[2],1,true) then return data[2] end
+  end
+end
+
 local function build(panel, content)
+  local P=BT.RaidProgress
+  local state={crew=""}
+  local section=1
+  local rolls,localRolls=false,nil
+  local historyMode,wishes,reports=false,false,false
+  local teamIndex,teamCount=nil,0
+  local viewTeam,myTeamName,gowDetail=nil,nil,false
+  local filter,lastKey,refresh,switch,selectedEntry
+  local sidebar={}
+  local x,width=218,700
+  local function label(parent,key,left,top,w,font)
+    local fs=UI.Text(parent,BT.Font(font or "GameFontHighlight"),key)
+    fs:SetPoint("TOPLEFT",left,-top);fs:SetWidth(w);fs:SetJustifyH("LEFT")
+    return fs
+  end
   local path="Interface\\AddOns\\"..ADDON.."\\Media\\spoils\\spoilsOfWar"
   local icon=content:CreateTexture(nil,"ARTWORK")
-  icon:SetPoint("TOPLEFT",0,0);icon:SetSize(50,50);icon:SetTexture(path)
+  icon:SetPoint("TOPLEFT",0,0);icon:SetSize(48,48);icon:SetTexture(path)
   local fill=content:CreateTexture(nil,"ARTWORK",nil,1)
   fill:SetAllPoints(icon);fill:SetTexture(path.."Fill")
   local function tint() fill:SetVertexColor(UI.ArtAccent()) end
   tint();UI.OnRefresh(tint)
-  local status=UI.Text(content,BT.Font("GameFontHighlight"))
-  status:SetPoint("TOPLEFT",58,-4);status:SetWidth(562);status:SetJustifyH("LEFT")
-  local list=UI.VList(content,{rows=9,rowH=24,width=620,cols={{x=8,w=270},{x=282,w=200},{x=500,w=90,justify="RIGHT"}}})
-  list.frame:SetPoint("TOPLEFT",0,-54)
+  label(content,"tab_spoils",54,11,146,"GameFontNormal")
+  local divider=content:CreateTexture(nil,"BACKGROUND")
+  divider:SetPoint("TOPLEFT",204,0);divider:SetSize(1,432);divider:SetColorTexture(.52,.45,.4,.45)
+  local status=label(content,nil,x,0,width)
+  status:SetHeight(48);status:SetJustifyV("TOP")
+  local hero=CreateFrame("Button",nil,content)
+  hero:SetPoint("TOPLEFT",x,-50);hero:SetSize(width,86)
+  local art=hero:CreateTexture(nil,"BACKGROUND")
+  art:SetAllPoints()
+  local shade=hero:CreateTexture(nil,"BORDER")
+  shade:SetAllPoints();shade:SetColorTexture(0,0,0,.46)
+  local title=label(hero,nil,16,13,540,"GameFontNormalLarge")
+  local detail=label(hero,nil,16,48,660)
+  local function showRaid(rows)
+    local chosen,first
+    for _,r in ipairs(rows) do
+      if r.raidName then
+        first=first or r
+        if r.open then chosen=r end
+      end
+    end
+    chosen=chosen or first
+    local sample=raidArt[state.cover or 1]
+    local key=chosen and raidImage(chosen.raidName) or (not chosen and sample[2])
+    art:SetColorTexture(.23,.16,.16,1)
+    local installed=C_AddOns and (C_AddOns.DoesAddOnExist or C_AddOns.IsAddOnLoaded)
+    if key and installed and installed("PorLaN") then
+      art:SetTexture("Interface\\AddOns\\PorLaN\\arte\\banda_"..key)
+    end
+    title:SetText(chosen and chosen.title or sample[1])
+    local score=chosen and chosen.balance or "0/"..sample[3]
+    for _,raid in ipairs(raidArt) do
+      if key==raid[2] then score=score:gsub("/%?$","/"..raid[3]) end
+    end
+    detail:SetText(BT.Lf("rp_tries",chosen and chosen.attempts or 0).."   ·   "..L.rp_kill.."  "..score)
+    hero:SetScript("OnClick",function()
+      if chosen then
+        local nextRaid=first
+        local found=false
+        for _,r in ipairs(rows) do
+          if r.raidName and found then nextRaid=r;break end
+          if r==chosen then found=true end
+        end
+        if nextRaid and nextRaid.action then nextRaid.action() end
+      else state.cover=(state.cover or 1)%#raidArt+1 end
+      refresh(true)
+    end)
+  end
+  local teamURL=UI.EditBox(content,width,28)
+  teamURL:SetPoint("TOPLEFT",x,-55)
+  teamURL:SetScript("OnEditFocusGained",function(self) self:HighlightText() end)
+  local teamNote=label(content,"rewards_webNote",x,94,width)
+  local list=UI.VList(content,{rows=9,rowH=26,width=width,
+    cols={{x=8,w=258},{x=273,w=275},{x=550,w=126,justify="RIGHT"}}})
+  list.frame:SetPoint("TOPLEFT",x,-145)
   list.render=function(row,m)
-    row.cols[1]:SetText(m.main)
+    row.cols[1]:SetText(m.mine and ("› "..(m.label or m.main)) or (m.label or m.main))
     row.cols[2]:SetText(m.crew)
     row.cols[3]:SetText(tostring(m.balance))
+    if m.crestTeam then
+      if not row.crest then
+        row.crest=BT.RaidTeams.Crest(row,22)
+        row.crest:SetPoint("LEFT",6,0)
+      end
+      row.crest:SetTeam(m.crestTeam);row.crest:Show()
+    elseif row.crest then row.crest:Hide() end
+    if m.health and m.health>0 then
+      if not row.healthBar then
+        row.healthBar=row:CreateTexture(nil,"ARTWORK")
+        row.healthBar:SetPoint("BOTTOMLEFT",555,1)
+        row.healthBar:SetColorTexture(UI.ArtAccent())
+      end
+      row.healthBar:SetSize(math.max(1,120*m.health/100),3)
+      row.healthBar:Show()
+    elseif row.healthBar then row.healthBar:Hide() end
   end
-  local showingHistory=false
-  local lastView
-  local refresh=function(force)
-    local view=BT.ExperimentalVisible("spoils") and R.View() or nil
-    status:SetText(view and BT.Lf("raid_points_verified",view.phase,view.sequence) or L.raid_points_unverified)
-    local key=view and tostring(view.sequence)..":"..tostring(showingHistory)..":"..tostring(BT.GuildName and BT.GuildName() or "") or "inactive"
-    if not force and lastView==key then return end
-    lastView=key
-    local rows={}
-    if view then
-      if showingHistory then
-        local names={}
-        for _,m in ipairs(view.members) do names[m.id]=m.main end
-        for i=#view.history,1,-1 do
-          local h=view.history[i]
-          rows[#rows+1]={main=names[h.member],crew=h.raid.." / "..L["raid_points_"..h.kind]..(h.item and " #"..h.item or ""),balance=h.delta}
-        end
-      else rows=view.members end
+  local Teams=BT.RaidTeams
+  local profile=CreateFrame("Frame",nil,content)
+  profile:SetPoint("TOPLEFT",x,0);profile:SetSize(width,78)
+  local function profileTexture(layer,left,top,w,h,...)
+    local t=profile:CreateTexture(nil,layer)
+    t:SetPoint("TOPLEFT",left,-top);t:SetSize(w,h);t:SetColorTexture(...)
+    return t
+  end
+  profileTexture("BACKGROUND",0,0,width,78,unpack(UI.colors.field))
+  profileTexture("BORDER",0,0,width,1,.61,.42,.24,.75)
+  profileTexture("BORDER",0,77,width,1,.61,.42,.24,.75)
+  for _,left in ipairs({306,470,584}) do profileTexture("BORDER",left,12,1,54,.82,.70,.54,.24) end
+  local trim=profileTexture("BORDER",0,1,4,76,UI.ArtAccent())
+  -- Dad KP donut: 60 beads around a ring, filled clockwise from the top
+  local SEGS,RING=60,31
+  local donut=CreateFrame("Frame",nil,profile)
+  donut:SetSize(72,72);donut:SetPoint("LEFT",10,0)
+  local beads={}
+  for i=1,SEGS do
+    local a=math.pi/2-(i-.5)/SEGS*2*math.pi
+    local t=donut:CreateTexture(nil,"ARTWORK")
+    t:SetSize(5,5);t:SetPoint("CENTER",donut,"CENTER",math.cos(a)*RING,math.sin(a)*RING)
+    beads[i]=t
+  end
+  local balance=UI.Text(donut,BT.Font("GameFontHighlightLarge"))
+  balance:SetPoint("CENTER",0,5)
+  local capText=UI.Text(donut,BT.Font("GameFontDisableSmall"))
+  capText:SetPoint("TOP",balance,"BOTTOM",0,-1)
+  local function fillDonut(value,cap)
+    local lit=cap and cap>0 and math.floor(SEGS*math.min(1,math.max(0,value)/cap)+.5) or 0
+    for i,t in ipairs(beads) do
+      if i<=lit then t:SetColorTexture(.86,.62,.30,1) else t:SetColorTexture(.22,.18,.16,1) end
     end
-    list:SetData(rows,true)
   end
-  local history=UI.Button(content,180,26,"raid_points_history",function()
-    showingHistory=not showingHistory
-    refresh(true)
+  -- who: name in class colour, team crest and name, Iron Lord
+  local player=label(profile,nil,94,9,206,"GameFontNormalLarge")
+  player:SetWordWrap(false)
+  local crest=Teams.Crest(profile,20)
+  crest:SetPoint("TOPLEFT",92,-31)
+  local teamName=label(profile,nil,116,34,186)
+  teamName:SetWordWrap(false)
+  local leader=label(profile,nil,94,56,206,"GameFontHighlightSmall")
+  leader:SetWordWrap(false)
+  -- raid roles
+  local rolesHead=label(profile,"team_roles",318,9,146,"GameFontNormalSmall")
+  local mainRole=label(profile,nil,318,30,148,"GameFontHighlightSmall")
+  local offRole=label(profile,nil,318,52,148,"GameFontHighlightSmall")
+  for _,fs in ipairs({rolesHead,mainRole,offRole}) do fs:SetWordWrap(false) end
+  -- earned / spent
+  local amounts,captions={}, {}
+  for i,key in ipairs({"raid_sheet_earned","raid_sheet_spent"}) do
+    local top=(i-1)*34
+    captions[i]=label(profile,key,480,8+top,96,"GameFontHighlightSmall")
+    amounts[i]=label(profile,nil,480,22+top,96,"GameFontNormalLarge")
+  end
+  -- team change request
+  local changeTarget
+  local changeButton=UI.Button(profile,104,26,"team_change",function(b)
+    if b.disabled then if b.reason then BT.Print(L[b.reason]) end;return end
+    local example=BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing()
+    if Teams.Request(b.team,changeTarget,example) then refresh(true) end
   end)
-  history:SetPoint("TOPLEFT",0,-300)
-  local demo=UI.Button(content,210,26,"raid_demo_new",function() BT.RaidPointsDemo.Open() end)
+  changeButton:SetPoint("TOPLEFT",592,-10)
+  local changeNote=label(profile,nil,592,40,104,"GameFontHighlightSmall")
+  changeNote:SetHeight(34);changeNote:SetJustifyV("TOP")
+  UI.OnRefresh(function() trim:SetColorTexture(UI.ArtAccent()) end)
+  local verified=label(profile,nil,3,83,width-6,"GameFontHighlightSmall")
+  verified:SetHeight(32);verified:SetJustifyV("TOP")
+  local cap
+  local function updateProfile(view,mine,earned,spent,team,members)
+    cap=view and (view.phase==1 and 40 or 60)
+    local myTeam=mine and mine.crew
+    local other=team and team~=myTeam
+    local info=Teams.Info(team or myTeam)
+    if other then
+      -- a team I'm not in: its average, its leader, its totals
+      local sum=0
+      for _,m in ipairs(members) do sum=sum+m.balance end
+      local avg=#members>0 and math.floor(sum/#members+.5) or 0
+      fillDonut(avg,cap)
+      balance:SetText(view and tostring(avg) or "—")
+      capText:SetText(view and (L.team_average.." / "..cap) or "")
+      player:SetText(Teams.Hex(team)..team.."|r")
+      teamName:SetText(BT.Lf("team_members",#members))
+    else
+      fillDonut(mine and mine.balance or 0,cap)
+      balance:SetText(mine and tostring(mine.balance) or "—")
+      capText:SetText(mine and ("/ "..cap) or "")
+      player:SetText(BT.PlayerTag(mine and mine.main or BT.me or UnitName("player") or "—",{noLevel=true,class=mine and mine.class}))
+      teamName:SetText(myTeam and (Teams.Hex(myTeam)..myTeam.."|r") or L.team_change_noTeam)
+    end
+    crest:SetTeam(team or myTeam,info and info.leader)
+    leader:SetText(info and info.leader and (L.team_leader.."  "..BT.PlayerTag(info.leader,{noLevel=true})) or "")
+    local main,off
+    if mine then
+      if mine.role1 then main,off=mine.role1,mine.role2 else main,off=Teams.Roles(mine.main,mine.class) end
+    end
+    mainRole:SetText(L.team_role_main.."  "..Teams.RoleInline(main))
+    offRole:SetText(L.team_role_off.."  "..Teams.RoleInline(off))
+    amounts[1]:SetText(view and ("+"..earned) or "—")
+    amounts[2]:SetText(view and ("−"..spent) or "—")
+    -- the request button: to this team when looking at another one
+    changeTarget=other and team or nil
+    changeButton.team=myTeam
+    changeButton:SetLabel(L[other and "team_change_here" or "team_change"])
+    local example=BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing()
+    local ok,why=Teams.CanRequest(myTeam,changeTarget,example)
+    local pending=not example and Teams.Pending()
+    changeButton.disabled,changeButton.reason=not ok,why
+    changeButton:SetAlpha(ok and 1 or .45)
+    changeNote:SetText(pending and BT.Lf(pending.acked and "team_change_noted" or "team_change_waiting",
+      pending.target~="" and pending.target or L.team_change_any) or (why and L[why]) or L.team_change_rule)
+  end
+  local extra=label(content,nil,x+6,112,width-10)
+  extra:SetHeight(29);extra:SetJustifyV("TOP")
+  local heads={}
+  for i,col in ipairs({{8,258},{273,275},{550,126}}) do
+    local h=label(content,nil,x+col[1],121,col[2],"GameFontNormalSmall")
+    if i==3 then h:SetJustifyH("RIGHT") end
+    heads[i]=h
+  end
+  local function columns(a,b,c)
+    for i,text in ipairs({a,b,c}) do heads[i]:SetText(text);heads[i]:Show() end
+    extra:Hide()
+  end
+  local history,demo,planner,sessionButton,wishlist,masterButton,rollButton,mineButton
+  local function showItem(row)
+    if row.item and GameTooltip then
+      GameTooltip:SetOwner(list.frame,"ANCHOR_RIGHT")
+      GameTooltip:SetHyperlink("item:"..row.item)
+    end
+  end
+  list.onLeave=function() if GameTooltip then GameTooltip:Hide() end end
+  list.onEnter=function(_,row) if row and row.item then showItem(row) end end
+  local function ledger(view)
+    local rows,names,mine={},{}
+    for _,m in ipairs(view and view.members or {}) do
+      names[m.id]=BT.PlayerTag(m.main,{noLevel=true,class=m.class})
+      if m.main==BT.me or (not mine and BT.IsMe and BT.IsMe(m.main)) then mine=m end
+    end
+    -- the team on screen: the one picked in Teams, else mine
+    local team=viewTeam or (mine and mine.crew)
+    local members,inTeam={}, {}
+    for _,m in ipairs(view and view.members or {}) do
+      if not team or m.crew==team then members[#members+1]=m;inTeam[m.id]=true end
+    end
+    local other=team and mine and team~=mine.crew or (team and not mine)
+    local earned,spent=0,0
+    for _,h in ipairs(view and view.history or {}) do
+      if (other and inTeam[h.member]) or (not other and mine and h.member==mine.id) then
+        if h.delta>0 then earned=earned+h.delta else spent=spent-h.delta end
+      end
+    end
+    myTeamName=mine and mine.crew
+    updateProfile(view,mine,earned,spent,team,members)
+    extra:Show()
+    for _,h in ipairs(heads) do h:Hide() end
+    if rolls then
+      local records=view and view.rolls or {}
+      for i=#records,1,-1 do
+        local r=records[i]
+        if mine and r.member==mine.id then
+          local tier=L["raid_session_"..({"wish","main","off"})[r.priority]]
+          rows[#rows+1]={main=itemName(r.item),item=r.item,
+            crew=date("%d/%m/%y %H:%M",r.at).."  ·  "..tier.."  ·  "..L["raid_sheet_"..r.result],
+            balance=("%d + %d = "):format(r.roll,r.bonus)..BT.DiceRolls.Format(r.roll+r.bonus,true,true)}
+        end
+      end
+      if localRolls==nil then localRolls=#rows==0 end
+      demo:SetLabel(localRolls and L.raid_sheet_signed or L.raid_sheet_local)
+      extra:SetText(localRolls and L.raid_sheet_local or L.raid_sheet_signed)
+      if localRolls then
+        rows={}
+        local log=BT.LootRoll and BT.LootRoll.MyRolls() or {}
+        for i=#log,1,-1 do
+          local r=log[i]
+          rows[#rows+1]={main=itemName(r.item),item=r.item,
+            crew=date("%d/%m/%y %H:%M",r.at).."  ·  "..(r.tie and L.raid_sheet_tie or L["loot_roll_"..(r.choice or "need")]),
+            balance=BT.DiceRolls.Format(r.roll,true,true)}
+        end
+        columns(L.raid_session_item,L.raid_sheet_when,L.raid_sheet_roll)
+      elseif #rows==0 then extra:SetText(L.raid_sheet_noRolls)
+      else columns(L.raid_session_item,L.raid_sheet_when.."  ·  "..L.rewards_result,L.raid_sheet_total) end
+      return rows
+    end
+    extra:SetText(wishes and "Guilds of WoW" or (filter and names[filter]) or (historyMode and (L.rewards_result.."  →  "..L.rewards_balance) or L.raid_points_history))
+    if wishes then
+      local ok,items=pcall(personalWishlist)
+      if not ok or #items==0 then extra:SetText(L.rewards_missing);return {} end
+      columns(L.raid_session_item,L.rp_title,"ID")
+      return items
+    end
+    if not view then return rows end
+    if not historyMode then
+      columns(L.col_player,L.team_roles,L.rewards_balance)
+      local Teams=BT.RaidTeams
+      for _,m in ipairs(members) do
+        local main,off=m.role1,m.role2
+        if not main then main,off=Teams.Roles(m.main,m.class or (BT.roster and BT.roster[m.main] and BT.roster[m.main].class)) end
+        local roles=main and ("|T"..BT.RoleTexture(main)..":16:16|t "..Teams.RoleLabel(main)
+          ..(off and ("   |T"..BT.RoleTexture(off)..":16:16|t "..Teams.RoleLabel(off)) or "")) or "—"
+        rows[#rows+1]={id=m.id,main=m.main,label=names[m.id],crew=roles,balance=m.balance,mine=m==mine,health=100*m.balance/cap}
+      end
+      return rows
+    end
+    if filter=="@me" then filter=mine and mine.id or "@me" end
+    if not selectedEntry then columns(L.col_player,L.raid_sheet_when,L.rewards_balance) end
+    if selectedEntry then
+      local h=view.history[selectedEntry]
+      if h and (not filter or h.member==filter) then
+        extra:SetText(h.raid.."  "..(h.award or "").."  "..(h.item and itemName(h.item) or ""))
+      end
+    end
+    for i=#view.history,1,-1 do
+      local h=view.history[i]
+      if (not filter or filter==h.member) and (filter or not team or inTeam[h.member]) then
+        local at=h.at and date("%d/%m/%Y %H:%M",h.at) or L.rewards_old
+        local reason=L["raid_points_"..h.kind]
+        rows[#rows+1]={main=names[h.member].."  ·  "..reason,crew=at.."  ·  "..(h.item and itemName(h.item) or h.raid),
+          index=i,balance=("%+d"):format(h.delta)..(h.balance and "  →  "..h.balance or ""),item=h.item,entry=h}
+      end
+    end
+    if #rows==0 then
+      for _,h in ipairs(heads) do h:Hide() end
+      extra:Show();extra:SetText(L.raid_sheet_noHistory)
+    end
+    return rows
+  end
+  local function currentView(officer)
+    local example=BT.RaidPointsDemo and BT.RaidPointsDemo.PreviewView()
+    if example then return example,nil,true end
+    if officer then local v=R.View();return v end
+    return R.MemberView()
+  end
+  -- Teams: every team of the guild, from the points list, the settings, the
+  -- example and Guilds of WoW. Choosing one shows Dad KP for that team.
+  local function teamRows(view)
+    local Teams=BT.RaidTeams
+    local counts,order,leaders,mine={}, {}, {}, nil
+    local function add(name,leader)
+      if type(name)~="string" or name=="" then return end
+      if not counts[name] then counts[name]=0;order[#order+1]=name end
+      if leader then leaders[name]=leader end
+    end
+    for _,m in ipairs(view and view.members or {}) do
+      if m.crew then
+        add(m.crew);counts[m.crew]=counts[m.crew]+1
+        if m.main==BT.me or (BT.IsMe and BT.IsMe(m.main)) then mine=m.crew end
+      end
+    end
+    for _,t in ipairs(BT.Config.spoilsTeams or {}) do add(t.name,t.leader) end
+    local example=BT.RaidPointsDemo and BT.RaidPointsDemo.PreviewTeams()
+    for _,t in ipairs(example or {}) do add(t.name,t.leader) end
+    if not example then
+      local ok,gow=pcall(function() return BT.GoWBridge and BT.GoWBridge.Teams() or {} end)
+      for _,t in ipairs(ok and gow or {}) do add(plain(t.name)) end
+    end
+    local rows={}
+    for _,name in ipairs(order) do
+      local info=Teams.Info(name,leaders[name])
+      rows[#rows+1]={main="        "..Teams.Hex(name)..name.."|r",crestTeam=name,team=name,mine=name==mine,
+        crew=info.leader and (L.team_leader.."  "..BT.PlayerTag(info.leader,{noLevel=true})) or L.team_noLeader,
+        balance=counts[name]>0 and BT.Lf("team_members",counts[name]) or "—"}
+    end
+    return rows,mine
+  end
+  local updateIndicator
+  refresh=function(force)
+    if not BT.ExperimentalVisible("spoils") then return end
+    local officer=BT.RealOfficerSelf()
+    local raids,points,teams=section==2,section==1,section==3
+    hero:SetShown(raids)
+    profile:SetShown(points);status:SetShown(not points)
+    if not points then
+      extra:Hide()
+      for _,h in ipairs(heads) do h:Hide() end
+    end
+    masterButton:SetShown(BT.LootRoll and (officer or BT.LootRoll.IAmMasterLooter()) or false)
+    sessionButton:SetShown(points or officer)
+    if not teams then demo:Show();history:Show() end
+    teamURL:SetShown(teams);teamNote:SetShown(teams)
+    sessionButton:SetLabel(officer and L.raid_open_session or L.raid_read_copy)
+    planner:SetShown(not points or officer)
+    if teams and not gowDetail then
+      local rows,mine=teamRows((currentView(officer)))
+      myTeamName=mine
+      teamURL:Hide();teamNote:Show();teamNote:SetHeight(46)
+      teamNote:SetText(L.team_list_note)
+      status:SetText(L.team_list_title
+        ..(BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing() and ("\n|cffd8423f"..L.raid_preview_note.."|r") or ""))
+      history:Show();history:SetLabel("Guilds of WoW")
+      demo:Hide();planner:Hide()
+      list:SetData(rows,true)
+    elseif teams then
+      observeTeams()
+      local ok,rows,heading,n,id,description,selectedTeam=pcall(teamsView,teamIndex,reports)
+      if not ok then rows,heading,n,id={},L.rewards_teamMissing,0,nil end
+      teamCount=n
+      teamIndex=selectedTeam
+      teamNote:SetText(not id and L.rewards_schedule.."  "..L.rewards_webNote
+        or (description and description~="" and description or L.rewards_webNote))
+      teamNote:SetHeight(46)
+      demo:SetShown(n>0)
+      history:SetShown(n>1)
+      status:SetText((id and "" or "Raid Team Black   ·   ")..heading
+        ..(BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing() and ("\n|cffd8423f"..L.raid_preview_note.."|r") or ""))
+      local url="https://guildsofwow.com/bigbillygamesblacktide/team/"..(tonumber(id) and tonumber(id)>0 and tostring(id) or "11123")
+      if teamURL:GetText()~=url then teamURL:SetText(url) end
+      history:SetLabel(L.rewards_teams.."  "..(n>0 and teamIndex.."/"..n or "—"))
+      demo:SetLabel(reports and L.rewards_roster or L.rewards_reports)
+      planner:SetLabel(L.rewards_web)
+      list:SetData(rows,true)
+    elseif raids then
+      local key=table.concat({"progress",tostring(officer),P.revision,BT.Identity(),UnitGUID("player") or "",math.floor(BT.Now()/60)},":")
+      if not force and lastKey==key then return end
+      lastKey=key
+      local rows=P.Rows(state)
+      showRaid(rows)
+      status:SetText(#rows==0 and L.rp_empty or (officer and L.rp_note or L.rp_member_note))
+      if #rows==0 then
+        for i,r in ipairs(raidArt) do
+          rows[i]={main=r[1],crew=BT.Lf("rp_tries",0),balance="0/"..r[3],
+            action=function() state.cover=i end}
+        end
+      end
+      local _,week=P.Week()
+      history:SetLabel(state.week and week or L.bank_all_time)
+      demo:SetLabel(state.crew=="" and L.rp_company or state.crew)
+      planner:SetLabel(L.rp_firsts)
+      list:SetData(rows,true)
+    else
+      local view,temporary,example=currentView(officer)
+      local key=(example and "example" or "")..tostring(viewTeam)..(view and tostring(view.sequence) or "inactive")..tostring(officer)..tostring(BT.GuildName and BT.GuildName())
+      if not force and lastKey==key and not wishes and not (rolls and localRolls) then return end
+      verified:SetText(example and ("|cffd8423f"..L.raid_preview_note.."|r") or view and BT.Lf(temporary and "raid_read_verified" or "raid_points_verified",view.phase,view.sequence)
+        or (officer and L.raid_points_unverified or L.raid_read_note))
+      history:SetLabel(L.raid_points_history)
+      demo:SetLabel(L.raid_demo_new)
+      planner:SetLabel(L.raid_crew_title)
+      lastKey=key
+      list:SetData(ledger(view),true)
+    end
+    updateIndicator()
+  end
+  history=UI.Button(content,222,30,"raid_points_history",function()
+    if section==2 then
+      state={crew=state.crew,week=not state.week}
+    elseif section==3 and not gowDetail then gowDetail=true
+    elseif section==3 then teamIndex=(teamIndex or 1)%math.max(teamCount,1)+1
+    else
+      historyMode=not wishes and not rolls and not historyMode
+      filter,wishes,selectedEntry,rolls=nil,false,nil,false
+    end
+    switch(section)
+  end)
+  history:SetPoint("TOPLEFT",x,-394)
+  demo=UI.Button(content,222,30,"raid_demo_new",function()
+    if section==2 then state={crew=P.NextCrew(state.crew),week=state.week}
+    elseif section==3 then reports=not reports
+    elseif rolls then localRolls=not localRolls
+    else
+      local D=BT.RaidPointsDemo
+      UI.Menu(L.raid_demo_new,{
+        {text=L.raid_demo_title,onClick=D.Open},
+        {text=D.Previewing() and L.raid_preview_off or L.raid_preview_on,onClick=function()
+          D.Preview(not D.Previewing(),BT.me);localRolls=nil;refresh(true)
+        end},
+        {text=L.cancel},
+      })
+      return
+    end
+    list:SetData({});refresh(true)
+  end)
   demo:SetPoint("LEFT",history,"RIGHT",10,0)
-  local planner=UI.Button(content,190,26,"raid_crew_title",function() if BT.RaidCrewPlanner then BT.RaidCrewPlanner.Open() end end)
+  planner=UI.Button(content,232,30,"raid_crew_title",function()
+    if section==2 then BT.Bank.OpenBoard(true)
+    elseif section==3 then teamURL:SetFocus();teamURL:HighlightText()
+    elseif BT.RealOfficerSelf() and BT.RaidCrewPlanner then BT.RaidCrewPlanner.Open() end
+  end)
   planner:SetPoint("LEFT",demo,"RIGHT",10,0)
+  sessionButton=UI.Button(content,194,34,nil,function()
+    if not BT.ExperimentalVisible("spoils") then return end
+    if BT.RealOfficerSelf() then BT.RaidPointsSessionUI.Open() else readCopy() end
+  end)
+  sessionButton:SetPoint("TOPLEFT",0,-390)
+  -- the guild website's call-to-action look
+  for _,b in ipairs({history,demo,planner,sessionButton}) do UI.WarStyle(b) end
+  switch=function(id)
+    section=id
+    selectedEntry=nil
+    teamURL:ClearFocus()
+    list:SetData({})
+    for k,b in pairs(sidebar) do b:SetActive(section==k and not (k==1 and (wishes or rolls or historyMode))) end
+    rollButton:SetActive(section==1 and rolls)
+    mineButton:SetActive(section==1 and historyMode)
+    wishlist:SetActive(section==1 and wishes)
+    refresh(true)
+    if panel==win then win:UpdateHint() end
+    if BT.Main and BT.Main.UpdateHint then BT.Main.UpdateHint() end
+  end
+  for i,id in ipairs({1,2,3}) do
+    local key=({"rewards_points","rewards_raids","rewards_teams"})[id]
+    local b=UI.Button(content,194,43,key,function()
+      if id==1 then wishes=false;historyMode=false;rolls=false;filter=nil end
+      if id==3 then gowDetail=false end
+      switch(id)
+    end)
+    b.label:SetWordWrap(true)
+    b:SetPoint("TOPLEFT",0,-({57,222,271})[i])
+    sidebar[id]=b
+  end
+  wishlist=UI.Button(content,194,32,"rewards_wishlist",function()
+    wishes=true;rolls=false;historyMode=false;filter=nil;switch(1)
+  end)
+  wishlist:SetPoint("TOPLEFT",0,-181)
+  mineButton=UI.Button(content,194,32,"raid_sheet_mine",function()
+    wishes,rolls,historyMode,filter=false,false,true,"@me"
+    switch(1)
+  end)
+  mineButton:SetPoint("TOPLEFT",0,-105)
+  rollButton=UI.Button(content,194,32,"raid_sheet_rolls",function()
+    localRolls=nil
+    wishes,rolls,historyMode,filter=false,true,false,nil
+    switch(1)
+  end)
+  rollButton:SetPoint("TOPLEFT",0,-143)
+  masterButton=UI.Button(content,194,34,"loot_roll_master_title",function()
+    if BT.LootRollUI and (BT.RealOfficerSelf() or BT.LootRoll.IAmMasterLooter()) then BT.LootRollUI.Slash() end
+  end)
+  masterButton:SetPoint("TOPLEFT",0,-349)
+  -- which team is on screen; a click goes back to mine, or to the list
+  local indicator=CreateFrame("Button",nil,content)
+  indicator:SetPoint("TOPLEFT",0,-317);indicator:SetSize(194,30)
+  local indCrest=BT.RaidTeams.Crest(indicator,26)
+  indCrest:SetPoint("LEFT",2,0)
+  local indText=label(indicator,nil,32,2,160,"GameFontHighlightSmall")
+  indText:SetHeight(26);indText:SetJustifyV("MIDDLE")
+  indicator:SetScript("OnClick",function()
+    if viewTeam and viewTeam~=myTeamName then viewTeam=nil;switch(1)
+    else gowDetail=false;switch(3) end
+  end)
+  updateIndicator=function()
+    local t=viewTeam or myTeamName
+    indicator:SetShown(t~=nil)
+    if not t then return end
+    indCrest:SetTeam(t)
+    local other=viewTeam and viewTeam~=myTeamName
+    indText:SetText(L.team_viewing.."  "..BT.RaidTeams.Hex(t)..t.."|r"..(other and ("\n|cff978f9a"..L.team_back.."|r") or ""))
+  end
+  list.onClick=function(item)
+    if not BT.ExperimentalVisible("spoils") then return end
+    if section==2 and item.action then item.action();refresh(true)
+    elseif section==3 and item.team then
+      viewTeam=(not item.mine) and item.team or nil
+      wishes,historyMode,rolls,filter,selectedEntry=false,false,false,nil,nil
+      switch(1)
+    elseif item.entry then
+      selectedEntry=item.index
+      refresh(true)
+      if item.item then showItem(item) end
+    elseif item.item then showItem(item)
+    elseif section==1 and item.id then
+      filter=item.id;historyMode=true;switch(1)
+    end
+  end
+  list.onActivate=list.onClick
+  panel.hintFn=function()
+    if section==2 then return (L.rp_hint:gsub("Dad KP",L.rewards_section)) end
+    if section==3 and not gowDetail then return L.team_list_hint end
+    if section==3 then return teamCount==0 and ("[←/→] "..L.rewards_section.."  [A] "..L.rewards_web) or L.rewards_teamHint end
+    if historyMode or wishes or rolls then return L.rewards_itemHint end
+    return "[←/→] "..L.rewards_section.."  [A] "..(BT.RealOfficerSelf() and L.raid_open_session or L.raid_read_copy).."  [Menu] "..L.rewards_wishlist.."  "..L.raid_points_read_hint
+  end
+  UI.OnRefresh(function() if panel:IsVisible() then switch(section) end end)
   panel.onAction=function(action)
-    if action=="ALT" then demo:Click()
+    if action=="LEFT" or action=="RIGHT" then
+      local order=action=="RIGHT" and {3,1,2} or {2,3,1}
+      switch(order[section])
+    elseif action=="ACCEPT" and section==3 then planner:Click()
+    elseif action=="ACCEPT" and section==1 and not wishes and not historyMode and not rolls then sessionButton:Click()
+    elseif action=="MENU" and section==1 then
+      local items={}
+      for _,pair in ipairs({{"rewards_wishlist",wishlist},{"raid_sheet_mine",mineButton},{"raid_sheet_rolls",rollButton},
+        {"raid_crew_title",planner},{"loot_roll_master_title",masterButton}}) do
+        local b=pair[2]
+        if b:IsShown() then items[#items+1]={text=L[pair[1]],onClick=function() b:Click() end} end
+      end
+      UI.Menu(L.tab_spoils,items)
+    elseif action=="MENU" and section==2 then hero:Click()
+    elseif action=="ALT" then demo:Click()
     elseif action=="ALT2" then history:Click()
     else list:HandleAction(action) end
   end
   panel.hintKey="raid_points_read_hint"
-  panel.OnShowTab=function() refresh(true) end
+  panel.OnShowTab=function()
+    if destination and P then
+      state={raid=destination.raid,boss=destination.id,crew=""}
+      destination=nil
+      switch(2)
+      for i,row in ipairs(list.data) do if row.focus then list:Move(i-1);break end end
+    else switch(section) end
+  end
   local elapsed=0
   panel:SetScript("OnUpdate",function(_,dt)
     if not BT.ExperimentalVisible("spoils") then
-      list:SetData({},true);lastView=nil
+      list:SetData({},true);lastKey=nil
+      status:SetText("");extra:SetText("");hero:Hide()
+      profile:Hide()
+      state={crew=""}
       if panel==win then panel:Hide() end
       return
     end
@@ -73,13 +824,20 @@ function R.Build()
   return build(panel,panel)
 end
 
+function R.OpenProgress(item)
+  if not BT.ExperimentalVisible("spoils") then return end
+  destination=item
+  R.Open()
+  destination=nil
+end
+
 function R.Open()
   if not BT.ExperimentalVisible("spoils") then return end
   if BT.Main and BT.Main.OpenTab then return BT.Main.OpenTab("spoils") end
   if not win then
-    win=UI.Window(ADDON.."RaidPoints",680,500,"raid_points_title")
+    win=UI.Window(ADDON.."RaidPoints",970,550,"raid_points_title")
     build(win,win.content)
-    win.hintFn=function() return L.raid_points_read_hint end
+    win.hintFn=win.hintFn or function() return L.raid_points_read_hint end
     win.ctx.onAction=function(action)
       if action=="BACK" then win:Hide() else win.onAction(action) end
     end

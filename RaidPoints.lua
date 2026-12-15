@@ -25,6 +25,45 @@ local function name(s)
     and not s:find("^%s") and not s:find("%s$") and not s:find("  ",1,true)
 end
 
+-- Closed roll evidence is checked against the balance before the receipt.
+-- Only a matching delivery below can spend points. Repeats contain exactly
+-- the tied participants, with no second bonus.
+local function evidence(state,active,line)
+  if not active or active.creditStarted then return false end
+  local drop,item,stamp,values=line:match("^Z|([^|]+)|(%d+)|(%d+)|(.+)$")
+  local at=number(stamp,4102444799)
+  if not token(drop) or active.spent[drop] or not at or at<946684800
+    or not number(item,99999999) or item=="0" then return false end
+  local prev=active.pending
+  if prev and (prev.drop~=drop or prev.item~=item or #prev.winners<2 or at<prev.at) then return false end
+  local entries,tiers,wishes={}, {},0
+  for part in (values..","):gmatch("(.-),") do
+    local id,t,d,b=part:match("^([a-z0-9_-]+):([123]):(%d+):(%d+)$")
+    local m=state.members[id]
+    local bonus,roll=number(b,60),number(d,100)
+    if not m or m.crew~=active.crew or tiers[id] or #entries>=40 or not roll or roll==0 or not bonus then return false end
+    if prev and (prev.tiers[id]~=t or bonus~=0) then return false end
+    if bonus>0 and (state.phase~=2 or t~="1" or bonus~=m.balance) then return false end
+    if t=="1" then wishes=wishes+1 end
+    tiers[id]=t
+    entries[#entries+1]={member=id,priority=tonumber(t),roll=roll,balance=bonus,activated=bonus>0,spent=false}
+  end
+  if prev and #entries~=#prev.winners then return false end
+  local winners=R.Resolve(entries)
+  if not winners then return false end
+  local eligible={}
+  for _,id in ipairs(winners) do eligible[id]=tiers[id] end
+  for _,c in ipairs(entries) do
+    if c.activated and wishes<2 then return false end
+    active.rolled[c.member]=true
+    state.rolls[#state.rolls+1]={raid=active.id,award=drop,item=tonumber(item),at=at,member=c.member,
+      priority=c.priority,roll=c.roll,bonus=c.balance,tiebreak=prev~=nil,
+      result=eligible[c.member] and (#winners>1 and "tie" or "win") or "loss"}
+  end
+  active.pending={drop=drop,item=item,winners=winners,tiers=eligible,at=at}
+  return true
+end
+
 -- All totals are derived from canonical operations; no balance field is accepted.
 -- M = approved member identity, R = scheduled raid, L = contested activated
 -- award confirmed delivered, A = attendance/standby, E = atomic end, P = phase II.
@@ -37,17 +76,35 @@ function R.Replay(raw, domain, epoch)
   ep,seq = number(ep,999),number(seq,999999)
   if d ~= domain or not ep or ep ~= epoch or not seq or seq < 1 then return nil,"domain" end
   if raw ~= head .. (body ~= "" and "\n"..body or "") then return nil,"format" end
-  local state = { sequence=seq, body=body, phase=1, bonusRules=1, members={}, raids={}, history={}, phaseOneRaids=0 }
+  local state = { sequence=seq, body=body, phase=1, bonusRules=1, members={}, raids={}, history={}, rolls={}, phaseOneRaids=0 }
   local memberNames, active, rows = {},nil,0
   for line in body:gmatch("[^\n]+") do
     rows=rows+1
     if rows>MAX_ROWS then return nil,"size" end
+    -- Optional signed operation time. Legacy rows remain undated.
+    local operation,stamp=line:match("^([ALW]|.+)|@(%d+)$")
+    local at
+    if operation then
+      at=number(stamp,4102444799)
+      if not at or at<946684800 then return nil,"timestamp" end
+      line=operation
+    end
+    if active and active.pending and line:sub(1,2)~="Z|" then
+      local winner,item,drop=line:match("^[WL]|([^|]+)|([^|]+)|([^|]+)")
+      local p=active.pending
+      if #p.winners~=1 or winner~=p.winners[1] or drop~=p.drop or item~=p.item or not at or at<p.at then
+        return nil,"roll_receipt"
+      end
+      active.pending=nil
+    end
     local id, crew, main = line:match("^M|([^|]+)|([^|]+)|([^|]+)$")
     if id then
       if active or not token(id) or not token(crew) or not name(main)
         or state.members[id] or memberNames[main:lower()] then return nil,"member" end
       state.members[id]={id=id,crew=crew,main=main,balance=0}
       memberNames[main:lower()]=true
+    elseif line:sub(1,2)=="Z|" then
+      if not evidence(state,active,line) then return nil,"roll_evidence" end
     elseif line=="P|2" then
       if active or state.phase~=1 then return nil,"phase" end
       state.phase=2
@@ -61,9 +118,12 @@ function R.Replay(raw, domain, epoch)
       if raid then
         if active or not (token(raid) or (#raid==64 and raid:match("^[0-9a-f]+$"))) or not token(raidCrew) or state.raids[raid] then return nil,"raid" end
         if state.phase==1 and state.phaseOneRaids>=8 then return nil,"phase" end
-        active={id=raid,crew=raidCrew,attendance={},awards={},delivered={},spent={},creditStarted=false}
+        active={id=raid,crew=raidCrew,attendance={},rolled={},times={},awards={},delivered={},spent={},creditStarted=false}
       elseif line=="E" then
         if not active or not next(active.attendance) then return nil,"raid" end
+        for who in pairs(active.rolled) do
+          if active.attendance[who]~="present" then return nil,"attendance" end
+        end
         for who in pairs(active.delivered) do
           if active.attendance[who]~="present" then return nil,"attendance" end
         end
@@ -75,7 +135,7 @@ function R.Replay(raw, domain, epoch)
           local m=state.members[who]
           local before=m.balance
           m.balance=R.AttendanceBalance(state.phase,before)
-          state.history[#state.history+1]={raid=active.id,member=who,kind=kind,delta=m.balance-before}
+          state.history[#state.history+1]={raid=active.id,member=who,kind=kind,at=active.times[who],balance=m.balance,delta=m.balance-before}
         end
         state.raids[active.id]=true
         if state.phase==1 then state.phaseOneRaids=state.phaseOneRaids+1 end
@@ -87,6 +147,7 @@ function R.Replay(raw, domain, epoch)
           if not active or not m or m.crew~=active.crew or active.attendance[who]
             or (kind~="present" and (kind~="standby" or state.phase~=2)) then return nil,"attendance" end
           active.attendance[who]=kind
+          active.times[who]=at
           active.creditStarted=true
         elseif line:sub(1,2)=="W|" then
           -- A delivered no-charge receipt: Phase I, or Phase II outside a
@@ -100,7 +161,7 @@ function R.Replay(raw, domain, epoch)
               and (reason~="inactive" or state.phase~=2 or state.bonusRules~=2)) then return nil,"receipt" end
           active.delivered[who]=true
           active.spent[award]=true
-          state.history[#state.history+1]={raid=active.id,member=who,kind="loot",item=tonumber(item),award=award,delta=0}
+          state.history[#state.history+1]={raid=active.id,member=who,kind="loot",item=tonumber(item),award=award,at=at,balance=m.balance,reason=reason,delta=0}
         else
           local winner, item, award = line:match("^L|([^|]+)|([^|]+)|([^|]+)$")
           local m=state.members[winner]
@@ -113,7 +174,7 @@ function R.Replay(raw, domain, epoch)
           active.awards[winner]=true
           active.delivered[winner]=true
           active.spent[award]=true
-          state.history[#state.history+1]={raid=active.id,member=winner,kind="loot",item=tonumber(item),award=award,delta=-debit}
+          state.history[#state.history+1]={raid=active.id,member=winner,kind="loot",item=tonumber(item),award=award,at=at,balance=m.balance,delta=-debit}
         end
       end
     end
@@ -204,7 +265,7 @@ function R.Import(raw,sig)
   cached={domain=domain,epoch=epoch,key=key,raw=raw,sig=sig,state=state}
   return true
 end
-function R.ImportPasted(text)
+local function decode(text)
   if type(text)~="string" or #text>(MAX_BYTES+514)*2+10 then return false,"size" end
   if text:sub(1,10)=="RP-SIGNED:" then
     local hex=text:sub(11)
@@ -214,13 +275,14 @@ function R.ImportPasted(text)
   if #text>MAX_BYTES+514 then return false,"size" end
   local sig,raw=text:match("^([0-9a-f]+)\n(.+)$")
   if not sig or #sig~=512 then return false,"format" end
+  return raw,sig
+end
+function R.ImportPasted(text)
+  local raw,sig=decode(text)
+  if not raw then return false,sig end
   return R.Import(raw,sig)
 end
-function R.View()
-  local domain,epoch,key=context()
-  if not domain then return nil,"inactive" end
-  local state,err=read(domain,epoch,key)
-  if not state then return nil,err end
+local function snapshot(state)
   -- Return a fresh view; never expose the verification cache to UI callers.
   local rows={}
   for _,m in pairs(state.members) do
@@ -229,11 +291,73 @@ function R.View()
   table.sort(rows,function(a,b) return a.main:lower()<b.main:lower() end)
   local history={}
   for i,h in ipairs(state.history) do
-    history[i]={raid=h.raid,member=h.member,kind=h.kind,delta=h.delta,item=h.item,award=h.award}
+    history[i]={raid=h.raid,member=h.member,kind=h.kind,delta=h.delta,item=h.item,award=h.award,at=h.at,balance=h.balance,reason=h.reason}
+  end
+  local rolls={}
+  for i,r in ipairs(state.rolls) do
+    local copy={}
+    for key,value in pairs(r) do copy[key]=value end
+    rolls[i]=copy
   end
   local raids={}
   for id in pairs(state.raids) do raids[id]=true end
-  return {phase=state.phase,bonusRules=state.bonusRules,sequence=state.sequence,members=rows,history=history,raids=raids,phaseOneRaids=state.phaseOneRaids}
+  return {phase=state.phase,bonusRules=state.bonusRules,sequence=state.sequence,members=rows,history=history,rolls=rolls,raids=raids,phaseOneRaids=state.phaseOneRaids}
+end
+
+function R.View()
+  local domain,epoch,key=context()
+  if not domain then return nil,"inactive" end
+  local state,err=read(domain,epoch,key)
+  if not state then return nil,err end
+  return snapshot(state)
+end
+
+-- Return the original, verified public document in the same clipboard format
+-- as the offline signer. Never serialize session evidence or a member preview.
+function R.CopySigned()
+  if not BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then return nil end
+  local domain,epoch,key=context()
+  if not domain or not read(domain,epoch,key) then return nil end
+  local doc=journal(domain)
+  return "RP-SIGNED:"..(doc.sig.."\n"..doc.raw):gsub(".",function(c) return ("%02x"):format(c:byte()) end)
+end
+
+-- A member can inspect a GM-signed copy without importing it. Never use
+-- this cache for session authority, a draft, or a sync response.
+local copy
+local function currentCopy(domain,epoch,key)
+  if copy and (copy.domain~=domain or copy.epoch~=epoch or copy.key~=key or copy.guild~=BT.GuildName()) then
+    copy=nil
+  end
+  return copy and copy.state
+end
+function R.ReadCopy(text)
+  local domain,epoch,key=context()
+  if not domain or not BT.ExperimentalVisible("spoils") or BT.RealOfficerSelf() then return false end
+  local raw,sig=decode(text)
+  if not raw then return false end
+  local state=verified(raw,sig,domain,epoch)
+  if not state then return false end
+  local saved=read(domain,epoch,key)
+  if journal(domain) and not saved then return false end
+  local function extends(previous)
+    return not previous or (previous.sequence<state.sequence and prefix(previous.body,state.body))
+      or (previous.sequence==state.sequence and previous.body==state.body)
+  end
+  if not extends(saved) or not extends(currentCopy(domain,epoch,key)) then return false end
+  copy={domain=domain,epoch=epoch,key=key,guild=BT.GuildName(),state=state}
+  return true
+end
+function R.MemberView()
+  local domain,epoch,key=context()
+  local preview=currentCopy(domain,epoch,key)
+  if not domain or not BT.ExperimentalVisible("spoils") then return nil end
+  local saved=read(domain,epoch,key)
+  if journal(domain) and not saved then return nil end
+  if preview and (not saved or (preview.sequence>saved.sequence and prefix(saved.body,preview.body))) then
+    return snapshot(preview),true
+  end
+  if saved then return snapshot(saved) end
 end
 
 -- Drafts are deliberately unsigned, never imported or broadcast. The signer

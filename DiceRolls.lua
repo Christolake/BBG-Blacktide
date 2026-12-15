@@ -22,15 +22,19 @@ function D.Format(n,icon,color)
   if icon then v="|T"..D.Texture(n)..":16:16|t "..v end
   return v
 end
+local formatKey,parser
 local function parse(msg)
   if not accessible(msg) or type(msg)~="string" or #msg>300 then return end
-  local p=BT.RaidPointsSession.RollParser(RANDOM_ROLL_RESULT)
-  if p then return p(msg) end
+  if formatKey~=RANDOM_ROLL_RESULT then
+    formatKey=RANDOM_ROLL_RESULT
+    parser=BT.RaidPointsSession.DisplayRollParser(formatKey)
+  end
+  if parser then return parser(msg) end
 end
 -- Format the complete localized Blizzard string with a marker in the roll slot.
 -- Never match a numeric substring (it may occur in a name or in the range).
 function D.Decorate(msg,icon,color)
-  local name,n=parse(msg)
+  local name,n,high=parse(msg)
   if not name or not (icon or color) then return nil end
   local fmt=RANDOM_ROLL_RESULT
   local index=0
@@ -38,7 +42,7 @@ function D.Decorate(msg,icon,color)
     index=index+1
     local k=pos~="" and tonumber(pos) or index
     if k==1 then return name elseif k==2 then return D.Format(n,false,color)
-    elseif k==3 then return "1" elseif k==4 then return "100" end
+    elseif k==3 then return "1" elseif k==4 then return tostring(high) end
     return ""
   end)
   if icon then rendered="|T"..D.Texture(n)..":16:16|t "..rendered end
@@ -50,61 +54,119 @@ local function filter(_,_,msg,...)
   if ok and v then return false,v,... end
   return false
 end
-local frame,tex,label,elapsed,from,to
-local function animate(a,b)
-  if not CreateFrame or not UIParent then return end
-  if InCombatLockdown and InCombatLockdown() then return end
-  if not D.Tier(a) or not D.Tier(b) then return end
-  if not frame then
-    frame=CreateFrame("Frame",nil,UIParent)
-    frame:SetSize(120,120);frame:SetPoint("CENTER",UIParent,"CENTER",0,140)
-    frame:SetFrameStrata("HIGH");frame:EnableMouse(false)
-    tex=frame:CreateTexture(nil,"ARTWORK");tex:SetAllPoints()
-    label=frame:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-    label:SetPoint("CENTER")
-    frame:SetScript("OnUpdate",function(_,dt)
-      elapsed=elapsed+dt
-      local n
-      if elapsed<0.45 then
-        n=from; if tex.SetRotation then tex:SetRotation(elapsed*14) end
-      else
-        if tex.SetRotation then tex:SetRotation(0) end
-        n=math.floor(from+(to-from)*math.min(1,(elapsed-0.45)/0.65))
-      end
-      tex:SetTexture(D.Texture(n));label:SetText(D.Format(n,false,true))
-      if elapsed>=1.8 then frame:Hide() end
-    end)
-  end
-  from,to,elapsed=a,b,0
-  tex:SetTexture(D.Texture(a));label:SetText(D.Format(a,false,true));frame:Show()
+local frame,tex,label,sub,glow,flash,active
+local pending={}
+local function rgb(n)
+  local hex=colors[D.Tier(n)]
+  return tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255
+end
+-- The die rolls already in the colour of its result: no face or colour
+-- changes while it spins. When it lands, a strong flash, and the number
+-- appears under it (with the roll + points line when Dad KP were added).
+local LAND=.55
+local function start(r)
+  active=r
+  frame:SetAlpha(0)
+  frame:SetScale(.72)
+  tex:SetTexture(D.Texture(r.total))
+  glow:SetVertexColor(rgb(r.total));flash:SetVertexColor(rgb(r.total))
+  glow:SetAlpha(0);flash:SetAlpha(0)
+  label:SetText("");sub:SetText("")
+  r.landed=false
+  frame:Show()
   if BT.db.diceSound and PlaySound and SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON then
     pcall(PlaySound,SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
   end
 end
+local function update(_,dt)
+  local r=active
+  r.t=r.t+dt
+  local t=r.t
+  local spin=math.min(1,t/LAND)
+  local settle=math.max(0,t-LAND)
+  local hold=r.total~=r.base and 2.1 or 1.65
+  tex:SetRotation(-6.283185*2*(1-spin)^2)
+  frame:SetScale(.72+.28*spin+.10*math.sin(settle*19)*math.exp(-settle*7))
+  frame:SetAlpha(math.max(0,math.min(1,t/.10,(hold+.28-t)/.28)))
+  if spin>=1 then
+    if not r.landed then
+      r.landed=true
+      label:SetText(D.Format(r.total,false,true))
+      if r.total~=r.base then sub:SetText(r.base.." + "..(r.total-r.base)) end
+    end
+    local f=math.exp(-settle*5)
+    flash:SetAlpha(f);flash:SetSize(120+260*f,120+260*f)
+    glow:SetAlpha(.35+.5*f)
+  end
+  if t>=hold+.28 then
+    if #pending>0 then start(table.remove(pending,1))
+    else frame:Hide();active=nil end
+  end
+end
+local function prepare()
+  if frame or not CreateFrame or not UIParent then return end
+  frame=CreateFrame("Frame",nil,UIParent)
+  frame:Hide()
+  frame:SetSize(120,120);frame:SetPoint("CENTER",UIParent,"CENTER",0,140)
+  frame:SetFrameStrata("DIALOG");frame:EnableMouse(false)
+  glow=frame:CreateTexture(nil,"BACKGROUND")
+  glow:SetTexture("Interface\\Cooldown\\star4")
+  glow:SetPoint("CENTER");glow:SetSize(180,180);glow:SetBlendMode("ADD")
+  tex=frame:CreateTexture(nil,"ARTWORK");tex:SetAllPoints()
+  label=frame:CreateFontString(nil,"OVERLAY","GameFontNormalHuge")
+  label:SetPoint("CENTER");label:SetShadowOffset(2,-2)
+  sub=frame:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+  sub:SetPoint("TOP",frame,"BOTTOM",0,-4);sub:SetShadowOffset(1,-1)
+  -- above the number: it shows through as the flash fades
+  flash=frame:CreateTexture(nil,"OVERLAY",nil,7)
+  flash:SetTexture("Interface\\Cooldown\\starburst")
+  flash:SetPoint("CENTER");flash:SetBlendMode("ADD")
+  frame:SetScript("OnUpdate",update)
+end
+local function animate(a,b,high,other)
+  if not D.Tier(a) or not D.Tier(b) then return false end
+  prepare()
+  if not frame then return false end
+  local r={base=a,total=b,high=high or 100,t=0,other=other}
+  if active and not active.other then
+    if other then return false end
+    if #pending>=8 then table.remove(pending,1) end
+    pending[#pending+1]=r
+  else start(r) end
+  return true
+end
 -- Explicit local preview: does not emit a game roll or synthetic system event.
 function D.Preview(base,total)
   if not D.Tier(base) or not D.Tier(total) then return false end
-  return pcall(animate,base,total)
+  local ok,shown=pcall(animate,base,total,base>100 and 160 or 100)
+  return ok and shown
 end
-local lastAnimation=0
+local lastAnimation=-math.huge
 local function mine(name)
+  if BT.IsMe and BT.IsMe(name) then return true end
+  if GetNormalizedRealmName then
+    local short,realm=name:match("^(.+)%-([^%-]+)$")
+    if realm and realm==GetNormalizedRealmName() then name=short end
+  end
+  if BT.IsMe and BT.IsMe(name) then return true end
   local me=BT.UnitFullName and BT.UnitFullName("player")
   return accessible(me) and type(me)=="string" and name==me
 end
 BT.On("PLAYER_LOGIN",function()
+  prepare()
   local register=(ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
   if register then pcall(register,"CHAT_MSG_SYSTEM",filter) end
 end)
 BT.On("CHAT_MSG_SYSTEM",function(_,msg)
   if not BT.db then return end
-  local name,n=parse(msg)
+  local name,n,high=parse(msg)
   if not name then return end
   local self=mine(name)
   if not ((self and BT.db.diceAnimate) or (not self and BT.db.diceOthers)) then return end
   local now=GetTime and GetTime() or 0
   if not self and now-lastAnimation<2 then return end
   lastAnimation=now
-  pcall(animate,n,n)
+  pcall(animate,n,n,high,not self)
 end)
 function D.ShowResults(candidates,people)
   if not BT.db then return end

@@ -66,6 +66,8 @@ retired = {
 }
 assert not retired & packaged, "Retired nautical / legacy artwork"
 required_art = {
+    "Media/campfire/gamePit.tga", "Media/campfire/gamePitFill.tga",
+    "Media/Discord.tga",
     *("Media/tabs/" + name + ".tga" for name in (
         "warCouncil", "roster", "campfire", "workshop", "settings")),
     "Media/campfire/musters.tga", "Media/campfire/mustersFill.tga",

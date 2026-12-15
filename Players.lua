@@ -154,6 +154,8 @@ local function whisper(name)
   end
 end
 
+P.Whisper=whisper
+
 local function invite(name)
   if C_PartyInfo and C_PartyInfo.InviteUnit then
     C_PartyInfo.InviteUnit(name)
@@ -266,7 +268,7 @@ function P.Build()
   label(panel, "search_label", 0, -42)
   searchBox = UI.EditBox(panel, 190, 24)
   searchBox:SetPoint("TOPLEFT", 64, -38)
-  UI.Placeholder(searchBox, "search_players_ph")
+  UI.Placeholder(searchBox, "search_players_ph", openFilterMenu)
   searchBox:SetScript("OnTextChanged", function(s)
     F.search = (s:GetText() or ""):lower()
     P.Refresh()

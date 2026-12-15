@@ -417,6 +417,12 @@ local function sisterRoster(g)
 end
 
 
+function F.MentionMembers(g)
+  if not BT.IsSisterGuild(g) then return end
+  local r=sisterRoster(g)
+  return r and r.members
+end
+
 function F.Vouch(who, claimed)
   if type(who) ~= "string" then return nil end
   if BT.roster[who] then
@@ -520,6 +526,8 @@ local function sisterOfficersOnline()
   end
   return out
 end
+
+F.SisterOfficersOnline = sisterOfficersOnline
 
 function F.Rotate()
   local d = data()

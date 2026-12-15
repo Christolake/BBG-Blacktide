@@ -1025,6 +1025,9 @@ function N.ShowChat(gname, sender, class, full, text, via, unverified, race, sex
   local link=N.ChatAuthor(sender,class,full,unverified)
   if via then link = link .. N.RelayMarker(via) end
   if unverified then link = link .. " |cffb89a62(?)|r" end
+  if not unverified and BT.IsSisterGuild(gname) and type(BT.Mentions)=="table" then
+    text=BT.Mentions.Render(text,sender,true)
+  end
   if #waiting==0 and not text:find("|h[#",1,true) then return printChat(gname,link,text) end
   waiting[#waiting+1]={g=gname,sender=sender,link=link,text=text,scope=N.CompanyChatScope(),
     guild=BT.GuildName(),deadline=GetTime()+3}
@@ -1077,11 +1080,11 @@ function N.CompanyChatScope()
   return "legacy:" .. BT.Identity(company)
 end
 function N.OnFleetLog(fn) logListeners[#logListeners + 1] = fn end
-function N.AddFleetLine(g, author, class, text, unverified, via, full, race, sex)
+function N.AddFleetLine(g, author, class, text, unverified, via, full, race, sex, preview)
   if not BT.HasSisterGuild() or type(text) ~= "string" or text == "" then return end
   local log = N.fleetLog
   log[#log + 1] = { t = GetTime(), at = BT.Now(), g = g, author = author, class = class, text = text,
-    race = race, sex = sex, unverified = unverified and true or nil, via = via, full = not unverified and full or nil, scope = N.CompanyChatScope() }
+    race = race, sex = sex, preview = preview, unverified = unverified and true or nil, via = via, full = not unverified and full or nil, scope = N.CompanyChatScope() }
   if #log > 200 then table.remove(log, 1) end
   for _, fn in ipairs(logListeners) do pcall(fn, log[#log]) end
 end
@@ -1231,6 +1234,7 @@ BT.On("CHAT_MSG_GUILD", function(_, text, author, ...)
   text = text:gsub("|0$", "")
   local who = BT.Short(author)
   local copy=N.IsRelayCopy and N.IsRelayCopy(text,who)
+  if not copy and type(BT.Mentions)=="table" then BT.Mentions.Render(text,who,true) end
   if BT.HasSisterGuild() and not copy then
     local m = BT.roster[who]
     N.AddFleetLine(BT.GuildName(), who, m and m.class, BT.Security.CleanChat(text), false)
@@ -1781,7 +1785,16 @@ end
 
 -- what a member with the addon sees: a bridged copy of a line already shown
 -- is hidden; anything else (a person typing, a copy of a line I missed) shows
-function N.BridgeFilter(_, _, text, author)
+-- Preserve the real guild sender, tag, relay attribution and body verbatim.
+-- Only tint plain names on a recognized fallback from the elected bridge.
+local function tintBridgeCopy(text,who)
+  local tag,name,via,body=text:match("^(%[[^%]]+%]%s+)([^:()|]+)( %([^:()|]+%))(:%s+.*)$")
+  if not tag or name~=who or #name>80 or #via>96 then return end
+  if not (via:match("^ %(via .+%)$") or via:match("^ %(vía .+%)$")) then return end
+  return tag.."|cffe3d8c4"..name.."|r|cff978f9a"..via.."|r"..body
+end
+
+function N.BridgeFilter(_, _, text, author, ...)
   if type(text) ~= "string" or type(author) ~= "string" then return false end
   if issecretvalue and (issecretvalue(text) or issecretvalue(author)) then return false end
   -- a bounty line for guildmates without the addon: I had the banner
@@ -1805,8 +1818,12 @@ function N.BridgeFilter(_, _, text, author)
   end
   prune(bridgeSeen, 120)
   if BT.IsMe(s) then return true end                          -- (mine: I showed the original)
-  if idKey then return fresh(shownPlain,idKey,120) end
-  return fresh(shownPlain,key,120) or flatItemCopy(g,who,body,s)
+  if idKey then
+    if fresh(shownPlain,idKey,120) then return true end
+  elseif fresh(shownPlain,key,120) or flatItemCopy(g,who,body,s) then return true end
+  local tinted=tintBridgeCopy(text,who)
+  if tinted and bridgeCandidate()==s then return false,tinted,author,... end
+  return false
 end
 if ChatFrame_AddMessageEventFilter then pcall(ChatFrame_AddMessageEventFilter, "CHAT_MSG_GUILD", N.BridgeFilter) end
 

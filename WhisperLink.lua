@@ -21,12 +21,14 @@ local L = BT.L
 local PANEL = "blacktide_fleet"
 local api, conn, frame
 local unread, shown, empty = 0, false, true
+local mentions,unreadScope=0,nil
 local statusText, surface, refreshChatStatus
 local firstInSession = {}
 local HISTORY_LIMIT, HISTORY_AGE = 200, 7 * 86400
 
 local function on() return BT.db and BT.db.wmPanel ~= false end
 local function notify() return on() and BT.db.wmNotify == true end
+local function mentionBadge() return on() and BT.db.wmMentions~=false end
 
 local function scope()
   return BT.Network.CompanyChatScope and BT.Network.CompanyChatScope()
@@ -43,6 +45,7 @@ local function pruneHistory(now)
 end
 
 local function saveLine(e)
+  if e.preview or e.alert then return end
   if not on() or not BT.db.wmHistory or e.unverified or not e.scope or e.scope ~= scope() then return end
   pruneHistory(e.at)
   local all = BT.db.wmCompanyHistory or {}
@@ -61,11 +64,15 @@ end
 -- The original author and item links stay intact. Rank is presentation only.
 local function lineText(e,body)
   local cfg = BT.GuildCfgByName and BT.GuildCfgByName(e.g)
-  local tag = cfg and cfg.chatTag or e.g
+  -- the guild's real name (chatTag is only for the bridge's lines in guild chat)
+  local tag = e.g or (cfg and cfg.displayName) or "?"
   local color = (BT.Network.AllyColor and BT.Network.AllyColor(e.g)) or "ffd100"
   local name = BT.Network.ChatAuthor and BT.Network.ChatAuthor(e.author,e.class,e.full,e.unverified,true,e.race,e.sex)
     or (e.author or "?")
-  local tint, highlight
+  local tint, highlight, personal
+  if not e.unverified and type(BT.Mentions)=="table" then
+    body,personal=BT.Mentions.Render(body,e.author)
+  end
   if not e.unverified and BT.Fleet and BT.Fleet.ChatRank then
     local rank,index = BT.Fleet.ChatRank(e.g,e.author)
     tint,highlight = BT.UI.RankColor(rank,index,cfg and cfg.key)
@@ -76,7 +83,7 @@ local function lineText(e,body)
   local when = date and date("%H:%M", e.at or 0) or ""
   return "|cff978f9a" .. when .. "|r |cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name ..
     (e.via and BT.Network.RelayMarker(e.via) or "") ..
-    (e.unverified and " |cffb89a62(?)|r" or "") .. ": " .. body, highlight and tint
+    (e.unverified and " |cffb89a62(?)|r" or "") .. ": " .. body, personal and "b89a62" or (highlight and tint)
 end
 
 -- Fade away from the speaker's edge without inserting markup into links.
@@ -273,10 +280,12 @@ local function layout(follow, anchor, inset)
 end
 
 local function append(e, heading)
-  local mine = e and not e.unverified and BT.IsMe and BT.IsMe(e.author)
+  local mine = e and not e.alert and not e.unverified and BT.IsMe and BT.IsMe(e.author)
     and BT.SameGuild(e.g,BT.GuildName())
   local text, shade, missing = heading, nil, false
-  if e then
+  if e and e.alert then
+    text=e.text
+  elseif e then
     local body=e.text or ""
     if body:find("|Hitem:",1,true) then body,missing=BT.Security.RefreshChatItems(body,true) end
     text,shade = lineText(e,body)
@@ -347,14 +356,29 @@ local function build(parent)
   stamp = pill("Frame",L.wm_today,.19,.17,.21)
   stamp:SetPoint("TOP",chatStatus,"BOTTOM",0,-5)
   jump = pill("Button",L.wm_present,.48,.09,.12)
-  jump:SetPoint("BOTTOM",0,8)
+  jump:SetPoint("BOTTOM",0,44)
   jump:SetScript("OnClick",returnToLatest)
   jump:SetScript("OnEnter",function() jump.label:SetTextColor(unpack(C.accent)) end)
   jump:SetScript("OnLeave",function() jump.label:SetTextColor(1,1,1) end)
 
   viewport = CreateFrame("ScrollFrame",nil,surface)
   viewport:SetPoint("TOPLEFT",chatStatus,"BOTTOMLEFT",10,-36)
-  viewport:SetPoint("BOTTOMRIGHT",-32,40)
+  viewport:SetPoint("BOTTOMRIGHT",-32,76)
+  -- write here: the line goes to my guild chat, and the bridge carries it to
+  -- the other guild like anything typed there (Network.lua)
+  local input = BT.UI.EditBox and BT.UI.EditBox(surface, 10, 28)
+  if input then
+  input:SetPoint("BOTTOMLEFT",16,10)
+  input:SetPoint("BOTTOMRIGHT",-16,10)
+  input:SetMaxLetters(255)
+  if BT.UI.Placeholder then BT.UI.Placeholder(input,"wm_write") end
+  input:SetScript("OnEnterPressed",function(self)
+    local text = self:GetText() or ""
+    if W.Send(text) then self:SetText("") end
+    self:ClearFocus()
+  end)
+  W.input = input
+  end
   content = CreateFrame("Frame",nil,viewport)
   content:SetSize(1,1)
   viewport:SetScrollChild(content)
@@ -412,7 +436,7 @@ local function fill()
   if not viewport then return end
   refreshChatStatus()
   rows = {}
-  statusText:SetText(not on() and L.off or (notify() and L.wm_notify_on or L.wm_quiet))
+  statusText:SetText(not on() and L.off or (notify() and L.wm_notify_on or mentionBadge() and L.wm_mentions_only or L.wm_quiet))
   empty = true
   if not on() or not BT.HasSisterGuild() then layout(true); return end
   local id = scope()
@@ -439,7 +463,7 @@ local function fill()
     history.read = history.next - 1
   end
   for _, e in ipairs(BT.Network.fleetLog or {}) do
-    if e.scope == id then append(e); empty = false end
+    if e.scope == id and (not e.alert or e.g==BT.GuildName()) then append(e); empty = false end
   end
   if empty then append(nil,"|cff978f9a" .. L.wm_fleet_empty .. "|r") end
   layout(true)
@@ -449,20 +473,68 @@ local function refreshBadge()
   if conn and conn.RefreshPanelBadge then pcall(conn.RefreshPanelBadge, PANEL) end
 end
 
+local function badge()
+  if unreadScope~=scope() then return 0 end
+  if mentionBadge() and mentions>0 then return mentions end
+  return notify() and unread or 0
+end
+
+local function markRead()
+  local changed=unread>0 or mentions>0
+  unread,mentions,unreadScope=0,0,nil
+  if changed then refreshBadge() end
+end
+
 -- a new line of the Fleet's chat
 local function onLine(e)
   saveLine(e)
-  if not conn or not on() then return end
+  if not conn or not on() or e.scope~=scope() then return end
   if shown and viewport then
-    if e.scope ~= scope() then return end
     if empty then rows = {}; empty = false end
     local follow, anchor, inset = readerPosition()
     append(e)
     layout(follow,anchor,inset)
-  elseif notify() then
-    -- At most one notification while the Company tab is unread.
-    if unread == 0 then unread = 1; refreshBadge() end
+  else
+    if unreadScope~=e.scope then unread,mentions,unreadScope=0,0,e.scope end
+    local before=badge()
+    if notify() then unread=1 end
+    if mentionBadge() and not e.alert and not e.unverified and type(BT.Mentions)=="table" then
+      local _,_,hit=BT.Mentions.Render(e.text,e.author)
+      if hit then mentions=mentions+1 end
+    end
+    if badge()~=before then refreshBadge() end
   end
+end
+
+-- Already formatted by Alerts. Keep these in session order without assigning
+-- a player, matching mentions, or persisting the line as Company chat.
+function W.Alert(text)
+  if not on() or not text or text=="" then return end
+  local id,guild=scope(),BT.GuildName()
+  if not id or not guild then return end
+  local log=BT.Network.fleetLog
+  local entry={alert=true,text=text,g=guild,scope=id,at=BT.Now()}
+  log[#log+1]=entry
+  if #log>HISTORY_LIMIT then table.remove(log,1) end
+  onLine(entry)
+end
+
+-- Send a line from the panel's box to my guild chat. Plain text and links only.
+function W.Send(text)
+  if type(text) ~= "string" then return false end
+  text = text:gsub("[\r\n]", " "):gsub("^%s+", ""):gsub("%s+$", "")
+  if text == "" or not BT.InGuild() then return false end
+  if text:sub(1,1) == "/" then BT.Print(L.wm_write_command); return false end
+  SendChatMessage(text, "GUILD")
+  return true
+end
+
+-- Shift-click on an item while the box has the cursor puts its link there.
+if hooksecurefunc and rawget(_G, "ChatEdit_InsertLink") then
+  hooksecurefunc("ChatEdit_InsertLink", function(link)
+    local box = W.input
+    if box and link and box:HasFocus() then box:Insert(link) end
+  end)
 end
 
 function W.UpdateHistory()
@@ -476,7 +548,10 @@ end
 function W.Setup()
   if BT.db and BT.db.wmHistory then pruneHistory(BT.Now()) end
   if conn then
-    if not notify() and unread ~= 0 then unread = 0; refreshBadge() end
+    local previous=math.max(unread,mentions)
+    if not notify() then unread=0 end
+    if not mentionBadge() then mentions=0 end
+    if previous~=badge() then refreshBadge() end
     if shown then fill() end
     return
   end
@@ -490,14 +565,13 @@ function W.Setup()
     onShow = function(f)
       if not viewport then build(f)
       elseif frame ~= f then frame = f; surface:SetParent(f); surface:ClearAllPoints(); surface:SetAllPoints(f) end
-      local hadUnread = unread > 0
-      shown, unread = true, 0
+      shown = true
+      markRead()
       fill()
-      if hadUnread then refreshBadge() end
     end,
     onHide = function() shown = false; capture(false) end,
-    badge = function() return notify() and unread or 0 end,
-    onMarkAllRead = function() if unread > 0 then unread = 0; refreshBadge() end end,
+    badge = badge,
+    onMarkAllRead = markRead,
   })
   if okReg and done then
     conn = c
@@ -507,6 +581,7 @@ end
 BT.Network.OnFleetLog(onLine)
 BT.On("PLAYER_LOGIN", function() BT.After(6, W.Setup) end)
 BT.On("PLAYER_GUILD_UPDATE", function()
+  if unreadScope~=scope() then markRead() end
   if shown then fill() end
   BT.After(5, W.Setup)
 end)

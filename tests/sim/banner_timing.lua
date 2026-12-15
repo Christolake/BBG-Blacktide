@@ -72,10 +72,29 @@ do
   GetTime = function() return clock end
   InCombatLockdown = function() return false end
   C_Timer = { NewTicker = function() return {} end, After = function() end }
+  local lastText,animated,rotations,failGradient=nil,nil,0,false
+  local sweep={}
   local stub
   stub = function()                                      -- (frames, textures, font strings)
     return setmetatable({}, { __index = function(_, k)
       if not k:match("^%u") then return nil end           -- (lower case: a data field, e.g. f.angle)
+      if k=="SetText" then return function(s,v)
+        lastText=v;s.text=v;s.writes=(s.writes or 0)+1
+        if v:find("Éñá",1,true) then animated=s;s.hiddenAtWrite=s.hidden and s.alpha==0 end
+      end end
+      if k=="SetPoint" then return function(_,anchor,_,edge,x,y)
+        if anchor=="CENTER" and (edge=="TOP" or edge=="BOTTOM") and y==0 then sweep[edge]=x end
+      end end
+      if k=="SetRotation" then return function() rotations=rotations+1 end end
+      if k=="Hide" then return function(s) s.hidden=true end end
+      if k=="Show" then return function(s) s.hidden=false end end
+      if k=="GetText" then return function(s) return s.text end end
+      if k=="CreateFontString" then return function(s) local fs=stub();fs.parent=s;return fs end end
+      if k=="SetAlpha" then return function(s,a) s.alpha=a end end
+      if k=="SetAlphaGradient" then return function(s,start,width)
+        if failGradient or width<=0 then error("invalid gradient") end
+        s.start=start;s.width=width
+      end end
       if k:match("^Is") then return function() return nil end end   -- (IsShown etc.: false)
       return function() if k:match("^Create") then return stub() end return 0 end
     end })
@@ -174,5 +193,39 @@ do
   check(#started == 2 and near(gapOf(1, 2), 5), "10 s banners are cut to 5 s when another waits")
   BT.db.alertDuration = 6
 
+  local prefix="Hi!\n\n"
+  local bulletin="Éñá"..string.rep("a",50).."|Ticon:14|t"
+  A.Push({kind="welcome",text=prefix..bulletin,typeFrom=#prefix+1})
+  check(lastText=="Hi!" and animated.text==bulletin and animated.alpha==0,"greeting and complete hidden bulletin laid out separately")
+  check(animated.hiddenAtWrite and animated.hidden,"bulletin hidden before text assignment")
+  local writes=animated.writes
+  local before=rotations
+  runTo(1040.20)
+  check(animated.parent.alpha==0 and rotations>before,"rays animate while bulletin is hidden")
+  runTo(1040.30)
+  check(animated.parent.alpha>0 and animated.parent.alpha<1 and animated.width>1,"first characters fade in")
+  runTo(1040.65)
+  check(animated.start>0 and animated.width==9 and animated.writes==writes,"moving gradient without text reflow")
+  runTo(1043)
+  check(animated.alpha==1 and animated.width==1 and animated.start==#bulletin and animated.text==bulletin and animated.writes==writes,"finished bulletin preserves inline art and layout")
+  runTo(1060)
+  for _,case in ipairs({{4,10,4},{6,104,8},{10,240,16}}) do
+    BT.db.alertDuration=case[1]
+    started={}
+    local msg=string.rep("é",case[2])
+    failGradient=case[1]==4
+    before=rotations
+    A.Push({kind="welcome",text=prefix..msg,typeFrom=#prefix+1})
+    push("level")
+    sweep={}
+    runTo(clock+.9)
+    local top,bottom=sweep.TOP,sweep.BOTTOM
+    runTo(clock+.5)
+    check(top and bottom and sweep.TOP>top and sweep.BOTTOM<bottom,"both glints sweep while writing")
+    runTo(clock+.6)
+    check(rotations>before and not animated.hidden and animated.alpha==1,"welcome effects survive text updates")
+    runTo(clock+30)
+    check(near(gapOf(1,2),case[3]),"welcome reading time for "..case[2].." characters with a queued alert")
+  end
   GetTime, CreateFrame, PlaySound, InCombatLockdown, C_Timer = oldTime, oldFrame, oldSound, oldCombat, oldTimer
 end

@@ -289,7 +289,85 @@ function G.SetProtoSeen(t) protoSeen = t end
 -- Their open orders as the Bounty Board draws a bounty (Roleplay.lua): a COPY,
 -- marked gk - read only (no edit, remove or claim: nothing of ours acts on it),
 -- never stored with our bounties, never sent anywhere.
+-- Manual, session-only projection of Grudgekeeper 1.17's guild store.
+-- Never feed these rows to the wire listener, claim handler or payment ledger.
+local LOCAL_LIMIT=1000 -- Grudgekeeper 1.17 MAX_OPEN, separate from the saved wire cache
+local importedGuild
+local function guildStore()
+  if not gkLoaded() then return nil,"gk_missing" end
+  local guild=BT.GuildName()
+  local guilds=type(GrudgekeeperDB)=="table" and GrudgekeeperDB.guilds
+  local store=type(guilds)=="table" and guild and guilds[guild]
+  if not guild or guild=="" or type(store)~="table" or type(store.orders)~="table"
+    or not BT.roster or not next(BT.roster) then return nil,"gk_wait" end
+  return store.orders,guild
+end
+
+function G.Imported()
+  return importedGuild~=nil and importedGuild==BT.GuildName()
+end
+
+local function localCard(o,now)
+  if type(o)~="table" or o.state~="o" or type(o.by)~="string" or type(o.n)~="string" then return end
+  local poster,target=name(o.by),name(o.n)
+  if not poster or not target or poster~=o.by or target~=o.n or not BT.roster[poster]
+    or BT.roster[target] or BT.IsMe(target) then return end
+  local id,posted,expires=int(o.id,1,2^31),int(o.t,1,now),int(o.exp,now+1,now+MAX_DAYS*86400)
+  local total=int(o.reward or 0,0,MAX_REWARD)
+  if not (id and posted and expires and total) then return end
+  if type(o.pot)=="table" then
+    local count=0
+    for _,copper in pairs(o.pot) do
+      count=count+1
+      if count>20 then return end
+      local amount=int(copper,0,MAX_REWARD)
+      if not amount then return end
+      total=total+amount
+    end
+  end
+  return {
+    id="gk:"..poster:lower().."#"..id, gk=true, gkLocal=true, status="active",
+    target=target,by=poster,payer=poster,posted=posted,expires=expires,reward=total,
+    class=type(o.c)=="string" and o.c:match("^%u+$") or nil,
+    race=type(o.r)=="string" and #o.r<=20 and o.r:match("^%a+$") or nil,
+    level=int(o.l,0,100) or 0,sex=int(o.sex,2,3),guild="",rank="",
+    reason=Sec.CleanText(type(o.note)=="string" and o.note or "",80),
+  }
+end
+
+local function localCards(orders)
+  local rows,seen,counts,now={},{},{},BT.Now()
+  for _,o in pairs(orders) do
+    local card=localCard(o,now)
+    if card and not seen[card.id] and (counts[card.by] or 0)<PER_POSTER then
+      seen[card.id]=true
+      counts[card.by]=(counts[card.by] or 0)+1
+      rows[#rows+1]=card
+      if #rows>=LOCAL_LIMIT then break end
+    end
+  end
+  table.sort(rows,function(a,b)
+    if a.reward~=b.reward then return a.reward>b.reward end
+    return a.id<b.id
+  end)
+  return rows
+end
+
+function G.ToggleImport()
+  if G.Imported() then importedGuild=nil;return false end
+  local orders,guild=guildStore()
+  if not orders then BT.Print(L[guild]);return false end
+  importedGuild=guild
+  local n=#localCards(orders)
+  BT.Print(n>0 and BT.Lf("gk_loaded",n) or L.gk_empty)
+  return true
+end
+
 function G.BoardItems()
+  if G.Imported() then
+    local orders=guildStore()
+    return orders and localCards(orders) or {}
+  end
   if not on() then return {} end
   local out = {}
   for _, o in ipairs(G.Orders()) do

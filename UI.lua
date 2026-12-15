@@ -88,7 +88,7 @@ local PAD_FALLBACK = {
   PADDLEFT = "gamepad-xbox1-dpadleft-normal", PADDRIGHT = "gamepad-xbox1-dpadright-normal",
   PADRSTICK = "gamepad-xbox1-stick-r3-normal", DPAD = "gamepad-xbox1-dpadall-normal",
   PADLTRIGGER = "gamepad-xbox1-trigger-lt-normal", PADRTRIGGER = "gamepad-xbox1-trigger-rt-normal",
-  PADBACK = "gamepad-xbox1-view-normal",
+  PADBACK = "gamepad-xbox1-view-normal", PADFORWARD = "gamepad-xbox1-menu-normal",
 }
 local function atlasExists(a)
   if type(a) ~= "string" or a == "" then return false end
@@ -140,6 +140,7 @@ end
 local PAD_TOKENS = {
   ["A"] = { "PAD1" }, ["B"] = { "PAD2" }, ["X"] = { "PAD3" }, ["Y"] = { "PAD4" },
   ["LB"] = { "PADLSHOULDER" }, ["RB"] = { "PADRSHOULDER" }, ["LB/RB"] = { "PADLSHOULDER", "PADRSHOULDER" },
+  ["LT/RT"] = { "PADLTRIGGER", "PADRTRIGGER" },
   ["Up/Down"] = { "PADDUP", "PADDDOWN" }, ["Arriba/Abajo"] = { "PADDUP", "PADDDOWN" },
   ["Left/Right"] = { "PADDLEFT", "PADDRIGHT" }, ["Izq/Der"] = { "PADDLEFT", "PADDRIGHT" },
   ["Down"] = { "PADDDOWN" }, ["Abajo"] = { "PADDDOWN" }, ["Up"] = { "PADDUP" }, ["Arriba"] = { "PADDUP" },
@@ -715,6 +716,89 @@ function UI.Button(parent, w, h, key, onClick)
   return b
 end
 
+-- ---------------------------------------------------------------------------
+--  War Button: the guild website's call-to-action look on a UI.Button (it
+--  keeps everything a button does: click, gamepad focus, pad key, SetActive).
+--  A pointed plate with a dark red rim and rivets, dark at rest, crimson when
+--  hovered or active; the label in spaced capitals in the title font.
+--  Media\buttons\war_button.tga: 256x128, row 1 at rest, row 2 hovered; three
+--  slices (40 px point, stretchable middle, 40 px point).
+-- ---------------------------------------------------------------------------
+local WAR_TEX = "Interface\\AddOns\\" .. ADDON .. "\\Media\\buttons\\war_button.tga"
+local WAR_CAP = 40 / 256
+local function spaced(text)
+  text = tostring(text or ""):upper()
+  -- one space between letters, three between words (letter spacing)
+  local words = {}
+  for w in text:gmatch("%S+") do
+    local letters = {}
+    for ch in w:gmatch("[%z\1-\127\194-\244][\128-\191]*") do letters[#letters + 1] = ch end
+    words[#words + 1] = table.concat(letters, " ")
+  end
+  return table.concat(words, "   ")
+end
+UI.SpacedCaps = spaced
+
+function UI.WarStyle(b)
+  if not b or b.warStyled == true then return b end
+  b.warStyled = true
+  b:SetBackdrop(nil)
+  -- the plain button's colour changes now draw nothing
+  b.SetBackdropColor, b.SetBackdropBorderColor = function() end, function() end
+  local hl = b:GetHighlightTexture()
+  if hl then hl:SetAlpha(0) end
+  local parts = {}
+  for i = 1, 3 do
+    local t = b:CreateTexture(nil, "BACKGROUND")
+    t:SetTexture(WAR_TEX)
+    parts[i] = t
+  end
+  b.warParts = parts
+  local function layout()
+    local h = b:GetHeight() or 30
+    local cap = math.floor(h * 40 / 64 + 0.5)
+    parts[1]:ClearAllPoints(); parts[1]:SetPoint("TOPLEFT"); parts[1]:SetPoint("BOTTOMLEFT"); parts[1]:SetWidth(cap)
+    parts[3]:ClearAllPoints(); parts[3]:SetPoint("TOPRIGHT"); parts[3]:SetPoint("BOTTOMRIGHT"); parts[3]:SetWidth(cap)
+    parts[2]:ClearAllPoints(); parts[2]:SetPoint("TOPLEFT", parts[1], "TOPRIGHT"); parts[2]:SetPoint("BOTTOMRIGHT", parts[3], "BOTTOMLEFT")
+  end
+  local function look(lit)
+    local top = lit and 0.5 or 0
+    parts[1]:SetTexCoord(0, WAR_CAP, top, top + 0.5)
+    parts[2]:SetTexCoord(WAR_CAP, 1 - WAR_CAP, top, top + 0.5)
+    parts[3]:SetTexCoord(1 - WAR_CAP, 1, top, top + 0.5)
+    b.label:SetTextColor(lit and 1 or 0.89, lit and 0.86 or 0.85, lit and 0.86 or 0.77)
+  end
+  b.warLook = look
+  layout()
+  b:HookScript("OnSizeChanged", layout)
+  -- the label: spaced capitals in the title font; plain capitals when spacing
+  -- would not fit the button
+  local file = BT.FontFile and BT.FontFile("title", nil)
+  if file then b.label:SetFont(file, 11, "") end
+  b.label:SetPoint("LEFT", 14, 0)
+  b.label:SetPoint("RIGHT", -14, 0)
+  local key = b.label.labelKey
+  b.label.labelKey = nil                       -- (UI.RefreshLabels would undo the spacing)
+  local function setText(t)
+    b.label:SetText(spaced(t))
+    local room = (b:GetWidth() or 0) - 28
+    if b.label.GetStringWidth and room > 0 and (b.label:GetStringWidth() or 0) > room then
+      b.label:SetText(tostring(t or ""):upper())
+    end
+  end
+  -- a caller's own text replaces the locale key (no longer refreshed from it)
+  function b:SetLabel(t) self.warKey = nil; setText(t) end
+  b.warKey = key
+  setText(key and BT.L[key] or b.label:GetText())
+  UI.OnRefresh(function() if b.warKey then setText(BT.L[b.warKey]) end end)
+  -- hooked, so a tooltip the caller sets on the button keeps working
+  b:HookScript("OnEnter", function() look(true) end)
+  b:HookScript("OnLeave", function(s) look(s.warActive == true) end)
+  function b:SetActive(on) self.warActive = on and true or false; look(self.warActive) end
+  look(false)
+  return b
+end
+
 -- A protected frame can lock its parents AND frames it is anchored to.
 -- Use an ordinary visual button and an independent, invisible secure click
 -- target. The target only ever has UIParent as parent/anchor; screen geometry
@@ -824,7 +908,82 @@ function UI.ScrollEditBox(parent, w, h)
 end
 
 -- Placeholder text for an EditBox (disappears when there is text).
-function UI.Placeholder(edit, key)
+-- Search shortcuts belong to the visible view in the top controller context.
+local searches={}
+function UI.ActiveSearch(frame)
+  if not frame then return end
+  local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+  for i=#searches,1,-1 do
+    local s=searches[i]
+    local e=s.edit
+    if e:IsVisible() and (not focus or focus==e) and (not s.active or s.active()) then
+      local p=e
+      while p and p~=frame do p=p:GetParent() end
+      if p then return s end
+    end
+  end
+end
+local function searchControls(edit,fs,filter,active)
+  local s={edit=edit,active=active}
+  searches[#searches+1]=s
+  local function focus()
+    edit:SetFocus()
+    edit:HighlightText()
+  end
+  local function options()
+    edit:ClearFocus()
+    local items=filter()
+    if not items then return end
+    items[#items+1]={text=BT.L.clear,onClick=function() edit:SetText("") end}
+    UI.Menu(BT.L.menu_filters,items)
+  end
+  s.focus=focus;s.filter=options
+  local function shortcut(side,token,fallback,callback)
+    local b=CreateFrame("Button",nil,edit)
+    b:SetPoint(side,side=="LEFT" and 1 or -1,0)
+    b:SetSize(24,edit:GetHeight())
+    local caption
+    if side=="RIGHT" and edit:GetWidth()>=260 then
+      caption=UI.Button(edit,90,edit:GetHeight()-2,"menu_filters",options)
+      caption:SetPoint("RIGHT",-1,0)
+      b:ClearAllPoints();b:SetPoint("RIGHT",caption,"LEFT",-1,0)
+    end
+    local glyph=UI.Text(b,BT.Font("GameFontHighlightSmall"))
+    glyph:SetPoint("CENTER")
+    b:SetScript("OnClick",callback)
+    b:SetScript("OnEnter",function()
+      if GameTooltip then
+        GameTooltip:SetOwner(b,"ANCHOR_TOP")
+        GameTooltip:SetText(side=="LEFT" and BT.L.search_label or BT.L.menu_filters)
+      end
+    end)
+    b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+    return function(on)
+      b:SetShown(on)
+      if caption then caption:SetShown(on) end
+      if on then glyph:SetText(UI.PadIcon(token,21,fallback)) end
+    end
+  end
+  local left=shortcut("LEFT","PADBACK","V",focus)
+  local right=shortcut("RIGHT","PADFORWARD","≡",options)
+  local lens=edit:CreateTexture(nil,"ARTWORK")
+  lens:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
+  lens:SetPoint("LEFT",26,0);lens:SetSize(14,14)
+  local function refresh()
+    local gp=BT.GamePad
+    local on=gp.UIActive() and (not gp.Yielded or not gp.Yielded())
+    local wide=edit:GetWidth()>=180
+    left(on);right(on);lens:SetShown(on and wide)
+    local a=on and (wide and 43 or 27) or 8
+    local b=on and (edit:GetWidth()>=260 and 117 or 27) or 8
+    edit:SetTextInsets(a,b,0,0)
+    fs:ClearAllPoints();fs:SetPoint("LEFT",a,0);fs:SetPoint("RIGHT",-b,0)
+  end
+  UI.padWatchers[#UI.padWatchers+1]=refresh
+  refresh()
+end
+
+function UI.Placeholder(edit, key, filter, active)
   local fs = UI.Text(edit, BT.Font("GameFontDisableSmall"), key)
   fs:SetPoint("LEFT", 6, 0)
   fs:SetPoint("RIGHT", -6, 0)
@@ -848,6 +1007,7 @@ function UI.Placeholder(edit, key)
     end
   end
   upd(edit)
+  if filter then searchControls(edit,fs,filter,active) end
   return fs
 end
 
@@ -1871,7 +2031,7 @@ function UI.TopTab(bar, x, width, titleKey, tipTextKey, officer, onClick, icon)
   b:SetScript("OnEnter", function(self)
     self.hovered=true; self:Paint()
     GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
-    GameTooltip:SetText(BT.L[titleKey],unpack(C.accent))
+    GameTooltip:SetText(BT.ModuleLabels and BT.ModuleLabels.Get(titleKey) or BT.L[titleKey],unpack(C.accent))
     if tipTextKey then GameTooltip:AddLine(BT.L[tipTextKey],C.text[1],C.text[2],C.text[3],true) end
     if self.locked then GameTooltip:AddLine(BT.L.tab_locked_officers,C.bloodText[1],C.bloodText[2],C.bloodText[3],true) end
     GameTooltip:Show()
@@ -1931,7 +2091,7 @@ function UI.SideTab(win, index, icon, tipTitleKey, tipTextKey, onClick)
   b:SetScript("OnClick", function() if onClick then onClick() end end)
   b:SetScript("OnEnter", function(s)
     GameTooltip:SetOwner(s, "ANCHOR_LEFT")
-    GameTooltip:SetText(BT.L[tipTitleKey], 1, 0.82, 0)
+    GameTooltip:SetText(BT.ModuleLabels and BT.ModuleLabels.Get(tipTitleKey) or BT.L[tipTitleKey], 1, 0.82, 0)
     if tipTextKey then GameTooltip:AddLine(BT.L[tipTextKey], 0.9, 0.8, 0.7, true) end
     if s.locked then GameTooltip:AddLine(BT.L.tab_locked_officers, 1, 0.3, 0.3, true) end
     GameTooltip:Show()
@@ -1968,7 +2128,24 @@ local function buildMenu()
   menu.list.frame:SetPoint("TOPLEFT", 12, -36)
   menu.list.render = function(row, item)
     local t = item.getText and item.getText() or item.text or ""
-    row.cols[1]:SetText(t)
+    -- The row owns mouse and gamepad activation, including clicks on the box.
+    local check = rawget(row, "menuCheck")
+    if item.isChecked then
+      if not check then
+        check = UI.Check(row, nil, nil, nil, 290)
+        row.menuCheck = check
+        check:SetPoint("LEFT", 8, 0)
+        check:EnableMouse(false)
+      end
+      check.label:SetText(t)
+      check:SetChecked(item.isChecked())
+      check:Show()
+      row.cols[1]:Hide()
+    else
+      if check then check:Hide() end
+      row.cols[1]:SetText(t)
+      row.cols[1]:Show()
+    end
   end
   local function choose(item)
     if not item then return end

@@ -675,6 +675,78 @@ end
 local settingsPanel, settingsList, categoryList, creditsPage
 local categories, categoryKey, detailFocus
 
+-- ---------------------------------------------------------------------------
+--  Search: type in the box above the sections and both lists narrow to the
+--  settings that match. Every word must be found in a setting's label, its
+--  section's name or its current value; case and accents are ignored. A word
+--  may be a Lua pattern ("name.*plate", "^chat"); one that is not a valid
+--  pattern (a half-typed "[") is looked for as plain text.
+-- ---------------------------------------------------------------------------
+local SEARCH_ALL = "settings_search_all"
+local searchBox, searchClear
+local query, searchWords, beforeSearch = "", {}, nil
+local resetPosition, restorePosition
+local FOLD = {}
+for plain, set in pairs({ a = "áàâãäå", e = "éèêë", i = "íìîï", o = "óòôõö", u = "úùûü", c = "ç", n = "ñ",
+  A = "ÁÀÂÃÄÅ", E = "ÉÈÊË", I = "ÍÌÎÏ", O = "ÓÒÔÕÖ", U = "ÚÙÛÜ", C = "Ç", N = "Ñ" }) do
+  for ch in set:gmatch("[\195][\128-\191]") do FOLD[ch] = plain end
+end
+local function unaccent(text) return (text:gsub("[\195][\128-\191]", FOLD)) end
+-- what a setting reads as: no colours, icons or accents, lower case
+function S.SearchText(text)
+  text = tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
+  return unaccent(text):lower()
+end
+-- the words typed: lower case, but never the letter after "%" (a pattern class)
+function S.SearchWords(text)
+  local words = {}
+  text = unaccent(tostring(text or "")):gsub("%%?.", function(c) return c:sub(1, 1) == "%" and c or c:lower() end)
+  for word in text:gmatch("%S+") do words[#words + 1] = word end
+  return words
+end
+function S.SearchMatches(text, words)
+  for _, word in ipairs(words) do
+    -- Plain text first: "pop-up" is a word before it is a pattern. A word with
+    -- more than two repeats is never run as a pattern (it could take seconds).
+    local hit = text:find(word, 1, true)
+    if not hit and select(2, word:gsub("[%*%+%-%?]", "")) <= 2 then
+      local ok, found = pcall(string.find, text, word)
+      hit = ok and found
+    end
+    if not hit then return false end
+  end
+  return true
+end
+local function searchResults(all)
+  local everything = { key = SEARCH_ALL, options = {}, count = 0 }
+  local found = { everything }
+  for _, category in ipairs(all) do
+    local section = S.SearchText(L[category.key])
+    local hits, rows = { category.options[1] }, 0
+    for i = 2, #category.options do
+      local o = category.options[i]
+      rows = rows + 1
+      -- (a value that cannot be read right now is simply not searched)
+      local okLabel, label = pcall(o.label)
+      local okValue, value = pcall(o.value)
+      if S.SearchMatches(S.SearchText(okLabel and label) .. " " .. section .. " " .. S.SearchText(okValue and value), searchWords) then
+        hits[#hits + 1] = o
+      end
+    end
+    -- (a page with no rows of its own, Credits, is found by its name)
+    if #hits > 1 or (rows == 0 and S.SearchMatches(section, searchWords)) then
+      found[#found + 1] = { key = category.key, options = hits, count = #hits - 1 }
+      for _, o in ipairs(hits) do everything.options[#everything.options + 1] = o end
+      everything.count = everything.count + #hits - 1
+    end
+  end
+  if #found == 1 then
+    everything.options[1] = { label = function() return L.settings_search_none end, value = function() return "" end,
+      change = function() end, isReadOnly = true }
+  end
+  return found
+end
+
 local function showCategory(category, keepPosition)
   categoryKey = category.key
   settingsList:SetData(category.options, keepPosition)
@@ -693,6 +765,11 @@ end
 
 local function focusDetails(active)
   if active and categoryKey == CREDITS_KEY then active = false end   -- (Credits: nothing to step into)
+  if active and settingsList.canSelect then                          -- (nor a search with nothing to change)
+    local any = false
+    for _, o in ipairs(settingsList.data) do if settingsList.canSelect(o) then any = true break end end
+    active = any
+  end
   detailFocus = active
   categoryList.showSel = not active
   settingsList.showSel = active
@@ -713,13 +790,49 @@ local function refreshSettings()
     end
     category.options[#category.options+1] = option
   end
+  if #searchWords > 0 then
+    categories, selected = searchResults(categories), nil
+    for i, found in ipairs(categories) do if found.key == categoryKey then selected = i end end
+  end
   categoryList:SetData(categories, true)
   categoryList.sel = selected or 1
   categoryList:EnsureVisible()
   categoryList:Refresh()
-  showCategory(categories[categoryList.sel], true)
+  showCategory(categories[categoryList.sel], not resetPosition)
+  resetPosition = nil
+  if restorePosition then
+    -- (the search is over: the section left behind, where it was left)
+    settingsList.sel, settingsList.offset = restorePosition.sel, restorePosition.offset
+    restorePosition = nil
+    settingsList:SetData(settingsList.data, true)
+  end
 end
 S.Refresh = refreshSettings
+
+-- the text in the search box changed (also: cleared, or the tab was left)
+local function setSearch(text)
+  text = BT.Trim(tostring(text or ""))
+  if text == query then return end
+  local searching = #searchWords > 0
+  query, searchWords = text, S.SearchWords(text)
+  if #searchWords > 0 then
+    if not searching then
+      beforeSearch = { key = categoryKey, sel = settingsList and settingsList.sel, offset = settingsList and settingsList.offset }
+    end
+    categoryKey = SEARCH_ALL                               -- (a new search opens on all its results,
+    resetPosition = true                                   --  from their top)
+  elseif searching then
+    local was = beforeSearch or {}
+    categoryKey, beforeSearch = was.key, nil               -- (back to the section left behind)
+    if was.sel then restorePosition = was end
+  end
+  if searchClear then searchClear:SetShown(text ~= "") end
+  refreshSettings()
+end
+function S.Search(text)
+  if searchBox then searchBox:SetText(text or "") end
+  setSearch(text)
+end
 
 function S.BuildSettings()
   buildOptions()
@@ -730,8 +843,24 @@ function S.BuildSettings()
     cols = { { x = 8, w = 169, font = BT.Font("GameFontHighlightSmall") } },
     buildRow = function(row) row.cols[1]:SetWordWrap(false) end,
   })
-  categoryList.frame:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 0, 0)
-  categoryList.render = function(row, category) row.cols[1]:SetText(L[category.key]) end
+  searchBox = UI.EditBox(settingsPanel, 164, 24)
+  searchBox:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 0, 0)
+  searchBox:SetMaxLetters(40)
+  UI.Placeholder(searchBox, "settings_search")
+  searchBox:SetScript("OnTextChanged", function(self) setSearch(self:GetText()) end)
+  searchBox:SetScript("OnEscapePressed", function(self)
+    if (self:GetText() or "") ~= "" then self:SetText(""); setSearch("") else self:ClearFocus() end
+  end)
+  searchClear = UI.Button(settingsPanel, 24, 24, nil, function() S.Search("") end)
+  searchClear:SetText("x")
+  searchClear:SetPoint("LEFT", searchBox, "RIGHT", 2, 0)
+  searchClear:Hide()
+  S.SearchBox = searchBox
+  settingsPanel:SetScript("OnHide", function() if query ~= "" then S.Search("") end end)
+  categoryList.frame:SetPoint("TOPLEFT", searchBox, "BOTTOMLEFT", 0, -6)
+  categoryList.render = function(row, category)
+    row.cols[1]:SetText(L[category.key] .. (category.count and (" |cff978f9a(" .. category.count .. ")|r") or ""))
+  end
   categoryList.onSelect = function(category) showCategory(category, false) end
   categoryList.onActivate = function() focusDetails(true) end
   categoryList.onClick = function(category) showCategory(category, false); focusDetails(false) end

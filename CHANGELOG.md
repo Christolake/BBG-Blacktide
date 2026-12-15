@@ -56,6 +56,7 @@
 - Animated rolls now support combat and `/roll 160`. Spoils of War still requires a standard 1–100 roll before bonuses.
 - Company chat, quest links: a quest linked in the other guild's chat is now a link you can click, in the chat window and in the Messenger. It shows the quest's own title when your game knows it and "Quest #1234" until then (the sender's wording is never shown). Before, a quest your game had not loaded became plain text.
 - Company chat for guildmates without the addon: the copy written into guild chat keeps more of its links. Quest links are sent as links when the game provides one; an item the game is still loading is waited for (up to 3 seconds) instead of being written as "[#1234]"; and when a line is too long for all of its links, the ones that fit stay links instead of the whole line becoming plain text. Only links the game itself generates are ever sent.
+- Settings has a search box above its sections: type a word or two and both lists narrow to the settings that match, in every section at once, with the number found beside each section. It looks at a setting's name, its section and its current value, ignores capitals and accents, and accepts Lua patterns (`name.*plate`). Escape or the x clears it.
 
 ## 1.3.12
 

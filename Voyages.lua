@@ -947,7 +947,7 @@ local function respondMenu()
         })
       end }
   end
-  if BT.RealOfficerSelf() and BT.RaidPointsSessionUI then
+  if (BT.RaidOperatorSelf and BT.RaidOperatorSelf() or BT.RealOfficerSelf()) and BT.RaidPointsSessionUI then
     items[#items+1]={text=L.raid_session_title,onClick=function() BT.RaidPointsSessionUI.Open() end}
   end
   officerItems(items)

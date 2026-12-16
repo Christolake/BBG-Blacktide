@@ -14,7 +14,7 @@ local function confirm(label,fn)
 end
 local function prepare()
   local view=R.View()
-  if not view or not BT.RealOfficerSelf() then return result(false,"authority") end
+  if not view or not (BT.RaidOperatorSelf and BT.RaidOperatorSelf() or BT.RealOfficerSelf()) then return result(false,"authority") end
   local events=BT.Voyages.RaidEvents()
   local items={}
   for _,e in ipairs(events) do
@@ -77,7 +77,7 @@ local function member(p)
   UI.Menu(p.name,items)
 end
 function P.Open()
-  if not BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then return end
+  if not (BT.RaidOperatorSelf and BT.RaidOperatorSelf() or BT.RealOfficerSelf()) or not BT.ExperimentalVisible("spoils") then return end
   if not win then
     win=UI.Window(ADDON.."RaidPointsSession",930,580,"raid_session_title")
     local status=UI.Text(win.content,BT.Font("GameFontHighlight"))
@@ -184,7 +184,7 @@ function P.Open()
     end)
     approve:SetPoint("LEFT",button,"RIGHT",10,0)
     local master=UI.Button(win.content,235,26,"loot_roll_master_title",function()
-      if BT.RealOfficerSelf() and BT.LootRollUI then BT.LootRollUI.Slash() end
+      if (BT.RaidOperatorSelf and BT.RaidOperatorSelf() or BT.RealOfficerSelf()) and BT.LootRollUI then BT.LootRollUI.Slash() end
     end)
     master:SetPoint("LEFT",approve,"RIGHT",10,0)
     local note=UI.Text(win.content,BT.Font("GameFontHighlightSmall"),"raid_session_note")
@@ -230,7 +230,7 @@ function P.Open()
     win.hintFn=function() return L.raid_session_hint end
     win:HookScript("OnHide",function() entry:SetText("");entry:ClearFocus();item:ClearFocus() end)
     local elapsed=0
-    win:SetScript("OnUpdate",function(_,dt) if not BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then win:Hide();return end;elapsed=elapsed+dt;if elapsed>=1 then elapsed=0;refresh() end end)
+    win:SetScript("OnUpdate",function(_,dt) if not (BT.RaidOperatorSelf and BT.RaidOperatorSelf() or BT.RealOfficerSelf()) or not BT.ExperimentalVisible("spoils") then win:Hide();return end;elapsed=elapsed+dt;if elapsed>=1 then elapsed=0;refresh() end end)
   end
   refresh();win:Show()
 end

@@ -37,7 +37,8 @@ local function config(name)
 end
 -- am I an Iron Lord? the guild rank of that name, or a team's leader in Config.spoilsTeams
 function T.IsIronLord()
-  local _,rank=GetGuildInfo and GetGuildInfo("player")
+  local rank
+  if GetGuildInfo then local _,name=GetGuildInfo("player");rank=name end   -- ("a and f()" keeps only f's first result)
   if type(rank)=="string" and not (issecretvalue and issecretvalue(rank)) and rank:lower()=="iron lord" then return true end
   local same=BT.GoWShare and BT.GoWShare.SameCharacter
   for _,t in ipairs(BT.Config and BT.Config.spoilsTeams or {}) do
@@ -45,8 +46,26 @@ function T.IsIronLord()
   end
   return false
 end
--- Spoils of War's Administration: officers and Iron Lords
-function T.CanAdminister() return BT.RealOfficerSelf() or T.IsIronLord() end
+-- a rank above the Iron Lord's in the guild's own order (Stone Guard, say): whatever
+-- an Iron Lord may do in Spoils of War, the ranks above may too
+local function aboveIronLord()
+  if not GetGuildInfo or not GuildControlGetNumRanks or not GuildControlGetRankName then return false end
+  local _,_,mine=GetGuildInfo("player")
+  if type(mine)~="number" or (issecretvalue and issecretvalue(mine)) then return false end
+  local n=GuildControlGetNumRanks() or 0
+  if type(n)~="number" or n>20 then return false end
+  for i=1,n do
+    local name=GuildControlGetRankName(i)
+    if type(name)=="string" and not (issecretvalue and issecretvalue(name)) and name:lower()=="iron lord" then return mine<=i-1 end
+  end
+  return false
+end
+-- Spoils of War's Administration, the planner and a raid session: officers, Iron
+-- Lords and every rank above the Iron Lord's. Read from the game's own rank each
+-- time, never from a message. The points a session drafts still need the GM's
+-- signature before they count.
+function T.CanAdminister() return BT.RealOfficerSelf()==true or T.IsIronLord() or aboveIronLord() end
+function BT.RaidOperatorSelf() return BT.InGuild()==true and T.CanAdminister() end
 
 -- { name, leader, color = {r,g,b}, outline = {r,g,b} or nil }
 function T.Info(name,leader)

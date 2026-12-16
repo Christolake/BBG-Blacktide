@@ -39,7 +39,7 @@ local function member(m)
   UI.Menu(m.name,menu)
 end
 function P.Open()
-  if not BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then return end
+  if not (BT.RaidOperatorSelf and BT.RaidOperatorSelf() or BT.RealOfficerSelf()) or not BT.ExperimentalVisible("spoils") then return end
   if not win then
     win=UI.Window(ADDON.."RaidCrewPlanner",790,600,"raid_crew_title")
     local c=win.content
@@ -114,7 +114,7 @@ function P.Open()
     win:HookScript("OnHide",function() entry:SetText("");entry:ClearFocus() end)
     local elapsed=0
     win:SetScript("OnUpdate",function(_,dt)
-      if not BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then P.Reset();win:Hide();return end
+      if not (BT.RaidOperatorSelf and BT.RaidOperatorSelf() or BT.RealOfficerSelf()) or not BT.ExperimentalVisible("spoils") then P.Reset();win:Hide();return end
       elapsed=elapsed+dt
       if elapsed>=2 then
         elapsed=0

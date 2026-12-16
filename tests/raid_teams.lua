@@ -86,3 +86,25 @@ test(#sent == before + 1, "unconfirmed request is sent again at login")
 clock = clock + 7 * 86400
 test(T.Pending() == nil and T.CanRequest("Raid Team Black"), "after a week it expires")
 IsInInstance, GetServerTime = oldInstance, oldServer
+
+-- who may run Spoils of War's Administration, the planner and a raid session:
+-- officers, Iron Lords and every rank above the Iron Lord's, by the game's own rank
+local oldInfo, oldNum, oldName = GetGuildInfo, GuildControlGetNumRanks, GuildControlGetRankName
+local ranks = { "Guild Master", "Warchief", "Warlord", "Blood Guard", "Stone Guard", "Iron Lord", "Warsworn", "Ravager", "Grunt", "Initiate" }
+local myRank = 8
+GetGuildInfo = function() return "Blacktide", ranks[myRank + 1], myRank end
+GuildControlGetNumRanks = function() return #ranks end
+GuildControlGetRankName = function(i) return ranks[i] end
+officer = false
+test(not T.CanAdminister() and not B.RaidOperatorSelf(), "a Grunt runs nothing")
+myRank = 6; test(not B.RaidOperatorSelf(), "nor a Warsworn, the rank below the Iron Lord's")
+myRank = 5; test(T.IsIronLord() and B.RaidOperatorSelf(), "an Iron Lord may")
+myRank = 4; test(not T.IsIronLord() and B.RaidOperatorSelf(), "a Stone Guard, the rank above, may too")
+ranks[6] = "Captain"; test(not B.RaidOperatorSelf(), "with no rank named Iron Lord, nobody below the officers may"); ranks[6] = "Iron Lord"
+myRank = 8; B.me = "Tyjin Gravespeaker"; test(B.RaidOperatorSelf(), "a team's configured leader counts as its Iron Lord"); B.me = "Me"
+officer = true; test(B.RaidOperatorSelf(), "officers as before"); officer = false
+B.InGuild = function() return false end; myRank = 5
+test(not B.RaidOperatorSelf(), "nobody outside a guild")
+B.InGuild = function() return true end
+GetGuildInfo, GuildControlGetNumRanks, GuildControlGetRankName = oldInfo, oldNum, oldName
+

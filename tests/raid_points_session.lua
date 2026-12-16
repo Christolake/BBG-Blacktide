@@ -176,4 +176,11 @@ local again=S.Prepare(eventID,"crew-a") and S.Declare("one","tank",false) and S.
 test(again and S.View().wishlistImported==now-3600,"a session starts on the pasted import and says so")
 test(again and S.OpenRound(456) and not S.Classify("one","wish") and S.Classify("two","wish") and S.Classify("one","main"),"its items decide who may roll as a wish")
 BT.GoWShare=nil;officer=false
+-- an Iron Lord (or a rank above) runs a session; anyone else still cannot
+test(not S.View(),"(the officer's session ended with the rank)")
+BT.RaidOperatorSelf=function() return true end
+test(S.Prepare(eventID,"crew-a") and S.View() and S.View().stage=="prepare","an Iron Lord can prepare a session")
+BT.RaidOperatorSelf=function() return false end
+test(not S.View() and not S.Prepare(eventID,"crew-a"),"losing the rank ends it, and a member cannot prepare one")
+BT.RaidOperatorSelf=nil
 for k,v in pairs(previous) do _G[k]=v[1] end

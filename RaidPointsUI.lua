@@ -821,8 +821,8 @@ local function build(panel, content)
     sessionButton:SetShown(points or officer)
     if not teams then demo:Show();history:Show() end
     teamURL:SetShown(teams);teamNote:SetShown(teams)
-    sessionButton:SetLabel(officer and L.raid_open_session or L.raid_read_copy)
-    planner:SetShown(not points or officer)
+    sessionButton:SetLabel((officer or (BT.RealOfficerSelf() or (BT.RaidOperatorSelf and BT.RaidOperatorSelf() and BT.RaidPoints.View()~=nil))) and L.raid_open_session or L.raid_read_copy)
+    planner:SetShown(not points or officer or (BT.RaidOperatorSelf and BT.RaidOperatorSelf() or BT.RealOfficerSelf()))
     if teams and not gowDetail then
       local rows,mine=teamRows((currentView(officer)))
       myTeamName=mine
@@ -940,12 +940,12 @@ local function build(panel, content)
   planner=UI.Button(content,232,30,"raid_crew_title",function()
     if section==2 then BT.Bank.OpenBoard(true)
     elseif section==3 then teamURL:SetFocus();teamURL:HighlightText()
-    elseif BT.RealOfficerSelf() and BT.RaidCrewPlanner then BT.RaidCrewPlanner.Open() end
+    elseif (BT.RaidOperatorSelf and BT.RaidOperatorSelf() or BT.RealOfficerSelf()) and BT.RaidCrewPlanner then BT.RaidCrewPlanner.Open() end
   end)
   planner:SetPoint("LEFT",demo,"RIGHT",10,0)
   sessionButton=UI.Button(content,194,34,nil,function()
     if not BT.ExperimentalVisible("spoils") then return end
-    if BT.RealOfficerSelf() then BT.RaidPointsSessionUI.Open() else readCopy() end
+    if (BT.RealOfficerSelf() or (BT.RaidOperatorSelf and BT.RaidOperatorSelf() and BT.RaidPoints.View()~=nil)) then BT.RaidPointsSessionUI.Open() else readCopy() end
   end)
   sessionButton:SetPoint("TOPLEFT",0,-390)
   -- the guild website's call-to-action look
@@ -1037,7 +1037,7 @@ local function build(panel, content)
     if section==3 and not gowDetail then return L.team_list_hint end
     if section==3 then return teamCount==0 and ("[←/→] "..L.rewards_section.."  [A] "..L.rewards_web) or L.rewards_teamHint end
     if historyMode or wishes or rolls then return L.rewards_itemHint end
-    return "[←/→] "..L.rewards_section.."  [A] "..(BT.RealOfficerSelf() and L.raid_open_session or L.raid_read_copy).."  [Menu] "..L.rewards_wishlist.."  "..L.raid_points_read_hint
+    return "[←/→] "..L.rewards_section.."  [A] "..((BT.RealOfficerSelf() or (BT.RaidOperatorSelf and BT.RaidOperatorSelf() and BT.RaidPoints.View()~=nil)) and L.raid_open_session or L.raid_read_copy).."  [Menu] "..L.rewards_wishlist.."  "..L.raid_points_read_hint
   end
   UI.OnRefresh(function() if panel:IsVisible() then switch(section) end end)
   panel.onAction=function(action)

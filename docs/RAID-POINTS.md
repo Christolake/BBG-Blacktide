@@ -239,3 +239,15 @@ session reads this client's own GoW first and falls back on the pasted import
 only when GoW holds no current list for the guild; it then says so in chat. A
 raider who is not in the import has no wishlist and the session does not start.
 The GoW API key never goes into the game or this repository.
+
+## Who runs a session
+
+Officers, Iron Lords (the guild rank of that name, or a team's leader in
+`Config.spoilsTeams`) and every rank above the Iron Lord's in the guild's own
+order may open Administration, the planner and a raid session
+(`RaidTeams.CanAdminister`, `BT.RaidOperatorSelf`). The rank is read from the
+game on that client each time and a session ends when it is lost. Nothing else
+changes: the operator must still be Master Looter and hold the GM-signed points
+list, the draft a session produces counts only once the GM signs it, and only
+officers copy the signed list.
+

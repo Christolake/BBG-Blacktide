@@ -20,7 +20,7 @@ local function call(f,...)
 end
 local function authority()
   local domain,epoch,key=BT.Trust.RaidPointsContext()
-  if not domain or not BT.RealOfficerSelf() then return nil end
+  if not domain or not (BT.RaidOperatorSelf and BT.RaidOperatorSelf() or BT.RealOfficerSelf()) then return nil end
   local view=R.View()
   if not view then return nil end
   return view,domain,epoch,key

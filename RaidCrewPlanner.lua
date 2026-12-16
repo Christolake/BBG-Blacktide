@@ -3,7 +3,7 @@ local P={}
 BT.RaidCrewPlanner=P
 local plan
 local function scope()
-  if not BT.RealOfficerSelf or not BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then return end
+  if not BT.RealOfficerSelf or not (BT.RaidOperatorSelf and BT.RaidOperatorSelf() or BT.RealOfficerSelf()) or not BT.ExperimentalVisible("spoils") then return end
   local domain=BT.Identity()
   local guild=BT.GuildName()
   if type(domain)=="string" and domain~="" and type(guild)=="string" and guild~="" then return domain,guild end

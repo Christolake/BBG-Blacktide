@@ -2,7 +2,7 @@ local ADDON,BT=...
 local A,UI,L={},BT.UI,BT.L
 BT.RaidPointsAdministration=A
 local win
--- officers and Iron Lords (Spoils of War); a raid session is an officer's
+-- officers, Iron Lords and the ranks above the Iron Lord's (Spoils of War); the signed list is copied by officers
 local function allowed() return BT.RaidTeams and BT.RaidTeams.CanAdminister and BT.RaidTeams.CanAdminister() or BT.RealOfficerSelf() end
 A.Allowed=allowed
 function A.Open()
@@ -43,7 +43,7 @@ function A.Open()
     end)
     import:SetPoint("TOPLEFT",0,-160)
     local session=UI.Button(win.content,195,26,"raid_open_session",function()
-      if BT.RealOfficerSelf() and BT.RaidPointsSessionUI then BT.RaidPointsSessionUI.Open() end
+      if allowed() and BT.RaidPointsSessionUI then BT.RaidPointsSessionUI.Open() end
     end)
     session:SetPoint("LEFT",import,"RIGHT",10,0)
     local copy=UI.Button(win.content,215,26,"raid_copy_signed",function()
@@ -64,7 +64,7 @@ function A.Open()
     for _,b in ipairs({import,session,copy,planner,labels}) do UI.WarStyle(b) end   -- (the website's call-to-action look)
     win.updateAccess=function()
       labels:SetShown(BT.ModuleLabels.Allowed())
-      session:SetShown(BT.RealOfficerSelf());copy:SetShown(BT.RealOfficerSelf())
+      session:SetShown(allowed());copy:SetShown(BT.RealOfficerSelf())
       local imp=BT.GoWShare and BT.GoWShare.Imported and BT.GoWShare.Imported()
       wishes:SetText(imp and BT.Lf("gs_import_have",imp.chars or 0,imp.items or 0,date("%d/%m %H:%M",imp.at),tostring(imp.by)) or L.gs_import_how)
     end

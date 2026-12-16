@@ -14,11 +14,29 @@ function A.Open()
     heading:SetPoint("TOPLEFT",0,-6)
     local entry,area=UI.ScrollEditBox(win.content,620,100)
     area:SetPoint("TOPLEFT",0,-40)
-    entry:SetMaxLetters((R.MaxBytes+514)*2+10)
+    entry:SetMaxLetters(math.max((R.MaxBytes+514)*2+10,BT.GoWShare and BT.GoWShare.ImportMaxLetters or 0))
     UI.Placeholder(entry,"raid_points_paste")
     local import=UI.Button(win.content,180,26,"raid_points_import",function()
       if not allowed() then win:Hide();return end
       local raw=entry:GetText();entry:SetText("");entry:ClearFocus()
+      -- the same box takes the guild's wishlists (GoWShare.lua, tools/gow_wishlist.py)
+      local G=BT.GoWShare
+      if G and G.IsImportText and G.IsImportText(raw) then
+        local done,info,unknown=G.Import(raw)
+        if done then
+          BT.Print(BT.Lf("gs_import_done",info.chars,info.items,date("%d/%m %H:%M",info.at)))
+          unknown=info.unknown
+        else
+          BT.Print(L["gs_import_no_"..tostring(info)] or L.gs_import_no_format)
+        end
+        if unknown and #unknown>0 then
+          local shown={}
+          for i=1,math.min(#unknown,12) do shown[i]=unknown[i] end
+          BT.Print(BT.Lf("gs_import_unknown",#unknown,table.concat(shown,", ")..(#unknown>12 and ", ..." or "")))
+        end
+        if win.updateAccess then win.updateAccess() end
+        return
+      end
       local ok=R.ImportPasted(raw)
       BT.Print(ok and L.raid_points_accepted or L.raid_points_rejected)
       if ok and BT.TrustSync then BT.TrustSync.AnnounceSoon() end
@@ -40,10 +58,15 @@ function A.Open()
     planner:SetPoint("TOPLEFT",0,-200)
     local labels=UI.Button(win.content,220,26,"module_names",function() BT.ModuleLabels.Open() end)
     labels:SetPoint("LEFT",planner,"RIGHT",10,0)
+    -- the guild's wishlists pasted here: how many, from when, or how to bring them
+    local wishes=UI.Text(win.content,BT.Font("GameFontHighlightSmall"))
+    wishes:SetPoint("TOPLEFT",0,-240);wishes:SetWidth(640);wishes:SetJustifyH("LEFT")
     for _,b in ipairs({import,session,copy,planner,labels}) do UI.WarStyle(b) end   -- (the website's call-to-action look)
     win.updateAccess=function()
       labels:SetShown(BT.ModuleLabels.Allowed())
       session:SetShown(BT.RealOfficerSelf());copy:SetShown(BT.RealOfficerSelf())
+      local imp=BT.GoWShare and BT.GoWShare.Imported and BT.GoWShare.Imported()
+      wishes:SetText(imp and BT.Lf("gs_import_have",imp.chars or 0,imp.items or 0,date("%d/%m %H:%M",imp.at),tostring(imp.by)) or L.gs_import_how)
     end
     win.ctx.onAction=function(action)
       if not allowed() or action=="BACK" then win:Hide()

@@ -193,6 +193,139 @@ function S.AllWishes()
 end
 
 -- ---------------------------------------------------------------------------
+--  The guild's wishlists, pasted by an officer or an Iron Lord (Spoils of War >
+--  Administration). For the weeks nobody's GoW desktop app wrote them into the
+--  game: tools/gow_wishlist.py turns the Guilds of WoW website's wishlist JSON
+--  into one line,
+--    BTWISH1;<unix time>;<characters>;<items>;Name:1.2.3;Other Name:4.5
+--  (only items still wanted). Kept on this client alone, never sent: whoever
+--  runs a raid pastes it themselves. Only characters on my guild's roster are
+--  taken. A member's own newer list (GWS) still replaces theirs in what the
+--  planner shows; the import itself is kept whole for the raid session.
+-- ---------------------------------------------------------------------------
+local IMPORT_TEXT, IMPORT_CHARS, IMPORT_AGE = 60000, 300, 8 * 86400
+S.ImportMaxLetters = IMPORT_TEXT
+function S.IsImportText(text)
+  return type(text) == "string" and text:match("^%s*BTWISH1;") ~= nil
+end
+-- text -> { at =, list = { { name =, items = {} }, ... } }, or nil and why
+function S.ParseImport(text)
+  if type(text) ~= "string" or #text > IMPORT_TEXT then return nil, "size" end
+  text = text:match("^%s*(.-)%s*$")
+  local at, chars, total, body = text:match("^BTWISH1;(%d+);(%d+);(%d+);(.+)$")
+  if not at or #at > 12 or #chars > 4 or #total > 6 then return nil, "format" end
+  at, chars, total = tonumber(at), tonumber(chars), tonumber(total)
+  if chars < 1 or chars > IMPORT_CHARS then return nil, "format" end
+  local list, seen, count = {}, {}, 0
+  for entry in (body .. ";"):gmatch("([^;]*);") do
+    local name, ids = entry:match("^([^:]+):([%d%.]*)$")
+    name = name and plain(name, 60)
+    if not name or name:find("-", 1, true) or name:match("^%s") or name:match("%s$") or seen[name:lower()]
+      or #list >= IMPORT_CHARS or ids:find("..", 1, true) or ids:match("^%.") or ids:match("%.$") then return nil, "format" end
+    seen[name:lower()] = true
+    local items, have = {}, {}
+    for id in ids:gmatch("%d+") do
+      local n = #id <= 8 and tonumber(id)
+      if not n or n < 1 or have[n] or #items >= MAX_ITEMS then return nil, "format" end
+      have[n] = true
+      items[#items + 1] = n
+    end
+    count = count + #items
+    list[#list + 1] = { name = name, items = items }
+  end
+  -- the counts in the head catch a paste that was cut short
+  if #list ~= chars or count ~= total then return nil, "cut" end
+  return { at = at, list = list }
+end
+-- an imported name against my guild's roster: the same name, or the one
+-- member it can only be when a side lacks Forever's surname
+local function rosterKeys()
+  local exact, first = {}, {}
+  for key in pairs(BT.roster or {}) do
+    if type(key) == "string" then
+      local short = BT.Short(key):lower()
+      exact[short] = key
+      local f = short:match("^(%S+)")
+      if f then first[f] = first[f] or {}; first[f][#first[f] + 1] = key end
+    end
+  end
+  return exact, first
+end
+local function rosterKey(name, exact, first)
+  local short = name:lower()
+  if exact[short] then return exact[short] end
+  local found
+  for _, key in ipairs(first[short:match("^(%S+)") or ""] or {}) do
+    if S.SameCharacter(name, key) then
+      if found then return nil end
+      found = key
+    end
+  end
+  return found
+end
+local function mayImport()
+  return (BT.RaidTeams and BT.RaidTeams.CanAdminister and BT.RaidTeams.CanAdminister()) or BT.RealOfficerSelf() == true
+end
+-- ok, { chars =, items =, unknown = { names not on the roster }, at = }  /  false, why
+function S.Import(text)
+  if not BT.InGuild() or not mayImport() then return false, "rank" end
+  local parsed, why = S.ParseImport(text)
+  if not parsed then return false, why end
+  if parsed.at > now() + 300 then return false, "future" end
+  if now() - parsed.at > IMPORT_AGE then return false, "old" end
+  local d = db()
+  local guild = BT.GuildName()
+  if d.import and d.import.guild == guild and (d.import.at or 0) > parsed.at then return false, "older" end
+  local exact, first = rosterKeys()
+  local list, unknown, taken, n, items = {}, {}, {}, 0, 0
+  for _, entry in ipairs(parsed.list) do
+    local key = rosterKey(entry.name, exact, first)
+    if not key or taken[key] then
+      unknown[#unknown + 1] = entry.name
+    else
+      taken[key] = true
+      list[key:lower()] = { name = key, items = entry.items }
+      n, items = n + 1, items + #entry.items
+    end
+  end
+  table.sort(unknown)
+  if n == 0 then return false, "roster", unknown end
+  d.import = { at = parsed.at, by = BT.me, guild = guild, chars = n, items = items, list = list }
+  -- what the planner and the rosters show: unless that member's own list is newer.
+  -- Mine comes from my own GoW whenever it has one.
+  local mine, ownGoW = (BT.me or "?"):lower(), S.MyItems() ~= nil
+  for key, entry in pairs(list) do
+    local old = d.wishes[key]
+    if not (key == mine and ownGoW) and (not old or (old.at or 0) < parsed.at) then
+      d.wishes[key] = { name = entry.name, items = entry.items, at = parsed.at, imported = true }
+    end
+  end
+  return true, { chars = n, items = items, unknown = unknown, at = parsed.at }
+end
+-- the import this client holds for my guild, while it is at most eight days old
+function S.Imported()
+  local i = db().import
+  if type(i) ~= "table" or type(i.list) ~= "table" or i.guild ~= BT.GuildName() then return nil end
+  if now() - (i.at or 0) > IMPORT_AGE or (i.at or 0) > now() + 300 then return nil end
+  return i
+end
+-- one character's items in it (a list), or nil when they are not in the import
+function S.ImportedItems(name)
+  local i = S.Imported()
+  if not i or type(name) ~= "string" then return nil end
+  local exactHit = i.list[BT.Short(name):lower()]
+  if exactHit then return exactHit.items, i.at end
+  local found
+  for _, entry in pairs(i.list) do
+    if S.SameCharacter(entry.name, name) then
+      if found then return nil end
+      found = entry
+    end
+  end
+  if found then return found.items, i.at end
+end
+
+-- ---------------------------------------------------------------------------
 --  Receiving
 -- ---------------------------------------------------------------------------
 local function fromCompany(sender, dist)
@@ -340,6 +473,8 @@ function S.Diagnose()
     if i > 12 then line(dim .. "  ..." .. "|r") break end
     line(BT.Lf("gs_diag_shared_line", tostring(w.name), #(w.items or {}), ago(w.at)))
   end
+  local imp = S.Imported()
+  line(imp and BT.Lf("gs_import_have", imp.chars or 0, imp.items or 0, ago(imp.at), tostring(imp.by)) or dim .. L.gs_import_none .. "|r")
   local teams, at, by = S.Teams()
   if teams then
     line(BT.Lf("gs_diag_teams_shared", #teams, tostring(by), ago(at)))

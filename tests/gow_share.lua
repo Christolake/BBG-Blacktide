@@ -171,3 +171,77 @@ do
 end
 
 C_Timer, GuildsOfWow, GetNormalizedRealmName = oldTimer, oldGow, oldRealm
+
+-- the guild's wishlists pasted by an officer or an Iron Lord (tools/gow_wishlist.py makes the line)
+local function line(at, chars, items, body) return "BTWISH1;" .. at .. ";" .. chars .. ";" .. items .. ";" .. body end
+local good = line(clock - 3600, 4, 6, "Lakhae:101.102;Member:11.12.13;Nobody Atall:5;Officer:")
+local parsed = S.ParseImport("  " .. good .. "\n")
+test(parsed and parsed.at == clock - 3600 and #parsed.list == 4 and parsed.list[2].items[3] == 13 and #parsed.list[4].items == 0,
+  "a wishlist line is read: its date, each character and their items, an empty list too")
+test(S.IsImportText(good) and not S.IsImportText("RAIDPOINTS1|x") and not S.IsImportText(nil), "told apart from the points list")
+for label, bad in pairs({
+  ["a missing character"] = line(clock, 5, 6, "Lakhae:101.102;Member:11.12.13;Nobody Atall:5;Officer:"),
+  ["a missing item"] = line(clock, 4, 7, "Lakhae:101.102;Member:11.12.13;Nobody Atall:5;Officer:"),
+  ["a name twice"] = line(clock, 2, 2, "Member:1;member:2"),
+  ["an item twice"] = line(clock, 1, 2, "Member:1.1"),
+  ["a link or a colour in a name"] = line(clock, 1, 1, "Mem|cffber:1"),
+  ["a name with a realm"] = line(clock, 1, 1, "Member-Forever:1"),
+  ["something that is not a number"] = line(clock, 1, 1, "Member:1e3"),
+  ["an item ID too long"] = line(clock, 1, 1, "Member:123456789"),
+  ["no characters"] = "BTWISH1;" .. clock .. ";0;0;",
+  ["another format"] = "BTWISH2;" .. clock .. ";1;1;Member:1",
+}) do test(S.ParseImport(bad) == nil, "refused: " .. label) end
+local many = {}
+for i = 1, 73 do many[i] = i end
+test(S.ParseImport(line(clock, 1, 73, "Member:" .. table.concat(many, "."))) == nil, "refused: more items than a wishlist holds")
+test(S.ParseImport(string.rep("x", 60001)) == nil, "refused: a text too long")
+
+B.db.gowShare = nil
+handlers.GWS("Member", "GUILD", "k", tostring(clock - 7200), "1", "1", "3.4")
+handlers.GWS("Quitter", "GUILD", "k", tostring(clock - 60), "1", "1", "77")
+B.officer = false
+local ok, why = S.Import(good)
+test(not ok and why == "rank" and not S.Imported(), "a member cannot import the guild's wishlists")
+B.RaidTeams = { CanAdminister = function() return true end }
+local info
+ok, info = S.Import(good)
+test(ok and info.chars == 3 and info.items == 5 and #info.unknown == 1 and info.unknown[1] == "Nobody Atall",
+  "an Iron Lord imports: the roster's characters are taken, a name not on it is left out and named")
+B.RaidTeams = nil
+local imp = S.Imported()
+test(imp and imp.by == "Lakhae Sunblight" and imp.guild == "Blacktide" and imp.at == clock - 3600, "kept with who pasted it, for which guild and from when")
+test(#S.ImportedItems("Member") == 3 and #S.ImportedItems("Lakhae Sunblight-Forever") == 2 and #S.ImportedItems("Officer") == 0
+  and S.ImportedItems("Nobody Atall") == nil and S.ImportedItems("Quitter") == nil, "one character's items, surname or realm or not; nobody else's")
+test(#S.Wishes("Member") == 3 and S.Wishes("Member")[1] == 11, "what the planner shows: the import replaces a member's older list")
+test(#S.Wishes("Quitter") == 1 and S.Wishes("Quitter")[1] == 77, "a member who is not in the import keeps their own")
+handlers.GWS("Member", "GUILD", "k", tostring(clock - 10), "1", "1", "42")
+test(S.Wishes("Member")[1] == 42 and #S.ImportedItems("Member") == 3, "a member's own newer list wins in the planner; the import stays whole")
+local sentBefore = #sent
+S.Tick()
+local leaked = false
+for i = sentBefore + 1, #sent do if sent[i][1] == "GWS" and tostring(sent[i][5]):find("11", 1, true) then leaked = true end end
+test(not leaked, "the import is never sent on")
+B.officer = true
+ok, why = S.Import(line(clock - 7200, 1, 1, "Member:1"))
+test(not ok and why == "older" and #S.ImportedItems("Member") == 3, "an older line does not replace a newer import")
+ok, why = S.Import(line(clock + 3600, 1, 1, "Member:1"))
+test(not ok and why == "future", "a line dated in the future is refused")
+ok, why = S.Import(line(clock - 9 * 86400, 1, 1, "Member:1"))
+test(not ok and why == "old", "a line more than eight days old is refused")
+ok, why = S.Import(line(clock - 60, 1, 1, "Nobody Atall:1"))
+test(not ok and why == "roster" and #S.ImportedItems("Member") == 3, "a line with nobody of this guild changes nothing")
+B.roster["Lakhae Moonfall"] = {}
+ok, info = S.Import(line(clock - 30, 2, 2, "Lakhae:9;Member:8"))
+test(ok and info.chars == 1 and info.unknown[1] == "Lakhae", "a first name that could be two members is left out, not guessed")
+B.roster["Lakhae Moonfall"] = nil
+prints = {}
+S.Diagnose()
+test(table.concat(prints, "\n"):find("gs_import_have:1:1:", 1, true), "/bt gow says what was pasted")
+clock = clock + 8 * 86400 + 1
+test(not S.Imported() and S.ImportedItems("Member") == nil, "after eight days the import is no longer used")
+clock = clock - 8 * 86400 - 1
+B.GuildName = function() return "The Tide Rises" end
+test(not S.Imported(), "nor on a character of another guild")
+B.GuildName = function() return "Blacktide" end
+B.officer = false
+

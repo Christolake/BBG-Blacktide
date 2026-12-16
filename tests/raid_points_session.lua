@@ -47,7 +47,19 @@ test(not S.Start(false),"explicit approval required")
 d.guild="Other";test(not S.Start(true),"wrong guild wishlist rejected");d.guild="Blacktide"
 local first=d.wishlists[1]
 d.wishlists[1]=d.wishlists[2];test(not S.Start(true),"duplicate and missing wishlist rejected");d.wishlists[1]=first
-test(S.Start(true),"approved wishlists frozen")
+-- no current list in this client's own GoW: the import an officer pasted here, and only that
+local liveGoW=GuildsOfWow
+local pasted={["demo one"]={123},["demo two"]={123,456}}
+local importAt=now-3600
+GuildsOfWow=nil
+test(not S.Start(true),"no GoW list and no pasted import: refused")
+BT.GoWShare={Imported=function() return importAt and {at=importAt,guild="Blacktide"} or nil end,
+  ImportedItems=function(name) return importAt and pasted[name:lower()] or nil end}
+pasted["demo two"]=nil;test(not S.Start(true),"a raider missing from the pasted import: refused");pasted["demo two"]={123,456}
+importAt=nil;test(not S.Start(true),"an import that is too old is not used");importAt=now-3600
+GuildsOfWow=liveGoW
+test(S.Start(true) and not S.View().wishlistImported,"this client's own GoW list comes first: approved wishlists frozen")
+BT.GoWShare=nil
 d.wishlists[1].wishlist[1].itemId=999
 test(not S.Declare("one","healer",false),"spec immutable during raid")
 test(not S.Draft() and S.View().stage=="running","empty raid cannot be closed")
@@ -157,4 +169,11 @@ test(doc and not R.WantsDocument("-",doc.policy,doc.sequence,BT.Security.SHA256(
 test(not R.ImportDocument(doc.raw,"-",doc.policy,doc.sequence+1),"sequence mismatch")
 test(not R.ImportDocument(doc.raw:gsub("drop1","drop2"),"-",doc.policy,doc.sequence),"tampered relay rejected")
 test(R.ImportDocument(doc.raw,"-",doc.policy,doc.sequence),"authentic public document idempotent")
+-- a whole session on the pasted import
+officer=true;GuildsOfWow=nil
+BT.GoWShare={Imported=function() return {at=now-3600,guild="Blacktide"} end,ImportedItems=function(name) return pasted[name:lower()] end}
+local again=S.Prepare(eventID,"crew-a") and S.Declare("one","tank",false) and S.Declare("two","dps",false) and S.Start(true)
+test(again and S.View().wishlistImported==now-3600,"a session starts on the pasted import and says so")
+test(again and S.OpenRound(456) and not S.Classify("one","wish") and S.Classify("two","wish") and S.Classify("one","main"),"its items decide who may roll as a wish")
+BT.GoWShare=nil;officer=false
 for k,v in pairs(previous) do _G[k]=v[1] end

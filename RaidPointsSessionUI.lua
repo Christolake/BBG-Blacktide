@@ -129,7 +129,13 @@ function P.Open()
       if not v then prepare();return end
       if v.stage=="prepare" then
         items[#items+1]={text=L.raid_session_start,onClick=function()
-          confirm(L.raid_session_start_q,function() return S.Start(true) end)
+          confirm(L.raid_session_start_q,function()
+            local ok,why=S.Start(true)
+            local v=ok and S.View()
+            -- the wishlists came from an officer's pasted import, not from GoW itself: say from when
+            if v and v.wishlistImported then BT.Print(BT.Lf("gs_import_session",date("%d/%m %H:%M",v.wishlistImported))) end
+            return ok,why
+          end)
         end}
       elseif not v.round then
         if v.stage=="running" then

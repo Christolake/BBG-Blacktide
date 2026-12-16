@@ -99,14 +99,33 @@ end
 -- No invocation of GoW debug or RCLC helpers, and no mutation of foreign data.
 -- The published schema does not expose a reliable export timestamp everywhere:
 -- even a non-stale indicator is not proof of freshness. Require explicit review.
+-- When this client's own GoW holds no current list for this guild: the import
+-- an officer pasted here (GoWShare.lua, S.Import), at most eight days old and
+-- kept on this client alone. Never what other members sent over the channel.
+-- A raider who is not in the import has no wishlist, and Start refuses.
+local function imported(s)
+  local G=BT.GoWShare
+  local imp=G and G.Imported and G.Imported()
+  if not imp or imp.guild~=s.guild then return nil end
+  local byName={}
+  for _,p in pairs(s.people) do
+    local list=G.ImportedItems(p.name)
+    if type(list)=="table" then
+      local items={}
+      for _,id in ipairs(list) do if int(id,99999999) then items[id]=true end end
+      byName[p.nameKey]=items
+    end
+  end
+  return byName,imp.at
+end
 local function wishes(s)
   local gow=rawget(_G,"GuildsOfWow")
   local w=type(gow)=="table" and gow.Wishlists
   local state=type(w)=="table" and w.state
   local d=type(state)=="table" and state.guildWishlistData
   if type(d)~="table" or d.guild~=s.guild or d.guildRealmNormalized~=s.realm
-    or d.guildRegionId~=s.region or type(d.wishlists)~="table" then return nil end
-  if type(w.IsWishlistDataStale)=="function" and call(w.IsWishlistDataStale,w)~=false then return nil end
+    or d.guildRegionId~=s.region or type(d.wishlists)~="table" then return imported(s) end
+  if type(w.IsWishlistDataStale)=="function" and call(w.IsWishlistDataStale,w)~=false then return imported(s) end
   local byName,seen={},{}
   if #d.wishlists>1500 then return nil end
   for i,e in pairs(d.wishlists) do
@@ -173,7 +192,7 @@ function S.Start(approved)
   for _,e in ipairs(BT.Voyages.RaidEvents()) do if e.id==s.id and (e.scheduled or e.t)==s.scheduled then valid=true end end
   if not valid then return false,"event" end
   if not groupMatches(s) then return false,"group" end
-  local w=wishes(s)
+  local w,importedAt=wishes(s)
   if not w then return false,"wishlist" end
   local present=0
   for _,p in pairs(s.people) do
@@ -185,6 +204,7 @@ function S.Start(approved)
   end
   if present==0 then return false,"group" end
   for _,p in pairs(s.people) do p.wishlist=w[p.nameKey] end
+  s.wishlistImported=importedAt
   s.stage="running"
   return true
 end
@@ -470,7 +490,7 @@ function S.Abort() session=nil end
 function S.View()
   local s=current()
   if not s then return nil end
-  local v={stage=s.stage,title=s.title,sourceId=s.sourceId,phase=s.phase,crew=s.crew,people={},receipts=#s.receipts}
+  local v={stage=s.stage,title=s.title,sourceId=s.sourceId,phase=s.phase,crew=s.crew,people={},receipts=#s.receipts,wishlistImported=s.wishlistImported}
   local r=s.round
   if r then
     v.round={state=r.state,item=r.item,score=r.score,winners={},pending=0,tiebreak=r.restricted~=nil}

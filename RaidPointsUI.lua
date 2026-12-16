@@ -167,6 +167,52 @@ local function gearRows(name)
   return rows,e
 end
 
+-- what the raiders in my group still wish for, by item: who wants each one.
+-- Only those in the raid (or party) right now, from the wishlists the Company
+-- shared or an officer pasted; mine from my own Guilds of WoW.
+local function raidWishRows()
+  local names,seen={},{}
+  local function add(unit)
+    local name=BT.UnitFullName and BT.UnitFullName(unit) or (UnitName and UnitName(unit))
+    name=plain(name)
+    if name~="" and not seen[name:lower()] then seen[name:lower()]=true;names[#names+1]=name end
+  end
+  local n=GetNumGroupMembers and GetNumGroupMembers() or 0
+  if IsInRaid and IsInRaid() then for i=1,math.min(n,40) do add("raid"..i) end
+  elseif n>0 then add("player");for i=1,math.min(n-1,4) do add("party"..i) end end
+  if #names==0 then return {},0,0 end
+  local byItem,order,shared={},{},0
+  for _,name in ipairs(names) do
+    local ids
+    if BT.IsMe and BT.IsMe(name) then
+      local ok,rows=pcall(personalWishlist)
+      if ok and #rows>0 then ids={};for _,r in ipairs(rows) do ids[#ids+1]=r.item end end
+    end
+    ids=ids or (BT.GoWShare and BT.GoWShare.Wishes(name))
+    if type(ids)=="table" then
+      shared=shared+1
+      local class=BT.roster and BT.roster[name] and BT.roster[name].class
+      local tag=BT.PlayerTag and BT.PlayerTag(name,{noLevel=true,class=class}) or name
+      for _,id in ipairs(ids) do
+        id=tonumber(id)
+        if id and id>0 and id<=99999999 then
+          if not byItem[id] then byItem[id]={};order[#order+1]=id end
+          byItem[id][#byItem[id]+1]=tag
+        end
+      end
+    end
+  end
+  local rows={}
+  for _,id in ipairs(order) do
+    local row=wishRow(id,{})
+    row.crew=table.concat(byItem[id],", ");row.balance=tostring(#byItem[id]);row.n=#byItem[id]
+    row.col4,row.col5=nil,nil
+    rows[#rows+1]=row
+  end
+  table.sort(rows,function(a,b) if a.n~=b.n then return a.n>b.n end return a.item<b.item end)
+  return rows,shared,#names
+end
+
 -- the Guilds of WoW teams and their members: { name = { members } }, and mine
 local function gowTeams()
   local ok,teams=pcall(function() return BT.GoWBridge and BT.GoWBridge.Teams() or {} end)
@@ -344,6 +390,7 @@ local function build(panel, content)
   local section=1
   local rolls,localRolls=false,nil
   local historyMode,wishes,reports=false,false,false
+  local raidWishes=false          -- the Wishlist shows my raid's wishes, not only mine
   local teamIndex,teamCount=nil,0
   local viewTeam,myTeamName,gowDetail=nil,nil,false
   local gearOf                    -- a team member whose gear is open
@@ -511,7 +558,7 @@ local function build(panel, content)
   profileTexture("BACKGROUND",0,0,width,78,unpack(UI.colors.field))
   profileTexture("BORDER",0,0,width,1,.61,.42,.24,.75)
   profileTexture("BORDER",0,77,width,1,.61,.42,.24,.75)
-  for _,left in ipairs({306,470,584}) do profileTexture("BORDER",left,12,1,54,.82,.70,.54,.24) end
+  for _,left in ipairs({306,470,554}) do profileTexture("BORDER",left,12,1,54,.82,.70,.54,.24) end
   local trim=profileTexture("BORDER",0,1,4,76,UI.ArtAccent())
   -- Dad KP donut: 60 beads around a ring, filled clockwise from the top
   local SEGS,RING=60,31
@@ -553,11 +600,13 @@ local function build(panel, content)
   for i,key in ipairs({"raid_sheet_earned","raid_sheet_spent"}) do
     local top=(i-1)*34
     captions[i]=label(profile,key,480,8+top,78,"GameFontHighlightSmall")
-    amounts[i]=label(profile,nil,480,22+top,78,"GameFontNormalLarge")
+    amounts[i]=label(profile,nil,480,22+top,70,"GameFontNormalLarge")
+    captions[i]:SetWidth(70);captions[i]:SetWordWrap(false);amounts[i]:SetWordWrap(false)
   end
   -- team change request
   local changeTarget
   local changeButton=UI.Button(profile,134,28,"team_change",function(b)
+    if b.why then BT.Print(b.why);return end              -- (no team: say why, and what to do)
     if b.disabled then if b.reason then BT.Print(L[b.reason]) end;return end
     local example=BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing()
     if Teams.Request(b.team,changeTarget,example) then refresh(true) end
@@ -611,6 +660,18 @@ local function build(panel, content)
     local pending=not example and Teams.Pending()
     changeButton.disabled,changeButton.reason=not ok,why
     changeButton:SetAlpha(ok and 1 or .45)
+    -- on no team at all the button explains: no teams reached this addon yet,
+    -- or the teams are here and none lists this character
+    changeButton.why=nil
+    if not myTeam and not other and not example then
+      local known=0
+      for _ in pairs((gowTeams())) do known=known+1 end
+      local me=tostring(BT.me or (UnitName and UnitName("player")) or "?")
+      changeButton.why=known==0 and L.team_why_none or BT.Lf("team_why_unlisted",known,me)
+      changeButton:SetLabel(L.team_why)
+      changeButton:SetAlpha(1)
+      why=known==0 and "team_why_none_short" or "team_why_unlisted_short"
+    end
     changeNote:SetText(pending and BT.Lf(pending.acked and "team_change_noted" or "team_change_waiting",
       pending.target~="" and pending.target or L.team_change_any) or (why and L[why]) or L.team_change_rule)
   end
@@ -698,6 +759,14 @@ local function build(panel, content)
     end
     extra:SetText(wishes and "Guilds of WoW" or (filter and names[filter]) or (historyMode and (L.rewards_result.."  →  "..L.rewards_balance) or L.raid_points_history))
     if wishes then
+      demo:SetLabel(raidWishes and L.rewards_wl_mine or L.rewards_wl_myraid)
+      if raidWishes then
+        local ok,items,shared,total=pcall(raidWishRows)
+        if not ok or total==0 then extra:SetText(L.rewards_wl_nogroup);return {} end
+        if #items==0 then extra:SetText(BT.Lf("rewards_wl_noraid",total));return {} end
+        columns(L.rewards_wl_item,BT.Lf("rewards_wl_wanted",shared,total),L.rewards_wl_count)
+        return items
+      end
       local ok,items=pcall(personalWishlist)
       if not ok or #items==0 then extra:SetText(L.rewards_missing);return {} end
       columns(L.rewards_wl_item,L.rewards_wl_slot,L.rewards_wl_tag,L.rewards_wl_boss,L.rewards_wl_raid)
@@ -818,7 +887,10 @@ local function build(panel, content)
       for _,h in ipairs(heads) do h:Hide() end
     end
     masterButton:SetShown(BT.LootRoll and (officer or BT.LootRoll.IAmMasterLooter()) or false)
-    sessionButton:SetShown(points or officer)
+    sessionButton:Show()
+    -- Raid Session's column closes up when there is no Master loot button
+    sessionButton:ClearAllPoints()
+    sessionButton:SetPoint("TOPLEFT",0,-(masterButton:IsShown() and 352 or 318))
     if not teams then demo:Show();history:Show() end
     teamURL:SetShown(teams);teamNote:SetShown(teams)
     sessionButton:SetLabel((officer or (BT.RealOfficerSelf() or (BT.RaidOperatorSelf and BT.RaidOperatorSelf() and BT.RaidPoints.View()~=nil))) and L.raid_open_session or L.raid_read_copy)
@@ -923,6 +995,7 @@ local function build(panel, content)
     if section==2 then state={crew=P.NextCrew(state.crew),week=state.week,raid=state.raid}
     elseif section==3 then reports=not reports
     elseif rolls then localRolls=not localRolls
+    elseif wishes then raidWishes=not raidWishes
     else
       local D=BT.RaidPointsDemo
       UI.Menu(L.raid_demo_new,{
@@ -947,7 +1020,7 @@ local function build(panel, content)
     if not BT.ExperimentalVisible("spoils") then return end
     if (BT.RealOfficerSelf() or (BT.RaidOperatorSelf and BT.RaidOperatorSelf() and BT.RaidPoints.View()~=nil)) then BT.RaidPointsSessionUI.Open() else readCopy() end
   end)
-  sessionButton:SetPoint("TOPLEFT",0,-390)
+  sessionButton:SetPoint("TOPLEFT",0,-352)
   -- the guild website's call-to-action look
   for _,b in ipairs({history,demo,planner,sessionButton}) do UI.WarStyle(b) end
   switch=function(id)
@@ -965,37 +1038,45 @@ local function build(panel, content)
   end
   for i,id in ipairs({1,2,3}) do
     local key=({"rewards_points","rewards_raids","rewards_teams"})[id]
-    local b=UI.Button(content,194,43,key,function()
+    local b=UI.Button(content,194,32,key,function()
       if id==1 then wishes=false;historyMode=false;rolls=false;filter=nil end
       if id==3 then gowDetail=false end
       switch(id)
     end)
-    b.label:SetWordWrap(true)
-    b:SetPoint("TOPLEFT",0,-({57,222,271})[i])
+    b:SetPoint("TOPLEFT",0,-({62,164,130})[i])
     sidebar[id]=b
   end
+  -- the column in two groups: what the guild keeps (Dad KP, my history, Teams,
+  -- Raids) and what a raid night needs (Wishlist, My rolls, Master loot, the
+  -- session), each under a small heading
+  for _,group in ipairs({{"rewards_group_points",49},{"raid_open_session",234}}) do
+    local h=label(content,group[1],2,group[2],190,"GameFontNormalSmall")
+    h:SetWordWrap(false)
+  end
   wishlist=UI.Button(content,194,32,"rewards_wishlist",function()
+    -- in a raid the wishlist opens on the raid's wishes; alone, on mine
+    raidWishes=(IsInRaid and IsInRaid()) and true or false
     wishes=true;rolls=false;historyMode=false;filter=nil;switch(1)
   end)
-  wishlist:SetPoint("TOPLEFT",0,-181)
+  wishlist:SetPoint("TOPLEFT",0,-250)
   mineButton=UI.Button(content,194,32,"raid_sheet_mine",function()
     wishes,rolls,historyMode,filter=false,false,true,"@me"
     switch(1)
   end)
-  mineButton:SetPoint("TOPLEFT",0,-105)
+  mineButton:SetPoint("TOPLEFT",0,-96)
   rollButton=UI.Button(content,194,32,"raid_sheet_rolls",function()
     localRolls=nil
     wishes,rolls,historyMode,filter=false,true,false,nil
     switch(1)
   end)
-  rollButton:SetPoint("TOPLEFT",0,-143)
-  masterButton=UI.Button(content,194,34,"loot_roll_master_title",function()
+  rollButton:SetPoint("TOPLEFT",0,-284)
+  masterButton=UI.Button(content,194,32,"loot_roll_master_title",function()
     if BT.LootRollUI and (BT.RealOfficerSelf() or BT.LootRoll.IAmMasterLooter()) then BT.LootRollUI.Slash() end
   end)
-  masterButton:SetPoint("TOPLEFT",0,-349)
+  masterButton:SetPoint("TOPLEFT",0,-318)
   -- which team is on screen; a click goes back to mine, or to the list
   local indicator=CreateFrame("Button",nil,content)
-  indicator:SetPoint("TOPLEFT",0,-317);indicator:SetSize(194,30)
+  indicator:SetPoint("TOPLEFT",0,-198);indicator:SetSize(194,30)
   local indCrest=BT.RaidTeams.Crest(indicator,26)
   indCrest:SetPoint("LEFT",2,0)
   local indText=label(indicator,nil,32,2,160,"GameFontHighlightSmall")
@@ -1063,13 +1144,13 @@ local function build(panel, content)
     elseif action=="ALT2" then history:Click()
     else list:HandleAction(action) end
   end
-  -- the controller: the left column's six (Dad KP, My history, My rolls,
-  -- Wishlist, Raids, Teams) with up / down; right goes into what they show
+  -- the controller: the left column's six, top to bottom (Dad KP, My history,
+  -- Teams, Raids, Wishlist, My rolls) with up / down; right goes into what they show
   do
-    local column={sidebar[1],mineButton,rollButton,wishlist,sidebar[2],sidebar[3]}
+    local column={sidebar[1],mineButton,sidebar[3],sidebar[2],wishlist,rollButton}
     local function at()
-      if section==2 then return 5 elseif section==3 then return 6
-      elseif historyMode then return 2 elseif rolls then return 3 elseif wishes then return 4 end
+      if section==2 then return 4 elseif section==3 then return 3
+      elseif historyMode then return 2 elseif rolls then return 6 elseif wishes then return 5 end
       return 1
     end
     R.navFocus="side"

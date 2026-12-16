@@ -267,3 +267,29 @@ addon's channels and changes nothing in the session. Names and titles are
 escaped so nothing in them reads as Discord markup or a mention. One Discord
 message holds 2,000 characters: a longer report leaves out rolls first and
 says how many items' rolls were left out.
+
+## The left column, the raid's wishes and "Why no team?"
+
+The Spoils of War column is in two groups. **Dad KP & Teams** holds Dad KP,
+My history, Teams and Raids, with the team on screen under them. **Raid
+Session** holds Wishlist, My rolls, Master loot (officers and the master
+looter) and the session button (the points list for members). The controller's
+up and down follow that order.
+
+**My raid's wishes** (Wishlist, the button beside the history) lists what the
+raiders in the current group still wish for: one row an item, who wants it and
+how many. It reads only wishlists this client already holds (shared by the
+Company, pasted by an officer, and the player's own Guilds of WoW list), only
+for characters in the group right now, and sends nothing. The column heading
+says how many of the raiders have a list here.
+
+Without a team the top bar's button reads **Why no team?**. It tells apart
+"no teams have reached this addon" (they are shared by the guild leader or an
+Iron Lord while online with the Guilds of WoW addon) from "the teams are here
+and none lists this character" (the roster on guildsofwow.com needs the
+character), and points at `/bt gow`.
+
+Not built: members do not see a running session's rolls live. A session is
+local to the raid leader who runs it and nothing of it is sent over the
+addon's channels; showing it to the raid would need a new message and its own
+review.

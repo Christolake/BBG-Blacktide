@@ -106,6 +106,15 @@ local function button(label)
   end
   error("button not found: "..label)
 end
+-- a war-styled button, whose label is set in spaced capitals
+local function warButton(label)
+  local want=tostring(label):gsub("%s",""):upper()
+  for _,f in ipairs(frames) do
+    if f.kind=="Button" and type(rawget(f,"label"))=="table" and f:IsVisible()
+      and tostring(f.label:GetText()):gsub("%s",""):upper()==want then return f end
+  end
+  error("button not found: "..label)
+end
 local function hasText(needle)
   for _, f in ipairs(frames) do if f.kind=="FontString" and f:IsVisible() and tostring(f:GetText()):find(needle,1,true) then return true end end
   return false
@@ -2208,6 +2217,29 @@ do
     BT.RaidPoints.ShowSection(1)
     BT.Bank,BT.IsOfficerSelf,BT.Ledger=oldBank,oldOfficer,oldLedger
   end
+  do -- the left column, top to bottom: Dad KP, My history, Teams, Raids, Wishlist, My rolls
+    assert(hasText(BT.L.rewards_group_points) and hasText(BT.L.raid_open_session),"the column's two groups have headings")
+    local navMe=BT.me;BT.me="Demo One"
+    BT.RaidPoints.NavHome()
+    window.ctx.onAction("UP")
+    assert(#list.data==1 and list.data[1].balance==5,"up from My history: Dad KP")
+    window.ctx.onAction("DOWN")
+    assert(list.data[1].crew:find("raid-a",1,true),"down: My history")
+    window.ctx.onAction("DOWN")
+    assert(list.data[1].team=="crew-a","down: Teams")
+    window.ctx.onAction("DOWN")
+    assert(button(BT.L.rewards_raids).bgColor==BT.UI.colors.btnActive and button(BT.L.rewards_teams).bgColor~=BT.UI.colors.btnActive,"down: Raids")
+    window.ctx.onAction("DOWN")
+    assert(list.frame:IsShown() and warButton(BT.L.rewards_wl_myraid),"down: Wishlist")
+    window.ctx.onAction("DOWN")
+    assert(button(BT.L.raid_sheet_rolls).bgColor==BT.UI.colors.btnActive,"down: My rolls, the last one")
+    window.ctx.onAction("DOWN")
+    assert(button(BT.L.raid_sheet_rolls).bgColor==BT.UI.colors.btnActive,"and no further")
+    for _=1,4 do window.ctx.onAction("UP") end
+    assert(list.data[1].crew:find("raid-a",1,true),"and back up to My history")
+    BT.me=navMe
+    BT.RaidPoints.ShowSection(1)
+  end
   BT.RaidProgress,UnitGUID,BT.Identity,BT.Now=oldProgress,oldGuid,oldIdentity,oldNow
   do
     local realGow,realm,me,bridge=GuildsOfWow,GetNormalizedRealmName,BT.me,BT.GoWBridge
@@ -2225,6 +2257,38 @@ do
     BT.UI.Menu=oldMenu
     menu[1].onClick()
     assert(#list.data==1 and list.data[1].item==123,"GoW pending items for current character only")
+    do -- the raid's wishes: only those in my group, by item
+      local inRaid,count,unitName,share,isMe,said,print0=IsInRaid,GetNumGroupMembers,UnitName,BT.GoWShare,BT.IsMe,nil,BT.Print
+      BT.IsMe=function(n) return n==BT.me end
+      window.ctx.onAction("ALT")
+      assert(#list.data==0 and hasText(BT.L.rewards_wl_nogroup),"raid wishes need a group")
+      IsInRaid=function() return true end
+      GetNumGroupMembers=function() return 3 end
+      UnitName=function(u) return ({raid1="Demo One",raid2="Other Raider",raid3="No List"})[u] end
+      BT.GoWShare={Wishes=function(n) if n=="Other Raider" then return {123,777} elseif n=="Elsewhere" then return {888} end end}
+      window:GetScript("OnUpdate")(window,2)
+      assert(#list.data==2 and list.data[1].item==123 and list.data[1].n==2 and list.data[2].item==777,
+        "raid wishes: each item with who in the raid wants it, most wanted first")
+      assert(list.data[1].crew:find("Demo One",1,true) and list.data[1].crew:find("Other Raider",1,true))
+      assert(hasText(BT.Lf("rewards_wl_wanted",2,3)),"and how many raiders have a list")
+      window.ctx.onAction("ALT")
+      assert(#list.data==1 and list.data[1].item==123 and warButton(BT.L.rewards_wl_myraid),"and back to my own wishlist")
+      -- no team: the button says why
+      BT.Print=function(m) said=m end
+      BT.me="Nobody Here"
+      BT.GoWBridge={Teams=function() return {} end}
+      window:GetScript("OnUpdate")(window,2)
+      button(BT.L.team_why):Click()
+      assert(said==BT.L.team_why_none and hasText(BT.L.team_why_none_short),"no team: no teams have arrived")
+      BT.GoWBridge={Teams=function() return {{id="999",name="Fixture"}} end,Members=function() return {{name="Test"}} end}
+      window:GetScript("OnUpdate")(window,2)
+      button(BT.L.team_why):Click()
+      assert(said==BT.Lf("team_why_unlisted",1,"Nobody Here") and hasText(BT.L.team_why_unlisted_short),"no team: the teams are here and none lists me")
+      BT.me="Demo One"
+      window:GetScript("OnUpdate")(window,2)
+      assert(not pcall(button,BT.L.team_why),"with a team the button asks for a change again")
+      IsInRaid,GetNumGroupMembers,UnitName,BT.GoWShare,BT.IsMe,BT.GoWBridge,BT.Print=inRaid,count,unitName,share,isMe,bridge,print0
+    end
     window.ctx.onAction("ALT2")
     BT.GoWBridge={Teams=function() return {{id="999",name="Fixture"}} end,
       Members=function() return {{name="Test"}} end}

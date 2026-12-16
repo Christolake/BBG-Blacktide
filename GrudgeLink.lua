@@ -21,7 +21,7 @@ local ADDON, BT = ...
 --       users see the order fulfilled and who is owed the bounty.
 --    3. A guildmate's K (Grudgekeeper's "I killed") on a target of one of OUR
 --       guild's bounties: an UNCONFIRMED claim - shown, never closes the bounty
---       by itself: a witness (Bounty.lua) or the poster / an officer confirms.
+--       by itself: the poster or an officer confirms (Bounty.lua).
 --
 --  Security (what can and can't happen):
 --    * Only the GUILD channel is read: the game says who sent it, and the

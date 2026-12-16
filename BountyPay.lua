@@ -5,8 +5,8 @@ local ADDON, BT = ...
 --
 --  * The POT: any member adds gold to one of the guild's open bounties. Each
 --    share is its backer's own word (BP), kept with the bounty.
---  * DEBTS: once a kill is VERIFIED (a witness, or the poster / an officer
---    confirmed it), the poster's reward and every share are owed to the
+--  * DEBTS: once a kill is VERIFIED (the poster or an officer confirmed
+--    it), the poster's reward and every share are owed to the
 --    hunter. The game can't move gold for an addon: the payer mails it (the
 --    mailbox fills the name and amount in, and a mail sent marks it paid),
 --    the hunter confirms it came (taking the money from the mail marks it).

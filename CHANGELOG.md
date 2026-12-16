@@ -4,6 +4,7 @@
 
 (1.3.14-beta1 and -beta2 were never published: everything since 1.3.13 is here.)
 
+- Bounty Board: a kill is now verified only when an officer confirms it; a guildmate's addon that saw the kill no longer verifies it, and the poster no longer confirms. Open the bounty and press 'Confirm Kill...' (a new button; before, the action was only in the controller's menu). Nobody confirms their own kill: an officer's own kill needs another officer. After your own kill, a chat line tells you an officer must confirm it; it follows 'Bounty banners (new / claimed)' and is skipped when the kill is confirmed within 8 seconds. The minimap button's list of unread bounties marks a kill you can confirm. Kills an earlier version verified stay verified. While a guildmate still runs an older version, their addon may show a kill as verified that yours shows as waiting, until an officer confirms it.
 - Spoils of War raid roles are the classic four: Tank, Healer, DPS and Hybrid (no more melee / ranged or two-role icons; older picks show as DPS or Hybrid).
 - Call for help: the map pin is the game's own Map Pin link (no error when the map closes), and the banner's title reads CALL FOR HELP again instead of "Commands:".
 - Commands are English only: the Spanish aliases (ejemplo, pantallas, franja, dados, racha, listanegra) are gone; use example, screens, band, dice, streak, blacklist.
@@ -82,7 +83,7 @@
 - Members can check Dad KP and local Raid Progress in Spoils of War. Officers can copy a verified points list for members to read until reload, open raid sessions directly and close rounds where everyone passed.
 - Officers can preview tab names directly in War Council. The preview stays on the current client until reload.
 
-- A killing blow detected by the hunter’s addon lets guildmates pay a bounty without a witness. The board distinguishes detected, verified and manually confirmed kills. A detection alone never adds leaderboard points or locks a payer out of the board.
+- A killing blow detected by the hunter’s addon lets guildmates pay a bounty before the kill is confirmed. The board distinguishes detected and confirmed kills. A detection alone never adds leaderboard points or locks a payer out of the board.
 
 - Fixed profession alerts that could repeat an old milestone when a guildmate logged in or refreshed the Workshop.
 

@@ -782,11 +782,24 @@ end)
 
 local warned,exactWarned = false,false
 local heardThisSession, answerPending, lastAnswer = {}, false, 0
-Comms.On("H", function(sender, dist, gk, version)
+-- What this build can do that its version number does not say (a build in
+-- development keeps the number of the release it becomes): one capital
+-- letter each, sent after the version in the same message. Older versions
+-- ignore the extra field.
+--   S  compares spell and recipe links in guild chat by ID (Network.lua)
+Comms.CAPS = "S"
+function Comms.PeerCan(name, cap)
+  local caps = BT.db and BT.db.versionCaps and BT.db.versionCaps[name]
+  return type(caps) == "string" and caps:find(cap, 1, true) ~= nil
+end
+Comms.On("H", function(sender, dist, gk, version, caps)
   if dist ~= "GUILD" or not BT.roster[sender] then return end
   version = tostring(version or "")
   if #version > 16 or not version:match("^%d+%.%d+%.%d+%-?%a*%d*$") then return end   -- "1.2.3" or "1.2.3-beta1"
   BT.db.versions[sender] = version
+  -- (replaced every time: a build without the field loses what an earlier one said)
+  BT.db.versionCaps = BT.db.versionCaps or {}
+  BT.db.versionCaps[sender] = type(caps) == "string" and #caps <= 8 and caps:match("^%u+$") or nil
   BT.db.versionAt = BT.db.versionAt or {}
   BT.db.versionAt[sender] = BT.Now()
   -- a guildmate I had not heard yet this session: answer once with my own
@@ -799,7 +812,7 @@ Comms.On("H", function(sender, dist, gk, version)
       BT.After(3 + math.random() * 7, function()
         answerPending = false
         lastAnswer = GetTime()
-        Comms.Broadcast("H", BT.Config.version)
+        Comms.Broadcast("H", BT.Config.version, Comms.CAPS)
       end)
     end
   end
@@ -821,6 +834,6 @@ end)
 BT.On("PLAYER_LOGIN", function()
   BT.After(6, function()
     lastAnswer = GetTime()
-    Comms.Broadcast("H", BT.Config.version)
+    Comms.Broadcast("H", BT.Config.version, Comms.CAPS)
   end)
 end)

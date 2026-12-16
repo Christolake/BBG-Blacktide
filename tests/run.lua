@@ -328,6 +328,7 @@ SIM_NAME = nil
 dofile("tests/protocol_handlers.lua")
 dofile("tests/tabard_cache.lua")
 dofile("tests/rival_crests.lua")
+dofile("tests/bounty_nearby.lua")
 dofile("tests/help_call.lua")
 dofile("tests/pvp_plates.lua")
 dofile("tests/guildmap_layer.lua")
@@ -367,6 +368,7 @@ dofile("tests/mentions.lua")
 dofile("tests/truco.lua")
 dofile("tests/raid_progress.lua")
 dofile("tests/blizzard_globals.lua")
+dofile("tests/bug_report.lua")
 
 -- ---------------------------------------------------------------------------
 print(string.format("%d passed, %d failed", passed, failed))

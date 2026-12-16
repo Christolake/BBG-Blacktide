@@ -375,6 +375,7 @@ local function hubItems()
   end
   -- (Truco is hidden for now: the Game Pit is the guild's table games)
   items[#items+1]=hubCard("games","gamePit",L.tr_games,L.gp_card,L.gp_card_sub)
+  items[#items].beta=true                                   -- (the Game Pit is in beta)
   return items
 end
 
@@ -1433,6 +1434,7 @@ local function buildCampBar()
     local cb = UI.Button(campBar, 132, BAR_H - 6, d[2], function() openCamp(d[1]) end)
     if prev then cb:SetPoint("LEFT", prev, "RIGHT", 6, 0) else cb:SetPoint("LEFT", 0, 0) end
     cb.key, cb.experimental = d[1], d[3]
+    if d[1] == "games" then UI.BetaBadge(cb, "TOPRIGHT", -2, 8, 10) end     -- (the Game Pit is in beta)
     campBtns[#campBtns + 1] = cb
     prev = cb
   end

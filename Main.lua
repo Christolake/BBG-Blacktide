@@ -466,6 +466,7 @@ local function build()
     else
       b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, click)
     end
+    if d.key == "spoils" then UI.BetaBadge(b, "TOPRIGHT", -2, 8, 10) end   -- (still in beta)
     tabs[i] = { button = b, panel = panel }
     b:SetAlert(tabAlerts[d.key] or 0)
   end
@@ -895,7 +896,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif rest:lower():match("^band") or rest:lower():match("^franja") then BT.RaidPoints.Band(rest:match("^%S+%s*(.*)$"))
     elseif rest:lower()=="crew" or rest:lower()=="planner" then BT.RaidCrewPlanner.Open()
     elseif rest:lower()=="admin" then
-      if BT.RealOfficerSelf() then BT.Main.OpenTab("announce");BT.RaidPointsAdministration.Open() end
+      if BT.RaidPointsAdministration.Allowed() then M.OpenTab("spoils");BT.RaidPointsAdministration.Open() end
     else M.OpenTab("spoils") end
   elseif cmd == "loot" or cmd == "roll" then
     BT.LootRollUI.Slash()
@@ -929,6 +930,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
   elseif cmd == "guide" or cmd == "handbook" then
     BT.Handbook.Open(true)                      -- officers: the Officer's Handbook; everyone else: the Crew Guide
+  elseif cmd == "gow" then
+    BT.GoWShare.Diagnose()                      -- what Guilds of WoW gave, under which name
   elseif cmd == "grudges" or cmd == "grudgekeeper" then
     local sub = rest:lower():match("^%s*(%S*)")
     if sub == "wanted" then BT.GrudgeLink.ShowWanted()       -- enemies who killed guildmates

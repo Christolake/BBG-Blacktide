@@ -35,6 +35,19 @@ local function config(name)
     if t.name and name and t.name:lower()==name:lower() then return t end
   end
 end
+-- am I an Iron Lord? the guild rank of that name, or a team's leader in Config.spoilsTeams
+function T.IsIronLord()
+  local _,rank=GetGuildInfo and GetGuildInfo("player")
+  if type(rank)=="string" and not (issecretvalue and issecretvalue(rank)) and rank:lower()=="iron lord" then return true end
+  local same=BT.GoWShare and BT.GoWShare.SameCharacter
+  for _,t in ipairs(BT.Config and BT.Config.spoilsTeams or {}) do
+    if t.leader and BT.me and ((same and same(t.leader,BT.me)) or t.leader==BT.me) then return true end
+  end
+  return false
+end
+-- Spoils of War's Administration: officers and Iron Lords
+function T.CanAdminister() return BT.RealOfficerSelf() or T.IsIronLord() end
+
 -- { name, leader, color = {r,g,b}, outline = {r,g,b} or nil }
 function T.Info(name,leader)
   if type(name)~="string" or name=="" then return nil end

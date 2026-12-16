@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es-AR"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blacktide · Mesa de sonido</title>
+<style>
+body{background:radial-gradient(ellipse at top,#342525,#100f11 75%);min-height:100vh;color:#ede1cb;font:17px system-ui;margin:0}
+main{max-width:620px;padding:8vh 6vw;margin:auto}
+h1,h2{font-family:Georgia,serif;font-weight:normal}
+small,output{color:#e5ba73;letter-spacing:.1em}
+section{padding:1rem 0;border-top:1px solid #745441;margin:1rem 0}
+button,select{background:#432121;border:1px solid #a06c42;border-radius:4px;color:inherit;padding:.7em 1em;margin:.2rem;font:inherit;cursor:pointer}
+button:hover{background:#663131}input{width:100%;accent-color:#e5ba73}
+p{line-height:1.5;color:#bcb3a3}output{display:block;margin:1rem 0}
+</style>
+<main><small>BLACKTIDE &nbsp; / &nbsp; CAMPFIRE</small><h1>Mesa de sonido</h1>
+<section><h2>Dados y victoria</h2>
+<button onclick="play('dice_roll')">Tirar dados</button>
+<button onclick="play('dice_break')">Romper dado</button>
+<button onclick="play('win')">Ganar partida</button></section>
+<section><h2>Death Roll</h2>
+<p>Mové el control hacia el 1 para escuchar cómo cambia la campana.</p>
+<input type="range" min="1" max="12" value="1" id="level" aria-label="Tensión">
+<output id="label"></output>
+<button onclick="bell()">Escuchar</button><button onclick="sequence()">Recorrer los 12 niveles</button>
+<button onclick="stopAll()">Parar</button></section>
+<p>Los sonidos de fin de serie se reproducen desde WoW y solo se escuchan en el juego.</p></main>
+<script>
+let sound,timer
+const slider=document.querySelector('#level'),label=document.querySelector('#label')
+function stopAll(){clearTimeout(timer);sound?.pause()}
+function play(name){
+ stopAll()
+ sound=new Audio('../Media/sounds/'+name+'.ogg')
+ sound.play().catch(e=>{if(e.name!=='AbortError')label.textContent='No se pudo reproducir el archivo. Probá con Chrome o Firefox.'})
+}
+function update(){label.textContent='Tirada '+Math.round(1000**((12-slider.value)/11))+'   ·   Nivel '+slider.value+' / 12'}
+function bell(){update();play('harp_'+slider.value.padStart(2,'0'))}
+function sequence(i=1){slider.value=i;bell();if(i<12)timer=setTimeout(()=>sequence(i+1),1350)}
+slider.oninput=bell
+update()
+</script></html>

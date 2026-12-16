@@ -241,7 +241,8 @@ end
 
 local f = CreateFrame and CreateFrame("Frame")
 if f then
-  pcall(f.RegisterEvent, f, "COMBAT_LOG_EVENT_UNFILTERED")
+  -- (the combat log only where the client allows it, as in Bounty.lua)
+  if CombatLogGetCurrentEventInfo and issecretvalue == nil then pcall(f.RegisterEvent, f, "COMBAT_LOG_EVENT_UNFILTERED") end
   pcall(f.RegisterEvent, f, "PLAYER_DEAD")
   f:SetScript("OnEvent", function(_, event)
     if not BT.db then return end

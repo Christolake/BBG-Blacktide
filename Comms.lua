@@ -44,7 +44,9 @@ local function rawSend(dist, target, msg)
   if not ok or result==false then return false end
   local enum=Enum and Enum.SendAddonMessageResult
   if type(result)=="number" and enum and enum.Success~=nil then
-    return result==enum.Success, true
+    local throttled=(enum.AddonMessageThrottle~=nil and result==enum.AddonMessageThrottle)
+      or (enum.ChannelThrottle~=nil and result==enum.ChannelThrottle)
+    return result==enum.Success, true, throttled
   end
   -- Older clients return nil: submitted, not a delivery confirmation.
   return true, result==true
@@ -175,17 +177,27 @@ local function guardFor(dist,target,msg)
   end
 end
 
+-- The Company's channel is paced far below the guild: the game throttles a
+-- chat channel much sooner (and says so in chat, "The number of messages that
+-- can be sent is limited"). One channel message a CHANNEL_GAP; when the game
+-- answers "throttled", everything waits THROTTLE_WAIT before trying again.
+local CHANNEL_GAP, THROTTLE_WAIT = 1.2, 3
+local channelNext=0
 local function pump()
   local n=0
   while #queue>0 and n<2 do
     if GetTime()<bstBackoff then break end
     local index,best,normal
+    local channelBusy=GetTime()<channelNext
     -- normal: the best non-urgent item (guild banners before bulk syncs), which
     -- gets every 9th slot while chat and trust traffic keep the queue busy
     for i,m in ipairs(queue) do
-      if m.priority>=2 and (not normal or m.priority<queue[normal].priority) then normal=i end
-      if not index or m.priority<best then index,best=i,m.priority end
+      if not (channelBusy and m.dist=="CHANNEL") then
+        if m.priority>=2 and (not normal or m.priority<queue[normal].priority) then normal=i end
+        if not index or m.priority<best then index,best=i,m.priority end
+      end
     end
+    if not index then break end                       -- (only channel messages, still waiting their turn)
     if urgentRun>=8 and normal then index=normal end
     local item=table.remove(queue,index)
     if item.priority<2 then urgentRun=urgentRun+1 else urgentRun=0 end
@@ -199,10 +211,16 @@ local function pump()
       bump("dropped")
     else
       if item.dist=="WHISPER" then whisperedAt[lname(item.target)]=GetTime() end
-      local ok,known=rawSend(item.dist,item.target,item.msg)
+      if item.dist=="CHANNEL" then channelNext=GetTime()+CHANNEL_GAP end
+      local ok,known,throttled=rawSend(item.dist,item.target,item.msg)
       if ok then
         bump("submitted")
         if known then bump("confirmed") end
+      elseif throttled then
+        -- the game asked to slow down: wait, and send it again then (no retry spent)
+        bstBackoff=GetTime()+THROTTLE_WAIT
+        table.insert(queue,1,item)
+        break
       else
         bump("errors")
         item.retries=(item.retries or 0)+1
@@ -468,6 +486,10 @@ local FLEET_KINDS = {
   RK = true, RDE = true,        -- a member's own kill / death of an enemy player (Rivals.lua)
   RW = true, RX = true,        -- a witness for one of them; an officer voiding a member's (Rivals.lua)
   HLP = true,                  -- a member's call for help after a PvP death (HelpCall.lua)
+  GPO = true, GPC = true, GPQ = true, -- Game Pit tables, announced to the whole Company (GamePit.lua)
+  GWS = true, GWQ = true,      -- a member's own Guilds of WoW wishlist, and "send me yours" (GoWShare.lua)
+  GRS = true, GRQ = true,      -- a member's own equipped gear (item, enchant, suffix), and "send me yours" (Gear.lua)
+  GTH = true, GTT = true, GTQ = true, -- an officer's Guilds of WoW teams (GoWShare.lua checks the officer)
 }
 -- the group's own addon channel (RAID / PARTY): only master loot rolls
 -- (LootRoll.lua). The game guarantees the sender is in my group; the master

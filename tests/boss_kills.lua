@@ -41,6 +41,15 @@ UnitName = function(u) return units[u] and units[u].name end
 UnitIsPlayer = function() return false end
 local cleu
 CombatLogGetCurrentEventInfo = function() return unpack(cleu) end
+-- a client with secret values forbids the combat log: never even registered
+local registered = {}
+local realCreate = CreateFrame
+CreateFrame = function() return { RegisterEvent = function(_, e) registered[e] = true end, SetScript = function() end } end
+issecretvalue = function() return false end
+assert(loadfile("BossKills.lua"))("Blacktide", { db = {}, L = B.L, Lf = B.Lf, On = function() end, Comms = B.Comms, Alerts = B.Alerts })
+issecretvalue = nil
+check(registered.ENCOUNTER_END and not registered.COMBAT_LOG_EVENT_UNFILTERED, "boss kills: no combat log where the client forbids it")
+CreateFrame = realCreate
 assert(loadfile("BossKills.lua"))("Blacktide", B)
 local K = B.BossKills
 local function test(ok, label) check(ok, "boss kills: " .. label) end

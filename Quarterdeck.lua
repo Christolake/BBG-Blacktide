@@ -306,7 +306,7 @@ function Q.Build()
     refreshSetup()
     BT.On("GUILD_ROSTER_UPDATE",refreshSetup)
     BT.On("PLAYER_GUILD_UPDATE",refreshSetup)
-    if not BT.RaidPointsAdministration then statusHeight=statusHeight+28 end
+    statusHeight=statusHeight+28
   end
   if BT.ModuleLabels then
     local names=UI.Button(panel,206,24,"module_names",function() BT.ModuleLabels.Open() end)
@@ -316,16 +316,7 @@ function Q.Build()
     BT.On("GUILD_ROSTER_UPDATE",refreshNames)
     BT.On("PLAYER_GUILD_UPDATE",refreshNames)
   end
-  if BT.RaidPointsAdministration then
-    local admin=UI.Button(panel,220,24,"raid_admin_title",function() BT.RaidPointsAdministration.Open() end)
-    admin:SetPoint("TOPRIGHT",0,-statusHeight)
-    statusHeight=statusHeight+28
-    panel.raidAdminButton=admin
-    admin:SetShown(BT.RealOfficerSelf())
-    local function refreshAdmin() admin:SetShown(BT.RealOfficerSelf()) end
-    BT.On("GUILD_ROSTER_UPDATE",refreshAdmin)
-    BT.On("PLAYER_GUILD_UPDATE",refreshAdmin)
-  end
+  -- (Spoils of War's Administration lives in Spoils of War, for officers and Iron Lords)
   contentFocus=false
   body=CreateFrame("Frame",nil,panel)
   body:SetPoint("TOPLEFT",split and 236 or 0,-statusHeight)
@@ -403,7 +394,6 @@ function Q.Build()
   if split then views.handbook=BT.Handbook.BuildOfficer(body) end
 
   panel.onAction = function(action)
-    if action=="MENU" and BT.RaidPointsAdministration and BT.RealOfficerSelf() then BT.RaidPointsAdministration.Open();return end
     if split and not contentFocus then
       hubList:HandleAction(action == "RIGHT" and "ACCEPT" or action)
     elseif split and action == "LEFT" then

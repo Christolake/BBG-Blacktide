@@ -1,30 +1,55 @@
 local ADDON, BT = ...
 -- ============================================================================
---  Game Pit: small games with guildmates - choose a game, open a table,
---  guildmates join (or are invited), the host starts it.
+--  Game Pit: small games with the Company - choose a game, open a table,
+--  members of both guilds join (or are invited), the host starts it.
 --  (Ideas from OneForAll's Guild Games by Smoergi; the code here is ours.)
 --
---   Death Roll   take turns with the game's /roll: the first from 1 to 1000,
---                each next one from 1 to the last result. Whoever rolls a 1
---                loses; the one who rolled before wins.
---   High / Low   everyone rolls once; highest wins, lowest loses, ties roll
---                again. With a stake everyone rolls 1..stake (gold) and the
---                lowest owes the highest the difference.
---   Tic-tac-toe  two players, three in a row.
---  Stakes are only written down: the addon never moves gold.
+--   Death Roll       take turns with the game's /roll: the first from 1 to
+--                    1000, each next one from 1 to the last result. Whoever
+--                    rolls a 1 loses; the one who rolled before wins.
+--   High / Low       everyone rolls once; highest wins, lowest loses, ties
+--                    roll again. A single game with a stake rolls 1..stake (in
+--                    silver; in gold from 2 gold up) and the lowest owes the
+--                    highest the difference.
+--   Tic-tac-toe      two players, three in a row.
+--   Bluff            a simple Truco for two: 20 cards (1-10 in Swords and
+--                    Shields), three each, win 2 of 3 rounds with the better
+--                    card (Truco's order: 1 of Swords, 1 of Shields, 7 of
+--                    Swords, 7 of Shields, then by number 10 ... 2); Raise / Call /
+--                    Fold / Re-raise up to 4 points a hand; first to 15.
+--   Dead Man's Hand  a Blackjack for two: 52 cards in four suits, the four
+--                    roles (Tank, Healer, DPS, Hybrid). Two cards each; draw
+--                    (Hit) or Stand to come nearest 21 without going over.
+--                    Aces 1 or 11, faces 10. Over 21 loses; a tie is no win.
+--                    Who plays first changes game by game.
+--  Each player is sent only their own cards (of the rival's hand in Dead
+--  Man's Hand, only the first card until the end).
+--
+--  A table is one game or a series: first to 2, 3 or 4 games (for two
+--  players, best of 3, 5 or 7). The host chooses it with the stake. A draw
+--  counts for nobody. The stake is paid once, by the series' loser - and
+--  only written down: the addon never moves gold.
+--  Practice ("Try it"): a table only on my screen, against a bot that plays
+--  its moves by itself; nothing is sent, nothing is rolled in the chat.
+--  Sounds and dice: GamePitUI.lua, GamePitDice.lua.
 --
 --  The host keeps the table and decides; players only send their move. A roll
 --  is the game's own /roll: each client reads its own result from the chat
 --  (players far apart don't see each other's) and sends it; the host checks
 --  it is in the range it asked for.
 --
---  Wire (Comms.lua):
---    guild   GPO id game host stake players max status   a table, announced
---            GPC id                                      it closed
---            GPQ                                         "which tables are open?"
---    whisper GPJ id            join      GPL id         leave
---            GPI id game stake invite    GPM id value   my move (a roll or a cell)
---            GPS id game status stake turn max players data result   the table, from its host
+--  Wire (Comms.lua; on the guild and the Company's channel, and whispers):
+--    guild   GPO id game host stake players max status goal   a table, announced
+--            GPC id                                           it closed
+--            GPQ                                              "which tables are open?"
+--    whisper GPJ id            join        GPL id             leave
+--            GPI id game stake goal        an invitation
+--            GPM id value                  my move: a roll, a cell, a card or a
+--                                          Bluff answer (101-104), Hit 1 / Stand 2
+--            GPS id game status stake turn max players data result goal scores round
+--                                          the table, from its host (scores: each
+--                                          player's games won, one digit each)
+--  goal, scores and round came last, so an older client reads the rest.
 -- ============================================================================
 local G = {}
 BT.GamePit = G
@@ -34,6 +59,8 @@ G.GAMES = {
   { key = "deathroll", max = 10, icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01" },
   { key = "highlow", max = 10, icon = "Interface\\Buttons\\UI-GroupLoot-Dice-Up" },
   { key = "ttt", max = 2, icon = "Interface\\Icons\\INV_Sword_04" },
+  { key = "bluff", max = 2, icon = "Interface\\Icons\\INV_Shield_06" },
+  { key = "deadhand", max = 2, icon = "Interface\\AddOns\\" .. ADDON .. "\\Media\\games\\deadhand" },
 }
 local GAME = {}
 for _, g in ipairs(G.GAMES) do GAME[g.key] = g end
@@ -47,6 +74,41 @@ local LINES = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 }, { 1, 4, 7 }, { 2, 5, 8 },
 local R = {}
 G.Rules = R
 
+-- Bluff: card 1-10 = Swords 1-10, 11-20 = Shields 1-10. Moves sent as numbers:
+-- a card (1-20) or one of these.
+local BLUFF_GOAL = 15
+R.BLUFF_GOAL = BLUFF_GOAL
+R.TURN_TIME = TURN_TIME
+R.RAISE, R.CALL, R.FOLD, R.RERAISE = 101, 102, 103, 104
+function R.CardValue(c) return (c - 1) % 10 + 1 end
+function R.CardSuit(c) return c <= 10 and "swords" or "shields" end
+-- as in Truco, best to worst: 1 of Swords, 1 of Shields, 7 of Swords, 7 of
+-- Shields; then the rest by number, 10 down to 2. On equal cards Swords
+-- beats Shields. (Simpler than Truco's 3-and-2-on-top, and our deck has 8s and 9s.)
+local POWER = { [1] = 14, [11] = 13, [7] = 12, [17] = 11 }
+function R.Rank(c) return POWER[c] or R.CardValue(c) end
+function R.Brava(c) return R.Rank(c) >= 11 end      -- the four best cards
+function R.Beats(a, b)
+  local ra, rb = R.Rank(a), R.Rank(b)
+  if ra ~= rb then return ra > rb end
+  return a <= 10
+end
+function R.Deal(t, rng)
+  rng = rng or math.random
+  local deck = {}
+  for i = 1, 20 do deck[i] = i end
+  for i = 20, 2, -1 do local j = rng(i); deck[i], deck[j] = deck[j], deck[i] end
+  t.hands = { { deck[1], deck[2], deck[3] }, { deck[4], deck[5], deck[6] } }
+  -- (lastRound stays: the hand's last two cards remain in view until the next card)
+  -- (the hand's cards so far: { card of 1, card of 2, winner } a round; the
+  -- last hand's stay in prevHistory so a screen can show them being gathered)
+  t.prevHistory = t.history
+  t.rounds, t.cards, t.worth, t.pending, t.raiseRight, t.history = {}, {}, 1, nil, nil, {}
+  t.lead = t.lead and (3 - t.lead) or 1        -- who starts takes turns, hand by hand
+  t.turn = t.lead
+  t.hand = (t.hand or 0) + 1
+end
+
 -- what the player whose turn it is must roll: 1..max (nil: no roll now)
 function R.RollRange(t, who)
   if t.status ~= "play" then return nil end
@@ -56,24 +118,74 @@ function R.RollRange(t, who)
   end
 end
 
+-- Head-to-head 21. Each player sees one opposing card until showdown.
+function R.Total(hand)
+  local total, ace = 0, false
+  for _, card in ipairs(hand) do
+    local rank = (card - 1) % 13 + 1
+    total, ace = total + math.min(rank, 10), ace or rank == 1
+  end
+  return total + (ace and total <= 11 and 10 or 0)
+end
+
+local function draw(t, seat)
+  table.insert(t.hands[seat], table.remove(t.deck, math.random(#t.deck)))
+end
+
+-- a table's goal: games to win (1-4), or in Bluff the points to reach (10, 15, 30)
+local function target(n, game)
+  n = tonumber(n)
+  if game == "bluff" then return (n == 10 or n == 15 or n == 30) and n or 15 end
+  return (n == 2 or n == 3 or n == 4) and n or 1
+end
+R.Target = target
+
 function R.Start(t)
   if t.status ~= "open" or #t.players < 2 then return false end
+  t.goal, t.wins = target(t.goal, t.game), t.wins or {}
+  t.round = (t.round or 0) + 1
   t.status, t.result, t.turnAt = "play", nil, BT.Now and BT.Now() or 0
   if t.game == "deathroll" then
     t.turn, t.max, t.last = 1, 1000, nil
   elseif t.game == "highlow" then
-    t.max = (t.stake or 0) >= 10000 and math.min(100000, math.floor(t.stake / 10000)) or 100
+    t.unit = (t.stake or 0) >= 20000 and 10000 or 100
+    t.max = math.min(100000, math.floor((t.stake or 0) / t.unit))
+    if t.max < 2 then t.max = 100 end
     t.rolls, t.wait = {}, {}
     for _, p in ipairs(t.players) do t.wait[p] = true end
+  elseif t.game == "deadhand" then
+    if t.hands then t.discard = (t.discard or 0) + #t.hands[1] + #t.hands[2] end
+    if t.round == 1 or not t.deck or #t.deck < 15 then
+      t.deck, t.discard = {}, 0
+      for c = 1, 52 do t.deck[c] = c end
+    end
+    t.hands, t.turn = { {}, {} }, (t.round - 1) % 2 + 1
+    for seat = 1, 2 do draw(t, seat); draw(t, seat) end
   elseif t.game == "ttt" then
     t.board, t.turn = "---------", 1
+  elseif t.game == "bluff" then
+    t.score, t.lead, t.hand, t.lastHand = { 0, 0 }, nil, 0, nil
+    R.Deal(t)
   end
   return true
 end
 
 local function finish(t, winner, loser, owed)
   t.status, t.winner, t.loser = "done", winner, loser
-  t.owed = owed
+  if winner then t.wins[winner] = (t.wins[winner] or 0) + 1 end
+  -- Bluff's goal is points: one game is the whole match
+  local need = t.game == "bluff" and 1 or t.goal
+  t.complete = winner and t.wins[winner] >= need or false
+  t.owed = t.complete and ((need > 1 or t.game == "bluff") and t.stake or owed) or 0
+  return true
+end
+
+-- a Bluff hand is over: its points to the winner, then the next hand or the end
+local function endHand(t, w, points, how)
+  t.score[w] = t.score[w] + points
+  t.lastHand = { winner = w, points = points, how = how }
+  if t.score[w] >= (t.goal or BLUFF_GOAL) then return finish(t, t.players[w], t.players[3 - w], t.stake or 0) end
+  R.Deal(t)
   return true
 end
 
@@ -82,7 +194,27 @@ function R.Move(t, who, value)
   if t.status ~= "play" then return false end
   value = tonumber(value)
   if not value or value % 1 ~= 0 then return false end
-  if t.game == "deathroll" then
+  if t.game == "deadhand" then
+    local seat = t.turn
+    if who ~= t.players[seat] or (value ~= 1 and value ~= 2) then return false end
+    local hand = t.hands[seat]
+    if value == 1 then
+      if R.Total(hand) >= 21 then return false end
+      draw(t, seat)
+    end
+    t.turnAt = BT.Now()
+    local total = R.Total(hand)
+    if total > 21 then return finish(t, t.players[3-seat], who, t.stake) end
+    if total < 21 and value == 1 then return true end
+    if not t.stood then
+      t.stood, t.turn = true, 3-seat
+      return true
+    end
+    local other = R.Total(t.hands[3-seat])
+    if total == other then return finish(t, nil, nil, 0) end
+    local w = total > other and seat or 3-seat
+    return finish(t, t.players[w], t.players[3-w], t.stake)
+  elseif t.game == "deathroll" then
     if t.players[t.turn] ~= who or value < 1 or value > t.max then return false end
     t.turnAt = BT.Now and BT.Now() or 0
     if value == 1 then
@@ -119,7 +251,7 @@ function R.Move(t, who, value)
       t.reroll = true
       return true
     end
-    local owed = (t.stake or 0) > 0 and (hi - lo) * 10000 or 0
+    local owed = (t.stake or 0) > 0 and math.min(t.stake, (hi - lo) * t.unit) or 0
     return finish(t, top[1], bottom[1], owed)
   elseif t.game == "ttt" then
     local mark = (t.players[1] == who and "X") or (t.players[2] == who and "O") or nil
@@ -135,6 +267,49 @@ function R.Move(t, who, value)
     end
     if not t.board:find("-", 1, true) then return finish(t, nil, nil, 0) end
     t.turn = 3 - t.turn
+    return true
+  elseif t.game == "bluff" then
+    local me = (t.players[1] == who and 1) or (t.players[2] == who and 2) or nil
+    if not me or t.turn ~= me then return false end
+    t.turnAt = BT.Now and BT.Now() or 0
+    if t.pending then
+      -- the other raised: Call (the hand is worth more), Fold (they take what
+      -- it was worth), or Re-raise (call and raise one more)
+      if value == R.CALL then
+        -- (back to whoever was about to play a card when the raising began)
+        t.worth, t.raiseRight, t.turn, t.pending = t.pending.to, me, t.pending.back, nil
+      elseif value == R.FOLD then
+        return endHand(t, t.pending.by, t.worth, "fold")
+      elseif value == R.RERAISE and t.pending.to < 4 then
+        t.worth = t.pending.to
+        t.pending, t.raiseRight, t.turn = { by = me, to = t.worth + 1, back = t.pending.back }, nil, 3 - me
+      else return false end
+      return true
+    end
+    if value == R.RAISE then
+      -- up to 4; after a Call only the one who called may raise next
+      if t.worth >= 4 or (t.raiseRight and t.raiseRight ~= me) then return false end
+      t.pending, t.turn = { by = me, to = t.worth + 1, back = me }, 3 - me
+      return true
+    end
+    local at
+    for i, c in ipairs(t.hands[me]) do if c == value then at = i end end
+    if not at then return false end
+    table.remove(t.hands[me], at)
+    t.cards[me] = value
+    local other = 3 - me
+    if not t.cards[other] then t.turn = other; return true end
+    -- both played: the higher card takes the round; 2 rounds take the hand
+    local w = R.Beats(t.cards[1], t.cards[2]) and 1 or 2
+    t.rounds[#t.rounds + 1] = w
+    t.lastRound = { t.cards[1], t.cards[2], w }
+    t.history = t.history or {}
+    t.history[#t.history + 1] = t.lastRound
+    t.cards = {}
+    local won = 0
+    for _, r in ipairs(t.rounds) do if r == w then won = won + 1 end end
+    if won >= 2 then return endHand(t, w, t.worth, "cards") end
+    t.turn = w
     return true
   end
   return false
@@ -237,7 +412,23 @@ end
 local function isHost() return G.mine and BT.IsMe(G.mine.host) end
 function G.IsHost() return isHost() and true or false end
 
-local function serialize(t)
+-- a hand's played rounds on the wire: "a.b.w,a.b.w"
+local function rounds(list)
+  local out = {}
+  for _, r in ipairs(list or {}) do out[#out + 1] = r[1] .. "." .. r[2] .. "." .. r[3] end
+  return table.concat(out, ",")
+end
+local function readRounds(text)
+  local out = {}
+  for a, b, w in (text or ""):gmatch("(%d+)%.(%d+)%.(%d)") do
+    a, b, w = tonumber(a), tonumber(b), tonumber(w)
+    if #out < 3 and a >= 1 and a <= 20 and b >= 1 and b <= 20 and (w == 1 or w == 2) then out[#out + 1] = { a, b, w } end
+  end
+  return out
+end
+G.ReadRounds = readRounds
+
+local function serialize(t, forPlayer)
   local data = ""
   if t.game == "highlow" then
     local parts = {}
@@ -245,39 +436,145 @@ local function serialize(t)
       parts[#parts + 1] = (t.rolls and t.rolls[p] or 0) .. (t.wait and t.wait[p] and "w" or "")
     end
     data = table.concat(parts, ",")
+  elseif t.game == "deadhand" and t.hands then
+    local parts = {}
+    for i, hand in ipairs(t.hands) do
+      parts[i] = (t.status == "done" or t.players[i] == forPlayer) and table.concat(hand, ".") or tostring(hand[1])
+    end
+    parts[3], parts[4] = tostring(#(t.deck or {})), tostring(t.discard or 0)   -- the shoe and the discards: counts only
+    data = table.concat(parts, ";")
   elseif t.game == "ttt" then data = t.board or ""
+  elseif t.game == "bluff" and t.score then
+    local mine = forPlayer == t.players[2] and 2 or 1
+    local lh, lr = t.lastHand, t.lastRound
+    data = table.concat({ t.score[1], t.score[2], t.worth or 1, t.pending and t.pending.by or 0, t.pending and t.pending.to or 0,
+      t.raiseRight or 0, table.concat(t.rounds or {}, "."), table.concat(t.hands and t.hands[mine] or {}, "."),
+      t.cards and t.cards[1] or 0, t.cards and t.cards[2] or 0,
+      lh and (lh.winner .. "." .. lh.points .. "." .. lh.how) or "", lr and table.concat(lr, ".") or "", t.hand or 0,
+      #(t.hands and t.hands[3 - mine] or {}), rounds(t.history), rounds(t.prevHistory) }, ";")
   elseif t.game == "deathroll" and t.lastRoll then data = t.lastRoll.who .. "," .. t.lastRoll.value end
   local result = t.status == "done" and ((t.winner or "") .. "," .. (t.loser or "") .. "," .. (t.owed or 0)) or ""
+  local scores = {}
+  for i,p in ipairs(t.players) do scores[i] = (t.wins or {})[p] or 0 end
   return t.id, t.game, t.status, tostring(t.stake or 0), tostring(t.turn or 0), tostring(t.max or 0),
-    table.concat(t.players, ","), data, result
+    table.concat(t.players, ","), data, result, tostring(t.goal or 1), table.concat(scores), tostring(t.round or 0)
 end
 local function announce(t)
-  shout("GPO", t.id, t.game, t.host, tostring(t.stake or 0), tostring(#t.players), tostring(GAME[t.game].max), t.status)
+  shout("GPO", t.id, t.game, t.host, tostring(t.stake or 0), tostring(#t.players), tostring(GAME[t.game].max), t.status, tostring(t.goal or 1))
 end
+local botTurn
 local function share(t)
+  if t.practice then changed(); botTurn(t) return end
   local a = G.tables[t.id]
   if a then a.n, a.status, a.at = #t.players, t.status, now() end
   for _, p in ipairs(t.players) do
-    if not BT.IsMe(p) then BT.Comms.Whisper(BT.WhisperTarget(p), "GPS", serialize(t)) end
+    if not BT.IsMe(p) then BT.Comms.Whisper(BT.WhisperTarget(p), "GPS", serialize(t, p)) end
   end
   announce(t)
   changed()
 end
 
-function G.Open(game, stake)
+function G.Open(game, stake, goal)
   if not GAME[game] or G.mine or not BT.InGuild() then return false end
   local me = BT.me or "?"
   local t = { id = string.format("%x", now()) .. BT.Clip((me:gsub("[%s%^,]", "")), 6), game = game, host = me,
-    stake = math.max(0, math.floor(tonumber(stake) or 0)), players = { me }, status = "open" }
+    goal = target(goal, game), stake = math.max(0, math.floor(tonumber(stake) or 0)), players = { me }, status = "open" }
   G.mine = t
-  G.tables[t.id] = { id = t.id, game = game, host = me, stake = t.stake, n = 1, max = GAME[game].max, status = "open", at = now() }
+  G.tables[t.id] = { id = t.id, game = game, host = me, goal = t.goal, stake = t.stake, n = 1, max = GAME[game].max, status = "open", at = now() }
   share(t)
   return t
 end
+-- ---------------------------------------------------------------------------
+--  Practice: me against the bot
+-- ---------------------------------------------------------------------------
+local Bot = {}
+G.Bot = Bot
+-- tic-tac-toe: win, else block, else the centre, a corner, any cell
+function Bot.Cell(board, mark)
+  local other = mark == "X" and "O" or "X"
+  for _, want in ipairs({ mark, other }) do
+    for _, l in ipairs(LINES) do
+      local n, free = 0, nil
+      for _, i in ipairs(l) do
+        local c = board:sub(i, i)
+        if c == want then n = n + 1 elseif c == "-" then free = i end
+      end
+      if n == 2 and free then return free end
+    end
+  end
+  if board:sub(5, 5) == "-" then return 5 end
+  local open = {}
+  for _, i in ipairs({ 1, 3, 7, 9 }) do if board:sub(i, i) == "-" then open[#open + 1] = i end end
+  if #open == 0 then for i = 1, 9 do if board:sub(i, i) == "-" then open[#open + 1] = i end end end
+  return open[math.random(#open)]
+end
+-- Bluff: the strength of its hand (0..1), from its cards and the rounds won
+local function strength(t, me)
+  local hand, sum = t.hands[me], 0
+  for _, c in ipairs(hand) do sum = sum + R.Rank(c) end
+  local avg = #hand > 0 and sum / #hand / 14 or 0
+  local won, lost = 0, 0
+  for _, r in ipairs(t.rounds) do if r == me then won = won + 1 else lost = lost + 1 end end
+  return math.max(0, math.min(1, avg + won * .25 - lost * .25))
+end
+function Bot.Bluff(t, me, rng)
+  rng = rng or math.random
+  local s = strength(t, me)
+  if t.pending then
+    if s > .75 and t.pending.to < 4 then return R.RERAISE end
+    if s > .45 or rng() < .25 then return R.CALL end
+    return R.FOLD
+  end
+  -- raise when strong, and now and then with nothing (it lies too)
+  if t.worth < 4 and (not t.raiseRight or t.raiseRight == me) and (s > .7 or rng() < .12) and rng() < .6 then
+    return R.RAISE
+  end
+  local hand, theirs = t.hands[me], t.cards[3 - me]
+  table.sort(hand, function(a, b) return R.Beats(b, a) end)        -- lowest first
+  if theirs then
+    for _, c in ipairs(hand) do if R.Beats(c, theirs) then return c end end
+    return hand[1]                                                  -- can't win it: the lowest
+  end
+  return hand[#hand]                                                -- leading: the highest
+end
+function Bot.Move(t, who)
+  if t.game == "deadhand" then return R.Total(t.hands[t.turn]) < 17 and 1 or 2 end
+  if t.game == "deathroll" or t.game == "highlow" then return math.random(t.max) end
+  if t.game == "ttt" then return Bot.Cell(t.board, t.players[1] == who and "X" or "O") end
+  if t.game == "bluff" then return Bot.Bluff(t, t.players[1] == who and 1 or 2) end
+end
+local function botDue(t)
+  if not t.practice or t.status ~= "play" then return false end
+  if t.game == "highlow" then return t.wait[t.bot] and not t.rolls[t.bot] end
+  return t.players[t.turn] == t.bot
+end
+botTurn = function(t)
+  if not botDue(t) or t.botWaiting then return end
+  t.botWaiting = true
+  local function go()
+    t.botWaiting = nil
+    if G.mine ~= t or not botDue(t) then return end
+    if R.Move(t, t.bot, Bot.Move(t, t.bot)) then share(t) end
+  end
+  if C_Timer and C_Timer.After then C_Timer.After(0.7 + math.random() * 0.8, go) else go() end
+end
+function G.Practice(game, goal)
+  if not GAME[game] or G.mine then return false end
+  local me, bot = BT.me or "?", L.gp_bot
+  G.practiceN = (G.practiceN or 0) + 1
+  local t = { id = "practice" .. G.practiceN, game = game, host = me, stake = 0, players = { me, bot }, bot = bot,
+    status = "open", goal = target(goal, game), practice = true }
+  G.mine = t
+  R.Start(t)
+  share(t)
+  return t
+end
+function G.IsPractice() return G.mine and G.mine.practice or false end
+
 function G.Invite(name)
   local t = G.mine
   if not isHost() or t.status ~= "open" or not member(name) or BT.IsMe(name) then return false end
-  BT.Comms.Whisper(BT.WhisperTarget(name), "GPI", t.id, t.game, tostring(t.stake or 0))
+  BT.Comms.Whisper(BT.WhisperTarget(name), "GPI", t.id, t.game, tostring(t.stake or 0), tostring(t.goal or 1))
   BT.Print(BT.Lf("gp_invited", BT.PlayerTag(BT.Short(name), { noLevel = true })))
   return true
 end
@@ -297,7 +594,8 @@ end
 function G.Leave()
   local t = G.mine
   if not t then return end
-  if isHost() then
+  if t.practice then
+  elseif isHost() then
     shout("GPC", t.id)
     for _, p in ipairs(t.players) do if not BT.IsMe(p) then BT.Comms.Whisper(BT.WhisperTarget(p), "GPC", t.id) end end
     G.tables[t.id] = nil
@@ -310,21 +608,25 @@ end
 function G.Again()
   local t = G.mine
   if not isHost() or t.status ~= "done" then return false end
+  if #t.players < 2 then return false end
+  if t.complete then t.wins, t.round = {}, 0 end
+  t.complete, t.stood = nil, nil
   t.status, t.winner, t.loser, t.owed, t.line, t.lastRoll, t.reroll = "open", nil, nil, nil, nil, nil, nil
   return G.Start()
 end
 
 -- my move: a roll (with the game's /roll) or a cell
-local pendingRoll
+local pendingRoll, move
 function G.Roll()
   local t = G.mine
   local max = t and R.RollRange(t, BT.me)
   if not max then return false end
+  if t.practice then return move(math.random(max)) end   -- (no /roll in the chat)
   pendingRoll = { id = t.id, max = max, at = GetTime and GetTime() or 0 }
   if RandomRoll then RandomRoll(1, max) end
   return true
 end
-local function move(value)
+move = function(value)
   local t = G.mine
   if not t then return false end
   if isHost() then
@@ -334,10 +636,20 @@ local function move(value)
   BT.Comms.Whisper(BT.WhisperTarget(t.host), "GPM", t.id, tostring(value))
   return true
 end
+function G.DrawCard(stand)
+  local t = G.mine
+  if not t or t.game ~= "deadhand" or t.status ~= "play" or not BT.IsMe(t.players[t.turn]) then return false end
+  return move(stand and 2 or 1)
+end
 function G.Cell(i)
   local t = G.mine
   if not t or t.game ~= "ttt" or t.status ~= "play" or t.players[t.turn] ~= BT.me then return false end
   return move(i)
+end
+function G.Bluff(value)
+  local t = G.mine
+  if not t or t.game ~= "bluff" or t.status ~= "play" or not BT.IsMe(t.players[t.turn] or "") then return false end
+  return move(value)
 end
 function G.MyRoll(msg)
   if not pendingRoll then return false end
@@ -356,11 +668,11 @@ local function guildSender(sender, dist, want)
   if want == "GUILD" then return company(sender, dist) end
   return dist == want and member(sender)
 end
-BT.Comms.On("GPO", function(sender, dist, gk, id, game, host, stake, n, max, status)
+BT.Comms.On("GPO", function(sender, dist, gk, id, game, host, stake, n, max, status, goal)
   if not guildSender(sender, dist, "GUILD") or not GAME[game] or BT.Short(sender) ~= BT.Short(clean(host)) then return end
   id = clean(id, 24)
   if status ~= "open" and status ~= "play" and status ~= "done" then return end
-  G.tables[id] = { id = id, game = game, host = sender, stake = math.max(0, tonumber(stake) or 0),
+  G.tables[id] = { id = id, game = game, host = sender, goal = target(goal, game), stake = math.max(0, tonumber(stake) or 0),
     n = math.max(0, math.min(10, tonumber(n) or 0)), max = GAME[game].max, status = status, at = now() }
   changed()
 end)
@@ -376,7 +688,7 @@ BT.Comms.On("GPC", function(sender, dist, gk, id)
 end)
 BT.Comms.On("GPQ", function(sender, dist)
   if not guildSender(sender, dist, "GUILD") then return end
-  if isHost() then announce(G.mine) end
+  if isHost() and not G.mine.practice then announce(G.mine) end
 end)
 BT.Comms.On("GPJ", function(sender, dist, gk, id)
   if not guildSender(sender, dist, "WHISPER") then return end
@@ -405,12 +717,12 @@ BT.Comms.On("GPL", function(sender, dist, gk, id)
     end
   end
 end)
-BT.Comms.On("GPI", function(sender, dist, gk, id, game, stake)
+BT.Comms.On("GPI", function(sender, dist, gk, id, game, stake, goal)
   if not guildSender(sender, dist, "WHISPER") or not GAME[game] then return end
   G.invites = G.invites or {}
   G.invites[clean(id, 24)] = { host = sender, game = game, at = now() }
   G.tables[clean(id, 24)] = G.tables[clean(id, 24)] or { id = clean(id, 24), game = game, host = sender,
-    stake = math.max(0, tonumber(stake) or 0), n = 1, max = GAME[game].max, status = "open", at = now() }
+    goal = target(goal, game), stake = math.max(0, tonumber(stake) or 0), n = 1, max = GAME[game].max, status = "open", at = now() }
   BT.Print(BT.Lf("gp_invite_msg", BT.PlayerTag(sender, { noLevel = true }), L["gp_game_" .. game]))
   changed()
 end)
@@ -420,7 +732,7 @@ BT.Comms.On("GPM", function(sender, dist, gk, id, value)
   if not isHost() or t.id ~= id then return end
   if R.Move(t, sender, value) then share(t) end
 end)
-BT.Comms.On("GPS", function(sender, dist, gk, id, game, status, stake, turn, max, players, data, result)
+BT.Comms.On("GPS", function(sender, dist, gk, id, game, status, stake, turn, max, players, data, result, goal, scores, round)
   if not guildSender(sender, dist, "WHISPER") or not GAME[game] or isHost() then return end
   local host = sender
   if G.mine and (G.mine.id ~= id or G.mine.host ~= host) then return end
@@ -436,7 +748,21 @@ BT.Comms.On("GPS", function(sender, dist, gk, id, game, status, stake, turn, max
   end
   local t = { id = id, game = game, host = host, status = status, stake = tonumber(stake) or 0, turn = tonumber(turn) or 0,
     max = tonumber(max) or 0, players = list }
-  if game == "highlow" then
+  t.goal, t.wins, t.round = target(goal, game), {}, tonumber(round) or 0
+  for i,p in ipairs(list) do t.wins[p] = tonumber((scores or ""):sub(i,i)) or 0 end
+  if game == "deadhand" then
+    t.hands = { {}, {} }
+    local a,b,left,gone = (data or ""):match("^([%d.]+);([%d.]+);?(%d*);?(%d*)$")
+    t.deckCount, t.discard = math.min(52, tonumber(left) or 0), math.min(52, tonumber(gone) or 0)
+    if status ~= "open" and not a then return end
+    for i,part in ipairs({a,b}) do
+      for card in part:gmatch("%d+") do
+        local c = tonumber(card)
+        if c < 1 or c > 52 or #t.hands[i] >= 12 then return end
+        table.insert(t.hands[i], c)
+      end
+    end
+  elseif game == "highlow" then
     t.rolls, t.wait = {}, {}
     local i = 0
     for part in (data or ""):gmatch("[^,]+") do
@@ -452,11 +778,42 @@ BT.Comms.On("GPS", function(sender, dist, gk, id, game, status, stake, turn, max
   elseif game == "deathroll" then
     local who, v = (data or ""):match("^(.-),(%d+)$")
     if who then t.lastRoll = { who = who, value = tonumber(v) } end
+  elseif game == "bluff" then
+    local f = {}
+    for part in ((data or "") .. ";"):gmatch("([^;]*);") do f[#f + 1] = part end
+    local function nums(text, max)
+      local out = {}
+      for n in (text or ""):gmatch("%d+") do
+        n = tonumber(n)
+        if n >= 1 and n <= max and #out < 3 then out[#out + 1] = n end
+      end
+      return out
+    end
+    local mine = BT.IsMe(list[2] or "") and 2 or 1
+    t.score = { math.min(99, tonumber(f[1]) or 0), math.min(99, tonumber(f[2]) or 0) }
+    t.worth = math.max(1, math.min(4, tonumber(f[3]) or 1))
+    local by, to = tonumber(f[4]) or 0, tonumber(f[5]) or 0
+    t.pending = (by == 1 or by == 2) and to >= 2 and to <= 4 and { by = by, to = to } or nil
+    t.raiseRight = (tonumber(f[6]) == 1 or tonumber(f[6]) == 2) and tonumber(f[6]) or nil
+    t.rounds = nums(f[7], 2)
+    t.hands = {}
+    t.hands[mine] = nums(f[8], 20)
+    t.cards = {}
+    for i = 1, 2 do local c = tonumber(f[8 + i]); if c and c >= 1 and c <= 20 then t.cards[i] = c end end
+    local w, pts, how = (f[11] or ""):match("^(%d)%.(%d)%.(%a+)$")
+    if w then t.lastHand = { winner = tonumber(w), points = tonumber(pts), how = how } end
+    local a, b, rw = (f[12] or ""):match("^(%d+)%.(%d+)%.(%d)$")
+    if a then t.lastRound = { tonumber(a), tonumber(b), tonumber(rw) } end
+    t.hand = tonumber(f[13]) or 0
+    t.otherCards = math.min(3, tonumber(f[14]) or 0)
+    t.history, t.prevHistory = readRounds(f[15]), readRounds(f[16])
   end
   if status == "done" then
     local w, l, o = (result or ""):match("^(.-),(.-),(%d+)$")
     t.winner, t.loser, t.owed = w ~= "" and w or nil, l ~= "" and l or nil, tonumber(o) or 0
   end
+  t.complete = t.winner and (t.wins[t.winner] or 0) >= t.goal or false
+  if not scores and t.winner then t.complete = true end
   G.mine, G.joining = t, nil
   changed()
 end)

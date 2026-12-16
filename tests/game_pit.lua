@@ -102,11 +102,37 @@ R.Start(t)
 for _, m in ipairs({ { "X1", 1 }, { "O1", 2 }, { "X1", 3 }, { "O1", 5 }, { "X1", 4 }, { "O1", 6 }, { "X1", 8 }, { "O1", 7 }, { "X1", 9 } }) do R.Move(t, m[1], m[2]) end
 test(t.status == "done" and t.winner == nil, "a full board with no line is a draw")
 
+for _,stake in ipairs({1000,2500,5000,7500,10000}) do
+  local h={game="highlow",status="open",players={"A","B"},stake=stake}
+  test(R.Start(h) and h.max==stake/100, "roll in silver up to one gold")
+  R.Move(h,"A",1)
+  R.Move(h,"B",h.max)
+  test(h.owed==stake-100, "difference in silver")
+end
+test(R.Total({1,14,9})==21 and R.Total({13,12,1})==21,"soft aces and faces")
+local d={game="deadhand",status="open",players={"A","B"},stake=5000}
+R.Start(d)
+d.hands={{1,10},{12,14}}
+test(not R.Move(d,"B",1) and not R.Move(d,"A",1),"turn and 21 enforced")
+test(R.Move(d,"A",2) and R.Move(d,"B",2) and not d.winner and d.owed==0,"push")
 -- a slow player gives up
 t = { game = "deathroll", status = "open", players = { "A", "B" } }
 R.Start(t)
 test(not R.Timeout(t, clock + 30) and R.Timeout(t, clock + 91) and t.loser == "A" and t.winner == "B", "after 90 seconds the turn is lost")
 
+local match = host.G.Open("deadhand",5000,3)
+test(guest.G.tables[match.id].goal==3 and guest.G.Join(match.id) and host.G.Start(),"series announced")
+for i=1,3 do
+  test(#guest.G.mine.hands[1]==1 and #guest.G.mine.hands[2]==2,"only one rival card transmitted")
+  match.hands={{1,10},{2,4}}
+  if match.turn==1 then host.G.DrawCard(true); guest.G.DrawCard(true)
+  else guest.G.DrawCard(true); host.G.DrawCard(true) end
+  test(guest.G.mine.wins.Host==i and #guest.G.mine.hands[1]==2,"shared score and showdown")
+  test(guest.G.mine.owed==(i==3 and 5000 or 0) and guest.G.mine.complete==(i==3),"charge only at match end")
+  test(host.G.Again(),"continue or rematch")
+end
+test(not match.wins.Host and guest.G.mine.wins.Host==0,"rematch clears scores")
+host.G.Leave()
 -- a whole game between two clients
 RANDOM_ROLL_RESULT = "%s rolls %d (%d-%d)"
 local rolled
@@ -146,4 +172,176 @@ third.BT.Comms.Whisper("Host", "GPJ", host.G.mine.id)
 test(#host.G.mine.players == 1, "only guildmates can sit down")
 host.G.Leave()
 
+-- Bluff: the simple Truco
+test(R.CardValue(7) == 7 and R.CardValue(17) == 7 and R.CardSuit(7) == "swords" and R.CardSuit(17) == "shields", "cards: 1-10 Swords, 11-20 Shields")
+-- the four powers (1 Swords, 1 Shields, 7 Swords, 7 Shields), then by number 10 ... 2
+local order = { 1, 11, 7, 17, 10, 9, 8, 6, 5, 4, 3, 2 }
+local ordered = true
+for i = 1, #order - 1 do ordered = ordered and R.Beats(order[i], order[i + 1]) and not R.Beats(order[i + 1], order[i]) end
+test(ordered, "the 1 of Swords is the best card, then the 1 of Shields, the 7s, then 10 down to 2")
+test(R.Beats(1, 3) and R.Beats(11, 10) and not R.Beats(14, 11), "the 1s beat everything else")
+test(R.Beats(9, 18) and not R.Beats(18, 9) and R.Beats(5, 15) and not R.Beats(15, 5), "on equal cards Swords beats Shields")
+test(R.Brava(1) and R.Brava(11) and R.Brava(7) and R.Brava(17) and not R.Brava(3) and not R.Brava(10), "the four best cards")
+local function fixed() return 1 end                      -- (a deal with no shuffling: 1,2,3 / 4,5,6 ... after swaps)
+t = { game = "bluff", status = "open", players = { "A", "B" }, stake = 20000 }
+test(R.Start(t) and t.score[1] == 0 and #t.hands[1] == 3 and #t.hands[2] == 3 and t.turn == 1 and t.worth == 1, "a deal: three cards each, A starts")
+local seen = {}
+for _, h in ipairs(t.hands) do for _, c in ipairs(h) do seen[c] = (seen[c] or 0) + 1 end end
+local unique = true
+for _, n in pairs(seen) do if n > 1 then unique = false end end
+test(unique, "no card twice")
+-- a hand played out by hand-picked cards
+t.hands = { { 10, 4, 16 }, { 5, 19, 15 } }
+test(not R.Move(t, "B", 9), "only the player whose turn it is")
+test(not R.Move(t, "A", 9), "only your own cards")
+test(R.Move(t, "A", 4) and t.turn == 2 and R.Move(t, "B", 5) and t.rounds[1] == 2 and t.turn == 2, "the better card takes the round and leads the next")
+-- B raises, A re-raises, B calls: the hand is worth 3, and only B may raise again
+test(R.Move(t, "B", R.RAISE) and t.pending.to == 2 and t.turn == 1, "Raise: the other answers")
+test(not R.Move(t, "A", 10), "no card while a raise waits for an answer")
+test(R.Move(t, "A", R.RERAISE) and t.worth == 2 and t.pending.by == 1 and t.pending.to == 3 and t.turn == 2, "Re-raise: accepted, and one more")
+test(R.Move(t, "B", R.CALL) and t.worth == 3 and not t.pending and t.raiseRight == 2 and t.turn == 2, "Call: the hand is worth 3, back to B's card")
+test(not R.Move(t, "A", R.RAISE), "after a Call only the one who called raises")
+test(R.Move(t, "B", 19) and R.Move(t, "A", 10) and t.rounds[2] == 1, "Swords 10 beats Shields 9")
+test(R.Move(t, "A", 16) and R.Move(t, "B", 15) and t.score[2] == 0 and t.score[1] == 3 and t.lastHand.winner == 1 and t.lastHand.points == 3,
+  "2 of 3 rounds take the hand and its points")
+test(t.turn == 2 and t.hand == 2 and #t.hands[1] == 3 and t.worth == 1, "a new hand: the other player starts")
+-- a fold gives what the hand was worth before the raise
+test(R.Move(t, "B", R.RAISE) and R.Move(t, "A", R.FOLD) and t.score[2] == 1 and t.lastHand.how == "fold", "Fold: the raiser takes the hand's worth before the raise")
+-- never past 4
+t.worth = 4
+test(not R.Move(t, "A", R.RAISE), "a hand is worth 4 at most")
+-- the game ends at 15
+t.worth, t.score = 2, { 14, 0 }
+t.hands, t.cards, t.rounds, t.turn = { { 1, 11, 8 }, { 4, 5, 6 } }, {}, {}, 1
+R.Move(t, "A", 1); R.Move(t, "B", 4); R.Move(t, "A", 11); R.Move(t, "B", 5)
+test(t.status == "done" and t.winner == "A" and t.loser == "B" and t.owed == 20000, "first to 15 wins the game and the stake")
+
+-- a Bluff table between two clients: each sees only their own cards
+local bt = host.G.Open("bluff", 0)
+guest.G.Join(bt.id)
+host.G.Start()
+local hostHand = host.G.mine.hands[1]
+local guestView = guest.G.mine
+test(guestView.hands[2] and #guestView.hands[2] == 3 and not guestView.hands[1], "the guest gets its own 3 cards and never the host's")
+local mineSent = table.concat(guestView.hands[2], ",")
+test(mineSent == table.concat(host.G.mine.hands[2], ","), "the guest's cards are the ones the host dealt it")
+test(guestView.otherCards == 3, "the guest knows how many cards the host holds")
+local first = hostHand[1]
+test(host.G.Bluff(first) and guest.G.mine.cards[1] == first and guest.G.mine.turn == 2, "the host plays: the guest sees the card on the table")
+test(not host.G.Bluff(hostHand[1]), "not twice in a row")
+test(guest.G.Bluff(R.RAISE) and host.G.mine.pending and host.G.mine.pending.by == 2, "the guest raises through the host")
+test(host.G.Bluff(R.CALL) and guest.G.mine.worth == 2, "the host calls: worth 2 for both")
+host.G.Leave()
+
+-- Practice: me against the bot, nothing sent, nothing rolled in the chat
+local solo = client("Solo")
+local sent = 0
+for _, k in ipairs({ "Broadcast", "Fleet", "Whisper" }) do
+  local f = solo.BT.Comms[k]
+  solo.BT.Comms[k] = function(...) sent = sent + 1; return f(...) end
+end
+local rolled = 0
+RandomRoll = function() rolled = rolled + 1 end
+local B = solo.G.Bot
+test(B.Cell("XX-OO----", "O") == 6 and B.Cell("XX-O-----", "O") == 3 and B.Cell("---------", "X") == 5,
+  "the bot wins, else blocks, else takes the centre")
+for _, game in ipairs({ "deathroll", "highlow", "ttt", "bluff", "deadhand" }) do
+  local t = solo.G.Practice(game)
+  test(t and t.practice and t.status == "play" and t.players[2] == "gp_bot", game .. ": a practice table starts at once")
+  for _ = 1, 400 do
+    if t.status ~= "play" then break end
+    if game == "ttt" then
+      if t.players[t.turn] == "Solo" then solo.G.Cell(B.Cell(t.board, "X")) end
+    elseif game == "bluff" then
+      if t.players[t.turn] == "Solo" then solo.G.Bluff(B.Bluff(t, 1)) end
+    elseif game == "deadhand" then solo.G.DrawCard(true)
+    else solo.G.Roll() end
+  end
+  test(t.status == "done", game .. ": the bot plays its moves and the game ends")
+  test(solo.G.Again() and (solo.G.mine.status == "play" or (game == "deadhand" and solo.G.mine.winner == "Solo")), game .. ": play again")
+  solo.G.Leave()
+  test(solo.G.mine == nil, game .. ": leaving ends practice")
+end
+test(sent == 0 and rolled == 0, "practice sends nothing and rolls nothing in the chat")
+
 RANDOM_ROLL_RESULT, RandomRoll, C_Timer = oldRoll, oldRandom, oldTimer
+
+-- the dice that show a roll (GamePitDice.lua)
+do
+  local DB = {}
+  assert(loadfile("GamePitDice.lua"))("Blacktide", DB)
+  local P = DB.GamePitDice.Plan
+  -- kind:face, and a "-" on the dice that burst (they don't count)
+  local function kinds(plan)
+    local k = {}
+    if plan.crown then k[1] = "+" .. plan.crown.kind .. ":" .. plan.crown.face end
+    for _, x in ipairs(plan.dice) do k[#k + 1] = (x.keep and "" or "-") .. x.kind .. ":" .. x.face end
+    return table.concat(k, " ")
+  end
+  local plan = P(1000, 1000)
+  check(kinds(plan) == "+coin:1 d10:0 d10:0 d10:0" and plan.golden, "game pit dice: 1000 is 0 0 0 and a golden 1 in front")
+  check(kinds(P(1000, 7)) == "-d10:0 -d10:0 d10:7", "game pit dice: 7 of 1000 - the leading zeros burst")
+  check(kinds(P(1000, 205)) == "d10:2 d10:0 d10:5", "game pit dice: a zero inside the number counts")
+  plan = P(523, 412)
+  check(kinds(plan) == "d6:4 d10:1 d10:2" and plan.dice[1].high == 5, "game pit dice: the first die shrinks with the range (0-5 on a d6)")
+  check(kinds(P(187, 99)) == "-coin:0 d10:9 d10:9", "game pit dice: 0-1 on a coin")
+  plan = P(100, 100)
+  check(kinds(plan) == "+coin:1 d10:0 d10:0" and plan.golden, "game pit dice: 100 is 00, as percentile dice")
+  check(kinds(P(20, 13)) == "d20:13" and kinds(P(12, 5)) == "d12:5" and kinds(P(7, 7)) == "d8:7"
+    and kinds(P(3, 2)) == "d4:2" and kinds(P(2, 1)) == "coin:1", "game pit dice: small ranges roll one real die")
+  -- High / Low: five Spoils d20s, poor to epic; the ones above the roll break, the rest add up to it
+  local ok = true
+  for v = 1, 100 do
+    local hl = DB.GamePitDice.PlanHighLow(100, v)
+    local sum, kept = 0, 0
+    for i, x in ipairs(hl.dice) do
+      if x.keep then sum = sum + x.face; kept = kept + 1; ok = ok and x.face >= 1 and x.face <= 20 and not x.early
+      else ok = ok and x.early end
+    end
+    ok = ok and #hl.dice == 5 and hl.sum and sum == v and kept == math.ceil(v / 20)
+  end
+  check(ok, "game pit dice: High / Low - the dice left add up to every roll from 1 to 100")
+  check(DB.GamePitDice.PlanHighLow(100, 1).dice[5].tex == "amethyst", "game pit dice: the fifth die is the epic one")
+  check(kinds(DB.GamePitDice.PlanHighLow(5000, 42)) == "-d6:0 -d10:0 d10:4 d10:2",
+    "game pit dice: a gold-stake range rolls digits")
+  for _, k in ipairs({ "coin", "d4", "d6", "d8", "d10", "d12", "d20" }) do
+    local f = io.open("Media/games/" .. k .. ".tga", "rb")
+    check(f ~= nil, "game pit dice: picture of the " .. k)
+    if f then f:close() end
+  end
+end
+
+-- Death Roll's harp: higher the nearer the range gets to 1; our sound files are there
+do
+  local DB = {}
+  assert(loadfile("GamePitDice.lua"))("Blacktide", DB)
+  local T = DB.GamePitDice.Tension
+  check(T(1000) == 1 and T(1) == 12 and T(100) < T(10) and T(500) <= T(400), "game pit sounds: the harp climbs as the range falls")
+  for _, f in ipairs({ "dice_roll", "dice_break", "win", "harp_01", "harp_12" }) do
+    local h = io.open("Media/sounds/" .. f .. ".ogg", "rb")
+    check(h ~= nil, "game pit sounds: " .. f .. ".ogg")
+    if h then h:close() end
+  end
+end
+
+-- Bluff plays to the table's points; Dead Man's Hand keeps one shoe through a series
+do
+  test(R.Target(10, "bluff") == 10 and R.Target(30, "bluff") == 30 and R.Target(3, "bluff") == 15 and R.Target(3, "ttt") == 3,
+    "Bluff's goal is 10, 15 or 30 points; other games 1-4 wins")
+  local b = { game = "bluff", status = "open", players = { "A", "B" }, stake = 100, goal = 10 }
+  R.Start(b)
+  b.score, b.worth = { 9, 0 }, 1
+  b.hands, b.cards, b.rounds, b.turn = { { 1, 11, 8 }, { 4, 5, 6 } }, {}, {}, 1
+  R.Move(b, "A", 1); R.Move(b, "B", 4); R.Move(b, "A", 11); R.Move(b, "B", 5)
+  test(b.status == "done" and b.winner == "A" and b.complete and b.owed == 100, "Bluff to 10: the 10th point ends the match and pays the stake")
+  local d = { game = "deadhand", status = "open", players = { "A", "B" }, stake = 0, goal = 3 }
+  R.Start(d)
+  test(#d.deck == 48 and (d.discard or 0) == 0, "a fresh shoe: 52 cards, 4 dealt")
+  d.status = "open"
+  R.Start(d)
+  test(#d.deck == 44 and d.discard == 4, "the next game draws from the same shoe; the used cards are discards")
+  d.deck = { 1, 2, 3 }
+  d.status = "open"
+  R.Start(d)
+  test(#d.deck == 48 and d.discard == 0, "under 15 cards the shoe is shuffled anew")
+end

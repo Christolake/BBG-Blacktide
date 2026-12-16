@@ -64,7 +64,7 @@ function UI.RankColor(rank,index,guildKey)
 end
 
 -- Entry ranks get distinct labels but keep their normal message text in chat.
-local labelColors={ initiate="ced4df", grunt="ffffff" }
+local labelColors={ initiate="ced4df", grunt="ffff9f" }   -- grunt: the game's NPC speech colour
 function UI.RankLabel(rank,index,guild)
   if type(rank)~="string" or rank=="" then return "" end
   local cfg=BT.GuildCfgByName and BT.GuildCfgByName(guild or BT.GuildName())
@@ -144,6 +144,7 @@ local PAD_TOKENS = {
   ["Up/Down"] = { "PADDUP", "PADDDOWN" }, ["Arriba/Abajo"] = { "PADDUP", "PADDDOWN" },
   ["Left/Right"] = { "PADDLEFT", "PADDRIGHT" }, ["Izq/Der"] = { "PADDLEFT", "PADDRIGHT" },
   ["Down"] = { "PADDDOWN" }, ["Abajo"] = { "PADDDOWN" }, ["Up"] = { "PADDUP" }, ["Arriba"] = { "PADDUP" },
+  ["Left"] = { "PADDLEFT" }, ["Izq"] = { "PADDLEFT" }, ["Right"] = { "PADDRIGHT" }, ["Der"] = { "PADDRIGHT" },
   ["D-pad"] = { "DPAD" }, ["Cruceta"] = { "DPAD" },
   ["R3"] = { "PADRSTICK" },
 }
@@ -276,6 +277,12 @@ local function cursorAtlas()
   local a = native and native.GetAtlas and native:GetAtlas()
   if type(a) == "string" and a ~= "" then return a end
   return "gamepad-largecursor"
+end
+function UI.CursorAtlas() return cursorAtlas() end
+-- no controller cursor in this window for now (a view that shows its own)
+function UI.PadClear(frame)
+  local win = frame and topWindow(frame)
+  if win then win.padTarget = nil end
 end
 local function buildCursor()
   cursor = CreateFrame("Frame", nil, UIParent)
@@ -1939,6 +1946,25 @@ end
 
 -- Website-style horizontal text navigation. One row, no icon boxes.
 -- Keep the same activation/lock/alert interface as SideTab.
+-- BETA on a section still being shaped (Spoils of War, the Game Pit). size:
+-- the letters' height; anchored to the given point of `parent`.
+function UI.BetaBadge(parent, point, x, y, size)
+  size = size or 11
+  local b = CreateFrame("Frame", nil, parent)
+  b:SetFrameLevel((parent.GetFrameLevel and parent:GetFrameLevel() or 0) + 15)
+  local bg = b:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(.435, .608, .847, .95)
+  local edge = b:CreateTexture(nil, "BORDER"); edge:SetPoint("TOPLEFT", 1, -1); edge:SetPoint("BOTTOMRIGHT", -1, 1)
+  edge:SetColorTexture(.10, .14, .22, .35)
+  local t = b:CreateFontString(nil, "OVERLAY", BT.Font("GameFontNormal"))
+  local file, _, flags = t:GetFont()
+  if file then t:SetFont(file, size, flags) end
+  t:SetPoint("CENTER", 0, 0); t:SetTextColor(.06, .07, .10); t:SetText("BETA")
+  b:SetSize(math.max(size * 3.2, (t:GetStringWidth() or 0) + size), size + 6)
+  b:SetPoint(point or "TOPRIGHT", parent, point or "TOPRIGHT", x or 0, y or 0)
+  b.text = t
+  return b
+end
+
 function UI.TopTabBar(win)
   local bar = CreateFrame("Frame", nil, win)
   bar:SetPoint("TOPLEFT", 1, -37)
@@ -2587,6 +2613,10 @@ function Grid:Refresh()
       c.sub:SetText(it.sub or "")
       c.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
       c:SetAlert(it.alert)
+      -- a card for a section still in beta wears the badge
+      local badge = rawget(c, "betaBadge")
+      if it.beta and not badge then badge = UI.BetaBadge(c, "TOPRIGHT", -4, -4, 12); c.betaBadge = badge end
+      if badge then badge:SetShown(it.beta and true or false) end
       if selected and self.frame:IsVisible() then UI.PadPoint(c) end
     end
   end

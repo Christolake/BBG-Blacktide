@@ -2,8 +2,11 @@ local ADDON,BT=...
 local A,UI,L={},BT.UI,BT.L
 BT.RaidPointsAdministration=A
 local win
+-- officers and Iron Lords (Spoils of War); a raid session is an officer's
+local function allowed() return BT.RaidTeams and BT.RaidTeams.CanAdminister and BT.RaidTeams.CanAdminister() or BT.RealOfficerSelf() end
+A.Allowed=allowed
 function A.Open()
-  if not BT.RealOfficerSelf() then return end
+  if not allowed() then return end
   local R=BT.RaidPoints
   if not win then
     win=UI.Window(ADDON.."RaidPointsAdministration",680,380,"raid_admin_title")
@@ -14,7 +17,7 @@ function A.Open()
     entry:SetMaxLetters((R.MaxBytes+514)*2+10)
     UI.Placeholder(entry,"raid_points_paste")
     local import=UI.Button(win.content,180,26,"raid_points_import",function()
-      if not BT.RealOfficerSelf() then win:Hide();return end
+      if not allowed() then win:Hide();return end
       local raw=entry:GetText();entry:SetText("");entry:ClearFocus()
       local ok=R.ImportPasted(raw)
       BT.Print(ok and L.raid_points_accepted or L.raid_points_rejected)
@@ -40,11 +43,12 @@ function A.Open()
     for _,b in ipairs({import,session,copy,planner,labels}) do UI.WarStyle(b) end   -- (the website's call-to-action look)
     win.updateAccess=function()
       labels:SetShown(BT.ModuleLabels.Allowed())
+      session:SetShown(BT.RealOfficerSelf());copy:SetShown(BT.RealOfficerSelf())
     end
     win.ctx.onAction=function(action)
-      if not BT.RealOfficerSelf() or action=="BACK" then win:Hide()
+      if not allowed() or action=="BACK" then win:Hide()
       elseif action=="ALT" then import:Click()
-      elseif action=="ACCEPT" then session:Click()
+      elseif action=="ACCEPT" and session:IsShown() then session:Click()
       elseif action=="ALT2" then entry:SetFocus()
       elseif action=="RIGHT" and BT.ModuleLabels.Allowed() then labels:Click()
       elseif action=="MENU" then copy:Click()
@@ -54,7 +58,7 @@ function A.Open()
     win:HookScript("OnHide",function() entry:SetText("");entry:ClearFocus() end)
     local timer=0
     win:SetScript("OnUpdate",function(_,dt)
-      if not BT.RealOfficerSelf() then win:Hide();return end
+      if not allowed() then win:Hide();return end
       timer=timer+dt
       if timer>=1 then timer=0;win.updateAccess() end
     end)

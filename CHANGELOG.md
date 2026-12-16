@@ -1,6 +1,16 @@
 # Changelog
 
-## 1.3.13 (in development)
+## 1.3.13
+
+- **Game Pit (beta):** five table games for the whole Company - Death Roll, High / Low, Tic-tac-toe, Bluff (a two-player card game of bluffing and raises, to 10, 15 or 30 points) and Dead Man's Hand (a Blackjack with the four roles as suits). One game or a series (first to 2, 3 or 4), stakes in silver or gold (only written down), Try it against a practice dummy, a log of the game, a turn clock, the series and points along the top, and a controller cursor throughout.
+- Game Pit dice: Death Roll rolls one die a digit (the first one shrinks with the range, a coin for 0-1; 1000 is 0 0 0 and a golden 1), the dice that don't count burst, the rest close up; High / Low rolls Spoils of War's five d20s, poor to epic. Dice in the roller's class colour, sounds of their own, and a low toll that climbs as Death Roll nears 1.
+- Bluff: the four rare cards (1 of Swords LEGEND, 1 of Shields EPIC, 7 of Swords SUPERIOR, 7 of Shields RARE), then by number; Swords beat Shields. The hand's cards stay on the table, darken once decided, and go back to the deck before the next deal.
+- Spoils of War (beta): Dad KP shows your team's roster with Dad KP and wishlist counts; teams come from Guilds of WoW, no signed list needed; the wishlist reads your own Guilds of WoW list (Forever names and rulesets) with item, slot, boss, raid and GoW Tag; item level and equipped gear for each team member, with missing enchants; Administration moved here for officers and Iron Lords.
+- Guilds of WoW: members share their own wishlist and officers their teams with the Company automatically; `/bt gow` shows what was received and under which name.
+- Grunt's rank label takes the game's NPC speech colour.
+- The Company channel is paced (one message every 1.2 s) and waits when the game asks to slow down, so the chat no longer fills with 'The number of messages that can be sent is limited'.
+- Fixed a blocked action when Boss Kills or Kill Streaks registered the combat log on clients that forbid it.
+
 
 - Bounty Board sections, as War Council and Spoils of War: a sidebar with Bounties, Rivals, News, Grudges, Slayers, You, Unpaid and (officers) Audit; Rivals and its pages open inside the board, no longer in a window of their own. A darker, Blacktide board behind the scrolls; Active, Closed and All side by side with a search box (name, guild or poster); the wanted poster shows the bounty, how often we killed them, how often they killed one of us and when they were last seen.
 

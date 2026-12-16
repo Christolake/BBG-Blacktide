@@ -120,10 +120,12 @@ end
 
 local f = CreateFrame("Frame")
 for _, e in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END", "BOSS_KILL", "INSTANCE_ENCOUNTER_ENGAGE_UNIT",
-  "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "COMBAT_LOG_EVENT_UNFILTERED", "PLAYER_ENTERING_WORLD",
-  "PLAYER_REGEN_ENABLED" }) do
+  "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" }) do
   pcall(f.RegisterEvent, f, e)
 end
+-- Some clients (like this one) forbid addons the combat log: even trying
+-- raises ADDON_ACTION_FORBIDDEN (as in Bounty.lua). Only where allowed.
+if CombatLogGetCurrentEventInfo and issecretvalue == nil then pcall(f.RegisterEvent, f, "COMBAT_LOG_EVENT_UNFILTERED") end
 f:SetScript("OnEvent", function(_, event, ...)
   if not BT.db then return end
   if event == "ENCOUNTER_START" then

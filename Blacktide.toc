@@ -68,6 +68,7 @@ LoreDraftsUI.lua
 Truco.lua
 TrucoUI.lua
 GamePit.lua
+GamePitDice.lua
 GamePitUI.lua
 Roleplay.lua
 Bank.lua
@@ -88,6 +89,8 @@ Quarterdeck.lua
 BugReport.lua
 RaidPoints.lua
 GoWBridge.lua
+GoWShare.lua
+Gear.lua
 RaidCrewPlanner.lua
 RaidCrewPlannerUI.lua
 RaidPointsSession.lua

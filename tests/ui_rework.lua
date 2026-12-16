@@ -297,12 +297,14 @@ do
   tinsert=table.insert
   assert(loadfile("Truco.lua"))("Blacktide",BT)
   assert(loadfile("TrucoUI.lua"))("Blacktide",BT)
+  GetTime = GetTime or function() return 1 end
   do -- the Game Pit (its handlers are tested in tests/game_pit.lua)
     local comms=BT.Comms or {}
     BT.Comms=comms
     local register=comms.On
     comms.On=function() end
     assert(loadfile("GamePit.lua"))("Blacktide",BT)
+    assert(loadfile("GamePitDice.lua"))("Blacktide",BT)
     assert(loadfile("GamePitUI.lua"))("Blacktide",BT)
     comms.On=register
   end
@@ -311,11 +313,56 @@ do
   local pit=BT.GamePit.OpenWindow()
   assert(pit:IsShown(),"the Game Pit card opens the guild's table games")
   assert(pit:GetParent()==board and board.titleKey=="gp_title" and board.canBack())
-  assert(#BT.GamePit.GAMES==3 and not BT.GamePit.GAME.truco)
+  assert(#BT.GamePit.GAMES==5 and BT.GamePit.GAME.deadhand and BT.GamePit.GAME.bluff and not BT.GamePit.GAME.truco,"five games: Bluff is the simple Truco")
   assert(board.hintFn()==BT.L.gp_hint_lobby and button("tr_games"))
-  board.onAction("RIGHT")
+  do -- a Bluff hand on the table: my cards, the round, a raise to answer
+    local G=BT.GamePit
+    local oldTag=BT.PlayerTag
+    BT.PlayerTag=BT.PlayerTag or function(n) return n end
+    local oldIsMe=BT.IsMe
+    BT.IsMe=BT.IsMe or function(n) return n==BT.me end
+    G.mine={id="b1",game="bluff",host=BT.me,status="play",players={BT.me,"Rival"},stake=0,score={3,5},worth=2,turn=1,
+      hands={{3,14,20}},cards={7},rounds={1},otherCards=2,hand=4,lastHand={winner=2,points=1,how="fold"}}
+    pit.refresh()
+    assert(hasText("bf_worth") and hasText("bf_your_turn") and board.hintFn()==BT.L.bf_hint,"Bluff: worth, my turn, its hint")
+    G.mine.pending={by=2,to=3,back=2}
+    pit.refresh()
+    assert(hasText("bf_raised") and button("bf_fold"):IsShown() and button("bf_reraise"):IsShown(),"a raise to answer: Call, Fold, Re-raise")
+    G.mine=nil
+    pit.refresh()
+    assert(hasText("gp_desc_bluff"),"back in the lobby on Bluff, the table's game")
+    board.onAction("DOWN")
+    assert(hasText("gp_desc_deadhand"))
+    G.mine={id="d1",game="deadhand",host=BT.me,status="play",players={BT.me,"Rival"},stake=5000,turn=1,
+      hands={{1,23},{26}},goal=3,wins={}}
+    pit.refresh()
+    assert(button("gp_stand"):IsShown() and board.hintFn()==BT.L.gp_dead_hint)
+    local oldSound, oldKit, played = PlaySound, SOUNDKIT, {}
+    SOUNDKIT=nil
+    PlaySound=function(id) played[#played+1]=id; return true end
+    G.mine.status,G.mine.winner="done",BT.me
+    pit.refresh()
+    pit.refresh()
+    assert(#played==1 and played[1]==880,"one short cue per game won: the message of the day banner's")
+    G.mine.status="play"
+    pit.refresh()
+    G.mine.status,G.mine.complete="done",true
+    pit.refresh()
+    assert(#played==2 and played[2]==878,"quest completed only for the match")
+    G.mine.status="play"
+    pit.refresh()
+    G.mine.status,G.mine.complete,G.mine.winner,G.mine.loser="done",nil,"Rival",BT.me
+    pit.refresh()
+    assert(#played==3 and played[3]==847,"a lost game: failed quest")
+    PlaySound,SOUNDKIT=oldSound,oldKit
+    G.mine=nil
+    pit.refresh()
+    board.onAction("DOWN")
+    BT.PlayerTag,BT.IsMe=oldTag,oldIsMe
+  end
+  board.onAction("UP"); board.onAction("UP"); board.onAction("UP")      -- (the list stops at its ends: back from the last game)
   assert(hasText("gp_desc_highlow"))
-  board.onAction("RIGHT")
+  board.onAction("DOWN")
   assert(hasText("gp_desc_ttt"))
   assert(board.onBack() and not pit:IsShown() and not board.canBack())
   local originalMain=BT.Main
@@ -323,7 +370,7 @@ do
   BT.Main={OpenTab=function(key) assert(key=="roleplay"); board:Show(); board.OnShowTab() end,
     UpdateTitle=noop,UpdateHint=noop}
   assert(BT.GamePit.OpenWindow()==pit and pit:IsVisible(),"direct open reuses Campfire")
-  board.onAction("LEFT")
+  board.onAction("UP")
   assert(hasText("gp_desc_highlow") and board.onBack())
   BT.Main=originalMain
   assert(board.titleKey=="tab_roleplay" and not rawget(board,"hintFn"))
@@ -1734,7 +1781,7 @@ do
     assert(row.cols[3].point[2]+row.cols[3]:GetWidth()<row.cols[4].point[2])
     assert(BT.UI.RankLabel("Guild Master",0,"Blacktide")=="|cff66d6efGuild Master|r")
     assert(BT.UI.RankLabel("Guild Master",0,"The Tide Rises")=="|cffffdf32Guild Master|r")
-    assert(BT.UI.RankLabel("Grunt")=="|cffffffffGrunt|r" and BT.UI.RankLabel("Initiate")=="|cffced4dfInitiate|r")
+    assert(BT.UI.RankLabel("Grunt")=="|cffffff9fGrunt|r" and BT.UI.RankLabel("Initiate")=="|cffced4dfInitiate|r")
     assert(BT.UI.RankLabel("Ravager")=="|cff44cbd4Ravager|r")
     m.rank=nil
     roster.render(row,m)
@@ -2094,14 +2141,18 @@ do
       if path:match("spoilsOfWarFill$") then artFill=f end
     end
   end
-  assert(artBase and artFill and artBase:IsVisible() and artFill:IsVisible(),"Spoils art is visible in both layers")
+  if useHorde then
+    assert(artBase and artFill,"the Horde skin keeps the Spoils emblem")
+  else
+    assert(not artBase and not artFill,"the Blacktide skin shows no Spoils emblem")
+  end
   view={sequence=1,phase=1,members={{id="one",main="Demo One",crew="crew-a",balance=5}},
     history={{member="one",raid="raid-a",kind="present",delta=5}}}
   window.OnShowTab()
   assert(#list.data==1 and list.data[1].balance==5)
   window.ctx.onAction("ALT2")
   assert(#list.data==1 and list.data[1].crew:find("raid-a",1,true))
-  window.ctx.onAction("LEFT")
+  BT.RaidPoints.ShowSection(2)
   assert(#list.data==0 and not list.frame:IsShown(),"Raids: the three banners, no list")
   window.ctx.onAction("DOWN");window.ctx.onAction("DOWN")
   window.ctx.onAction("ACCEPT")
@@ -2111,7 +2162,7 @@ do
   assert(list.data[1].crew=="week" and list.data[1].main=="red")
   window.ctx.onAction("ACCEPT");assert(opened)
   opened=false;list.onClick(list.data[1]);assert(opened)
-  window.ctx.onAction("RIGHT")
+  BT.RaidPoints.ShowSection(1)
   assert(list.data[1].crew:find("raid-a",1,true))
   do
     local pointsWindow,pointsList=window,list
@@ -2135,7 +2186,7 @@ do
     BT.GamePit.mine=match
     board.onAction("RTRIG")
     assert(not leaderboard:IsShown() and board.titleKey=="gp_title")
-    assert(board.hintFn()==BT.L.gp_hint_table and hasText("gp_your_move") and hasText("gp_desc_ttt"))
+    assert(board.hintFn()==BT.L.gp_hint_table and hasText("gp_your_move") and hasText("gp_log"))
     board.onAction("LTRIG")
     assert(leaderboard:IsShown() and board.titleKey=="rp_board" and BT.GamePit.mine==match)
     BT.GamePit.mine=nil
@@ -2154,7 +2205,7 @@ do
     assert(not leaderboard:IsShown() and pointsList.data[1].crew=="all")
     board:Hide()
     window,list=pointsWindow,pointsList
-    window.ctx.onAction("RIGHT")
+    BT.RaidPoints.ShowSection(1)
     BT.Bank,BT.IsOfficerSelf,BT.Ledger=oldBank,oldOfficer,oldLedger
   end
   BT.RaidProgress,UnitGUID,BT.Identity,BT.Now=oldProgress,oldGuid,oldIdentity,oldNow
@@ -2177,7 +2228,7 @@ do
     window.ctx.onAction("ALT2")
     BT.GoWBridge={Teams=function() return {{id="999",name="Fixture"}} end,
       Members=function() return {{name="Test"}} end}
-    window.ctx.onAction("RIGHT")
+    BT.RaidPoints.ShowSection(3)
     local listed=false
     for _,row in ipairs(list.data) do listed=listed or (row.team=="Fixture" and row.crestTeam=="Fixture") end
     assert(listed,"Teams lists the guild's teams with their crest")
@@ -2188,7 +2239,7 @@ do
     BT.GoWBridge={Teams=function() return {} end}
     window:GetScript("OnUpdate")(window,2)
     assert(#list.data==7 and list.data[1].balance:find("5",1,true),"dated aggregate fallback without roster")
-    window.ctx.onAction("LEFT")
+    BT.RaidPoints.ShowSection(1)
     GuildsOfWow,GetNormalizedRealmName,BT.me,BT.GoWBridge=realGow,realm,me,bridge
   end
   local signedWindow,signedList=window,list

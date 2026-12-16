@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.14
+
+- Spoils of War: the raid teams from Guilds of WoW load on Forever. Blacktide now reads them the way Guilds of WoW does (by ruleset, not by the in-game realm), with their members, and the guild leader or any Iron Lord shares them with the Company by themselves.
+- The 'new version' notice waits for two guildmates reporting a newer stable version, so one tester's build no longer alerts the whole guild (thanks CyberM00).
+
 ## 1.3.13
 
 - **Game Pit (beta):** five table games for the whole Company - Death Roll, High / Low, Tic-tac-toe, Bluff (a two-player card game of bluffing and raises, to 10, 15 or 30 points) and Dead Man's Hand (a Blackjack with the four roles as suits). One game or a series (first to 2, 3 or 4), stakes in silver or gold (only written down), Try it against a practice dummy, a log of the game, a turn clock, the series and points along the top, and a controller cursor throughout.

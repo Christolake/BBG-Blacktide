@@ -25,7 +25,27 @@ local function teamID(v)
   if type(v)=="number" and v>=1 and v<=9007199254740991 and v==math.floor(v) then return string.format("%.0f",v) end
   if plain(v,128) and v:match("^[%w_-]+$") then return v end
 end
+-- GoW's own roster reader (its global GoWRoster) picks the guild's teams the
+-- way GoW does - on Forever by ruleset, not the in-game realm - and carries
+-- each team's members. Preferred when it has teams.
+local function rosterTeams()
+  local R=rawget(_G,"GoWRoster")
+  local raw=call(R,"GetGuildTeams")
+  if type(raw)~="table" or #raw==0 or #raw>200 then return nil end
+  return raw
+end
+G.RosterTeams=rosterTeams
 function G.LiveTeams()
+  local roster=rosterTeams()
+  if roster then
+    local rows,seen={},{}
+    for _,t in ipairs(roster) do
+      local id,name=type(t)=="table" and teamID(t.id),type(t)=="table" and plain(t.name or t.title,120)
+      if id and name and not seen[id] then seen[id]=true;rows[#rows+1]={id=id,name=name} end
+    end
+    table.sort(rows,function(a,b) return a.name==b.name and a.id<b.id or a.name<b.name end)
+    if #rows>0 then return rows,"ok" end
+  end
   local w,reason=scope()
   if not w then return {},reason end
   local raw=call(w,"GetGuildTeams")
@@ -67,6 +87,25 @@ function G.LiveWishlistCounts()
   return counts,"reported"
 end
 function G.LiveMembers(id)
+  local roster=rosterTeams()
+  if roster then
+    for _,t in ipairs(roster) do
+      if type(t)=="table" and teamID(t.id)==id and type(t.members)=="table" then
+        local counts,wl=G.LiveWishlistCounts()
+        local result,seen={},{}
+        for _,m in ipairs(t.members) do
+          local n,r=type(m)=="table" and plain(m.name,60),type(m)=="table" and plain(m.realmNormalized,80)
+          if n and r and #result<200 and not seen[(n.."-"..r):lower()] then
+            local key=(n.."-"..r):lower()
+            seen[key]=true
+            result[#result+1]={name=n,realm=r,key=key,wishlist=counts[key]}
+          end
+        end
+        table.sort(result,function(a,b) return a.key<b.key end)
+        return result,wl,plain(t.name or t.title,120)
+      end
+    end
+  end
   local w,d,realm=scope()
   if not w then return nil,d end
   local teams,status=G.LiveTeams()

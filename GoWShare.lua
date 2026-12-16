@@ -144,8 +144,11 @@ local function liveTeams()
   return #out > 0 and out or nil
 end
 local lastTeams
+local function leads()
+  return BT.RealOfficerSelf() or (BT.RaidTeams and BT.RaidTeams.IsIronLord and BT.RaidTeams.IsIronLord()) or false
+end
 function S.ShareTeams(force)
-  if not BT.RealOfficerSelf() then return false end
+  if not leads() then return false end
   local teams = liveTeams()
   if not teams then return false end
   local parts = {}
@@ -203,7 +206,16 @@ end
 local function officerOf(sender, dist)
   local g = fromCompany(sender, dist)
   if not g then return nil end
-  if dist == "GUILD" then return BT.IsOfficerName(sender) and g or nil end
+  if dist == "GUILD" then
+    -- an officer, or an Iron Lord (the guild rank, or a team's leader in Config)
+    local r = BT.roster and (BT.roster[sender] or BT.roster[BT.Short and BT.Short(sender) or sender])
+    local rank = r and type(r.rank) == "string" and r.rank:lower()
+    local leader = false
+    for _, t in ipairs(BT.Config and BT.Config.spoilsTeams or {}) do
+      if t.leader and S.SameCharacter(t.leader, sender) then leader = true end
+    end
+    return (BT.IsOfficerName(sender) or rank == "iron lord" or leader) and g or nil
+  end
   return BT.Officers and BT.Officers.CompanyOfficerGuild and BT.Officers.CompanyOfficerGuild(sender) and g or nil
 end
 

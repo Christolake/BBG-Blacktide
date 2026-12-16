@@ -741,8 +741,8 @@ local line = say({ id = "x1", target = "Grimgor Bloodfang", reward = 505000, by 
 check(line and line:find("^%[Bounty%] ") and line:find("Grimgor Bloodfang", 1, true) and line:find("50g 50s", 1, true) and not line:find("|", 1, true),
   "bounty say: a new bounty of my guild is said in guild chat, plain text (" .. tostring(line) .. ")")
 check(say({ id = "x2", target = "Wolfy", reward = 1, by = "Wolf", from = "Sea Wolves" }, "new") == nil, "bounty say: never an allied guild's bounty")
-check(say({ id = "x3", target = "Grimgor Bloodfang", slainBy = "Lakhae" }, "slain") == nil, "bounty say: never a kill nobody witnessed")
-check(say({ id = "x3", target = "Grimgor Bloodfang", slainBy = "Lakhae", verified = true }, "slain") ~= nil, "bounty say: a witnessed kill is said")
+check(say({ id = "x3", target = "Grimgor Bloodfang", slainBy = "Lakhae" }, "slain") == nil, "bounty say: never a kill nobody confirmed")
+check(say({ id = "x3", target = "Grimgor Bloodfang", slainBy = "Lakhae", verified = true }, "slain") ~= nil, "bounty say: a confirmed kill is said")
 check(say({ id = "x1", target = "Grimgor Bloodfang", reward = 505000, by = "Dale" }, "new") == nil, "bounty say: each thing once")
 check(filter(nil, "CHAT_MSG_GUILD", "[Bounty] Anything", "Zed") == true and filter(nil, "CHAT_MSG_GUILD", "[Bounty] Anything", "NoAddon") == false,
   "bounty say: hidden for addon users (they had the banner), never a line a person typed")

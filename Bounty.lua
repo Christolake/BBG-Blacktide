@@ -22,6 +22,7 @@ local ADDON, BT = ...
 --    B3  id status slainBy slainAt slainZone seen seenAt seenBy verifiedBy [evidence]
 --    BN  id                 new bounty posted (banner)
 --    BK  id killer zone [slainAt evidence]     bounty claimed (banner)
+--    BV                     retired (a witness's vouch, 1.3.12 and older): never sent, ignored
 --    BQ                     "send me the board" (login)
 --    BZ                     "I am answering the BQ" (the others stay quiet)
 -- ============================================================================
@@ -386,7 +387,7 @@ end
 -- commOnly: answering an allied guild's sync request (community only).
 local commOnly = false
 -- An allied guild's bounty (b.from) is never re-shared on the community as
--- ours: only its sightings / looks / kills / witness reports travel.
+-- ours: only its sightings / looks / kills travel.
 local DESCRIPTION = { B1 = true, B2 = true, B4 = true }
 local function out(b, kind, ...)
   if not commOnly then BT.Comms.Broadcast(kind, ...) end
@@ -478,23 +479,14 @@ local function bannerNew(b)
   })
 end
 
--- Who can still confirm, on this client, a kill nobody has confirmed. My
--- guild's bounty: a witness (a guildmate with the addon who saw it), its
--- poster or an officer (B.CanManage), never the hunter (B.ConfirmKill), so a
--- poster's own kill does not name the poster. Another guild's bounty: a
--- witness only. Its poster confirms on their own client, and that
--- confirmation is believed from my guild only (the B3 and BK handlers).
--- The same three cases for the short status (bounty_unverified...) and for
--- the hunter's chat line (bounty_claim_next...), which also says what a
--- witness is.
+-- Only an officer of my guild confirms a kill (B.CanConfirmKill), so the
+-- short status and the hunter's chat line always name an officer.
 local sameActor
-local function awaiting(b)
-  if b.from then return "_witness" end
-  return b.by ~= nil and sameActor(b.by, b.slainBy) and "_officer" or ""
-end
-function B.AwaitingLabel(b) return L["bounty_unverified" .. awaiting(b)] end
+function B.AwaitingLabel(b) return L.bounty_unverified end
 
--- Legacy claims have no source. Never infer an eyewitness from a manual approval.
+-- C reads "Confirmed by". A kill verified without it (saved by an older
+-- version: V or nothing, a witness's vouch or a confirmation) reads
+-- "Verified by": never infer who clicked from a record that does not say.
 function B.ClaimLabel(b)
   if b.verified then
     local key=b.evidence=="C" and "detail_confirmed" or "detail_verified"
@@ -566,6 +558,14 @@ local function properName(name)
 end
 B.ProperName = properName             -- (tests)
 B.CLAIM_HINT_AFTER = 8                -- seconds after my own kill before the hint (see B.Claim)
+-- Who confirms a kill (the guild's decision): up to 50g the hunter's own addon
+-- does, from the killing blow it detected; over 50g only an officer does, and
+-- the hunter sends them the screenshot taken at the kill. Any officer (or the
+-- poster) can reopen a claimed bounty and ask for that screenshot.
+B.LARGE = 500000                      -- copper: 50g
+function B.Large(b) return (tonumber(b and b.reward) or 0) > B.LARGE end
+-- a detected killing blow (evidence D) confirms itself on a bounty up to 50g
+local function selfConfirms(b) return not b.from and not B.Large(b) end
 
 -- f = { target, race, class, level, sex, guild, rank, reason, days, reward, payer, seen }
 -- Returns the bounty, or nil + error key.
@@ -652,8 +652,10 @@ function sameActor(a, b)
   return type(BT.Rivals) == "table" and BT.Rivals.SamePlayer and BT.Rivals.SamePlayer(a, b) or false
 end
 
--- D = the hunter's client detected a killing blow. Only V (independent
--- witness) and C (authorized confirmation) retain the verified flag.
+-- D = the hunter's client detected a killing blow: a claim, never verified.
+-- C = confirmed by hand by someone who may (B.CanConfirmKill): the only way
+-- a kill becomes verified. (V, a witness's vouch, is no longer given: see
+-- the mixed-versions note above the B3 handler.)
 function B.Claim(b, killer, zone, manual, detected)
   if not b or b.status == "slain" or b.status == "removed" then return false end
   b.status = "slain"
@@ -661,33 +663,34 @@ function B.Claim(b, killer, zone, manual, detected)
   b.slainAt = BT.Now()
   b.slainZone = BT.Clip(zone or zoneText(), 60)
   b.claim = nil
-  local byHand = manual and B.CanManage(b) and not BT.IsMe(b.slainBy) and not sameActor(BT.me,b.slainBy)
+  local byHand = manual and BT.IsOfficerSelf() and not BT.IsMe(b.slainBy) and not sameActor(BT.me,b.slainBy)
   b.evidence=byHand and "C" or (detected and not manual and b.slainBy==BT.me and "D" or nil)
-  b.verified, b.verifiedBy = byHand or nil, byHand and BT.me or nil
+  local auto = not byHand and b.evidence=="D" and selfConfirms(b)
+  b.verified = (byHand or auto) or nil
+  b.verifiedBy = byHand and BT.me or (auto and b.slainBy) or nil
   b.announced = true
   B.lastSlainAt = GetTime()
   send3(b)
   out(b, "BK", b.id, b.slainBy, b.slainZone, b.slainAt, b.evidence or "")
   bannerClaimed(b, true)
   changed()
-  if B.CheckWitness then B.CheckWitness(b) end
-  -- my own kill: say what still has to happen before the reward is owed
-  -- (a moment later: a witness nearby usually vouches within seconds).
-  -- A chat line like the witness's own, so it follows the same setting. It
+  -- my own kill: say what still has to happen before the reward is owed (a
+  -- moment later, clear of the banner; not if it was confirmed meanwhile).
+  -- A bounty chat line, so it follows 'Bounty banners (new / claimed)'. It
   -- names only those who can confirm this kill (as B.AwaitingLabel).
   if BT.IsMe(b.slainBy) and not b.verified then
     local at = b.slainAt
     BT.After(B.CLAIM_HINT_AFTER, function()
       if BT.db.bountyAlerts and db()[b.id] == b and b.status == "slain" and b.slainAt == at and not b.verified
         and BT.IsMe(b.slainBy) then
-        BT.Print(BT.Lf("bounty_claim_next" .. awaiting(b), B.Display(b)))
+        BT.Print(BT.Lf(B.Large(b) and "bounty_claim_next_large" or "bounty_claim_next", B.Display(b)))
       end
     end)
   end
   return true
 end
 
--- Manual claim by the poster or an officer.
+-- Manual claim by the poster or an officer (verified only when an officer's).
 function B.MarkSlain(id, killer)
   local b = db()[id]
   killer = BT.Short(BT.Trim(killer))
@@ -695,11 +698,19 @@ function B.MarkSlain(id, killer)
   return B.Claim(b, killer, b.seen, true)
 end
 
--- The poster or an officer confirms a kill nobody witnessed (never their own).
+-- Confirming a kill by hand: the only way it becomes verified. Who may: an
+-- officer of MY guild, for my guild's bounties and for a saved bounty of
+-- another guild (b.from) alike. Not the poster. Never the hunter, nor a
+-- linked character of the hunter (sameActor).
+function B.CanConfirmKill(b)
+  if not b or b.status ~= "slain" or b.verified or not b.slainBy then return false end
+  if not BT.IsOfficerSelf() then return false end
+  return not (BT.IsMe(b.slainBy) or sameActor(BT.me, b.slainBy))
+end
 
 function B.ConfirmKill(id)
   local b = db()[id]
-  if not b or b.status ~= "slain" or b.verified or not B.CanManage(b) or BT.IsMe(b.slainBy) or sameActor(BT.me, b.slainBy) then return false end
+  if not B.CanConfirmKill(b) then return false end
   b.verified, b.verifiedBy, b.evidence = true, BT.me, "C"
   if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
   send3(b)
@@ -839,11 +850,10 @@ local function claimFrom(sender, dist, b, killer)
 end
 
 -- a claim another addon reported (GrudgeLink.lua): never closes the bounty by
--- itself - a witness, the poster or an officer confirms it
+-- itself - the poster or an officer confirms it
 function B.ClaimUnconfirmed(b, killer, zone, label)
   if not b or b.status ~= "active" or (b.claim and b.claim.by == killer) then return false end
   b.claim = { by = BT.Short(killer), at = BT.Now(), zone = clean(zone, 60), guild = clean(label or "?", 30) }
-  if B.CheckWitness then B.CheckWitness(b) end
   changed()
   return true
 end
@@ -851,7 +861,6 @@ end
 local function pendingClaim(b, killer, zone)
   if b.claim and b.claim.by == killer then return end
   b.claim = { by = killer, at = BT.Now(), zone = clean(zone, 60), guild = BT.Comms.fromGuild }
-  if B.CheckWitness then B.CheckWitness(b) end      -- maybe I saw that death
   changed()
 end
 
@@ -863,7 +872,30 @@ local function recordDetection(b,sender,dist,killer,at,evidence)
     and at>=(b.posted or 0) and at>(b.reopenedAt or 0)
     and ((b.expires or 0)==0 or at<=b.expires) then
     b.evidence="D"
+    if selfConfirms(b) then b.verified, b.verifiedBy = true, killer end
   end
+end
+
+-- Mixed versions. In 1.3.12 and older a guildmate's addon that saw the death
+-- vouched for the kill (BV) and that made it verified (evidence V in the
+-- 1.3.13 test builds, none before). That is gone: a kill is verified only
+-- when someone who may confirm it does so by hand.
+--   * BV is never sent and a received one changes nothing (reserved below).
+--   * "Verified" in a B3 is believed, as before, only from the confirmer's own
+--     client, on my guild's channel, when the game's roster says they may
+--     confirm that kill, never from the hunter or a linked character of the
+--     hunter. Evidence C is a confirmation by hand. No evidence is all that
+--     1.3.12 and older send, for a confirmation and for their own vouch
+--     alike: taken, since the sender is someone who may confirm that kill
+--     (refusing it would lose every confirmation made on those versions).
+--     An explicit V (or anything else) is refused, also from an officer: it
+--     is a witness's vouch, not a decision.
+--   * A kill already saved as verified stays verified, V included: nothing is
+--     un-verified here, so debts and locks that rest on it do not move.
+--   * An older client may still show "verified" for a kill I show as waiting,
+--     until someone who may confirms it; then both agree.
+local function mayConfirm(sender, b)
+  return BT.IsOfficerName(sender) == true
 end
 
 BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slainZone, seen, seenAt, seenBy, verifiedBy, evidence)
@@ -899,15 +931,16 @@ BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slain
     recordDetection(b,sender,dist,BT.Short(clean(slainBy,40)),slainAt,evidence)
   end
   -- "verified" travels with the status (sync), about the SAME claim. It is
-  -- believed from my guild only, never from the killer, never self-witnessed.
+  -- believed from my guild only, from the confirmer in person, never from
+  -- the killer (see "Mixed versions" above).
   verifiedBy = BT.Short(clean(verifiedBy, 40))
   if status=="slain" and b.status == "slain" and not b.verified and verifiedBy ~= "?" and verifiedBy ~= b.slainBy
-     and sender == verifiedBy and not sameActor(sender, b.slainBy) and mayChange(sender, b)
+     and (evidence == "C" or evidence == nil or evidence == "")
+     and sender == verifiedBy and not sameActor(sender, b.slainBy) and mayConfirm(sender, b)
      and origin(dist) == "guild" and slainAt == b.slainAt and BT.Short(clean(slainBy, 40)) == b.slainBy then
     b.verified, b.verifiedBy = true, verifiedBy
     b.evidence=evidence=="C" and "C" or nil
   end
-  if b.status == "slain" and B.CheckWitness then B.CheckWitness(b) end
   changed()
 end)
 
@@ -943,7 +976,6 @@ BT.Comms.On("BK", function(sender, dist, gk, id, killer, zone, at, evidence)
   b.claim = nil
   b.announced = true
   bannerClaimed(b)
-  if B.CheckWitness then B.CheckWitness(b) end
   changed()
 end)
 
@@ -951,7 +983,7 @@ end)
 local function resetClaim(b,at)
   b.status, b.slainBy, b.slainAt, b.slainZone, b.claim = "active", nil, nil, nil, nil
   b.announced, b.reopenedAt = nil, at
-  b.verified, b.verifiedBy, b.witnessSent, b.evidence = nil, nil, nil, nil
+  b.verified, b.verifiedBy, b.evidence = nil, nil, nil
   -- A replacement hunter must not inherit payment for the previous claim.
   b.paid,b.got,b.forgiven=nil,nil,nil
 end
@@ -1080,16 +1112,13 @@ local function sighted(name)
 end
 
 -- ---------------------------------------------------------------------------
---  Witnesses (credit: CyberM00)
---  A claim is the killer's own word. It becomes "verified" when ANOTHER
---  addon user saw the wanted player die within WITNESS_WINDOW seconds of it:
---  the honor-kill line, the player seen alive and then dead (target /
---  mouseover / nameplate), or the combat log where the client allows it.
---    BV  id t claimer   "I saw the target of <id> die at server time t"
---  A witness from MY guild (server-verified) also settles a kill reported
---  from another guild that was waiting for confirmation.
+--  A wanted player dies in front of me: the picture (Settings). I saw it when
+--  the game showed it: the honor-kill line, the player seen alive and then
+--  dead (target / mouseover / nameplate), or the combat log where the client
+--  allows it. Seeing a death proves nothing to anyone else: a kill is
+--  confirmed by hand (B.ConfirmKill).
 -- ---------------------------------------------------------------------------
-local WITNESS_WINDOW, FUTURE = 60, 300
+local DEATH_WINDOW = 60
 local deathSeen = {}     -- wanted target -> server time I saw it die
 local lastAlive = {}     -- wanted target -> server time I last saw it alive
 
@@ -1104,68 +1133,9 @@ local function recentFor(name)
   return nil
 end
 
--- the claim this death would vouch for: { claimer, at } or nil
-local function claimOf(b)
-  if b.status == "slain" and not b.verified and b.slainBy then return b.slainBy, b.slainAt end
-  if b.claim and b.status ~= "slain" then return b.claim.by, b.claim.at end
-  return nil
-end
-
--- settle a kill reported from outside (pending) once a guildmate witnessed it
-local function acceptPending(b, witness)
-  if not b.claim then return end
-  local c = b.claim
-  b.status, b.slainBy, b.slainAt, b.slainZone = "slain", c.by, c.at, c.zone
-  b.claim = nil
-  b.verified, b.verifiedBy, b.evidence = true, witness, "V"
-  B.lastSlainAt = GetTime()
-  if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
-end
-
--- I saw the death close enough to someone else's claim: tell the others
--- (after a short random wait, so a group of witnesses doesn't all send)
-function B.CheckWitness(b)
-  if not b or b.witnessSent then return end
-  local claimer, at = claimOf(b)
-  if not claimer or BT.IsMe(claimer) or sameActor(BT.me, claimer) then return end
-  local t = deathSeen[b.target]
-  if not t or t<=(b.reopenedAt or 0) or math.abs(t - (at or 0)) > WITNESS_WINDOW then return end
-  b.witnessSent = true
-  BT.After(math.random() * 3, function()
-    local c2,t2 = claimOf(b)
-    if c2 ~= claimer or t2~=at then b.witnessSent = nil return end
-    if b.claim then acceptPending(b, BT.me) else b.verified, b.verifiedBy, b.evidence = true, BT.me, "V" end
-    out(b, "BV", b.id, t, claimer)
-    changed()
-  end)
-end
-
-BT.Comms.On("BV", function(sender, dist, gk, id, t, claimer)
-  if not guildOnly(dist) then return end
-  if origin(dist) ~= "guild" then return end                        -- a witness from MY guild only
-  local b = db()[clean(id, 40)]
-  if not b or not b.target then return end
-  claimer = BT.Short(clean(claimer, 40))
-  local who, at = claimOf(b)
-  if not who or claimer ~= who or not Sec.IsGuildmate(sender) or sameActor(sender, who) then return end      -- nobody witnesses their own kill
-  if not Sec.Budget("BV:" .. sender, 10, 600) then return end
-  t = tonumber(t) or 0
-  local now = BT.Now()
-  if t~=math.floor(t) or t<=(b.reopenedAt or 0) or t > now + FUTURE or math.abs(t - (at or 0)) > WITNESS_WINDOW then return end
-  if now - (at or 0) > 900 then return end                         -- witnesses come right after the kill
-  if b.claim then
-    -- a kill reported from another guild: only a witness from MY guild settles it
-    if origin(dist) ~= "guild" then return end
-    acceptPending(b, sender)
-  else
-    b.verified, b.verifiedBy, b.evidence = true, sender, "V"
-    if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
-  end
-  if BT.db.bountyAlerts then
-    BT.Print(BT.Lf("bounty_verified", B.Display(b), BT.FullName(b.slainBy), BT.FullName(sender)))
-  end
-  changed()
-end)
+-- Retired: a witness's vouch (see "Mixed versions" above the B3 handler).
+-- Older clients still send it; the wire kind stays reserved and does nothing.
+BT.Comms.On("BV", function() end)
 
 -- one death = one time: the first moment I saw it
 local function noteDeath(name)
@@ -1174,15 +1144,17 @@ local function noteDeath(name)
   local b = recentFor(name)
   if not b then return end
   local now, old = BT.Now(), deathSeen[b.target]
-  local fresh = not old or now - old > WITNESS_WINDOW * 2
+  local fresh = not old or now - old > DEATH_WINDOW * 2
   if fresh then deathSeen[b.target] = now end
-  B.CheckWitness(b)
   -- a wanted player died in front of me: a screenshot (Settings), a moment
   -- later so the BOUNTY CLAIMED banner is in it too. Saved in the game's
   -- Screenshots folder (addons can't send pictures to other players).
   if fresh and BT.db.bountyShot ~= false and Screenshot then
     BT.After(0.8, function()
-      if pcall(Screenshot) then BT.Print(BT.Lf("bounty_shot_taken", b.target)) end
+      if pcall(Screenshot) then
+        local mine = BT.IsMe(b.slainBy) and B.Large(b) and not b.verified
+        BT.Print(BT.Lf("bounty_shot_taken", b.target) .. (mine and ("  " .. L.bounty_shot_officer) or ""))
+      end
     end)
   end
 end
@@ -1206,7 +1178,7 @@ local function maybeWanted(short)
   return false
 end
 
--- a corpse found later is not a witness: I must have seen it alive just before
+-- a corpse found later is not a death I saw: I must have seen it alive just before
 local function deadUnit(unit)
   if not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) or BT.U(UnitIsUnit, unit, "player") then return end
   if not maybeWanted(BT.U(UnitName, unit)) then return end
@@ -1214,7 +1186,7 @@ local function deadUnit(unit)
   if not name then return end
   if BT.U(UnitIsDeadOrGhost, unit) then
     local b = recentFor(name)
-    if b and BT.Now() - (lastAlive[b.target] or 0) <= WITNESS_WINDOW then noteDeath(name) end
+    if b and BT.Now() - (lastAlive[b.target] or 0) <= DEATH_WINDOW then noteDeath(name) end
   else
     local b = B.ForTarget(name)
     if b then lastAlive[b.target] = BT.Now() end
@@ -1269,6 +1241,7 @@ local function onMyKill(name, guid)
   if b and b.slainBy==BT.me and not b.verified and not b.evidence
     and math.abs(BT.Now()-b.slainAt)<=3 then
     b.evidence="D"
+    if selfConfirms(b) then b.verified, b.verifiedBy = true, b.slainBy end
     send3(b)
     changed()
   end
@@ -1283,7 +1256,7 @@ local function onCombatLog()
   if type(sub) ~= "string" or (issecretvalue and issecretvalue(sub)) then return end
   myGUID = myGUID or UnitGUID("player")
 
-  -- any player death I can see: witness material for someone else's claim
+  -- any player death I can see (the picture)
   if sub == "UNIT_DIED" and type(dName) == "string" and isPlayer(dFlags) then
     noteDeath(BT.Short(dName))
     return
@@ -1313,7 +1286,8 @@ if B.combatLog then BT.On("COMBAT_LOG_EVENT_UNFILTERED", function(...) if B.Enab
 -- Kills: the honor-kill line ("Name dies, honorable kill...") for a wanted player.
 -- Everyone in the group gets that line and it does not say who landed the
 -- blow, so in a group the claim waits a moment: if a groupmate's claim
--- arrives first, this client becomes its witness instead (credit: CyberM00).
+-- arrives first, the bounty is theirs and this client claims nothing
+-- (credit: CyberM00).
 -- The victim is read from the line with the game's own text (COMBATLOG_HONORGAIN)
 -- and compared as a whole name, so a bounty on "Al" is not claimed by a kill on
 -- "Alara". The first %s of that text is the victim.
@@ -1382,7 +1356,7 @@ BT.On("CHAT_MSG_COMBAT_HONOR_GAIN", function(_, msg)
   if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
   local name = honorName(msg)
   if not name then return end
-  noteDeath(name)                      -- a witness for someone else's claim
+  noteDeath(name)                      -- (the picture)
   if B.combatLog then return end       -- there, kills come from the combat log
   local grouped = (IsInGroup and IsInGroup()) or (GetNumGroupMembers and GetNumGroupMembers() > 0)
   local function claim()

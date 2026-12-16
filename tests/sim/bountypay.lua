@@ -39,6 +39,8 @@ SendMail=noop
 assert(loadfile("BountyPay.lua"))("Blacktide", BT)
 hooksecurefunc,SendMail=oldHook,oldSend
 local B, P = BT.Bounty, BT.BountyPay
+local LARGE = B.LARGE
+B.LARGE = -1     -- (these checks: the officer path, as for a bounty over 50g)
 local function bounty(id, by, reward, payer)
   BT.db.bounties[id] = { id = id, target = "Victim" .. id, by = by, reward = reward, payer = payer or by, status = "active", posted = now - 100, r1 = now - 100 }
   return BT.db.bounties[id]
@@ -81,15 +83,70 @@ do
   local own=bounty("direct","Dale",0)
   B.Reindex()
   B.KillDetected(own.target)
-  check(own.evidence=="D" and not own.verified and B.ClaimLabel(own)=="bounty_detected","direct kill detected without a witness")
+  check(own.evidence=="D" and not own.verified and B.ClaimLabel(own)=="bounty_detected","direct kill is detected, not verified")
   check(sent[#sent][1]=="BK" and sent[#sent][6]=="D" and sent[#sent-1][11]=="D","both claim messages include detection")
   officerSelf=true
   check(not B.ConfirmKill(own.id),"hunter cannot confirm own detection")
   officerSelf=false
+  -- No witnesses: an older client's vouch (BV) verifies nothing, whoever sends it.
+  local said=#sent
   handlers.BV("Me","GUILD","x",own.id,now,"Me")
-  check(not own.verified,"hunter cannot witness own detection")
   handlers.BV("Zed","GUILD","x",own.id,now,"Me")
-  check(own.verified and own.evidence=="V" and B.ClaimLabel(own)=="detail_verified","independent witness verifies detection")
+  handlers.BV("Boss","GUILD","x",own.id,now,"Me")
+  handlers.BV("Dale","GUILD","x",own.id,now,"Me")
+  check(not own.verified and own.evidence=="D" and #sent==said,"a received vouch never verifies and is never answered")
+  for _,m in ipairs(sent) do check(m[1]~="BV","no vouch is ever sent") end
+  check(#P.Debts(own)==0,"a vouched detection is still no debt")
+  -- "Verified" over the wire: only a confirmation by hand, from the confirmer's own client.
+  local function says(sender,by,evidence,b) b=b or own;handlers.B3(sender,"GUILD","x",b.id,"slain",b.slainBy,b.slainAt,"Zone","",0,"",by,evidence) end
+  says("Boss","Boss","V")
+  check(not own.verified,"an officer's vouch (V) is not a confirmation")
+  says("Zed","Zed","C")
+  check(not own.verified,"a member who is neither poster nor officer cannot confirm")
+  says("Me","Me","C");says("Me","Boss","C");says("Zed","Boss","C");says("Me","Dale","C")
+  check(not own.verified,"the hunter cannot confirm, nor name someone who can; nobody confirms in another's name")
+  BT.Comms.fromOwn=false
+  handlers.B3("Boss","CHANNEL","x",own.id,"slain",own.slainBy,own.slainAt,"Zone","",0,"","Boss","C")
+  BT.Comms.fromOwn=true
+  handlers.B3("Boss","WHISPER","x",own.id,"slain",own.slainBy,own.slainAt,"Zone","",0,"","Boss","C")
+  check(not own.verified,"a confirmation from outside my guild's channel is not taken")
+  BT.Rivals={SamePlayer=function(a,b) return (a=="Boss" and b=="Me") or (a=="Me" and b=="Boss") end}
+  says("Boss","Boss","C")
+  check(not own.verified,"a linked character of the hunter cannot confirm, officer or not")
+  BT.Rivals=nil
+  says("Boss","Boss","C")
+  check(own.verified and own.verifiedBy=="Boss" and own.evidence=="C" and B.ClaimLabel(own)=="detail_confirmed","an officer's confirmation verifies")
+  local byOfficer=bounty("byofficer","Dale",0)
+  handlers.BK("Boss","GUILD","x",byOfficer.id,"Boss","Zone",now,"D")
+  says("Boss","Boss","C",byOfficer)
+  check(byOfficer.slainBy=="Boss" and not byOfficer.verified,"an officer cannot confirm their own kill")
+  says("Dale","Dale","C",byOfficer)
+  check(not byOfficer.verified,"the poster, not an officer, cannot confirm a kill")
+  -- 1.3.12 and older send no evidence with a confirmation: taken from an officer only.
+  local old=bounty("oldconfirm","Dale",0)
+  handlers.BK("Hunter","GUILD","x",old.id,"Hunter","Zone",now)
+  says("Zed","Zed","",old);says("Hunter","Hunter",nil,old)
+  check(not old.verified,"an older client's 'verified' is not taken from a member or from the hunter")
+  says("Boss","Boss",nil,old)
+  check(old.verified and old.evidence==nil and B.ClaimLabel(old)=="detail_verified","an older client's confirmation by an officer is taken")
+  -- A kill saved as verified by a witness (V) before this version stays verified: debts and locks do not move.
+  local kept=bounty("savedv","Dale",700)
+  kept.pot={Zed={c=300}}
+  kept.status,kept.slainBy,kept.slainAt,kept.verified,kept.verifiedBy,kept.evidence="slain","Hunter",now,true,"Zed","V"
+  handlers.B3("Hunter","GUILD","x",kept.id,"slain","Hunter",now,"Zone","",0,"","","D")
+  handlers.B3("Dale","GUILD","x",kept.id,"slain","Hunter",now,"Zone","",0,"","","")
+  check(kept.verified and kept.evidence=="V" and B.ClaimLabel(kept)=="detail_verified","a saved witnessed kill stays verified")
+  check(#P.Debts(kept)==1 and P.Debts(kept)[1].state=="owed","and its debt stays owed")
+  kept.status="removed"                                   -- (keeps the lock test below as it was)
+  -- Another guild's bounty (a saved record): an officer of my guild confirms it, for my guild's board only.
+  local theirs=bounty("theirs","Stranger",900)
+  theirs.from="Other Guild"
+  handlers.BK("Hunter","GUILD","x",theirs.id,"Hunter","Zone",now,"D")
+  check(theirs.status=="slain" and not theirs.evidence,"another guild's bounty: a guildmate's kill is a claim")
+  says("Zed","Zed","C",theirs);says("Hunter","Hunter","C",theirs)
+  check(not theirs.verified,"another guild's bounty: not confirmed by a member or the hunter")
+  says("Boss","Boss","C",theirs)
+  check(theirs.verified and theirs.evidence=="C" and #P.Debts(theirs)==0,"another guild's bounty: my officer confirms it, and nothing is owed here")
   local remote=bounty("remote","Me",0)
   remote.pot={Me={c=1200}}
   handlers.B3("Hunter","GUILD","x",remote.id,"slain","Hunter",now,"Zone","",0,"","","D")
@@ -103,7 +160,12 @@ do
   events.MAIL_SEND_SUCCESS()
   check(P.Debts(remote,true)[1].state=="paid","matching successful mail marks voluntary payment")
   SendMailNameEditBox,GetSendMailMoney=oldName,oldMoney
-  check(B.ConfirmKill(remote.id) and remote.evidence=="C" and B.ClaimLabel(remote)=="detail_confirmed","poster confirmation has a distinct label")
+  local wasOfficer=officerSelf
+  officerSelf=false
+  check(not B.ConfirmKill(remote.id) and not remote.verified,"the poster, not an officer, cannot confirm")
+  officerSelf=true
+  check(B.ConfirmKill(remote.id) and remote.evidence=="C" and B.ClaimLabel(remote)=="detail_confirmed","an officer's confirmation has a distinct label")
+  officerSelf=wasOfficer
   check(P.Debts(remote)[1].state=="paid","confirmation preserves payment")
   check(B.Reopen(remote.id) and not remote.evidence,"reopen clears evidence")
   handlers.BK("Hunter","GUILD","x",remote.id,"Hunter","Zone",now,"D")
@@ -119,13 +181,15 @@ do
   handlers.B3("Dale","GUILD","x",relay.id,"slain","Hunter",now,"Zone","",0,"","","D")
   check(not relay.evidence,"poster cannot assert a hunter detection")
   handlers.B3("Dale","GUILD","x",relay.id,"slain","Hunter",now,"Zone","",0,"","Dale","C")
-  check(relay.verified and relay.evidence=="C","authorized manual confirmation syncs")
+  check(not relay.verified,"the poster's confirmation is not believed")
+  handlers.B3("Boss","GUILD","x",relay.id,"slain","Hunter",now,"Zone","",0,"","Boss","C")
+  check(relay.verified and relay.evidence=="C","an officer's manual confirmation syncs")
   local foreign=bounty("foreign","Me",0)
   BT.Comms.fromOwn=false
   handlers.BK("Visitor","CHANNEL","x",foreign.id,"Visitor","Zone",now,"D")
   BT.Comms.fromOwn=true
   check(foreign.status=="active" and foreign.claim and not foreign.evidence,"outside reports stay pending")
-  check(B.ConfirmClaim(foreign.id) and foreign.evidence=="C","poster can confirm pending report")
+  check(B.ConfirmClaim(foreign.id) and foreign.status=="slain" and not foreign.verified and foreign.evidence==nil,"the poster accepts a pending report; the kill still waits for an officer")
   local delayed=bounty("delayed","Dale",0)
   B.Claim(delayed,"Me","Zone")
   check(not delayed.evidence,"honor line alone does not authorize payment")
@@ -181,4 +245,25 @@ check(not P.Locked("Dale"), "unpaid: an officer settles it, the lock goes")
 officerSelf = false
 P.SayPaid("p1")
 check(not P.Locked("Me") and sent[#sent][1] == "BY", "lock: saying I paid lifts my lock")
+-- up to 50g the hunter's own detected killing blow confirms the kill; over 50g an officer does
+B.LARGE = LARGE
+do
+  BT.Alerts = { Push = noop }
+  local small = bounty("small", "Dale", 500000)       -- 50g: still small
+  local large = bounty("large", "Dale", 500001)       -- just over 50g
+  B.Reindex()
+  B.KillDetected(small.target)
+  check(small.evidence == "D" and small.verified and small.verifiedBy == "Me", "50g: my detected kill confirms itself")
+  B.KillDetected(large.target)
+  check(large.evidence == "D" and not large.verified, "over 50g: my detected kill waits for an officer")
+  -- a guildmate's detected kill, as it arrives
+  BT.roster.Rook = { rankIndex = 7 }
+  local mate = bounty("mate", "Dale", 10000)
+  handlers.BK("Rook", "GUILD", "x", "mate", "Rook", "Zone", now, "D")
+  check(mate.status == "slain" and mate.verified and mate.verifiedBy == "Rook", "a guildmate's detected kill on a small bounty is confirmed")
+  local big = bounty("big", "Dale", 900000)
+  handlers.BK("Rook", "GUILD", "x", "big", "Rook", "Zone", now, "D")
+  check(big.status == "slain" and not big.verified, "on a large one it waits for an officer")
+end
+B.LARGE = -1
 BT = nil

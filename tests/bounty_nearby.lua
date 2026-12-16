@@ -34,6 +34,8 @@ CombatLogGetCurrentEventInfo = function() return unpack(logLine or {}) end
 local NOW = 1800000000
 local prints, near, timers, events = {}, 0, {}, {}
 local hinted, hintArgs                        -- (the hint's key, and how many values it was given)
+local handlers, sent = {}, {}                 -- (what Bounty.lua listens to, and what it sends: kind first)
+local officerSelf, linked = false, {}         -- (am I an officer; linked[a] = b: the same player)
 local function short(n) return (tostring(n):gsub("%-[^%s%-]*$", "")) end
 local bt
 bt = setmetatable({
@@ -51,7 +53,7 @@ bt = setmetatable({
   UnitFullName = function(u) local n = UnitName(u); return n and short(n) or nil end,
   IsMe = function(n) return n == "Me" end,
   IsOfficerName = function() return false end,
-  IsOfficerSelf = function() return false end,
+  IsOfficerSelf = function() return officerSelf end,
   GuildName = function() return "Blacktide" end,
   Err = function(w, e) print("ERR", w, e) end,
   Print = function(m) prints[#prints + 1] = m end,
@@ -60,12 +62,15 @@ bt = setmetatable({
   Alerts = { Push = noop },
   Network = { ShowsBanners = function() return true end },
   UI = setmetatable({}, { __index = function() return noop end }),
-  BountyPay = false, Rivals = false,
+  BountyPay = false,
+  Rivals = { SamePlayer = function(a, b) return linked[a] == b or linked[b] == a end },
 }, { __index = function() return noop end })
-bt.Comms = { On = noop, Community = noop, Broadcast = noop, fromOwn = true }
+local function wire(k, ...) sent[#sent + 1] = { k, ... } end
+bt.Comms = { On = function(k, fn) handlers[k] = fn end, Community = wire, Broadcast = wire, fromOwn = true }
 assert(loadfile("Security.lua"))("Blacktide", bt)
 assert(loadfile("Bounty.lua"))("Blacktide", bt)
 local B = bt.Bounty
+B.LARGE = -1     -- (these checks: the officer path, as for a bounty over 50g)
 B.Reindex()                                   -- (the game does it a second after login)
 B.OnNear = function() near = near + 1 end
 
@@ -212,8 +217,8 @@ if b then
   check(B.CLAIM_HINT_AFTER == 8 and waiting(8) == 1, "bounty near: the hint waits 8 seconds (" .. waiting(8) .. " timer)")
   check(#prints == 0, "bounty near: nothing is said at the kill itself")
   local told, key = hints()
-  check(b.by == "Me" and told == 1 and key == "bounty_claim_next_officer",
-    "bounty near: my kill on my own bounty: a witness or an officer, never 'the poster' (" .. tostring(key) .. ")")
+  check(b.by == "Me" and told == 1 and key == "bounty_claim_next_large",
+    "bounty near: my kill on my own bounty: an officer, never 'the poster' (" .. tostring(key) .. ")")
   check(B.ConfirmKill(b.id) == false, "bounty near: (the poster cannot confirm their own kill)")
   check(hints() == 0, "bounty near: and is told once")
 
@@ -228,10 +233,10 @@ if b then
   prints, timers = {}, {}
   if b2 then
     B.Claim(b2, "Me", "Zone", false, true)
-    b2.verified, b2.verifiedBy, b2.evidence = true, "Mate", "V"
+    b2.verified, b2.verifiedBy, b2.evidence = true, "Mate", "C"
     runTimers()
   end
-  check(b2 ~= nil and #prints == 0, "bounty near: a kill witnessed right away needs no reminder")
+  check(b2 ~= nil and #prints == 0, "bounty near: a kill confirmed right away needs no reminder")
 
   -- every other way the claim can change during those 8 seconds
   local n = 0
@@ -272,14 +277,14 @@ if b then
   check(x ~= nil and hints() == 0, "bounty near: a kill that is no longer mine: no hint")
   x = claimed(nil, "Mate")
   check(x ~= nil and waiting(8) == 0 and hints() == 0, "bounty near: a guildmate's kill gives me no hint")
-  -- the setting that silences the witness line silences this one
+  -- 'Bounty banners (new / claimed)' off silences this line too
   x = claimed()
   bt.db.bountyAlerts = false
   check(x ~= nil and waiting(8) == 1 and hints() == 0, "bounty near: no hint with bounty chat lines switched off")
   bt.db.bountyAlerts = true
-  -- who can confirm: a witness always; for my guild's bounty also an officer,
-  -- and the poster unless the kill is the poster's own. Another guild's
-  -- bounty: a witness only (its poster's confirmation never reaches me)
+  -- who can confirm: for my guild's bounty an officer, and the poster unless
+  -- the kill is the poster's own. Another guild's bounty: an officer of my
+  -- guild (its poster's confirmation never reaches me). Never a witness.
   local function hintFor(from, by)
     local y = claimed(from)
     if not y then return "no bounty" end
@@ -288,24 +293,24 @@ if b then
     y.evidence = nil                                   -- (a claim without a detection: the status of the same case)
     local status = B.ClaimLabel(y)
     -- the hint and the status are the same case, and the hint is given the target only
-    local same = count == 1 and args == 1 and hint:gsub("^bounty_claim_next", "bounty_unverified") == status
+    local same = count == 1 and args == 1 and hint:gsub("^bounty_claim_next_large", "bounty_unverified") == status
     return same and hint or (tostring(count) .. " " .. tostring(hint) .. " " .. tostring(args) .. " " .. tostring(status))
   end
   key = hintFor(nil, "Mate")
-  check(key == "bounty_claim_next", "bounty near: a guildmate's bounty: a witness, the poster or an officer (" .. key .. ")")
+  check(key == "bounty_claim_next_large", "bounty near: a guildmate's bounty: an officer (" .. key .. ")")
   key = hintFor(nil, "Me")
-  check(key == "bounty_claim_next_officer", "bounty near: my own bounty: a witness or an officer (" .. key .. ")")
+  check(key == "bounty_claim_next_large", "bounty near: my own bounty: an officer (" .. key .. ")")
   key = hintFor("Other Guild", "Stranger")
-  check(key == "bounty_claim_next_witness", "bounty near: another guild's bounty: a witness only, never its poster or an officer (" .. key .. ")")
+  check(key == "bounty_claim_next_large", "bounty near: another guild's bounty: an officer, never its poster (" .. key .. ")")
   key = hintFor("Other Guild", "Me")
-  check(key == "bounty_claim_next_witness", "bounty near: another guild's bounty under my own name: a witness only (" .. key .. ")")
+  check(key == "bounty_claim_next_large", "bounty near: another guild's bounty under my own name: an officer (" .. key .. ")")
   -- the status of somebody else's kill, as every member reads it
   local function label(from, by, killer, evidence)
     return B.ClaimLabel({ from = from, by = by, slainBy = killer, evidence = evidence, status = "slain" })
   end
-  check(label(nil, "Mate", "Hunter") == "bounty_unverified" and label(nil, "Mate", "Mate") == "bounty_unverified_officer"
-    and label("Other Guild", "Stranger", "Mate") == "bounty_unverified_witness" and label("Other Guild", "Mate", "Mate") == "bounty_unverified_witness",
-    "bounty near: the status names the poster or an officer only for my guild's bounty, the poster only when the kill is not the poster's own")
+  check(label(nil, "Mate", "Hunter") == "bounty_unverified" and label(nil, "Mate", "Mate") == "bounty_unverified"
+    and label("Other Guild", "Stranger", "Mate") == "bounty_unverified",
+    "bounty near: one status for every unconfirmed kill: an officer")
   check(label(nil, "Mate", "Mate", "D") == "bounty_detected" and label(nil, nil, "Mate") == "bounty_unverified",
     "bounty near: a detected kill keeps its own status; a bounty without a poster reads as any other")
   -- the words themselves, in every language: short statuses, one-sentence hints, and no promise the code does not keep
@@ -317,50 +322,161 @@ if b then
     end)
     local sets = ok and rawget(lbt, "strings") or nil
     check(type(sets) == "table", "bounty near: (the locale tables load: " .. tostring(lbt) .. ")")
+    local GONE = { "bounty_unverified_witness", "bounty_claim_next_witness", "bounty_verified", "bounty_unverified_poster", "bounty_claim_next_poster",
+      "bounty_unverified_officer", "bounty_claim_next_officer" }
+    local WITNESS = { en = "witness", es = "testig", fr = "t\195\169moin", pt = "testemunh" }
     for lang, words in pairs(sets or {}) do
-      local a, o, w = words.bounty_unverified, words.bounty_unverified_officer, words.bounty_unverified_witness
-      local hint = words.bounty_claim_next
-      check(type(a) == "string" and type(o) == "string" and type(w) == "string" and type(hint) == "string",
-        "bounty near, " .. lang .. ": every variant has its words")
-      check(words.bounty_unverified_poster == nil, "bounty near, " .. lang .. ": no status promises the poster of another guild's bounty")
-      if type(a) == "string" and type(o) == "string" and type(w) == "string" and type(hint) == "string" then
-        check(a ~= o and a ~= w and o ~= w, "bounty near, " .. lang .. ": three different statuses")
-        check(#a <= 64 and #a > #o and #o > #w and a:sub(1, #w) == w and o:sub(1, #w) == w,
-          "bounty near, " .. lang .. ": short, and each names the witness first")
-        check(not a:find("%%") and not o:find("%%") and not w:find("%%") and not a:find("%.$"), "bounty near, " .. lang .. ": plain labels")
-        -- the poster is "the poster" / "el autor" / "l'auteur" / "o autor" here as in the other bounty lines
-        local term = ({ en = "the poster", es = "el autor", fr = "l'auteur", pt = "o autor" })[lang]
-        check(term ~= nil and a:find(term, 1, true) ~= nil and (words.detail_claim_pending or ""):find(term, 1, true) ~= nil
-          and (words.bounty_err_perm or ""):find(term, 1, true) ~= nil, "bounty near, " .. lang .. ": the poster has one name")
-        -- the hunter's chat line: one sentence per case, the target its only value,
-        -- a witness explained once (the statuses stay short), the same people as the status
+      local a = words.bounty_unverified
+      check(type(a) == "string", "bounty near, " .. lang .. ": the status has its words")
+      for _, k in ipairs(GONE) do
+        check(words[k] == nil, "bounty near, " .. lang .. ": no words left for a witness or another guild's poster (" .. k .. ")")
+      end
+      -- nothing a player reads about bounties names a witness (the Rivals lists keep their own word)
+      local word, found = WITNESS[lang], nil
+      for k, v in pairs(words) do
+        if type(v) == "string" and word and (k:find("^bounty") or k:find("^hb_bounty") or k:find("^hb_grudge") or k:find("^detail_") or k:find("^pay_")
+          or k:find("^alert_bounty") or k:find("^opt_bounty")) and v:lower():find(word, 1, true) then found = k end
+      end
+      check(word ~= nil and found == nil, "bounty near, " .. lang .. ": no bounty text names a witness (" .. tostring(found) .. ")")
+      if type(a) == "string" then
+        check(#a <= 64 and not a:find("%%") and not a:find("%.$") and not a:find("(", 1, true),
+          "bounty near, " .. lang .. ": a plain short status that explains nothing")
+        -- only an officer confirms: the status and the hint name an officer, never the poster
         local officer = ({ en = "an officer", es = "un oficial", fr = "un officier", pt = "um oficial" })[lang]
         local author = ({ en = "the poster", es = "el autor", fr = "l'auteur", pt = "autor" })[lang]
-        local named = { [""] = { true, true }, _officer = { false, true }, _witness = { false, false } }
-        local seen, gloss = {}, nil
-        for suffix, who in pairs(named) do
-          local h = words["bounty_claim_next" .. suffix]
-          local ok = type(h) == "string"
-          check(ok, "bounty near, " .. lang .. ": the hint has its words (" .. suffix .. ")")
-          if ok then
-            check(select(2, h:gsub("%%s", "")) == 1 and select(2, h:gsub("%%", "")) == 1 and h:find("%%s") < h:find(";", 1, true),
-              "bounty near, " .. lang .. ": the hint takes the target only (" .. suffix .. ")")
-            check(h:find("%.$") ~= nil and not h:sub(1, -2):find("[%.!%?]") and select(2, h:gsub(";", "")) == 1,
-              "bounty near, " .. lang .. ": the hint is one sentence (" .. suffix .. ")")
-            local g = h:match("%b()")
-            check(g ~= nil and select(2, h:gsub("%(", "")) == 1 and (gloss == nil or gloss == g) and g:find("addon", 1, true) ~= nil,
-              "bounty near, " .. lang .. ": the hint says what a witness is, in the same words (" .. suffix .. ")")
-            gloss = gloss or g
-            check(author ~= nil and (h:find(author, 1, true) ~= nil) == who[1] and (h:find(officer, 1, true) ~= nil) == who[2],
-              "bounty near, " .. lang .. ": the hint names who the status names (" .. suffix .. ")")
-            check(not seen[h], "bounty near, " .. lang .. ": three different hints (" .. suffix .. ")")
-            seen[h] = true
-          end
+        check(officer ~= nil and a:find(officer, 1, true) ~= nil and a:find(author, 1, true) == nil,
+          "bounty near, " .. lang .. ": the status names an officer, not the poster")
+        local h = words.bounty_claim_next
+        local ok = type(h) == "string"
+        check(ok, "bounty near, " .. lang .. ": the hint has its words")
+        if ok then
+          check(select(2, h:gsub("%%s", "")) == 1 and select(2, h:gsub("%%", "")) == 1 and h:find("%%s") < h:find(";", 1, true),
+            "bounty near, " .. lang .. ": the hint takes the target only")
+          check(h:find("%.$") ~= nil and not h:sub(1, -2):find("[%.!%?]") and select(2, h:gsub(";", "")) == 1 and not h:find("(", 1, true),
+            "bounty near, " .. lang .. ": the hint is one plain sentence")
+          check(h:find(officer, 1, true) ~= nil and h:find(author, 1, true) == nil,
+            "bounty near, " .. lang .. ": the hint names an officer, not the poster")
         end
-        check(not a:find("(", 1, true) and not o:find("(", 1, true) and not w:find("(", 1, true), "bounty near, " .. lang .. ": the statuses explain nothing")
-        check(words.bounty_claim_next_poster == nil, "bounty near, " .. lang .. ": no hint promises the poster of another guild's bounty")
+        for _, k in ipairs({ "hb_bountypay_b" }) do
+          local t = words[k] or ""
+          local both = ({ en = "poster or an officer confirms", es = "la recompensa o un oficial", fr = "auteur ou un officier la confirme", pt = "autor ou um oficial confirma" })[lang]
+          check(t ~= "" and t:find(both, 1, true) == nil, "bounty near, " .. lang .. ": the Handbook does not say the poster confirms (" .. k .. ")")
+        end
+        -- the two ways to "Confirm the kill by X", and the officers' notice: the same values as their neighbours
+        local function values(k) return type(words[k]) == "string" and select(2, words[k]:gsub("%%s", "")) or -1 end
+        check(values("bounty_confirm_kill") == 1 and not words.bounty_confirm_kill:find("(", 1, true) and values("bounty_confirm_btn") == 0
+          and values("bounty_notice_confirm") == 2 and values("bounty_notice_claimed") == 2,
+          "bounty near, " .. lang .. ": 'Confirm the kill' and the notice of a kill to confirm have their words")
       end
     end
+  end
+
+  -- ---------------------------------------------------------------------
+  --  No witnesses: a kill is verified only when the poster or an officer
+  --  confirms it by hand (never the hunter).
+  -- ---------------------------------------------------------------------
+  do
+    local function kinds(k)
+      local c = 0
+      for _, m in ipairs(sent) do if m[1] == k then c = c + 1 end end
+      return c
+    end
+    local function posted(by)
+      n = n + 1
+      NOW = NOW + 10
+      local y = B.Save({ target = "Mark" .. string.char(96 + n), reason = "x", reward = 10000, payer = "Payer", days = 0 })
+      if y then y.by = by or y.by end
+      return y
+    end
+    bt.roster.Poster, bt.roster.Mate2 = { rankIndex = 7 }, { rankIndex = 7 }
+    check(B.CheckWitness == nil and type(handlers.BV) == "function", "no witness: nothing vouches any more; the old message keeps its place")
+
+    -- a guildmate's kill on a guildmate's bounty, and I see the wanted player die
+    local y = posted("Poster")
+    prints, timers, sent = {}, {}, {}
+    handlers.BK("Mate", "GUILD", "x", y.id, "Mate", "Zone", NOW, "")
+    check(y.status == "slain" and y.slainBy == "Mate" and not y.verified, "no witness: (a guildmate's kill arrives as a claim)")
+    B.NoteDeath(y.target)
+    fire("CHAT_MSG_COMBAT_HONOR_GAIN", y.target .. " dies, honorable kill")
+    runTimers(); runTimers()
+    check(not y.verified and y.evidence == nil and kinds("BV") == 0 and #sent == 0, "no witness: seeing the death verifies nothing and sends nothing (" .. #sent .. " sent)")
+    check(B.ClaimLabel(y) == "bounty_unverified", "no witness: the kill waits for an officer")
+    -- an older client's vouch: nothing changes, nothing is said
+    prints = {}
+    handlers.BV("Mate2", "GUILD", "x", y.id, NOW, "Mate")
+    handlers.BV("Poster", "GUILD", "x", y.id, NOW, "Mate")
+    handlers.BV("Mate2", "GUILD", "x")
+    check(not y.verified and y.evidence == nil and #prints == 0 and #sent == 0, "no witness: a received vouch does not verify, prints nothing, sends nothing")
+    -- a member who is neither the poster nor an officer cannot confirm
+    check(B.CanConfirmKill(y) == false and B.ConfirmKill(y.id) == false and not y.verified, "confirm: not a member who is not an officer")
+    -- an officer confirms: verified, and says so with evidence C
+    officerSelf = true
+    check(B.CanConfirmKill(y) == true and B.ConfirmKill(y.id) == true and y.verified == true and y.verifiedBy == "Me" and y.evidence == "C",
+      "confirm: an officer confirms a guildmate's kill")
+    check(#sent > 0 and kinds("B3") == #sent and sent[1][10] == "Me" and sent[1][11] == "C" and B.ClaimLabel(y) == "detail_confirmed",
+      "confirm: the confirmation is sent as a confirmation by hand")
+    check(B.CanConfirmKill(y) == false and B.ConfirmKill(y.id) == false, "confirm: a verified kill is not confirmed twice")
+    officerSelf = false
+
+    -- the poster confirms someone else's kill on the poster's own bounty
+    y = posted()
+    handlers.BK("Mate", "GUILD", "x", y.id, "Mate", "Zone", NOW, "D")
+    check(y.by == "Me" and y.evidence == "D" and not y.verified and B.ClaimLabel(y) == "bounty_detected", "confirm: (a guildmate's detected kill on my bounty)")
+    check(B.CanConfirmKill(y) == false and B.ConfirmKill(y.id) == false and not y.verified and y.evidence == "D",
+      "confirm: the poster, not an officer, cannot confirm a kill on their own bounty")
+    -- nor does the poster's word verify it: marking it slain by hand, or a "verified" the poster sends
+    do
+      local z = posted()
+      check(B.MarkSlain(z.id, "Mate") == true and z.status == "slain" and not z.verified and z.evidence == nil,
+        "confirm: a kill the poster marks by hand is recorded, not verified")
+      z = posted("Poster")
+      handlers.BK("Mate", "GUILD", "x", z.id, "Mate", "Zone", NOW, "D")
+      handlers.B3("Poster", "GUILD", "x", z.id, "slain", "Mate", NOW, "Zone", "", 0, "", "Poster", "C")
+      handlers.B3("Poster", "GUILD", "x", z.id, "slain", "Mate", NOW, "Zone", "", 0, "", "Poster", "")
+      check(not z.verified, "confirm: a confirmation the poster sends is not believed")
+    end
+    officerSelf = true
+    check(B.ConfirmKill(y.id) == true and y.verified and y.evidence == "C", "confirm: an officer who posted it confirms someone else's kill")
+    officerSelf = false
+
+    -- never my own kill: not as the poster, not as an officer, not through a linked character
+    y = posted()
+    timers = {}
+    B.Claim(y, "Me", "Zone", false, true)
+    officerSelf = true
+    check(B.CanConfirmKill(y) == false and B.ConfirmKill(y.id) == false and not y.verified, "confirm: my own kill, never - poster and officer alike")
+    y = posted("Poster")
+    handlers.BK("Mate", "GUILD", "x", y.id, "Mate", "Zone", NOW, "D")
+    linked.Me = "Mate"
+    check(B.CanConfirmKill(y) == false and B.ConfirmKill(y.id) == false and not y.verified, "confirm: nor a kill by a linked character of mine")
+    linked.Me = nil
+    check(B.ConfirmKill(y.id) == true, "confirm: (the same kill, once the two are not the same player)")
+    officerSelf = false
+
+    -- another guild's bounty (a saved record): an officer of MY guild confirms it for my guild's board
+    y = posted("Stranger")
+    y.from = "Other Guild"
+    handlers.BK("Mate", "GUILD", "x", y.id, "Mate", "Zone", NOW, "")
+    check(y.status == "slain" and B.ClaimLabel(y) == "bounty_unverified", "confirm, another guild's bounty: (a guildmate's kill waits for an officer)")
+    check(B.CanConfirmKill(y) == false and B.ConfirmKill(y.id) == false, "confirm, another guild's bounty: not a member")
+    officerSelf = true
+    check(B.CanManage(y) == false and B.CanConfirmKill(y) == true and B.ConfirmKill(y.id) == true and y.evidence == "C",
+      "confirm, another guild's bounty: an officer of my guild confirms it, without managing the bounty")
+    y = posted("Stranger")
+    y.from = "Other Guild"
+    timers = {}
+    B.Claim(y, "Me", "Zone", false, true)
+    check(B.ConfirmKill(y.id) == false and not y.verified, "confirm, another guild's bounty: never my own kill, officer or not")
+    officerSelf = false
+
+    -- a kill an older version saved as verified by a witness stays verified
+    y = posted("Poster")
+    y.status, y.slainBy, y.slainAt, y.verified, y.verifiedBy, y.evidence = "slain", "Mate", NOW, true, "Mate2", "V"
+    handlers.B3("Mate", "GUILD", "x", y.id, "slain", "Mate", NOW, "Zone", "", 0, "", "", "D")
+    handlers.B3("Poster", "GUILD", "x", y.id, "slain", "Mate", NOW, "Zone", "", 0, "", "", "")
+    check(y.verified == true and y.verifiedBy == "Mate2" and y.evidence == "V" and B.ClaimLabel(y) == "detail_verified",
+      "saved: a kill saved as witnessed stays verified, whatever arrives later")
+    check(B.AwaitingLabel(y) == "bounty_unverified" and select(2, pcall(B.ConfirmKill, y.id)) == false, "saved: and needs no confirmation")
   end
 end
 

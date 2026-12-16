@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.14-beta4
+
+- Bounty Board: no more witnesses (credit: CyberM00 for the officer confirmation). Up to 50g, the hunter's own addon confirms the kill from the killing blow it detected. Over 50g only an officer confirms it (never the hunter or their linked characters): open the bounty and press 'Confirm Kill...' (a new button), and the hunter is told to send the officer the screenshot taken at the kill. Every hunter is told where that screenshot was saved, to share it (in Discord, for example). If in doubt, an officer or the poster can still reopen a claimed bounty and ask for the screenshot. Kills an earlier version verified stay verified; while a guildmate still runs an older version, their addon may show a kill differently until they update.
+- Blacklist: someone back in the guild is announced once per return - not again at every login - in a single chat line; a quick exit coming back is a chat line only (no banner or sound), a blacklisted player still gets the banner. The line says where to keep watching, blacklist or clear them (/bt blacklist).
+
 ## 1.3.14-beta3
 
 (1.3.14-beta1 and -beta2 were never published: everything since 1.3.13 is here.)
@@ -82,7 +87,7 @@
 - Members can check Dad KP and local Raid Progress in Spoils of War. Officers can copy a verified points list for members to read until reload, open raid sessions directly and close rounds where everyone passed.
 - Officers can preview tab names directly in War Council. The preview stays on the current client until reload.
 
-- A killing blow detected by the hunter’s addon lets guildmates pay a bounty without a witness. The board distinguishes detected, verified and manually confirmed kills. A detection alone never adds leaderboard points or locks a payer out of the board.
+- A killing blow detected by the hunter’s addon lets guildmates pay a bounty before the kill is confirmed. The board distinguishes detected and confirmed kills. A detection alone never adds leaderboard points or locks a payer out of the board.
 
 - Fixed profession alerts that could repeat an old milestone when a guildmate logged in or refreshed the Workshop.
 

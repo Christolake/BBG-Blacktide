@@ -12,7 +12,7 @@ local events, got, logins = {}, {}, {}
 BT = setmetatable({
   U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = { versions = {} },
-  roster = { Alice = { rankIndex = 0 }, Mem = { rankIndex = 7 }, Bob = { rankIndex = 7 } },
+  roster = { Alice = { rankIndex = 0 }, Mem = { rankIndex = 7 }, Bob = { rankIndex = 7 }, Cara = { rankIndex = 7 } },
   Config = { addonPrefix = "BLKT", version = "1.3.0-beta4", community = { lobby = "BBGLobby" } },
   L = setmetatable({}, { __index = function(_, k) return k end }),
   Short = function(n) return (tostring(n):gsub("%-[^%-]*$", "")) end,
@@ -199,12 +199,12 @@ do
     "version: my login hello carries my capabilities")
   waits, said = {}, {}
   GetTime = function() return 1000 end                 -- (more than 5 minutes after my last hello)
-  hello("Mem", "1.3.1")
+  hello("Cara", "1.3.1")                               -- (someone not heard yet this session)
   check(#waits == 1 and waits[1].s >= 3 and waits[1].s <= 10 and #said == 0, "version: a guildmate first heard this session is answered a moment later (" .. #waits .. ")")
   if waits[1] then waits[1].fn() end
   check(#said == 1 and said[1].n == 3 and said[1][1] == "H" and said[1][2] == BT.Config.version and said[1][3] == BT.Comms.CAPS,
     "version: my answer carries my capabilities")
-  hello("Mem", "1.3.1")
+  hello("Cara", "1.3.1")
   check(#waits == 1, "version: (and is given once)")
   GetTime = function() return 0 end
   BT.After, BT.Comms.Broadcast = after, broadcast

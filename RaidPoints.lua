@@ -8,6 +8,14 @@ local MAX_BYTES, MAX_ROWS = 131072, 4096
 R.MaxBytes = MAX_BYTES
 -- Pure rules shared by the signed journal, live session and isolated demo.
 function R.AwardCost(balance) return math.min(20,balance) end
+-- Why a manual adjustment (J line) was made: a code, shown in each reader's language.
+R.AdjustReasons={"bonus","fix","penalty","standby","other"}
+local ADJUST={}
+for _,code in ipairs(R.AdjustReasons) do ADJUST[code]=true end
+-- Who keeps Dad KP (Config.raidPointsAuthority): "officers" - the guild's
+-- officers and Iron Lords enter it from the addon and every client checks the
+-- sender's guild rank (RaidLedger.lua) - or "gm": only a journal the GM signs.
+function R.OfficerMode() return not (BT.Config and BT.Config.raidPointsAuthority=="gm") end
 function R.AttendanceBalance(phase,balance)
   return math.min(phase==1 and 40 or 60,balance+(phase==1 and 5 or 10))
 end
@@ -76,13 +84,14 @@ function R.Replay(raw, domain, epoch)
   ep,seq = number(ep,999),number(seq,999999)
   if d ~= domain or not ep or ep ~= epoch or not seq or seq < 1 then return nil,"domain" end
   if raw ~= head .. (body ~= "" and "\n"..body or "") then return nil,"format" end
-  local state = { sequence=seq, body=body, phase=1, bonusRules=1, members={}, raids={}, history={}, rolls={}, phaseOneRaids=0 }
+  local state = { sequence=seq, body=body, phase=1, bonusRules=1, members={}, raids={}, history={}, rolls={}, phaseOneRaids=0, crewNames={}, notes={} }
+  local author
   local memberNames, active, rows = {},nil,0
   for line in body:gmatch("[^\n]+") do
     rows=rows+1
     if rows>MAX_ROWS then return nil,"size" end
     -- Optional signed operation time. Legacy rows remain undated.
-    local operation,stamp=line:match("^([ALW]|.+)|@(%d+)$")
+    local operation,stamp=line:match("^([ALWNJ]|.+)|@(%d+)$")
     local at
     if operation then
       at=number(stamp,4102444799)
@@ -105,6 +114,26 @@ function R.Replay(raw, domain, epoch)
       memberNames[main:lower()]=true
     elseif line:sub(1,2)=="Z|" then
       if not evidence(state,active,line) then return nil,"roll_evidence" end
+    elseif line:sub(1,2)=="N|" then
+      -- who made the change that follows (the officers' journal): no effect on points
+      local by=line:sub(3)
+      if active or not name(by) or not at then return nil,"note" end
+      author=by
+      state.notes[#state.notes+1]={by=by,at=at}
+    elseif line:sub(1,2)=="J|" then
+      -- a manual adjustment outside a raid: never below 0 nor above the phase's cap
+      local who,amount,code=line:match("^J|([^|]+)|([+-]%d+)|([^|]+)$")
+      local m=state.members[who]
+      local n=amount and #amount<=4 and tonumber(amount)
+      if active or not m or not n or n==0 or math.abs(n)>60 or not ADJUST[code] or not at then return nil,"adjust" end
+      local before=m.balance
+      m.balance=math.max(0,math.min(state.phase==1 and 40 or 60,before+n))
+      state.history[#state.history+1]={raid="",member=who,kind="adjust",at=at,balance=m.balance,delta=m.balance-before,reason=code,by=author}
+    elseif line:sub(1,2)=="T|" then
+      -- a team's display name for a crew token
+      local crew,display=line:match("^T|([^|]+)|([^|]+)$")
+      if active or not token(crew) or not name(display) then return nil,"team" end
+      state.crewNames[crew]=display
     elseif line=="P|2" then
       if active or state.phase~=1 then return nil,"phase" end
       state.phase=2
@@ -135,7 +164,7 @@ function R.Replay(raw, domain, epoch)
           local m=state.members[who]
           local before=m.balance
           m.balance=R.AttendanceBalance(state.phase,before)
-          state.history[#state.history+1]={raid=active.id,member=who,kind=kind,at=active.times[who],balance=m.balance,delta=m.balance-before}
+          state.history[#state.history+1]={raid=active.id,member=who,kind=kind,at=active.times[who],balance=m.balance,delta=m.balance-before,by=author}
         end
         state.raids[active.id]=true
         if state.phase==1 then state.phaseOneRaids=state.phaseOneRaids+1 end
@@ -161,7 +190,7 @@ function R.Replay(raw, domain, epoch)
               and (reason~="inactive" or state.phase~=2 or state.bonusRules~=2)) then return nil,"receipt" end
           active.delivered[who]=true
           active.spent[award]=true
-          state.history[#state.history+1]={raid=active.id,member=who,kind="loot",item=tonumber(item),award=award,at=at,balance=m.balance,reason=reason,delta=0}
+          state.history[#state.history+1]={raid=active.id,member=who,kind="loot",item=tonumber(item),award=award,at=at,balance=m.balance,reason=reason,delta=0,by=author}
         else
           local winner, item, award = line:match("^L|([^|]+)|([^|]+)|([^|]+)$")
           local m=state.members[winner]
@@ -174,7 +203,7 @@ function R.Replay(raw, domain, epoch)
           active.awards[winner]=true
           active.delivered[winner]=true
           active.spent[award]=true
-          state.history[#state.history+1]={raid=active.id,member=winner,kind="loot",item=tonumber(item),award=award,at=at,balance=m.balance,delta=-debit}
+          state.history[#state.history+1]={raid=active.id,member=winner,kind="loot",item=tonumber(item),award=award,at=at,balance=m.balance,delta=-debit,by=author}
         end
       end
     end
@@ -286,12 +315,13 @@ local function snapshot(state)
   -- Return a fresh view; never expose the verification cache to UI callers.
   local rows={}
   for _,m in pairs(state.members) do
-    rows[#rows+1]={id=m.id,main=m.main,crew=m.crew,balance=m.balance}
+    -- crew: the team's name when the journal gives one (T line); crewToken: the journal's own
+    rows[#rows+1]={id=m.id,main=m.main,crew=state.crewNames and state.crewNames[m.crew] or m.crew,crewToken=m.crew,balance=m.balance}
   end
   table.sort(rows,function(a,b) return a.main:lower()<b.main:lower() end)
   local history={}
   for i,h in ipairs(state.history) do
-    history[i]={raid=h.raid,member=h.member,kind=h.kind,delta=h.delta,item=h.item,award=h.award,at=h.at,balance=h.balance,reason=h.reason}
+    history[i]={raid=h.raid,member=h.member,kind=h.kind,delta=h.delta,item=h.item,award=h.award,at=h.at,balance=h.balance,reason=h.reason,by=h.by}
   end
   local rolls={}
   for i,r in ipairs(state.rolls) do
@@ -301,10 +331,31 @@ local function snapshot(state)
   end
   local raids={}
   for id in pairs(state.raids) do raids[id]=true end
-  return {phase=state.phase,bonusRules=state.bonusRules,sequence=state.sequence,members=rows,history=history,rolls=rolls,raids=raids,phaseOneRaids=state.phaseOneRaids}
+  return {phase=state.phase,bonusRules=state.bonusRules,sequence=state.sequence,members=rows,history=history,rolls=rolls,raids=raids,phaseOneRaids=state.phaseOneRaids,
+    officers=R.OfficerMode() or nil}
+end
+R.Snapshot=snapshot
+-- The journal a raid session works on: the officers' (RaidLedger) or the GM-signed one.
+function R.Context()
+  if R.OfficerMode() then
+    local G=BT.RaidLedger
+    local g=BT.GuildName and BT.GuildName()
+    if not G or not g or g=="" then return nil end
+    return G.DOMAIN,G.EPOCH,g
+  end
+  return context()
+end
+function R.Policy()
+  if R.OfficerMode() then return "officers" end
+  return BT.Trust.Status().version
 end
 
 function R.View()
+  if R.OfficerMode() then
+    local G=BT.RaidLedger
+    if not G or not BT.ExperimentalVisible or not BT.ExperimentalVisible("spoils") then return nil,"inactive" end
+    return G.View()
+  end
   local domain,epoch,key=context()
   if not domain then return nil,"inactive" end
   local state,err=read(domain,epoch,key)
@@ -349,6 +400,7 @@ function R.ReadCopy(text)
   return true
 end
 function R.MemberView()
+  if R.OfficerMode() then return R.View() end
   local domain,epoch,key=context()
   local preview=currentCopy(domain,epoch,key)
   if not domain or not BT.ExperimentalVisible("spoils") then return nil end
@@ -363,6 +415,17 @@ end
 -- Drafts are deliberately unsigned, never imported or broadcast. The signer
 -- validates the entire extension with the same parser.
 function R.Draft(sequence,lines)
+  if R.OfficerMode() then
+    -- the officers' journal: the change starts with who made it
+    local G=BT.RaidLedger
+    local state=G and G.State()
+    if not state or state.sequence~=sequence then return nil,"stale" end
+    local all={"N|"..G.Me().."|@"..BT.Now()}
+    for _,l in ipairs(lines) do all[#all+1]=l end
+    local raw=G.Head(sequence+1).."\n"..(state.body~="" and state.body.."\n" or "")..table.concat(all,"\n")
+    if not R.Replay(raw,G.DOMAIN,G.EPOCH) then return nil,"invalid" end
+    return raw
+  end
   local domain,epoch,key=context()
   if not domain then return nil,"inactive" end
   local state,err=read(domain,epoch,key)

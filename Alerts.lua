@@ -791,7 +791,7 @@ end
 local function companyAlert(guild, a)
   local mode = A.CompanyMode()
   if mode == "off" then return end
-  a.guild, a.chat = guild, a.text
+  a.guild, a.chat = guild, a.chat or a.text
   -- A banner only where our officers allow that guild's banners, and at most
   -- four in ten minutes from the whole guild: past that, the chat line alone.
   local N = BT.Network
@@ -1294,15 +1294,29 @@ local function itemLink(id)
   return nil
 end
 
+-- The banner says it in words; its chat line adds the item, a link to click.
 local function gearText(who, leg, id)
+  local text = who and BT.Lf(leg and "alert_legendary" or "alert_epic", BT.PlayerTag(who))
+    or (leg and BT.L.alert_legendary_self or BT.L.alert_epic_self)
   local link = itemLink(id)
-  if who then
-    if link then return BT.Lf("alert_gear_item", BT.PlayerTag(who), link) end
-    return BT.Lf(leg and "alert_legendary" or "alert_epic", BT.PlayerTag(who))
-  end
-  if link then return BT.Lf("alert_gear_item_self", link) end
-  return leg and BT.L.alert_legendary_self or BT.L.alert_epic_self
+  return text, link and (text .. " " .. link) or nil
 end
+A.GearText = gearText
+-- Push a gear banner once the game knows the item (another player's item is
+-- often not loaded yet): up to 3 s, then without the link.
+local function pushGear(a, id, leg, who, push)
+  push = push or A.Push
+  local tries = 0
+  local function go()
+    a.text, a.chat = gearText(who, leg, id)
+    if a.chat or not id or id <= 0 or tries >= 6 then push(a); return end
+    tries = tries + 1
+    if tries == 1 and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    BT.After(0.5, go)
+  end
+  go()
+end
+A.PushGear = pushGear
 
 local function checkEquipment()
   if not BT.db.seeded[BT.me or ""] then return end
@@ -1312,12 +1326,12 @@ local function checkEquipment()
   if hasLeg and not an.legendary then
     an.legendary = true
     an.epic = true
-    A.Push({ title = BT.L.alert_t_legendary, text = gearText(nil, true, legId), sound = "legendary", icon = itemIcon(legId), kind = "gear" })
-    if broadcastAllowed() then BT.Comms.Broadcast("E", 5, legId or 0); toCompany("E", 5) end
+    pushGear({ title = BT.L.alert_t_legendary, sound = "legendary", icon = itemIcon(legId), kind = "gear" }, legId, true)
+    if broadcastAllowed() then BT.Comms.Broadcast("E", 5, legId or 0); toCompany("E", 5, legId or 0) end
   elseif hasEpic and not an.epic then
     an.epic = true
-    A.Push({ title = BT.L.alert_t_epic, text = gearText(nil, false, epicId), sound = "epic", icon = itemIcon(epicId), kind = "gear" })
-    if broadcastAllowed() then BT.Comms.Broadcast("E", 4, epicId or 0); toCompany("E", 4) end
+    pushGear({ title = BT.L.alert_t_epic, sound = "epic", icon = itemIcon(epicId), kind = "gear" }, epicId, false)
+    if broadcastAllowed() then BT.Comms.Broadcast("E", 4, epicId or 0); toCompany("E", 4, epicId or 0) end
   end
 end
 
@@ -1335,22 +1349,22 @@ BT.Comms.On("E", function(sender, dist, gk, quality, itemId)
   local guild = sisterGuildOf(dist)
   if dist ~= "GUILD" and not guild then return end
   quality, itemId = tonumber(quality), tonumber(itemId)
+  if itemId and (itemId < 1 or itemId > 99999999 or itemId ~= math.floor(itemId)) then itemId = nil end
   local leg = (quality == 5)
   if quality ~= 4 and quality ~= 5 then return end
   if guild then
     if not BT.Security.Allow("company_gear", sender .. ":" .. quality, 3600) then return end
-    companyAlert(guild, { title = leg and BT.L.alert_t_legendary or BT.L.alert_t_epic, text = gearText(sender, leg),
-      sound = leg and "legendary" or "epic", kind = "gear" })
+    pushGear({ title = leg and BT.L.alert_t_legendary or BT.L.alert_t_epic,
+      sound = leg and "legendary" or "epic", kind = "gear" }, itemId, leg, sender, function(a) companyAlert(guild, a) end)
     return
   end
   if not BT.Security.Allow("gear", sender, 60) then return end
-  A.Push({
+  pushGear({
     title = leg and BT.L.alert_t_legendary or BT.L.alert_t_epic,
-    text = gearText(sender, leg, itemId),
     sound = leg and "legendary" or "epic",
     icon = itemIcon(itemId),
     kind = "gear",
-  })
+  }, itemId, leg, sender)
 end)
 
 -- --- Riding skill -----------------------------------------------------------
@@ -1950,8 +1964,8 @@ function A.Preview(kind)
       text = BT.Lf("alert_level", sampleNoLvl, maxLvl) .. "\n" .. BT.Lf("alert_count_max", n, memberNoun(cfg), maxLvl, cfg.displayName),
       sound = "level_max", theme = "MAX" })
   elseif kind == "gear" then
-    A.Push({ title = BT.L.alert_t_legendary, text = BT.Lf("alert_gear_item", sample, "|cffff8000[" .. BT.L.sample_item .. "]|r"),
-      sound = "legendary" })
+    -- (the banner in words, the chat line with a real item to click: Thunderfury)
+    pushGear({ title = BT.L.alert_t_legendary, sound = "legendary", icon = itemIcon(19019) }, 19019, true)
   elseif kind == "milestone" then
     A.Push({ title = BT.L.alert_t_milestone, text = BT.Lf("alert_members", cfg.milestones.members[1] or 25), sound = "milestone" })
   elseif kind == "mount" then

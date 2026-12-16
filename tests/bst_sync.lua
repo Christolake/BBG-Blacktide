@@ -32,6 +32,7 @@ local function new(name,guild)
     GuildName=function() return guild end,Identity=function() return "US:RPPVP:Horde:blacktide" end,
     IsMe=function(s) return s==name end,On=function() end,After=after}
   assert(loadfile("Config.lua"))("Blacktide",BT)
+  BT.Config.raidPointsAuthority="gm" -- (these test the GM-signed journal)
   BT.Config.trust.requireMembership=false
   BT.Config.guilds.future={key="future",displayName="Tides Still Rises",company="blacktide",officerMaxRank=2}
   function BT.GuildCfgByName(g) for _,c in pairs(BT.Config.guilds) do if c.displayName==g then return c end end end

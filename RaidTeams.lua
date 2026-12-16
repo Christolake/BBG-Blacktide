@@ -46,7 +46,20 @@ function T.IsIronLord()
   return false
 end
 -- Spoils of War's Administration: officers and Iron Lords
-function T.CanAdminister() return BT.RealOfficerSelf() or T.IsIronLord() end
+-- BETA ONLY - remove before the release (the developer asked for it during
+-- the 1.3.14 betas): the developer's character sees Spoils of War's raid
+-- leader sections to test them. View only: never an officer's authority
+-- (RealOfficerSelf is untouched; raid sessions and signing stay officers').
+-- It switches itself off on any version without "-beta" in its number.
+local BETA_TESTERS = { ["lakhae sunblight"] = "Blacktide" }
+function T.BetaTester()
+  local version = BT.Config and BT.Config.version or ""
+  if not version:find("%-beta") then return false end
+  local me = (BT.me or ""):lower()
+  local guild = BETA_TESTERS[me]
+  return guild ~= nil and BT.GuildName and BT.GuildName() == guild or false
+end
+function T.CanAdminister() return BT.RealOfficerSelf() or T.IsIronLord() or T.BetaTester() end
 
 -- { name, leader, color = {r,g,b}, outline = {r,g,b} or nil }
 function T.Info(name,leader)

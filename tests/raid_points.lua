@@ -3,6 +3,7 @@ local domain,guild,now="US:RPPVP:Horde:blacktide","Blacktide",1800000000
 local BT={db={},Config={},Now=function()return now end,Identity=function()return domain end,
   Trim=function(s)return s:match("^%s*(.-)%s*$")end,On=function()end,After=function()end}
 assert(loadfile("Config.lua"))("Blacktide",BT)
+BT.Config.raidPointsAuthority="gm" -- (these test the GM-signed journal)
 BT.Config.trust.enabled=true
 BT.Config.trust.rootKeys.gm=F.n
 BT.GuildCfgByName=function(g)for _,c in pairs(BT.Config.guilds)do if c.displayName==g then return c end end end

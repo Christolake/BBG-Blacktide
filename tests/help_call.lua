@@ -35,6 +35,7 @@ C_Map = { GetBestMapForUnit = function() return 1440 end,
   GetPlayerMapPosition = function() return { x = 0.4321, y = 0.5678 } end }
 
 local handlers, sent, pushed, pins, printed = {}, {}, {}, {}, {}
+local evs = {}
 local budget = {}
 local bt = setmetatable({
   db = {}, me = "Demo", roster = { Mate = {} },
@@ -49,7 +50,7 @@ local bt = setmetatable({
   GuildCfgByName = function(g) if g == "The Tide Rises" then return { displayName = "The Tide Rises" } end end,
   PlayerTag = function(n) return "<" .. tostring(n) .. ">" end,
   Print = function(s) printed[#printed + 1] = s end,
-  After = noop, On = noop, Font = function(f) return f end,
+  After = noop, On = function(e, f) evs[e] = f end, Font = function(f) return f end,
   Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
   Clip = function(s, n) s = tostring(s or ""); return s:sub(1, n) end,
   Alerts = { Push = function(a) pushed[#pushed + 1] = a end },
@@ -145,6 +146,24 @@ handlers.HLP("Tide", "CHANNEL", "x", "Ashenvale", 0, -1, -1, "", "", 0, "WARRIOR
 assert(#pushed == 3, "at most two calls per sender in two minutes")
 handlers.HLP("Mate", "GUILD", "x", "Ashenvale|cffff0000", 99999999, 50000, 5700, "Bad|Name", "rogue", 999, "MAGE", 30)
 assert(#pushed == 4 and not pushed[4].text:find("|c", 1, true) and #pins == 1, "bad fields are cleaned or dropped")
+
+-- the spot of the death, not where the button is pressed; a map pin in chat
+now = now + 500
+C_Map.GetPlayerMapPosition = function() return { x = 0.10, y = 0.20 } end
+evs.PLAYER_DEAD()
+C_Map.GetPlayerMapPosition = function() return { x = 0.90, y = 0.90 } end   -- (released: the ghost walks away)
+now = now + 5
+bt.HelpCall.OnDeath({ killer = "Grimgor", zone = "Hillsbrad Foothills" })
+sent = {}
+bt.Comms.Broadcast = function(kind, ...) sent[#sent + 1] = { "GUILD", kind, ... } end
+local okSend = bt.HelpCall.Send()
+assert(okSend and sent[1][4] == 1440 and sent[1][5] == 1000 and sent[1][6] == 2000, "the call carries where I died")
+local link = bt.HelpCall.PinLink(1440, 1000, 2000)
+assert(link:find("|Haddon:Blacktide:help:1440:1000:2000|h", 1, true) and link:find("help_pin_link", 1, true), "a map pin link")
+bt.roster.Pal = {}
+handlers.HLP("Pal", "GUILD", "x", "Hillsbrad Foothills", 1440, 1000, 2000, "Grimgor", "ROGUE", 38, "MAGE", 30)
+assert(pushed[#pushed].chat and pushed[#pushed].chat:find("|Haddon:Blacktide:help:1440:1000:2000|h", 1, true)
+  and not pushed[#pushed].text:find("|H", 1, true), "the chat line has the pin, the banner doesn't")
 
 GetTime, UnitClass, UnitLevel, IsInInstance, C_Map, GetRealZoneText = old.GetTime, old.UnitClass, old.UnitLevel, old.IsInInstance, old.C_Map, old.GetRealZoneText
 CreateFrame = oldCF

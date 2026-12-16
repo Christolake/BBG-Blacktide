@@ -19,8 +19,9 @@ local function call(f,...)
   if ok and safe(a) and safe(b) and safe(c) then return a,b,c end
 end
 local function authority()
-  local domain,epoch,key=BT.Trust.RaidPointsContext()
-  if not domain or not BT.RealOfficerSelf() then return nil end
+  local domain,epoch,key=R.Context()
+  local G=BT.RaidLedger
+  if not domain or not (BT.RealOfficerSelf() or (R.OfficerMode() and G and G.CanEdit())) then return nil end
   local view=R.View()
   if not view then return nil end
   return view,domain,epoch,key
@@ -28,10 +29,14 @@ end
 local function current()
   if not session then return nil end
   local view,domain,epoch,key=authority()
+  -- (a quick raid carries on over a change another officer saved meanwhile:
+  -- its own lines go on top of the newest journal, and the parser checks them)
+  local moved=view and view.sequence~=session.sequence and not (session.quick and view.sequence>session.sequence)
   if not view or domain~=session.domain or epoch~=session.epoch or key~=session.key
-    or view.sequence~=session.sequence or BT.Trust.Status().version~=session.policy or BT.GuildName()~=session.guild then
+    or moved or R.Policy()~=session.policy or BT.GuildName()~=session.guild then
     session=nil;return nil
   end
+  if session.quick then session.sequence=view.sequence end
   return session
 end
 local function nameKey(name,realm,localRealm)
@@ -41,23 +46,26 @@ local function nameKey(name,realm,localRealm)
   if r and r:lower()~=realm:lower() then return nil end
   return (n or name):lower()
 end
-local function group(realm,guild)
+local function group(realm,guild,loose)
   if call(IsInRaid)~=true then return nil end
   local n=call(GetNumGroupMembers)
   if not int(n,40) then return nil end
   local out={}
   for i=1,n do
     local unit="raid"..i
-    if call(GetGuildInfo,unit)~=guild then return nil end
-    local guid=call(UnitGUID,unit)
-    local _,r=call(UnitName,unit)
-    local name=call(BT.UnitFullName,unit)
-    if not text(guid,100) or not text(name,60) then return nil end
-    local k=nameKey(name,r and r~="" and r or realm,realm)
-    if not k then return nil end
-    if k then
-      if out[k] then return nil end
-      out[k]={guid=guid,name=name,index=i,online=call(UnitIsConnected,unit)==true}
+    local guest=call(GetGuildInfo,unit)~=guild
+    if guest and not loose then return nil end
+    if not guest then
+      local guid=call(UnitGUID,unit)
+      local _,r=call(UnitName,unit)
+      local name=call(BT.UnitFullName,unit)
+      local k=text(guid,100) and text(name,60) and nameKey(name,r and r~="" and r or realm,realm)
+      if not k then
+        if not loose then return nil end
+      else
+        if out[k] then return nil end
+        out[k]={guid=guid,name=name,index=i,online=call(UnitIsConnected,unit)==true}
+      end
     end
   end
   return out
@@ -76,13 +84,13 @@ local function master(s)
   return guid~=nil and guid==call(UnitGUID,unit)
 end
 local function inGroup(s,p)
-  local g=group(s.realm,s.guild)
+  local g=group(s.realm,s.guild,s.quick)
   local m=g and g[p.nameKey]
   return m and m.guid==p.guid and m.online
 end
 
 local function groupMatches(s)
-  local g=group(s.realm,s.guild)
+  local g=group(s.realm,s.guild,s.quick)
   if not g then return false end
   local known={}
   for _,p in pairs(s.people) do
@@ -92,7 +100,10 @@ local function groupMatches(s)
       known[p.nameKey]=true
     end
   end
-  for k in pairs(g) do if not known[k] then return false end end
+  -- (a quick raid: a guildmate not on the team, or who joined later, is a guest)
+  if not s.quick then
+    for k in pairs(g) do if not known[k] then return false end end
+  end
   return true
 end
 
@@ -135,12 +146,13 @@ function S.Prepare(eventId,crew)
   if not event or event.t<BT.Now() or view.raids[event.id] or (view.phase==1 and view.phaseOneRaids>=8) then return false,"event" end
   local g=group(event.realm,event.guild)
   if not g then return false,"group" end
-  local s={domain=domain,epoch=epoch,key=key,sequence=view.sequence,phase=view.phase,bonusRules=view.bonusRules,policy=BT.Trust.Status().version,
+  local s={domain=domain,epoch=epoch,key=key,sequence=view.sequence,phase=view.phase,bonusRules=view.bonusRules,policy=R.Policy(),
     id=event.id,title=event.title,sourceId=event.sourceId,t=event.t,scheduled=event.scheduled or event.t,guild=event.guild,realm=event.realm,region=event.region,
     crew=crew,people={},phaseOneRaids=view.phaseOneRaids,stage="prepare",receipts={},audit={},roundNo=0}
   local count=0
   for _,m in ipairs(view.members) do
     if m.crew==crew then
+      s.crewToken=m.crewToken or crew
       local k=nameKey(m.main,s.realm,s.realm)
       if not k then return false,"identity" end
       local p=g[k]
@@ -156,6 +168,80 @@ function S.Prepare(eventId,crew)
   session=s
   return true
 end
+-- A quick raid (the officers' journal): started from Master Loot with the
+-- first item, no Guilds of WoW event. The team is the one most of the raid
+-- is on; its members in the raid are present; anyone else is a guest (rolls,
+-- no Dad KP). A wishlist that didn't load just means no wishlist tier.
+local function realmName()
+  local r=call(GetNormalizedRealmName)
+  if not text(r,80) then r=(call(GetRealmName) or ""):gsub("[%s%-]","") end
+  return r~="" and r or "-"
+end
+local function gowWishes(s)
+  local ok,w=pcall(wishes,s)
+  return ok and w or nil
+end
+function S.QuickStart()
+  if current() then return false,"active" end
+  if not R.OfficerMode() then return false,"authority" end
+  local view,domain,epoch,key=authority()
+  if not view then return false,"authority" end
+  if view.phase==1 and view.phaseOneRaids>=8 then return false,"event" end
+  if not master() then return false,"master" end
+  local guild,realm=BT.GuildName(),realmName()
+  local g=group(realm,guild,true)
+  if not g then return false,"group" end
+  local counts,crew={},nil
+  for _,m in ipairs(view.members) do
+    local k=nameKey(m.main,realm,realm)
+    if k and g[k] then
+      counts[m.crew]=(counts[m.crew] or 0)+1
+      if not crew or counts[m.crew]>counts[crew] then crew=m.crew end
+    end
+  end
+  if not crew then return false,"group" end
+  local t=BT.Now()
+  local id="q"..t
+  if view.raids[id] then return false,"event" end
+  local region=call(GetCurrentRegion)
+  local s={domain=domain,epoch=epoch,key=key,sequence=view.sequence,phase=view.phase,bonusRules=view.bonusRules,policy=R.Policy(),
+    id=id,title=date and date("%d/%m %H:%M",t) or id,sourceId="-",t=t,scheduled=t,guild=guild,realm=realm,region=region or 0,
+    crew=crew,people={},phaseOneRaids=view.phaseOneRaids,stage="running",receipts={},audit={},roundNo=0,quick=true}
+  local w=gowWishes(s) or {}
+  for _,m in ipairs(view.members) do
+    if m.crew==crew then
+      s.crewToken=m.crewToken or crew
+      local k=nameKey(m.main,realm,realm)
+      if k then
+        local p=g[k]
+        s.people[m.id]={id=m.id,name=m.main,nameKey=k,balance=m.balance,initialBalance=m.balance,
+          guid=p and p.online and p.guid or nil,active=false,spec="dps",wishlist=w[k] or {},
+          attendance=p and p.online and "present" or nil}
+      end
+    end
+  end
+  session=s
+  return true,crew
+end
+-- someone of the team joined (or came back online) since: present now
+function S.QuickRefresh()
+  local s=current()
+  if not s or not s.quick or s.round then return false end
+  local g=group(s.realm,s.guild,true)
+  if not g then return false end
+  local w
+  for _,p in pairs(s.people) do
+    local m=g[p.nameKey]
+    if m and m.online and (not p.guid or p.guid~=m.guid) then
+      w=w or gowWishes(s) or {}
+      p.guid,p.attendance=m.guid,"present"
+      p.wishlist=p.wishlist or w[p.nameKey] or {}
+    end
+  end
+  return true
+end
+function S.Quick() local s=current();return s and s.quick or false end
+
 function S.Declare(id,spec,activate)
   local s=current();local p=s and s.people[id]
   if not p or s.stage~="prepare" or not p.guid or not inGroup(s,p)
@@ -418,7 +504,7 @@ function S.Draft()
   if s.stage=="closed" then return s.draft end
   local lines={}
   if s.phase==2 and s.bonusRules~=2 then lines[#lines+1]="B|2" end
-  lines[#lines+1]="R|"..s.id.."|"..s.crew
+  lines[#lines+1]="R|"..s.id.."|"..(s.crewToken or s.crew)
   local receipt=0
   for _,record in ipairs(s.audit) do
     if record.line then lines[#lines+1]=record.line end

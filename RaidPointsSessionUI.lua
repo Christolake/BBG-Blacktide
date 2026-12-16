@@ -14,7 +14,7 @@ local function confirm(label,fn)
 end
 local function prepare()
   local view=R.View()
-  if not view or not BT.RealOfficerSelf() then return result(false,"authority") end
+  if not view or not (BT.RealOfficerSelf() or (BT.RaidLedger and BT.RaidLedger.CanEdit())) then return result(false,"authority") end
   local events=BT.Voyages.RaidEvents()
   local items={}
   for _,e in ipairs(events) do
@@ -141,9 +141,16 @@ function P.Open()
           local id=tonumber(raw:match("item:(%d+)") or raw:match("^(%d+)$"))
           return S.OpenRound(id)
         end) end
-        items[#items+1]={text=L.raid_session_export,onClick=function() confirm(L.raid_session_close_q,function()
+        local officers=R.OfficerMode and R.OfficerMode()
+        items[#items+1]={text=officers and L.raid_session_save or L.raid_session_export,onClick=function() confirm(L.raid_session_close_q,function()
           local draft,reason=S.Draft()
           if not draft then return false,reason end
+          if officers then
+            local ok=BT.RaidLedger and BT.RaidLedger.Commit(draft)
+            BT.Print(ok and L.raid_ledger_saved or L.raid_ledger_failed)
+            if ok then S.Abort() end
+            return ok
+          end
           entry:SetText("RP-DRAFT:"..draft:gsub(".",function(c) return string.format("%02x",c:byte()) end));entry:HighlightText();entry:SetFocus()
           return true
         end) end}

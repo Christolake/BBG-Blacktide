@@ -1562,6 +1562,12 @@ do
   assert(loadfile("WhisperLink.lua"))("Blacktide",BT)
   BT.WhisperLink.Setup()
   assert(definition and listener)
+  -- search: author or words, no case, through colours and item links
+  local M=BT.WhisperLink.Matches
+  local linked={author="Grim",g="Blacktide",text="need |cffa335ee|Hitem:19019::|h[Thunderfury]|h|r tonight"}
+  assert(M(linked,"thunder") and M(linked,"GRIM") and M(linked,"tonight") and not M(linked,"Hitem") and not M(linked,"a335ee"),
+    "WM search reads the words, not the markup")
+  assert(M(linked,nil) and not M({alert=true,text="thunder"},"thunder"),"no query: everything; alerts never match")
   local e={author="Friend",g="Blacktide",text="hello",via="Relay"}
   emit(e);emit(e)
   assert(definition.badge()==0 and refreshes==0)
@@ -2123,6 +2129,8 @@ do
   local oldSessionUI=BT.RaidPointsSessionUI
   BT.RaidPointsSessionUI={Open=function() officerSession=officerSession+1 end}
   local readonly=window
+  -- (a raider's column: my Dad KP, wishlist, rolls, team, then the points list)
+  for _=1,4 do window.ctx.onAction("DOWN") end
   window.ctx.onAction("ACCEPT")
   assert(window~=readonly and officerSession==0,"member can only open the reader")
   window.ctx.onAction("BACK")
@@ -2130,6 +2138,9 @@ do
   BT.RealOfficerSelf=function() return true end
   BT.RaidPoints.Open()
   assert(window:IsShown() and #list.data==0,"missing signed ledger shows no balance")
+  -- (an officer's column: my raid 1-4, raid wishlist 5, master loot 6, open session 7)
+  for _=1,10 do window.ctx.onAction("UP") end
+  for _=1,6 do window.ctx.onAction("DOWN") end
   window.ctx.onAction("ACCEPT")
   assert(officerSession==1,"officer can reach session from points tab")
   BT.RaidPointsSessionUI=oldSessionUI
@@ -2148,6 +2159,7 @@ do
   end
   view={sequence=1,phase=1,members={{id="one",main="Demo One",crew="crew-a",balance=5}},
     history={{member="one",raid="raid-a",kind="present",delta=5}}}
+  BT.RaidPoints.ShowSection(1)                      -- (back to Dad KP from the raid wishlist the arrows passed)
   window.OnShowTab()
   assert(#list.data==1 and list.data[1].balance==5)
   window.ctx.onAction("ALT2")
@@ -2225,6 +2237,20 @@ do
     BT.UI.Menu=oldMenu
     menu[1].onClick()
     assert(#list.data==1 and list.data[1].item==123,"GoW pending items for current character only")
+    -- the raid's wishlist: who in my raid group wants what (mine from my GoW, theirs as shared)
+    do
+      local saved={IsInGroup,IsInRaid,GetNumGroupMembers,UnitName,BT.GoWShare,BT.IsMe}
+      IsInGroup,IsInRaid=function() return true end,function() return true end
+      GetNumGroupMembers=function() return 2 end
+      UnitName=function(u) return u=="raid1" and "Demo One" or "Mate" end
+      BT.IsMe=function(n) return n=="Demo One" end
+      BT.GoWShare={Wishes=function(n) return n=="Mate" and {123,555} or nil end,SameCharacter=function(a,b) return tostring(a):lower()==tostring(b):lower() end}
+      local rows,fromGroup=BT.RaidPoints.RaidWishRows()
+      local byItem={}
+      for _,r in ipairs(rows) do byItem[r.item]=r end
+      assert(fromGroup and #rows==2 and byItem[123] and byItem[123].n==2 and byItem[555] and byItem[555].n==1,"raid wishlist: the group's items, each with who wants it ("..tostring(fromGroup).." "..#rows.." "..tostring(byItem[123] and byItem[123].n).." "..tostring(byItem[555] and byItem[555].n)..")")
+      IsInGroup,IsInRaid,GetNumGroupMembers,UnitName,BT.GoWShare,BT.IsMe=unpack(saved,1,6)
+    end
     window.ctx.onAction("ALT2")
     BT.GoWBridge={Teams=function() return {{id="999",name="Fixture"}} end,
       Members=function() return {{name="Test"}} end}

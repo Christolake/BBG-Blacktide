@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Master Loot runs the raid's Dad KP: the first item starts it for the team most of the raid is on (no Guilds of WoW event needed); the team's members in the raid count as present, including whoever joins later; guests roll without Dad KP; a raider who doesn't answer passes. The Total column follows the Dad KP rules, and More > End Raid & Save Dad KP saves attendance and items for the guild.
+- First epic and legendary banners: the chat line adds the item itself, a link to click and see it (also for the Company's other guild); the banner keeps it in words.
+- Call for help: the window is wider, so the place and the buttons read whole; the call marks where you died (not where you pressed the button, even after releasing); and the chat line brings a clickable Map pin that opens the world map there.
+- Spoils of War, Administration > Dad KP: click a raider to give or take Dad KP (5, 10 or 20) with a reason (bonus, correction, penalty, standby or other). The raider's history shows the adjustment, why and who made it; points never go below 0 or above the phase's cap.
+- Company chat in Whisper Messenger: a search box at the top shows only the messages with those words (or that author), and the saved chat keeps 400 messages instead of 200.
+- Master Loot: the master looter's window opens by itself when the loot window has something to roll; in Spoils of War's example mode, Master Loot shows both windows (the master looter's and a raider's) on a made-up round, step by step.
+- Spoils of War: the team roster shows who is attuned to the raids that need it (Onyxia's Lair, and the last three bosses of The Barrow Deeps): green attuned, red not, and for The Barrow Deeps your standing with The Watchers until the Brooch of the Wardens is made. Nothing shows until that player's addon has said.
+- Spoils of War: the menu is grouped into My raid, Raid session and Administration, with the active raid's wishlist for your group.
+- Spoils of War: the header no longer cuts the raid roles or the team request note, and the history arrow shows correctly.
+
 ## 1.3.14-beta2
 
 - Spoils of War: no test team any more - the teams come from Guilds of WoW only.

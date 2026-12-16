@@ -40,6 +40,21 @@ BT.Config = {
   -- leads one, or its crest's colour when the name has no colour word - e.g.
   -- { name = "Raid Team Red", leader = "Name Surname", color = { .7, .2, .2 } }
   spoilsTeams = {},
+  -- Who keeps Dad KP: "officers" (officers and Iron Lords from the addon; every
+  -- client checks the guild rank - RaidLedger.lua) or "gm" (only a list the GM
+  -- signs with the offline tool).
+  raidPointsAuthority = "officers",
+  -- Raids that ask for an attunement (Attunement.lua): attuned with any of the
+  -- items (bags or bank), any completed quest, or the faction's standing at
+  -- need (1 Hated .. 5 Friendly .. 8 Exalted). short: the roster's label.
+  -- A faction without need shows the standing itself.
+  attunements = {
+    { key = "onyxia", short = "Ony", raid = "Onyxia's Lair", items = { 16309 }, quests = { 6602, 6502 } },  -- Drakefire Amulet
+    -- The Barrow Deeps' last three bosses: the Brooch of the Wardens, made with
+    -- the five bosses' fragments and enough standing with The Watchers
+    { key = "barrow", short = "BD+", raid = "The Barrow Deeps", itemNames = { "Brooch of the Wardens" },
+      faction = { names = { "The Watchers" } } },
+  },
 
   -- Bug reports (/bt bug): the addon builds a link to a new issue here, with
   -- the details filled in; the player opens it in a browser. Change the url to

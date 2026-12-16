@@ -46,6 +46,69 @@ local function position()
   return map, math.floor(x * 100 + 0.5) * 100, math.floor(y * 100 + 0.5) * 100
 end
 
+-- where my corpse lies (after releasing, the ghost is elsewhere)
+local function corpse(map)
+  local D = C_DeathInfo
+  if not map or not (D and D.GetCorpseMapPosition) then return nil end
+  local ok, pos = pcall(D.GetCorpseMapPosition, map)
+  if not ok or not pos then return nil end
+  local x, y
+  if pos.GetXY then x, y = pos:GetXY() else x, y = pos.x, pos.y end
+  if not (x and y) or secret(x) or secret(y) or (x == 0 and y == 0) then return nil end
+  return map, math.floor(x * 100 + 0.5) * 100, math.floor(y * 100 + 0.5) * 100
+end
+-- the spot of my last death, taken the moment I die
+local deathSpot
+BT.On("PLAYER_DEAD", function()
+  local map, x, y = position()
+  deathSpot = map and { map = map, x = x, y = y, at = GetTime() } or nil
+end)
+function H.DeathSpot()
+  local s = deathSpot
+  if s and GetTime() - s.at < SHOW_FOR + 60 then return s.map, s.x, s.y end
+  local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  if map and not secret(map) then
+    local m, x, y = corpse(map)
+    if m then return m, x, y end
+  end
+  return position()
+end
+
+-- A map pin in chat: a link that opens the world map where it is (the skull
+-- of the call is there) and, on clients with map pins, sets the game's pin.
+function H.PinLink(map, x, y)
+  if not (map and map > 0 and x and x >= 0) then return nil end
+  return ("|cffffff00|Haddon:%s:help:%d:%d:%d|h[%s]|h|r"):format(ADDON, map, x, y, L.help_pin_link)
+end
+function H.OpenPin(map, x, y)
+  map, x, y = tonumber(map), tonumber(x), tonumber(y)
+  if not map or map <= 0 or not x or not y or x < 0 or x > 10000 or y < 0 or y > 10000 then return end
+  if C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+    pcall(function()
+      if not C_Map.CanSetUserWaypointOnMap or C_Map.CanSetUserWaypointOnMap(map) then
+        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 10000, y / 10000))
+      end
+    end)
+  end
+  if OpenWorldMap then pcall(OpenWorldMap, map)
+  elseif WorldMapFrame then
+    pcall(function()
+      if ShowUIPanel then ShowUIPanel(WorldMapFrame) else WorldMapFrame:Show() end
+      if WorldMapFrame.SetMapID then WorldMapFrame:SetMapID(map) end
+    end)
+  end
+end
+local function onLink(link)
+  if type(link) ~= "string" then return end
+  local map, x, y = link:match("^addon:" .. ADDON .. ":help:(%d+):(%d+):(%d+)")
+  if map then H.OpenPin(map, x, y) end
+end
+if EventRegistry and EventRegistry.RegisterCallback then
+  EventRegistry:RegisterCallback("SetItemRef", function(_, link) onLink(link) end, H)
+elseif hooksecurefunc and SetItemRef then
+  hooksecurefunc("SetItemRef", function(link) onLink(link) end)
+end
+
 local function killerTag(name, cls, lvl)
   if not name or name == "" then return nil end
   return BT.PlayerTag(name, { class = cls, level = (lvl and lvl > 0) and lvl or nil })
@@ -66,7 +129,8 @@ function H.Send()
   end
   sentAt = GetTime()
   d.sent = true
-  local map, x, y = position()
+  local map, x, y = d.map, d.x, d.y
+  if not map then map, x, y = H.DeathSpot() end
   local _, cls = UnitClass("player")
   local fields = { clean(d.zone, 60), map or 0, x or -1, y or -1,
     BT.Security.CleanName(d.killer or "", 40), d.cls or "", d.lvl or 0, cls or "", UnitLevel("player") or 0 }
@@ -101,7 +165,9 @@ function H.Show(c, test)
   local by = killerTag(c.killer, c.kcls, c.klvl)
   local where = (c.zone ~= "" and c.zone) or L.help_somewhere
   local text = by and BT.Lf("help_text", who, where, by) or BT.Lf("help_text_nokiller", who, where)
-  BT.Alerts.Push({ title = L.help_title, text = text, kind = "help", sound = "help", guild = c.guild, test = test })
+  local pin = c.map > 0 and c.x >= 0 and H.PinLink(c.map, c.x, c.y)
+  BT.Alerts.Push({ title = L.help_title, text = text, chat = pin and (text .. " " .. pin) or nil,
+    kind = "help", sound = "help", guild = c.guild, test = test })
   if c.map > 0 and c.x >= 0 and BT.GuildMap and BT.GuildMap.SetHelp then
     BT.GuildMap.SetHelp(c.name, c.map, c.x / 10000, c.y / 10000, {
       cls = c.cls, lvl = c.lvl, killer = c.killer, kcls = c.kcls, klvl = c.klvl, zone = c.zone,
@@ -126,7 +192,7 @@ end)
 
 -- Settings > Guild alerts: the example
 function H.Preview()
-  local map, x, y = position()
+  local map, x, y = H.DeathSpot()
   H.Show({ name = BT.me or "?", zone = (GetRealZoneText and GetRealZoneText()) or "", map = map or 0, x = x or -1, y = y or -1,
     killer = "Grimgor", kcls = "ROGUE", klvl = 38, cls = select(2, UnitClass("player")), lvl = UnitLevel("player") or 0 }, true)
 end
@@ -137,7 +203,7 @@ end
 --  the game's Release Spirit popup): View or LT / RT reaches it (GamePad.lua,
 --  ctx.passive), so A pressed to jump never lands on one of its buttons.
 -- ---------------------------------------------------------------------------
-local W, H_BASE, BTN_W, BTN_H = 300, 50, 90, 20
+local W, H_BASE, BTN_W, BTN_H = 400, 58, 120, 24
 local IDLE_ALPHA = 0.7
 local win, buttons, idx
 
@@ -164,9 +230,11 @@ local function layout()
   local total = #list * BTN_W + (#list - 1) * gap
   for i, b in ipairs(list) do
     b:ClearAllPoints()
-    b:SetPoint("BOTTOMLEFT", win, "BOTTOM", -total / 2 + (i - 1) * (BTN_W + gap), 6)
+    b:SetPoint("BOTTOMLEFT", win, "BOTTOM", -total / 2 + (i - 1) * (BTN_W + gap), 8)
   end
-  win:SetHeight(H_BASE + ((win.note:GetText() or "") ~= "" and 12 or 0))
+  local text = math.ceil(win.line:GetStringHeight() or 12)
+  local note = (win.note:GetText() or "") ~= "" and (math.ceil(win.note:GetStringHeight() or 12) + 2) or 0
+  win:SetHeight(math.max(H_BASE, 10 + text + note + 10 + BTN_H + 8))
 end
 
 -- the controller hint under the window: how to reach it, or what it does
@@ -200,11 +268,12 @@ local function build()
   win:SetAlpha(IDLE_ALPHA)
   win:Hide()
   win.line = UI.Text(win, BT.Font("GameFontHighlightSmall"))
-  win.line:SetPoint("TOP", 0, -7)
-  win.line:SetWidth(W - 16)
+  win.line:SetPoint("TOP", 0, -9)
+  win.line:SetWidth(W - 24)
+  if win.line.SetWordWrap then win.line:SetWordWrap(true) end
   win.note = UI.Text(win, BT.Font("GameFontDisableSmall"))
   win.note:SetPoint("TOP", win.line, "BOTTOM", 0, -2)
-  win.note:SetWidth(W - 16)
+  win.note:SetWidth(W - 24)
   win.pad = UI.Text(win, BT.Font("GameFontHighlightSmall"))
   win.pad:SetPoint("TOP", win, "BOTTOM", 0, -3)
   win.ask = UI.Button(win, BTN_W, BTN_H, "help_ask", function()
@@ -251,8 +320,9 @@ function H.OnDeath(d)
   if not BT.db or not (BT.InGuild and BT.InGuild()) then return end
   if IsInInstance and IsInInstance() then return end
   local info = (BT.Bounty and BT.Bounty.Lookup and BT.Bounty.Lookup(d.killer)) or {}
+  local map, x, y = H.DeathSpot()
   current = { killer = d.killer, cls = classToken(info.class), lvl = level(info.level), zone = d.zone or "",
-    bounty = d.bounty, at = GetTime() }
+    bounty = d.bounty, at = GetTime(), map = map, x = x, y = y }
   if not win then build() end
   local by = killerTag(current.killer, current.cls, current.lvl) or "?"
   win.line:SetText(BT.Lf("help_killed_by", by, current.zone ~= "" and current.zone or L.help_somewhere))

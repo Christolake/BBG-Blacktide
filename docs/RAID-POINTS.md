@@ -65,6 +65,23 @@ accepts an already validated candidate set, applies the full activated
 balance (unless spent), resolves priority before score and returns ties for
 a reroll. The pure calculator does not itself read real game rolls or authorize loot; the session controller records local evidence.
 
+## Who keeps Dad KP (`Config.raidPointsAuthority`)
+
+- `"officers"` (current default, `RaidLedger.lua`): officers and Iron Lords keep
+  Dad KP from the addon, with no key or signature. A closed raid session or new
+  raiders become one appended revision that starts with an `N|name|@time` line
+  (who made it) and goes to the guild by itself (`DKA`). Every client checks the
+  sender's guild rank on the roster the server keeps, that the `N` line names
+  the sender, and replays the whole journal with the same parser; anything else
+  is ignored. A client that missed changes asks (`DKQ`) and an officer online
+  sends a full copy (`DKF`), taken only when it extends the local history.
+  Trade-off: any officer or Iron Lord, or whoever holds their account, can
+  change Dad KP; the history shows who made each change. Pending the GM's decision.
+- Manual adjustments (`J|member|+n|reason|@time`, outside a raid): an amount up to
+  60 and a reason code (bonus, fix, penalty, standby, other); the balance stays
+  between 0 and the phase's cap and the history keeps the real change and its author.
+- `"gm"`: the GM-signed journal described below. Nothing in this mode changed.
+
 ## Security design and constraints
 
 A complete journal is an append-only operation history, not a mutable

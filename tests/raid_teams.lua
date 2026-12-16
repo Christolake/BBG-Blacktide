@@ -86,3 +86,25 @@ test(#sent == before + 1, "unconfirmed request is sent again at login")
 clock = clock + 7 * 86400
 test(T.Pending() == nil and T.CanRequest("Raid Team Black"), "after a week it expires")
 IsInInstance, GetServerTime = oldInstance, oldServer
+
+-- the beta exception: the developer's character sees the raid leader
+-- sections during a beta only, and never gets an officer's authority
+do
+  local cfg, me, guild, officer, oldGuildInfo = B.Config, B.me, B.GuildName, B.RealOfficerSelf, GetGuildInfo
+  GetGuildInfo = function() return "Blacktide", "Warsworn" end
+  B.GuildName = function() return "Blacktide" end
+  B.RealOfficerSelf = function() return false end
+  B.me = "Lakhae Sunblight"
+  B.Config = { version = "1.3.14-beta2", spoilsTeams = {} }
+  test(T.BetaTester() and T.CanAdminister(), "beta: the developer sees the raid leader sections")
+  test(not B.RealOfficerSelf(), "beta: but no officer's authority")
+  B.Config.version = "1.3.14"
+  test(not T.BetaTester() and not T.CanAdminister(), "a stable version: the exception is gone by itself")
+  B.Config.version = "1.3.14-beta2"
+  B.me = "Someone Else"
+  test(not T.BetaTester(), "beta: nobody else")
+  B.me = "Lakhae Sunblight"
+  B.GuildName = function() return "Other Guild" end
+  test(not T.BetaTester(), "beta: and only in Blacktide")
+  B.Config, B.me, B.GuildName, B.RealOfficerSelf, GetGuildInfo = cfg, me, guild, officer, oldGuildInfo
+end

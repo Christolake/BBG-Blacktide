@@ -24,7 +24,20 @@ local unread, shown, empty = 0, false, true
 local mentions,unreadScope=0,nil
 local statusText, surface, refreshChatStatus
 local firstInSession = {}
-local HISTORY_LIMIT, HISTORY_AGE = 200, 7 * 86400
+local HISTORY_LIMIT, HISTORY_AGE = 400, 7 * 86400
+-- Search: only the lines whose author or words contain the query (no case,
+-- no colours or link markup); new lines that don't match wait outside.
+local query
+local function plain(s)
+  return ((s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""))
+end
+local function matches(e)
+  if not query then return true end
+  if not e or e.alert then return false end
+  local hay = (plain(e.author) .. " " .. plain(e.full) .. " " .. plain(e.g) .. " " .. plain(e.text)):lower()
+  return hay:find(query, 1, true) ~= nil
+end
+W.Matches = function(e, q) local old = query; query = q and q:lower() or nil; local ok = matches(e); query = old; return ok end
 
 local function on() return BT.db and BT.db.wmPanel ~= false end
 local function notify() return on() and BT.db.wmNotify == true end
@@ -344,6 +357,20 @@ local function build(parent)
   statusText = surface:CreateFontString(nil, "OVERLAY", BT.Font("GameFontHighlightSmall"))
   statusText:SetPoint("TOPRIGHT", -16, -17)
   statusText:SetTextColor(unpack(C.dim))
+  local search = BT.UI.EditBox and BT.UI.EditBox(surface, 200, 24)
+  if search then
+    search:SetPoint("RIGHT", statusText, "LEFT", -14, 0)
+    search:SetMaxLetters(40)
+    if BT.UI.Placeholder then BT.UI.Placeholder(search, "wm_search") end
+    search:SetScript("OnTextChanged", function(self)
+      local q = BT.Trim and BT.Trim(self:GetText() or "") or (self:GetText() or "")
+      q = q ~= "" and q:lower() or nil
+      if q ~= query then query = q; W.Refresh() end
+    end)
+    search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    W.search = search
+  end
   local rule = surface:CreateTexture(nil, "ARTWORK")
   rule:SetPoint("TOPLEFT", 16, -44)
   rule:SetPoint("TOPRIGHT", -16, -44)
@@ -440,6 +467,9 @@ local function fill()
   statusText:SetText(not on() and L.off or (notify() and L.wm_notify_on or mentionBadge() and L.wm_mentions_only or L.wm_quiet))
   empty = true
   if not on() or not BT.HasSisterGuild() then layout(true); return end
+  local results
+  if query then append(nil, ""); results = rows[#rows] end
+  local found = 0
   local id = scope()
   local history
   if BT.db.wmHistory and id then
@@ -450,7 +480,8 @@ local function fill()
     local first = firstInSession[id] or history.next
     local heading, unreadHeading
     for _, e in ipairs(history.lines) do
-      if e.id < first and (BT.SameGuild(e.g, BT.GuildName()) or BT.IsSisterGuild(e.g)) then
+      if e.id < first and (BT.SameGuild(e.g, BT.GuildName()) or BT.IsSisterGuild(e.g)) and matches(e) then
+        found = found + 1
         if not heading then append(nil,"|cff978f9a" .. L.wm_history_saved .. "|r"); heading = true end
         if e.id > history.read and not unreadHeading then
           append(nil,"|cff978f9a" .. L.wm_history_unread .. "|r")
@@ -460,15 +491,19 @@ local function fill()
         empty = false
       end
     end
-    if not empty then append(nil,"|cff978f9a" .. L.wm_history_current .. "|r") end
+    if not empty and not query then append(nil,"|cff978f9a" .. L.wm_history_current .. "|r") end
     history.read = history.next - 1
   end
   for _, e in ipairs(BT.Network.fleetLog or {}) do
-    if e.scope == id and (not e.alert or e.g==BT.GuildName()) then append(e); empty = false end
+    if e.scope == id and (not e.alert or e.g==BT.GuildName()) and matches(e) then append(e); empty = false; found = found + 1 end
   end
-  if empty then append(nil,"|cff978f9a" .. L.wm_fleet_empty .. "|r") end
+  if results then
+    results.text = "|cffb89a62" .. (found > 0 and BT.Lf("wm_search_found", found, query) or BT.Lf("wm_search_none", query)) .. "|r"
+  elseif empty then append(nil,"|cff978f9a" .. L.wm_fleet_empty .. "|r") end
   layout(true)
 end
+
+function W.Refresh() if shown then fill() end end
 
 local function refreshBadge()
   if conn and conn.RefreshPanelBadge then pcall(conn.RefreshPanelBadge, PANEL) end
@@ -491,6 +526,7 @@ local function onLine(e)
   saveLine(e)
   if not conn or not on() or e.scope~=scope() then return end
   if shown and viewport then
+    if query and not matches(e) then return end
     if empty then rows = {}; empty = false end
     local follow, anchor, inset = readerPosition()
     append(e)

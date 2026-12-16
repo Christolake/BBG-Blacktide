@@ -89,11 +89,11 @@ check(killed[1] == "Grimgor", "rivals: my kill claims a bounty on them (the game
 clock = clock + 1
 events.PARTY_KILL(nil, "Pet-1-WOLF", "Player-1-BBB")
 check(count("K") == 2, "rivals: my pet's killing blow is mine too")
--- 2. a groupmate's kill: I'm a witness, not the killer
+-- 2. a groupmate's kill: I saw it, I am not the killer
 events.PARTY_KILL(nil, "Player-1-MATE", "Player-1-AAA")
-check(count("K") == 2 and witnessed[#witnessed] == "Grimgor", "rivals: a groupmate's kill makes me a witness for their claim")
+check(count("K") == 2 and witnessed[#witnessed] == "Grimgor", "rivals: a groupmate's kill on a player is a death I saw (the bounty picture)")
 events.UNIT_DIED(nil, "Player-1-BBB")
-check(witnessed[#witnessed] == "Snik Toby", "rivals: a player dying in front of me is witness material")
+check(witnessed[#witnessed] == "Snik Toby", "rivals: a player dying in front of me is passed to the Bounty Board")
 -- 3. never in an instance or a battleground
 inInstance = true
 events.PARTY_KILL(nil, "Player-1-ME", "Player-1-BBB")

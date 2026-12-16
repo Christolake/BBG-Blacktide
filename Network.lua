@@ -1906,10 +1906,10 @@ end
 -- ---------------------------------------------------------------------------
 --  Bounties in guild chat, for guildmates WITHOUT the addon (they see no banner):
 --      [Bounty] Grimgor Bloodfang - 50g - posted by Dale: camps the docks
---      [Bounty] Grimgor Bloodfang slain by Lakhae (witnessed)
+--      [Bounty] Grimgor Bloodfang slain by Lakhae
 --  * my guild's own bounties only (never an allied guild's), as the board took
 --    them (a poster on the roster, Bounty.lua's checks); a kill only once it
---    was WITNESSED or confirmed - never on a bare claim;
+--    was confirmed (verified) - never on a bare claim;
 --  * ONE member says it: the online one with a version that does, first by
 --    name, and only while someone without the addon is online; a line another
 --    member already said is not said again;

@@ -352,7 +352,7 @@ end
 R.IsOwnKiller = isMine
 
 
--- PARTY_KILL: mine (or my pet's) - a kill, and a bounty claimed; a groupmate's - I witness it
+-- PARTY_KILL: mine (or my pet's) - a kill, and a bounty claimed; a groupmate's - a death I saw
 function R.OnPartyKill(attacker, victim)
   if secret(attacker) or secret(victim) or not inWorld() then return end
   local name = playerName(victim)
@@ -368,7 +368,7 @@ function R.OnPartyKill(attacker, victim)
   if killer and ofFleet(killer) then sawGroupKill(killer, victim) end
 end
 
--- UNIT_DIED: a player died in front of me - a witness for a bounty claim, or
+-- UNIT_DIED: a player died in front of me - a wanted player (Bounty.NoteDeath), or
 -- for one of us who died
 function R.OnUnitDied(guid)
   if secret(guid) or not inWorld() then return end

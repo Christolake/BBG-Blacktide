@@ -20,7 +20,7 @@ before each task; do not duplicate an implementation already present.
 - Grudgekeeper interoperability: existing `dev/grudgekeeper-compat` branch.
   Investigate import of compatible kill orders into Bounty Board and possible
   completion notifications; verify current upstream format and permissions,
-  de-duplicate, and never bypass normal bounty/witness checks.
+  de-duplicate, and never bypass normal bounty confirmation checks.
 - Spoils of War / Dad KP: build a configurable loot-points data model and
   Roster integration after leadership confirms rules, visibility, adjustments,
   audit, attendance and award process. Do not assume the points formula.

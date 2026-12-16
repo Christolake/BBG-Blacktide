@@ -1113,6 +1113,11 @@ function R.RefreshDetail()
   D.remove:ClearAllPoints()
   if manage and open then D.remove:SetPoint("LEFT", D.edit, "RIGHT", 8, 0)
   else D.remove:SetPoint("BOTTOMLEFT", 0, 6) end
+  -- a kill I may confirm (never my own): the only way it becomes verified
+  D.confirm:SetShown(not b.gk and st == "slain" and BT.Bounty.CanConfirmKill(b))
+  D.confirm:ClearAllPoints()
+  if manage then D.confirm:SetPoint("LEFT", D.remove, "RIGHT", 8, 0)
+  else D.confirm:SetPoint("BOTTOMLEFT", 0, 6) end
   D.slainBox:SetShown(manage and open)
   D.slainBtn:SetShown(manage and open)
   D.slainLbl:SetShown(manage and open)
@@ -1142,6 +1147,16 @@ local function removeCurrent()
   })
 end
 
+-- "Confirm the kill by X": asked once more, as in the scroll's own menu
+local function confirmKill()
+  local b = current()
+  if not b or b.gk or not BT.Bounty.CanConfirmKill(b) then return end
+  UI.Menu(b.target, {
+    { text = BT.Lf("bounty_confirm_kill", b.slainBy or "?"), onClick = function() BT.Bounty.ConfirmKill(b.id); R.RefreshDetail() end },
+    { text = L.back },
+  })
+end
+
 local function whisperTo(name)
   if not name or name == "" then return end
   if ChatFrame_SendTell then ChatFrame_SendTell(name) elseif ChatFrame_OpenChat then ChatFrame_OpenChat("/w " .. name .. " ") end
@@ -1162,7 +1177,8 @@ local function detailMenu()
     items[#items + 1] = { text = BT.Lf("bounty_claim_confirm", b.claim.by), onClick = function() BT.Bounty.ConfirmClaim(b.id); R.RefreshDetail() end }
     items[#items + 1] = { text = L.bounty_claim_reject, onClick = function() BT.Bounty.RejectClaim(b.id); R.RefreshDetail() end }
   end
-  if manage and BT.Bounty.State(b) == "slain" and not b.verified and not BT.IsMe(b.slainBy) then
+  -- (who may confirm: Bounty.lua's B.CanConfirmKill - never the hunter)
+  if not b.gk and BT.Bounty.State(b) == "slain" and BT.Bounty.CanConfirmKill(b) then
     items[#items + 1] = { text = BT.Lf("bounty_confirm_kill", b.slainBy or "?"), onClick = function() BT.Bounty.ConfirmKill(b.id); R.RefreshDetail() end }
   end
   if manage and BT.Bounty.State(b) == "slain" then
@@ -1294,6 +1310,8 @@ local function buildDetail()
   D.edit:SetPoint("BOTTOMLEFT", 0, 6)
   D.remove = UI.Button(detail, 90, 26, "bounty_remove", removeCurrent)
   D.remove:SetPoint("LEFT", D.edit, "RIGHT", 8, 0)
+  D.confirm = UI.Button(detail, 200, 26, "bounty_confirm_btn", confirmKill)
+  D.confirm:SetPoint("LEFT", D.remove, "RIGHT", 8, 0)
   D.slainLbl = UI.Text(detail, BT.Font("GameFontNormal"), "slain_by_lbl")
   D.slainLbl:SetPoint("BOTTOMLEFT", 0, 40)
   D.slainBox = UI.EditBox(detail, 140, 26)
@@ -1308,7 +1326,7 @@ local function buildDetail()
     if b and R.MoneyMenu then R.MoneyMenu(b) end
   end)
   D.money:SetPoint("BOTTOMRIGHT", -108, 6)
-  detailBtns = { D.edit, D.remove, D.slainBox, D.slainBtn, D.money }
+  detailBtns = { D.edit, D.remove, D.confirm, D.slainBox, D.slainBtn, D.money }
   for _, b in ipairs(detailBtns) do UI.AddFocus(b, 2) end
 end
 

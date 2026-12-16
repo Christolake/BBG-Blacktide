@@ -192,7 +192,15 @@ end
 -- ---------------------------------------------------------------------------
 --  Someone on the list is back in the guild
 -- ---------------------------------------------------------------------------
+-- One warning per return, kept across logins: a return is told apart by the
+-- time they had left (a new quick exit, or a new departure, warns again).
+-- Blacklisted: a banner (its chat line says why). A quick exit only: one chat
+-- line, no banner or sound.
 local warned = {}
+local function told()
+  BT.db.blacklistTold = type(BT.db.blacklistTold) == "table" and BT.db.blacklistTold or {}
+  return BT.db.blacklistTold
+end
 function B.CheckRoster()
   if not BT.db or not BT.RealOfficerSelf() then return end
   for name, m in pairs(BT.roster or {}) do
@@ -200,13 +208,19 @@ function B.CheckRoster()
     if k then
       seenClass[k] = { c = m.class, lv = m.level }
       local e = B.Entries()[k]
+      local left = e and tonumber(e.l) or 0
       -- on the list, and they had left: they are back (here, or in the other guild)
-      if e and (e.k == "b" or e.k == "q") and not warned[k] and (tonumber(e.l) or 0) > 0 then
+      if e and (e.k == "b" or e.k == "q") and not warned[k] and left > 0 and told()[k] ~= left then
         warned[k] = true
+        told()[k] = left
         local who = BT.PlayerTag(name, { noLevel = true })
         local text = BT.Lf(e.k == "b" and "bl_back_black" or "bl_back_quick", who, e.g or "?")
-        BT.Alerts.Push({ title = L.bl_title, text = text, kind = "help", sound = "help" })
-        BT.Print(text .. (e.r and e.r ~= "" and ("  (" .. e.r .. ")") or ""))
+        local line = text .. (e.r and e.r ~= "" and ("  (" .. e.r .. ")") or "") .. "  " .. L.bl_back_hint
+        if e.k == "b" then
+          BT.Alerts.Push({ title = L.bl_title, text = text, chat = line, kind = "help", sound = "help" })
+        else
+          BT.Print(line)
+        end
       end
     end
   end

@@ -1,10 +1,14 @@
 # Changelog
 
+## 1.3.14-beta4
+
+- Bounty Board: no more witnesses (credit: CyberM00 for the officer confirmation). Up to 50g, the hunter's own addon confirms the kill from the killing blow it detected. Over 50g only an officer confirms it (never the hunter or their linked characters): open the bounty and press 'Confirm Kill...' (a new button), and the hunter is told to send the officer the screenshot taken at the kill. Every hunter is told where that screenshot was saved, to share it (in Discord, for example). If in doubt, an officer or the poster can still reopen a claimed bounty and ask for the screenshot. Kills an earlier version verified stay verified; while a guildmate still runs an older version, their addon may show a kill differently until they update.
+- Blacklist: someone back in the guild is announced once per return - not again at every login - in a single chat line; a quick exit coming back is a chat line only (no banner or sound), a blacklisted player still gets the banner. The line says where to keep watching, blacklist or clear them (/bt blacklist).
+
 ## 1.3.14-beta3
 
 (1.3.14-beta1 and -beta2 were never published: everything since 1.3.13 is here.)
 
-- Bounty Board: a kill is now verified only when an officer confirms it; a guildmate's addon that saw the kill no longer verifies it, and the poster no longer confirms. Open the bounty and press 'Confirm Kill...' (a new button; before, the action was only in the controller's menu). Nobody confirms their own kill: an officer's own kill needs another officer. After your own kill, a chat line tells you an officer must confirm it; it follows 'Bounty banners (new / claimed)' and is skipped when the kill is confirmed within 8 seconds. The minimap button's list of unread bounties marks a kill you can confirm. Kills an earlier version verified stay verified. While a guildmate still runs an older version, their addon may show a kill as verified that yours shows as waiting, until an officer confirms it.
 - Spoils of War raid roles are the classic four: Tank, Healer, DPS and Hybrid (no more melee / ranged or two-role icons; older picks show as DPS or Hybrid).
 - Call for help: the map pin is the game's own Map Pin link (no error when the map closes), and the banner's title reads CALL FOR HELP again instead of "Commands:".
 - Commands are English only: the Spanish aliases (ejemplo, pantallas, franja, dados, racha, listanegra) are gone; use example, screens, band, dice, streak, blacklist.

@@ -698,6 +698,7 @@ BT.strings.fr = {
   bl_found = "Liste noire : %d nouveau(x) départ(s) rapide(s) (arrivés et partis en moins de 24 heures). /bt blacklist",
   bl_back_black = "%s est de retour dans %s : LISTE NOIRE.",
   bl_back_quick = "%s est de retour dans %s : était parti en moins de 24 heures.",
+  bl_back_hint = "(/bt blacklist : continuer à surveiller, mettre sur la liste noire ou retirer; pas d'autre avis avant un nouveau départ et retour.)",
   bl_marked = "%s est sur la liste noire.",
   bl_cleared = "%s n'est plus sur la liste noire.",
   bl_officers_only = "Seuls les officiers peuvent voir la liste noire.",
@@ -2169,7 +2170,7 @@ BT.strings.fr = {
   plate_guilds_all = "Toutes les guildes",
   plate_guilds_allies = "La mienne et les alliées",
   plate_guilds_own = "Seulement la mienne",
-  bounty_shot_taken = "Image prise : la fin de %s (dans ton dossier Screenshots).",
+  bounty_shot_taken = "Capture de la fin de %s enregistrée dans World of Warcraft\\_forever_\\Screenshots (le fichier le plus récent) : partage-la dans Discord.",
   n_deaths = "après %d morts",
   opt_test_bounty = "> Afficher les bannières des primes (test)",
   -- verbiage cleanup: new keys
@@ -2233,4 +2234,6 @@ BT.strings.fr = {
   raid_admin_title = "Administration",
   bug_shortened = "Le rapport était long, alors une partie a été retirée.",
   bounty_claim_next = "Mise à mort de %s enregistrée; un officier doit la confirmer.",
+  bounty_claim_next_large = "Mise à mort de %s enregistrée; au-delà de 50 po, un officier doit la confirmer. Envoie-lui ta capture.",
+  bounty_shot_officer = "Cette prime dépasse 50 po : envoie la capture à un officier pour qu'il confirme la mise à mort.",
 }

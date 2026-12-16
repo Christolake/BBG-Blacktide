@@ -70,6 +70,7 @@ bt.Comms = { On = function(k, fn) handlers[k] = fn end, Community = wire, Broadc
 assert(loadfile("Security.lua"))("Blacktide", bt)
 assert(loadfile("Bounty.lua"))("Blacktide", bt)
 local B = bt.Bounty
+B.LARGE = -1     -- (these checks: the officer path, as for a bounty over 50g)
 B.Reindex()                                   -- (the game does it a second after login)
 B.OnNear = function() near = near + 1 end
 
@@ -216,7 +217,7 @@ if b then
   check(B.CLAIM_HINT_AFTER == 8 and waiting(8) == 1, "bounty near: the hint waits 8 seconds (" .. waiting(8) .. " timer)")
   check(#prints == 0, "bounty near: nothing is said at the kill itself")
   local told, key = hints()
-  check(b.by == "Me" and told == 1 and key == "bounty_claim_next",
+  check(b.by == "Me" and told == 1 and key == "bounty_claim_next_large",
     "bounty near: my kill on my own bounty: an officer, never 'the poster' (" .. tostring(key) .. ")")
   check(B.ConfirmKill(b.id) == false, "bounty near: (the poster cannot confirm their own kill)")
   check(hints() == 0, "bounty near: and is told once")
@@ -292,17 +293,17 @@ if b then
     y.evidence = nil                                   -- (a claim without a detection: the status of the same case)
     local status = B.ClaimLabel(y)
     -- the hint and the status are the same case, and the hint is given the target only
-    local same = count == 1 and args == 1 and hint:gsub("^bounty_claim_next", "bounty_unverified") == status
+    local same = count == 1 and args == 1 and hint:gsub("^bounty_claim_next_large", "bounty_unverified") == status
     return same and hint or (tostring(count) .. " " .. tostring(hint) .. " " .. tostring(args) .. " " .. tostring(status))
   end
   key = hintFor(nil, "Mate")
-  check(key == "bounty_claim_next", "bounty near: a guildmate's bounty: an officer (" .. key .. ")")
+  check(key == "bounty_claim_next_large", "bounty near: a guildmate's bounty: an officer (" .. key .. ")")
   key = hintFor(nil, "Me")
-  check(key == "bounty_claim_next", "bounty near: my own bounty: an officer (" .. key .. ")")
+  check(key == "bounty_claim_next_large", "bounty near: my own bounty: an officer (" .. key .. ")")
   key = hintFor("Other Guild", "Stranger")
-  check(key == "bounty_claim_next", "bounty near: another guild's bounty: an officer, never its poster (" .. key .. ")")
+  check(key == "bounty_claim_next_large", "bounty near: another guild's bounty: an officer, never its poster (" .. key .. ")")
   key = hintFor("Other Guild", "Me")
-  check(key == "bounty_claim_next", "bounty near: another guild's bounty under my own name: an officer (" .. key .. ")")
+  check(key == "bounty_claim_next_large", "bounty near: another guild's bounty under my own name: an officer (" .. key .. ")")
   -- the status of somebody else's kill, as every member reads it
   local function label(from, by, killer, evidence)
     return B.ClaimLabel({ from = from, by = by, slainBy = killer, evidence = evidence, status = "slain" })

@@ -744,6 +744,7 @@ strings.en = {
   bl_found = "Blacklist: %d new quick exit(s) (joined and left within 24 hours). /bt blacklist",
   bl_back_black = "%s is back in %s: BLACKLISTED.",
   bl_back_quick = "%s is back in %s: left within 24 hours before.",
+  bl_back_hint = "(/bt blacklist: keep watching, blacklist or clear them; you won't be told again until they leave and come back.)",
   bl_marked = "%s is on the blacklist.",
   bl_cleared = "%s is off the blacklist.",
   bl_officers_only = "Only officers can see the blacklist.",
@@ -2216,7 +2217,7 @@ strings.en = {
   plate_guilds_all = "Every guild",
   plate_guilds_allies = "Mine and allied",
   plate_guilds_own = "Only mine",
-  bounty_shot_taken = "Picture taken: %s's end (in your game's picture folder).",
+  bounty_shot_taken = "Screenshot of %s's end saved in World of Warcraft\\_forever_\\Screenshots (the newest file) - share it in Discord.",
   n_deaths = "after %d deaths",
   opt_test_bounty = "> Show the bounty banners (test)",
   -- verbiage cleanup: new keys
@@ -2236,6 +2237,8 @@ strings.en = {
   reason_busy = "already signing; wait a moment",
   bug_shortened = "The report was long, so part of it was left out.",
   bounty_claim_next = "Kill on %s recorded; an officer must confirm it.",
+  bounty_claim_next_large = "Kill on %s recorded; over 50g, an officer must confirm it. Send them your screenshot.",
+  bounty_shot_officer = "This bounty is over 50g: send the screenshot to an officer to confirm the kill.",
 }
 
 -- ============================================================================
@@ -2974,6 +2977,7 @@ strings.es = {
   bl_found = "Lista negra: %d salida(s) rápida(s) nueva(s) (entraron y se fueron en menos de 24 horas). /bt blacklist",
   bl_back_black = "%s volvió a %s: está en la LISTA NEGRA.",
   bl_back_quick = "%s volvió a %s: antes se fue en menos de 24 horas.",
+  bl_back_hint = "(/bt blacklist: seguir vigilando, mandar a la lista negra o sacarlo; no se vuelve a avisar hasta que se vaya y vuelva.)",
   bl_marked = "%s quedó en la lista negra.",
   bl_cleared = "%s salió de la lista negra.",
   bl_officers_only = "Solo los oficiales pueden ver la lista negra.",
@@ -4426,7 +4430,7 @@ strings.es = {
   plate_guilds_all = "Todas las hermandades",
   plate_guilds_allies = "La mía y aliadas",
   plate_guilds_own = "Solo la mía",
-  bounty_shot_taken = "Imagen tomada: el final de %s (en tu carpeta Screenshots).",
+  bounty_shot_taken = "Captura del final de %s guardada en World of Warcraft\\_forever_\\Screenshots (el archivo más nuevo): compartila en Discord.",
   n_deaths = "tras %d muertes",
   opt_test_bounty = "> Mostrar los banners de recompensa (prueba)",
   -- verbiage cleanup: new keys
@@ -4446,6 +4450,8 @@ strings.es = {
   reason_busy = "ya se está firmando; esperá un momento",
   bug_shortened = "El informe era largo, así que una parte quedó afuera.",
   bounty_claim_next = "Muerte de %s registrada; falta que la confirme un oficial.",
+  bounty_claim_next_large = "Muerte de %s registrada; al ser de más de 50g, la tiene que confirmar un oficial. Mandale tu captura.",
+  bounty_shot_officer = "Este bounty es de más de 50g: mandale la captura a un oficial para que confirme la muerte.",
 }
 
 -- ============================================================================

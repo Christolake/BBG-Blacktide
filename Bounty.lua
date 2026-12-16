@@ -558,6 +558,14 @@ local function properName(name)
 end
 B.ProperName = properName             -- (tests)
 B.CLAIM_HINT_AFTER = 8                -- seconds after my own kill before the hint (see B.Claim)
+-- Who confirms a kill (the guild's decision): up to 50g the hunter's own addon
+-- does, from the killing blow it detected; over 50g only an officer does, and
+-- the hunter sends them the screenshot taken at the kill. Any officer (or the
+-- poster) can reopen a claimed bounty and ask for that screenshot.
+B.LARGE = 500000                      -- copper: 50g
+function B.Large(b) return (tonumber(b and b.reward) or 0) > B.LARGE end
+-- a detected killing blow (evidence D) confirms itself on a bounty up to 50g
+local function selfConfirms(b) return not b.from and not B.Large(b) end
 
 -- f = { target, race, class, level, sex, guild, rank, reason, days, reward, payer, seen }
 -- Returns the bounty, or nil + error key.
@@ -657,7 +665,9 @@ function B.Claim(b, killer, zone, manual, detected)
   b.claim = nil
   local byHand = manual and BT.IsOfficerSelf() and not BT.IsMe(b.slainBy) and not sameActor(BT.me,b.slainBy)
   b.evidence=byHand and "C" or (detected and not manual and b.slainBy==BT.me and "D" or nil)
-  b.verified, b.verifiedBy = byHand or nil, byHand and BT.me or nil
+  local auto = not byHand and b.evidence=="D" and selfConfirms(b)
+  b.verified = (byHand or auto) or nil
+  b.verifiedBy = byHand and BT.me or (auto and b.slainBy) or nil
   b.announced = true
   B.lastSlainAt = GetTime()
   send3(b)
@@ -673,7 +683,7 @@ function B.Claim(b, killer, zone, manual, detected)
     BT.After(B.CLAIM_HINT_AFTER, function()
       if BT.db.bountyAlerts and db()[b.id] == b and b.status == "slain" and b.slainAt == at and not b.verified
         and BT.IsMe(b.slainBy) then
-        BT.Print(BT.Lf("bounty_claim_next", B.Display(b)))
+        BT.Print(BT.Lf(B.Large(b) and "bounty_claim_next_large" or "bounty_claim_next", B.Display(b)))
       end
     end)
   end
@@ -862,6 +872,7 @@ local function recordDetection(b,sender,dist,killer,at,evidence)
     and at>=(b.posted or 0) and at>(b.reopenedAt or 0)
     and ((b.expires or 0)==0 or at<=b.expires) then
     b.evidence="D"
+    if selfConfirms(b) then b.verified, b.verifiedBy = true, killer end
   end
 end
 
@@ -1140,7 +1151,10 @@ local function noteDeath(name)
   -- Screenshots folder (addons can't send pictures to other players).
   if fresh and BT.db.bountyShot ~= false and Screenshot then
     BT.After(0.8, function()
-      if pcall(Screenshot) then BT.Print(BT.Lf("bounty_shot_taken", b.target)) end
+      if pcall(Screenshot) then
+        local mine = BT.IsMe(b.slainBy) and B.Large(b) and not b.verified
+        BT.Print(BT.Lf("bounty_shot_taken", b.target) .. (mine and ("  " .. L.bounty_shot_officer) or ""))
+      end
     end)
   end
 end
@@ -1227,6 +1241,7 @@ local function onMyKill(name, guid)
   if b and b.slainBy==BT.me and not b.verified and not b.evidence
     and math.abs(BT.Now()-b.slainAt)<=3 then
     b.evidence="D"
+    if selfConfirms(b) then b.verified, b.verifiedBy = true, b.slainBy end
     send3(b)
     changed()
   end

@@ -698,6 +698,7 @@ BT.strings.pt = {
   bl_found = "Lista negra: %d nova(s) saída(s) rápida(s) (entraram e saíram em menos de 24 horas). /bt blacklist",
   bl_back_black = "%s voltou para %s: está na LISTA NEGRA.",
   bl_back_quick = "%s voltou para %s: antes saiu em menos de 24 horas.",
+  bl_back_hint = "(/bt blacklist: continuar vigiando, pôr na lista negra ou tirar; não avisa de novo até sair e voltar.)",
   bl_marked = "%s está na lista negra.",
   bl_cleared = "%s saiu da lista negra.",
   bl_officers_only = "Só os oficiais podem ver a lista negra.",
@@ -2169,7 +2170,7 @@ BT.strings.pt = {
   plate_guilds_all = "Todas as guildas",
   plate_guilds_allies = "A minha e as aliadas",
   plate_guilds_own = "Só a minha",
-  bounty_shot_taken = "Imagem feita: o fim de %s (na sua pasta Screenshots).",
+  bounty_shot_taken = "Captura do fim de %s salva em World of Warcraft\\_forever_\\Screenshots (o arquivo mais novo): compartilhe no Discord.",
   n_deaths = "depois de %d mortes",
   opt_test_bounty = "> Mostrar os banners de recompensa (teste)",
   -- verbiage cleanup: new keys
@@ -2233,4 +2234,6 @@ BT.strings.pt = {
   raid_admin_title = "Administração",
   bug_shortened = "O relatório era longo, então uma parte ficou de fora.",
   bounty_claim_next = "Abate de %s registrado; falta a confirmação de um oficial.",
+  bounty_claim_next_large = "Abate de %s registrado; acima de 50g, um oficial precisa confirmar. Mande sua captura.",
+  bounty_shot_officer = "Esta recompensa passa de 50g: mande a captura a um oficial para confirmar o abate.",
 }

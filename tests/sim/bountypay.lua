@@ -39,6 +39,8 @@ SendMail=noop
 assert(loadfile("BountyPay.lua"))("Blacktide", BT)
 hooksecurefunc,SendMail=oldHook,oldSend
 local B, P = BT.Bounty, BT.BountyPay
+local LARGE = B.LARGE
+B.LARGE = -1     -- (these checks: the officer path, as for a bounty over 50g)
 local function bounty(id, by, reward, payer)
   BT.db.bounties[id] = { id = id, target = "Victim" .. id, by = by, reward = reward, payer = payer or by, status = "active", posted = now - 100, r1 = now - 100 }
   return BT.db.bounties[id]
@@ -243,4 +245,25 @@ check(not P.Locked("Dale"), "unpaid: an officer settles it, the lock goes")
 officerSelf = false
 P.SayPaid("p1")
 check(not P.Locked("Me") and sent[#sent][1] == "BY", "lock: saying I paid lifts my lock")
+-- up to 50g the hunter's own detected killing blow confirms the kill; over 50g an officer does
+B.LARGE = LARGE
+do
+  BT.Alerts = { Push = noop }
+  local small = bounty("small", "Dale", 500000)       -- 50g: still small
+  local large = bounty("large", "Dale", 500001)       -- just over 50g
+  B.Reindex()
+  B.KillDetected(small.target)
+  check(small.evidence == "D" and small.verified and small.verifiedBy == "Me", "50g: my detected kill confirms itself")
+  B.KillDetected(large.target)
+  check(large.evidence == "D" and not large.verified, "over 50g: my detected kill waits for an officer")
+  -- a guildmate's detected kill, as it arrives
+  BT.roster.Rook = { rankIndex = 7 }
+  local mate = bounty("mate", "Dale", 10000)
+  handlers.BK("Rook", "GUILD", "x", "mate", "Rook", "Zone", now, "D")
+  check(mate.status == "slain" and mate.verified and mate.verifiedBy == "Rook", "a guildmate's detected kill on a small bounty is confirmed")
+  local big = bounty("big", "Dale", 900000)
+  handlers.BK("Rook", "GUILD", "x", "big", "Rook", "Zone", now, "D")
+  check(big.status == "slain" and not big.verified, "on a large one it waits for an officer")
+end
+B.LARGE = -1
 BT = nil

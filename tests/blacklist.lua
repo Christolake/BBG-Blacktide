@@ -112,10 +112,30 @@ test(#whispers == 0, "members get nothing")
 -- someone on the list is back in a guild roster
 B.roster.Spy = { online = false, rankIndex = 9, class = "ROGUE", level = 12 }
 BL.CheckRoster()
-test(#alerts == 1 and alerts[1].title == "bl_title" and prints[#prints]:find("bl_back_black", 1, true)
-  and prints[#prints]:find("watched our raid prep", 1, true), "officers are warned, with the reason")
+test(#alerts == 1 and alerts[1].title == "bl_title" and alerts[1].chat:find("bl_back_black", 1, true)
+  and alerts[1].chat:find("watched our raid prep", 1, true), "officers are warned, with the reason (one banner, its one chat line)")
+local printed = #prints
 BL.CheckRoster()
-test(#alerts == 1, "once per session")
+test(#alerts == 1 and #prints == printed, "once per session, and no second chat line")
 B.roster.Again = { online = true, rankIndex = 9 }
 BL.CheckRoster()
 test(#alerts == 1, "nobody is warned about someone taken off the list")
+
+-- not again at the next login, until they leave and come back
+local function relog() assert(loadfile("Blacklist.lua"))("Blacktide", B); BL = B.Blacklist end
+relog()
+BL.CheckRoster()
+test(#alerts == 1, "the next login doesn't warn again about the same return")
+local e = BL.Get("spy"); e.l = clock + 3600     -- (they left again, and are back)
+relog()
+BL.CheckRoster()
+test(#alerts == 2, "a new return warns again")
+-- a quick exit back: one chat line, no banner, no sound
+BL.Scan({ { t = clock - 5 * 3600, k = "join", a = "Clint" }, { t = clock - 3 * 3600, k = "quit", a = "Clint" } })
+B.roster.Clint = { online = true, rankIndex = 9 }
+local before = #prints
+BL.CheckRoster()
+test(#alerts == 2 and #prints == before + 1 and prints[#prints]:find("bl_back_quick", 1, true), "a quick exit back: one chat line, no banner")
+relog()
+BL.CheckRoster()
+test(#prints == before + 1, "and only once, not at every login")

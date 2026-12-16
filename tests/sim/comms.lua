@@ -8,11 +8,11 @@ GetNormalizedRealmName = function() if SIM_REALM then return "Realm" end end
 GetRealmName = function() return SIM_REALM and "Realm" or "" end
 local IDS = { BBGArmada = 5, BBGLobby = 6, BBGFleet1 = 7 }
 GetChannelName = function(n) return IDS[n] or 0 end
-local events, got = {}, {}
+local events, got, logins = {}, {}, {}
 BT = setmetatable({
   U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
   db = { versions = {} },
-  roster = { Alice = { rankIndex = 0 }, Mem = { rankIndex = 7 }, Bob = { rankIndex = 7 } },
+  roster = { Alice = { rankIndex = 0 }, Mem = { rankIndex = 7 }, Bob = { rankIndex = 7 }, Cara = { rankIndex = 7 } },
   Config = { addonPrefix = "BLKT", version = "1.3.0-beta4", community = { lobby = "BBGLobby" } },
   L = setmetatable({}, { __index = function(_, k) return k end }),
   Short = function(n) return (tostring(n):gsub("%-[^%-]*$", "")) end,
@@ -24,7 +24,7 @@ BT = setmetatable({
   HasSisterGuild = function() return true end,
   SameGuild = function(a, b) return type(a) == "string" and type(b) == "string" and a:lower() == b:lower() end,
   IsSisterGuild = function(g) return g == "The Tide Rises" end,
-  On = function(ev, fn) events[ev] = fn end,
+  On = function(ev, fn) events[ev] = fn; if ev == "PLAYER_LOGIN" then logins[#logins + 1] = fn end end,
   Err = function(w, e) print("ERR", w, e) end,
 }, { __index = function() return noop end })
 BT.Network = { ChannelName = function() return "BBGArmada" end, Authenticate = function(who, g) return true, g == "Blacktide" end }
@@ -165,4 +165,48 @@ hello("Alice","1.3.1")
 check(#updateVersions==1 and updateVersions[1]=="1.3.1","version: officer stable version reported")
 hello("Alice","9.9.10")
 check(#updateVersions==1,"version: exact banner deduped")
+-- what a build can do rides after its version (a build in development has its release's number early)
+check(BT.Comms.CAPS=="S" and not BT.Comms.PeerCan("Alice","S"),"version: a hello without capabilities claims none")
+hello("Alice","1.3.1^S")
+check(BT.db.versions.Alice=="1.3.1" and BT.Comms.PeerCan("Alice","S") and not BT.Comms.PeerCan("Alice","Q") and not BT.Comms.PeerCan("Mem","S"),
+  "version: a capability is recorded for its sender only")
+hello("Alice","1.3.1^SQ^more")
+check(BT.Comms.PeerCan("Alice","S") and BT.Comms.PeerCan("Alice","Q"),"version: several capabilities, later fields ignored")
+for _,bad in ipairs({"s","S1","S|r","ABCDEFGHI",""}) do
+  hello("Alice","1.3.1^S")
+  hello("Alice","1.3.1^"..bad)
+  check(not BT.Comms.PeerCan("Alice","S") and BT.db.versionCaps.Alice==nil,"version: malformed capabilities claim none ("..bad..")")
+end
+hello("Alice","1.3.1^S")
+hello("Alice","1.3.1")
+check(not BT.Comms.PeerCan("Alice","S"),"version: a later hello without the capability withdraws it")
+hello("Stranger","1.3.1^S")
+check(not BT.Comms.PeerCan("Stranger","S"),"version: no capability from a non-roster sender")
+check(BT.db.versionAt.Alice==BT.Now() and BT.db.versionAt.Stranger==nil,"version: a hello is saved with its date (what recipe links go by after a reload)")
+check(rawget(BT.Comms,"HeardThisSession")==nil,"version: nothing asks who spoke this session")
+-- my own hello carries what this build can do: at login, and when answering a guildmate
+do
+  local waits, said = {}, {}
+  local after, broadcast = BT.After, BT.Comms.Broadcast
+  BT.After = function(s, fn) waits[#waits + 1] = { s = s, fn = fn } end
+  BT.Comms.Broadcast = function(...) said[#said + 1] = { n = select("#", ...), ... } end
+  for _, fn in ipairs(logins) do fn() end
+  local login
+  for _, w in ipairs(waits) do if w.s == 6 then login = w end end
+  check(login ~= nil and #said == 0, "version: my hello waits 6 seconds after login")
+  if login then login.fn() end
+  check(#said == 1 and said[1].n == 3 and said[1][1] == "H" and said[1][2] == BT.Config.version and said[1][3] == BT.Comms.CAPS and said[1][3] == "S",
+    "version: my login hello carries my capabilities")
+  waits, said = {}, {}
+  GetTime = function() return 1000 end                 -- (more than 5 minutes after my last hello)
+  hello("Cara", "1.3.1")                               -- (someone not heard yet this session)
+  check(#waits == 1 and waits[1].s >= 3 and waits[1].s <= 10 and #said == 0, "version: a guildmate first heard this session is answered a moment later (" .. #waits .. ")")
+  if waits[1] then waits[1].fn() end
+  check(#said == 1 and said[1].n == 3 and said[1][1] == "H" and said[1][2] == BT.Config.version and said[1][3] == BT.Comms.CAPS,
+    "version: my answer carries my capabilities")
+  hello("Cara", "1.3.1")
+  check(#waits == 1, "version: (and is given once)")
+  GetTime = function() return 0 end
+  BT.After, BT.Comms.Broadcast = after, broadcast
+end
 BT = nil

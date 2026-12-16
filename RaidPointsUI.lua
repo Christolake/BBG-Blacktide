@@ -125,19 +125,9 @@ if type(BT.On)=="function" then
   BT.On("PLAYER_GUILD_UPDATE",function() captured={} end)
 end
 
--- The guild supplied this dated, aggregate GoW report. Never use it as a
--- roster, a live count, an attendance source or a points identity.
+-- (no team from Guilds of WoW yet: an empty list and a note, never a made-up roster)
 local function teamSnapshot()
-  local rows={}
-  for _,v in ipairs({
-    {"rewards_roles","raid_crew_tank",5},{"rewards_roles","raid_crew_healer",4},
-    {"rewards_roles","raid_crew_dps",25},{"rewards_armor","rewards_plate",11},
-    {"rewards_armor","rewards_cloth",10},{"rewards_armor","rewards_mail",7},
-    {"rewards_armor","rewards_leather",6},
-  }) do
-    rows[#rows+1]={main=L[v[1]],crew=L[v[2]],balance=("%d · %.0f%%"):format(v[3],v[3]*100/34),health=v[3]*100/34}
-  end
-  return rows
+  return {}
 end
 
 -- a member's item level as the team list shows it, and the enchants missing
@@ -229,7 +219,7 @@ local function teamsView(index,reports)
   end
   local team=choices[index]
   if not team then
-    return teamSnapshot(),BT.Lf("rewards_snapshot","2026-12-13",34).."\n"..L.rewards_teamMissing,0
+    return teamSnapshot(),L.rewards_teamMissing,0
   end
   local rows,counts,specs,classes,armor={}, {}, {}, {}, {}
   local armorByClass={[1]="plate",[2]="plate",[3]="mail",[4]="leather",[5]="cloth",[7]="mail",[8]="cloth",[9]="cloth",[11]="leather"}
@@ -854,9 +844,9 @@ local function build(panel, content)
       teamNote:SetHeight(46)
       demo:SetShown(n>0)
       history:SetShown(n>1)
-      status:SetText((id and "" or "Raid Team Black   ·   ")..heading
+      status:SetText(heading
         ..(BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing() and ("\n|cffd8423f"..L.raid_preview_note.."|r") or ""))
-      local url="https://guildsofwow.com/bigbillygamesblacktide/team/"..(tonumber(id) and tonumber(id)>0 and tostring(id) or "11123")
+      local url="https://guildsofwow.com/bigbillygamesblacktide"..(tonumber(id) and tonumber(id)>0 and ("/team/"..tostring(id)) or "")
       if teamURL:GetText()~=url then teamURL:SetText(url) end
       history:SetLabel(L.rewards_teams.."  "..(n>0 and teamIndex.."/"..n or "—"))
       demo:SetLabel(reports and L.rewards_roster or L.rewards_reports)

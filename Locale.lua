@@ -1534,7 +1534,9 @@ strings.en = {
   share_chat_on = "Your guild chat is shared with the allied guilds (Settings to change).",
   share_chat_off = "Your guild chat stays in your guild (Settings to change).",
   bounty_confirm_kill = "Confirm the kill by %s (nobody witnessed it)",
-  bounty_unverified = "Awaiting a witness (another player who saw the kill)",
+  bounty_unverified = "Awaiting a witness, the poster or an officer",
+  bounty_unverified_officer = "Awaiting a witness or an officer",
+  bounty_unverified_witness = "Awaiting a witness",
   bounty_verified = "Bounty on %s: the kill by %s was witnessed by %s.",
   detail_verified = "Verified by %s",
   detail_confirmed = "Confirmed by %s",
@@ -2140,6 +2142,10 @@ strings.en = {
   reason_sign_failed = "signing failed; try again",
   reason_empty = "no officers found to sign",
   reason_busy = "already signing; wait a moment",
+  bug_shortened = "The report was long, so part of it was left out.",
+  bounty_claim_next = "Kill on %s recorded; it needs a witness (a guildmate with the addon who saw it), the poster or an officer.",
+  bounty_claim_next_officer = "Kill on %s recorded; it needs a witness (a guildmate with the addon who saw it) or an officer.",
+  bounty_claim_next_witness = "Kill on %s recorded; it needs a witness (a guildmate with the addon who saw it).",
 }
 
 -- ============================================================================
@@ -3664,7 +3670,9 @@ strings.es = {
   share_chat_on = "Tu chat de hermandad se comparte con las aliadas (cámbialo en Opciones).",
   share_chat_off = "Tu chat de hermandad queda en tu hermandad (cámbialo en Opciones).",
   bounty_confirm_kill = "Confirmar la muerte por %s (nadie la presenció)",
-  bounty_unverified = "Esperando un testigo (otro jugador que viera la muerte)",
+  bounty_unverified = "Falta que confirme un testigo, el autor o un oficial",
+  bounty_unverified_officer = "Falta que confirme un testigo o un oficial",
+  bounty_unverified_witness = "Falta que confirme un testigo",
   bounty_verified = "Recompensa por %s: la muerte a manos de %s la presenció %s.",
   detail_verified = "Verificada por %s",
   detail_confirmed = "Confirmada por %s",
@@ -4254,6 +4262,10 @@ strings.es = {
   reason_sign_failed = "falló la firma; probá de nuevo",
   reason_empty = "no se encontraron oficiales para firmar",
   reason_busy = "ya se está firmando; esperá un momento",
+  bug_shortened = "El informe era largo, así que una parte quedó afuera.",
+  bounty_claim_next = "Muerte de %s registrada; falta que la confirme un testigo (alguien de la hermandad con el addon que la vio), el autor o un oficial.",
+  bounty_claim_next_officer = "Muerte de %s registrada; falta que la confirme un testigo (alguien de la hermandad con el addon que la vio) o un oficial.",
+  bounty_claim_next_witness = "Muerte de %s registrada; falta que la confirme un testigo (alguien de la hermandad con el addon que la vio).",
 }
 
 -- ============================================================================

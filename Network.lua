@@ -1566,10 +1566,47 @@ local shownPlain, bridgeSeen, bridgedOut = {}, {}, {}
 -- A bridge client can have a different locale or item cache. Compare links
 -- by ID as well as visible text without changing either displayed copy.
 local QUEST_PENDING = BT.Security.QUEST_PENDING
-local function hasLink(text) return text:find("|Hitem:",1,true)~=nil or text:find("|Hquest:",1,true)~=nil end
+-- A recipe is an enchant link in one client and a spell link in another, and
+-- the game's label may add the profession: both compare by the spell's ID.
+local SPELL_KEY = "Spell #"
+local function hasSpellLink(text)
+  return text:find("|Hspell:",1,true)~=nil or text:find("|Henchant:",1,true)~=nil
+end
+local function hasLink(text)
+  return text:find("|Hitem:",1,true)~=nil or text:find("|Hquest:",1,true)~=nil or hasSpellLink(text)
+end
+-- An older build compares a spell or recipe link by its label, so it would
+-- show the copy beside the line it already showed, and as a second bridge
+-- would write the line again. The copy carries those links only when every
+-- guildmate with the addon (heard in the last 60 days, online or not) says
+-- its build compares them by ID: capability "S", sent with the version
+-- (Comms.lua). Not the version number: a build in development has the
+-- number of its release before it has the release's code.
+-- A guildmate whose version has no date (saved by a version that kept none)
+-- does not count until heard again: BT.HasAddon would count them forever.
+-- And not before one such guildmate is known: a new install knows nobody
+-- yet, which is not the same as nobody being older. Saved state only: after
+-- a reload nobody says their version again (Comms.lua answers a guildmate
+-- once per session).
+local function spellLinksUnderstood()
+  local versions = BT.db and BT.db.versions
+  local at = BT.db and BT.db.versionAt
+  if type(versions) ~= "table" or type(at) ~= "table" then return false end
+  local known = false
+  for name in pairs(versions) do
+    if (BT.roster or {})[name] and not BT.IsMe(name) and at[name] and BT.HasAddon(name) then
+      if not BT.Comms.PeerCan(name, "S") then return false end
+      known = true
+    end
+  end
+  return known
+end
+N.SpellLinksUnderstood = spellLinksUnderstood        -- (tests)
 local function itemKeyText(text)
   text=text:gsub("|Hitem:(%d+)[%d:%-]*|h%[[^|%[%]]*%]|h","[#%1]")
   text=text:gsub("|Hquest:(%d+)[%d:%-]*|h%[[^|%[%]]*%]|h","["..QUEST_PENDING.."%1]")
+  text=text:gsub("|Hspell:(%d+)[%d:%-]*|h%[[^|%[%]]*%]|h","["..SPELL_KEY.."%1]")
+  text=text:gsub("|Henchant:(%d+)[%d:%-]*|h%[[^|%[%]]*%]|h","["..SPELL_KEY.."%1]")
   return N.PlainText(text)
 end
 local function fresh(tbl, key, secs) local t = tbl[key]; return t ~= nil and GetTime() - t < secs end
@@ -1671,41 +1708,104 @@ function N.MarkShown(g, who, text)
   prune(shownPlain, 120)
 end
 
+local ownEchoHeard                                      -- (the bridge's check of its own line, below)
 function N.BridgedByMe(text)
+  if ownEchoHeard then ownEchoHeard(text) end
   if fresh(bridgedOut, text, 60) then bridgedOut[text] = nil; return true end
   return false
 end
 
 local bridgeQ, bridgeBusy = {}, false
-N.bridgeStats = { sent = 0, asked = 0, dropped = 0 }
-local function pump()
+N.bridgeStats = { sent = 0, asked = 0, dropped = 0, resent = 0 }
+local pump
+local bridgeParts                                      -- (defined with the filter, below)
+
+-- The game server can refuse a chat line over one of its links. Item and
+-- quest links have always been sent; a spell or recipe link is new, so a
+-- line sent with one is checked: the game shows me my own line when it went
+-- out. If it has not within ECHO_WAIT seconds, the copy is written once more
+-- with those links as names (what was sent before they were links).
+local ECHO_WAIT = 5
+N.ECHO_WAIT = ECHO_WAIT                              -- (tests)
+local awaitingEcho = {}
+local function echoKey(line)
+  local g,who,ids=bridgeParts(line,true)
+  return g and lineKey(g,who,ids) or line
+end
+-- my own guild line came back: nothing to write again
+function ownEchoHeard(text)
+  if #awaitingEcho==0 then return end
+  local key=echoKey(text)
+  for i=#awaitingEcho,1,-1 do
+    local w=awaitingEcho[i]
+    if w.line==text or w.echo==key then w.heard=true; table.remove(awaitingEcho,i) end
+  end
+end
+local function forgetEcho(w)
+  for i=#awaitingEcho,1,-1 do if awaitingEcho[i]==w then table.remove(awaitingEcho,i) end end
+end
+local function awaitEcho(item)
+  -- (listened for until the second copy's turn in the queue, see pump)
+  local w={line=item.line,echo=echoKey(item.line)}
+  awaitingEcho[#awaitingEcho+1]=w
+  BT.After(ECHO_WAIT,function()
+    if w.heard then return end
+    -- The same queue as any bridged line (a line a second, 20 waiting),
+    -- first in it: the oldest line waiting. No limit of its own: a first
+    -- copy passed the limits in N.Bridge and has at most this one second copy,
+    -- in place of a line that did not reach guild chat.
+    if #bridgeQ>=20 then N.bridgeStats.dropped=N.bridgeStats.dropped+1 return forgetEcho(w) end
+    -- (never "unique": a second copy is not written after another bridge's)
+    table.insert(bridgeQ,1,{line=item.fallback,key=item.key,plainKey=item.plainKey,stamp=item.stamp,
+      relayGuard=item.relayGuard,check=item.check,resend=w})
+    if not bridgeBusy then
+      bridgeBusy=true
+      BT.After(0,pump)
+    end
+  end)
+end
+
+-- another bridge already wrote this line (with its links, or as plain text)
+local function alreadyWritten(item)
+  return fresh(bridgeSeen,item.key,60) or (item.plainKey~=nil and fresh(bridgeSeen,item.plainKey,60))
+end
+
+function pump()
   local item = table.remove(bridgeQ, 1)
   if not item then bridgeBusy = false return end
+  local resend = item.resend
+  if resend then forgetEcho(resend) end
   if (not item.relayGuard or item.relayGuard()) and (not item.stamp or readyStamp()==item.stamp)
-    and (item.unique or not fresh(bridgeSeen, item.key, 60)) and (item.check or N.IBridge)() and SendChatMessage then
+    and (item.unique or not alreadyWritten(item)) and not (resend and resend.heard)   -- (a second copy is never unique: see awaitEcho)
+    and (item.check or N.IBridge)() and SendChatMessage then
     if item.refresh then
-      local line,missing=item.refresh()
+      local line,missing,fallback=item.refresh()
       -- (the game is still loading a link's name: wait for it, briefly)
       -- Only while nothing else is queued: one unknown ID never delays other lines.
       if missing and GetTime()<item.deadline and #bridgeQ==0 then
         table.insert(bridgeQ,1,item)
         return BT.After(.3,pump)
       end
-      item.line=line
+      item.line,item.fallback=line,fallback
     end
+    -- (a guildmate on an older version was heard since the line was queued:
+    -- the recipe as its name, and nothing to check)
+    if item.fallback and not resend and not spellLinksUnderstood() then item.line,item.fallback=item.fallback,nil end
     bridgedOut[item.line] = GetTime()
     prune(bridgedOut, 120)
     local ok, err = pcall(SendChatMessage, item.line, "GUILD")
     N.bridgeStats.sent, N.bridgeStats.at = N.bridgeStats.sent + 1, GetTime()
+    if resend then N.bridgeStats.resent = (N.bridgeStats.resent or 0) + 1 end
     if not ok then N.bridgeStats.err = tostring(err) end
+    if item.fallback and not resend then awaitEcho(item) end         -- (fallback: only beside a spell or recipe link)
   end
   BT.After(1, pump)
 end
 
--- Native guild copies may contain game-generated item and quest links only:
--- the link this client's own game returns for the ID. Never pass
--- sender-supplied escapes to SendChatMessage or truncate a hyperlink.
-local function gameLink(kind,id)
+-- Native guild copies may contain game-generated item, quest, spell and
+-- recipe links only: the link this client's own game returns for the ID.
+-- Never pass sender-supplied escapes to SendChatMessage or truncate a hyperlink.
+local function gameLink(kind,id,namesOnly)
   local ok,link
   if kind=="item" then
     local get=(C_Item and C_Item.GetItemInfo) or GetItemInfo
@@ -1716,13 +1816,23 @@ local function gameLink(kind,id)
     if not GetQuestLink then return end
     ok,link=pcall(GetQuestLink,tonumber(id))
     if ok and type(link)=="string" and not link:match("^|c[%w_]+:?|Hquest:%d+[%d:%-]*|h%[[^|%[%]%c]+%]|h|r$") then return end
+  elseif kind=="spell" or kind=="enchant" then
+    -- (a profession recipe: the game answers with a spell link or a recipe link, either is its own)
+    if namesOnly or not spellLinksUnderstood() then return end
+    local get=(C_Spell and C_Spell.GetSpellLink) or GetSpellLink
+    if not get then return end
+    ok,link=pcall(get,tonumber(id))
+    if not ok or type(link)~="string" then return end
+    kind=link:match("^|c[%w_]+:?|H(%a+):%d+[%d:%-]*|h%[[^|%[%]%c]+%]|h|r$")
+    if kind~="spell" and kind~="enchant" then return end
   else return end
   if not ok or type(link)~="string" or #link>220 or link:find("%c") or link:match("|H"..kind..":(%d+)")~=id then return end
   return link
 end
 -- A link the game cannot give, or one that no longer fits the 255 bytes of a
 -- chat line, is written as its name; the others stay links.
-local function guildCopy(head,text,plain)
+-- namesOnly: spell and recipe links as names (item and quest links as ever).
+local function guildCopy(head,text,plain,namesOnly)
   local flat=clipUtf8(head..plain,255)
   if not hasLink(text) then return flat end
   local parts,links,from={},{},1
@@ -1731,7 +1841,7 @@ local function guildCopy(head,text,plain)
     if prefix:find("[|%c]") then return flat end
     parts[#parts+1]=prefix
     parts[#parts+1]="["..label.."]"
-    local link=gameLink(kind,id)
+    local link=gameLink(kind,id,namesOnly)
     if link then links[#links+1]={at=#parts,link=link,label=parts[#parts]} end
     from=b
   end
@@ -1745,6 +1855,14 @@ local function guildCopy(head,text,plain)
     parts[links[i].at]=links[i].label
   end
   return flat
+end
+-- the copy to send, and (only when that copy carries a spell or recipe link)
+-- the same copy with those links as names
+local function guildCopies(head,text)
+  local plain=N.PlainText(text)
+  local line=guildCopy(head,text,plain)
+  if not hasSpellLink(line) then return line end
+  return line,guildCopy(head,text,plain,true)
 end
 
 -- a line of the other ship (kind "ann": a signed officer's announcement)
@@ -1760,19 +1878,24 @@ function N.Bridge(g, who, text, kind, via, id)
   if body == "" then return end
   local name = bstChat() and (who or "?") or BT.Short(who or "?")
   local head = "[" .. tagOf(g) .. "] " .. name .. (via and (" "..BT.Lf("chat_via",via)) or "") .. (kind == "ann" and (" (" .. L.bridge_ann .. ")") or "") .. ": "
-  local line = kind=="ann" and clipUtf8(head..body,255) or guildCopy(head,text,body)
+  local line, fallback
+  if kind=="ann" then line=clipUtf8(head..body,255) else line,fallback=guildCopies(head,text) end
   local refresh
   if kind~="ann" and BT.Security.LinksPending(text) then
     refresh=function()
       local resolved,missing=BT.Security.RefreshChatItems(text)
-      return guildCopy(head,resolved,N.PlainText(resolved)),missing
+      local copy,names=guildCopies(head,resolved)
+      return copy,missing,names
     end
   end
   if #bridgeQ >= 20 then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
   -- (one person of the other ship can never make the bridge flood our chat:
   -- 6 lines a minute each, 20 a minute in all - more are simply not bridged)
   if not BT.Security.Budget("bridge:" .. name:lower(), 6, 60) or not BT.Security.Budget("bridge_all", 20, 60) then N.bridgeStats.dropped=N.bridgeStats.dropped+1;return end
-  bridgeQ[#bridgeQ + 1] = { line = line, refresh=refresh, key = lineKey(g, name, itemKeyText(text)), deadline=GetTime()+3, stamp=bstChat() and readyStamp() or nil,
+  -- key: the line with its links as IDs; plainKey: as plain text (another
+  -- bridge may have written either form)
+  bridgeQ[#bridgeQ + 1] = { line = line, fallback=fallback, refresh=refresh, key = lineKey(g, name, itemKeyText(text)),
+    plainKey = lineKey(g, name, body), deadline=GetTime()+3, stamp=bstChat() and readyStamp() or nil,
     unique=bstChat() and id~=nil, relayGuard=relayGuard }
   if not bridgeBusy then
     bridgeBusy = true
@@ -1847,7 +1970,7 @@ end
 
 -- Compare visible text even if another chat filter already added a crest.
 -- Never alter the actual message shown when the original was missed.
-local function bridgeParts(text,byID)
+function bridgeParts(text,byID)
   local plain=(byID and itemKeyText or N.PlainText)((text:gsub("|0$","")))
   local tag,who,body=plain:match("^%[([^%]]+)%]%s+([^:]-):%s+(.*)$")
   if not tag then return end
@@ -1898,7 +2021,7 @@ function N.BridgeFilter(_, _, text, author, ...)
     end
   end
   prune(bridgeSeen, 120)
-  if BT.IsMe(s) then return true end                          -- (mine: I showed the original)
+  if BT.IsMe(s) then ownEchoHeard(text) return true end       -- (mine: I showed the original)
   if idKey then
     if fresh(shownPlain,idKey,120) then return true end
     local _,_,ids=bridgeParts(text,true)

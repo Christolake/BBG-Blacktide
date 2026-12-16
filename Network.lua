@@ -1085,7 +1085,7 @@ function N.AddFleetLine(g, author, class, text, unverified, via, full, race, sex
   local log = N.fleetLog
   log[#log + 1] = { t = GetTime(), at = BT.Now(), g = g, author = author, class = class, text = text,
     race = race, sex = sex, preview = preview, unverified = unverified and true or nil, via = via, full = not unverified and full or nil, scope = N.CompanyChatScope() }
-  if #log > 200 then table.remove(log, 1) end
+  if #log > 400 then table.remove(log, 1) end
   for _, fn in ipairs(logListeners) do pcall(fn, log[#log]) end
 end
 N.relayStats = { sent = 0 }

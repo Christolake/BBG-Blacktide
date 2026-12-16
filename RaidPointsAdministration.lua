@@ -25,7 +25,7 @@ function A.Open()
     end)
     import:SetPoint("TOPLEFT",0,-160)
     local session=UI.Button(win.content,195,26,"raid_open_session",function()
-      if BT.RealOfficerSelf() and BT.RaidPointsSessionUI then BT.RaidPointsSessionUI.Open() end
+      if (BT.RealOfficerSelf() or (BT.RaidLedger and BT.RaidLedger.CanEdit())) and BT.RaidPointsSessionUI then BT.RaidPointsSessionUI.Open() end
     end)
     session:SetPoint("LEFT",import,"RIGHT",10,0)
     local copy=UI.Button(win.content,215,26,"raid_copy_signed",function()
@@ -40,21 +40,39 @@ function A.Open()
     planner:SetPoint("TOPLEFT",0,-200)
     local labels=UI.Button(win.content,220,26,"module_names",function() BT.ModuleLabels.Open() end)
     labels:SetPoint("LEFT",planner,"RIGHT",10,0)
-    for _,b in ipairs({import,session,copy,planner,labels}) do UI.WarStyle(b) end   -- (the website's call-to-action look)
+    -- the officers' journal (RaidLedger): no list to paste, raiders come from Guilds of WoW
+    local ledgerNote=UI.Text(win.content,BT.Font("GameFontHighlightSmall"),"raid_ledger_note")
+    ledgerNote:SetPoint("TOPLEFT",0,-40);ledgerNote:SetWidth(620);ledgerNote:SetJustifyH("LEFT")
+    local addRaiders=UI.Button(win.content,260,26,"raid_ledger_add",function()
+      local G=BT.RaidLedger
+      if not G or not G.CanEdit() then BT.Print(L.raid_error_authority);return end
+      local ok,n=G.AddRaiders(G.TeamRaiders())
+      if ok then BT.Print(BT.Lf("raid_ledger_added",n))
+      elseif n=="none" then BT.Print(L.raid_ledger_none)
+      else BT.Print(L.raid_ledger_failed) end
+    end)
+    addRaiders:SetPoint("TOPLEFT",0,-100)
+    for _,b in ipairs({import,session,copy,planner,labels,addRaiders}) do UI.WarStyle(b) end   -- (the website's call-to-action look)
     win.updateAccess=function()
       labels:SetShown(BT.ModuleLabels.Allowed())
-      session:SetShown(BT.RealOfficerSelf());copy:SetShown(BT.RealOfficerSelf())
+      local officers=R.OfficerMode and R.OfficerMode()
+      session:SetShown(BT.RealOfficerSelf() or (officers and BT.RaidLedger and BT.RaidLedger.CanEdit()))
+      copy:SetShown(BT.RealOfficerSelf() and not officers)
+      import:SetShown(not officers);area:SetShown(not officers)
+      ledgerNote:SetShown(officers);addRaiders:SetShown(officers)
+      session:ClearAllPoints()
+      if officers then session:SetPoint("LEFT",addRaiders,"RIGHT",10,0) else session:SetPoint("LEFT",import,"RIGHT",10,0) end
     end
     win.ctx.onAction=function(action)
       if not allowed() or action=="BACK" then win:Hide()
-      elseif action=="ALT" then import:Click()
+      elseif action=="ALT" then if import:IsShown() then import:Click() elseif addRaiders:IsShown() then addRaiders:Click() end
       elseif action=="ACCEPT" and session:IsShown() then session:Click()
-      elseif action=="ALT2" then entry:SetFocus()
+      elseif action=="ALT2" and area:IsShown() then entry:SetFocus()
       elseif action=="RIGHT" and BT.ModuleLabels.Allowed() then labels:Click()
-      elseif action=="MENU" then copy:Click()
+      elseif action=="MENU" and copy:IsShown() then copy:Click()
       elseif action=="LEFT" then planner:Click() end
     end
-    win.hintFn=function() return L.raid_admin_hint..(BT.ModuleLabels.Allowed() and "  [→] "..L.module_names or "") end
+    win.hintFn=function() return (R.OfficerMode and R.OfficerMode() and L.raid_ledger_hint or L.raid_admin_hint)..(BT.ModuleLabels.Allowed() and "  [→] "..L.module_names or "") end
     win:HookScript("OnHide",function() entry:SetText("");entry:ClearFocus() end)
     local timer=0
     win:SetScript("OnUpdate",function(_,dt)

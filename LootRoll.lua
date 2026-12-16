@@ -388,6 +388,16 @@ function LR.Open(slot)
   local link = slot and call(GetLootSlotLink, slot)
   local str, item = itemString(link)
   if not str then return false, "item" end
+  -- the officers' journal: the first item starts the raid's Dad KP (a quick
+  -- raid), the next ones count whoever of the team joined since
+  local QS = BT.RaidPointsSession
+  if QS and QS.QuickStart and BT.RaidPoints and BT.RaidPoints.OfficerMode and BT.RaidPoints.OfficerMode()
+    and BT.RaidLedger and BT.RaidLedger.CanEdit() then
+    if not session() then
+      local ok, started, crew = pcall(QS.QuickStart)
+      if ok and started then BT.Print(BT.Lf("loot_roll_quick_started", tostring(crew))) end
+    elseif QS.Quick and QS.Quick() then pcall(QS.QuickRefresh) end
+  end
   -- a Spoils of War round still open (rolling, tie, result not recorded):
   -- settle it first, or this roll would silently skip the raid point rules
   local v, S = session()
@@ -433,7 +443,11 @@ function LR.StartRolls()
     -- must be classified (here or in its window) before the rolls start
     local missing = {}
     for _, p in ipairs(v.people) do
-      if p.present and not p.tier then missing[#missing + 1] = p.name end
+      if p.present and not p.tier then
+        -- a quick raid: whoever didn't answer passes (no waiting on a raider without the addon)
+        local passed = S.Quick and S.Quick() and select(2, pcall(S.Classify, p.id, "pass"))
+        if not passed then missing[#missing + 1] = p.name end
+      end
     end
     if #missing > 0 then
       table.sort(missing)
@@ -699,6 +713,26 @@ function LR.RecordDelivery()
   return true
 end
 
+-- the end of the raid: its Dad KP into the officers' journal (attendance,
+-- deliveries), sent to the guild; the session closes
+function LR.QuickRunning()
+  local v, S = session()
+  return v ~= nil and S.Quick and S.Quick() or false
+end
+function LR.EndRaid()
+  local v, S = session()
+  if not v or not S.Quick or not S.Quick() then return false, "state" end
+  if v.round or (round and round.phase ~= "given" and round.phase ~= "done") then return false, "session_round" end
+  local draft, why = S.Draft()
+  if not draft then return false, why or "session" end
+  local ok = BT.RaidLedger and BT.RaidLedger.Commit(draft)
+  if not ok then return false, "session" end
+  S.Abort()
+  round = nil
+  changed()
+  return true
+end
+
 function LR.Cancel()
   local r = round
   if not r then return false end
@@ -741,6 +775,14 @@ function LR.View()
   local rows, seen = {}, {}
   for _, e in ipairs(LR.Ranking(r)) do
     e.points = byKey[e.key]
+    if r.session then
+      local sv = session()
+      for _, p in ipairs(sv and sv.people or {}) do
+        if p.total and type(p.name) == "string" and (e.name or ""):lower():match("^([^%-]+)") == p.name:lower():match("^([^%-]+)") then
+          e.total = p.total
+        end
+      end
+    end
     -- in a Spoils of War round its rules pick the winner, not this order
     if r.session then e.lead = (r.winner and r.winner.key == e.key) or nil end
     rows[#rows + 1] = e
@@ -758,7 +800,7 @@ end
 
 -- master looter: show the panel when the loot window opens with something to roll
 BT.On("LOOT_OPENED", function()
-  if not BT.db or BT.db.lootRollAuto ~= true or not LR.IAmMasterLooter() then return end
+  if not BT.db or BT.db.lootRollAuto == false or not LR.IAmMasterLooter() then return end
   if #LR.LootItems() > 0 and LR.ShowMaster then LR.ShowMaster() end
 end)
 -- leaving the group closes everything

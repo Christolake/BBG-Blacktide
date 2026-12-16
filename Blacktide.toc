@@ -88,8 +88,10 @@ FleetIntelligence.lua
 Quarterdeck.lua
 BugReport.lua
 RaidPoints.lua
+RaidLedger.lua
 GoWBridge.lua
 GoWShare.lua
+Attunement.lua
 Gear.lua
 RaidCrewPlanner.lua
 RaidCrewPlannerUI.lua

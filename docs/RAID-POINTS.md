@@ -234,7 +234,10 @@ character names and the item IDs still wanted. It is refused when incomplete,
 dated in the future or more than eight days old, and only characters on the
 guild's roster are taken; the rest are named in chat. It is kept on that client
 alone and never sent on, so whoever runs a raid pastes it themselves. The
-planner and rosters show it unless a member's own shared list is newer. A raid
+planner and rosters show it unless a member's own shared list is newer; it is
+kept apart from those lists and leaves every view when it expires. The line is
+dated with when the JSON file was saved, not when it was converted, so an old
+export does not outrank what members shared since. A raid
 session reads this client's own GoW first and falls back on the pasted import
 only when GoW holds no current list for the guild; it then says so in chat. A
 raider who is not in the import has no wishlist and the session does not start.
@@ -264,9 +267,11 @@ standby, raiders in the group not credited, each item with who received it,
 their tier and winning roll, the Dad KP used by raider, and every roll. It is
 the operator's own unsigned record, like the review: it is never sent over the
 addon's channels and changes nothing in the session. Names and titles are
-escaped so nothing in them reads as Discord markup or a mention. One Discord
-message holds 2,000 characters: a longer report leaves out rolls first and
-says how many items' rolls were left out.
+escaped so nothing in them reads as Discord markup, a mention or a link. One
+Discord message holds 2,000 characters, so a longer report (a full raid's
+usually is) comes as several numbered messages of whole lines, at most 1,900
+bytes each: the action puts the first in the box, and choosing it again the
+next. Nothing is left out.
 
 ## The left column, the raid's wishes and "Why no team?"
 
@@ -283,7 +288,9 @@ Company, pasted by an officer, and the player's own Guilds of WoW list), only
 for characters in the group right now, and sends nothing. The column heading
 says how many of the raiders have a list here.
 
-Without a team the top bar's button reads **Why no team?**. It tells apart
+Without a team the top bar's button reads **Why no team?**. It counts every
+team the Teams page lists (Guilds of WoW's, the signed list's and the
+settings') and tells apart
 "no teams have reached this addon" (they are shared by the guild leader or an
 Iron Lord while online with the Guilds of WoW addon) from "the teams are here
 and none lists this character" (the roster on guildsofwow.com needs the

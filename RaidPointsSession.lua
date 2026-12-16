@@ -495,10 +495,12 @@ end
 -- won, Dad KP used and every roll. The addon cannot reach Discord, so the raid
 -- leader copies it and pastes it there. It is the operator's own record, the
 -- same unsigned evidence as the review, and changes nothing in the session.
-S.ReportMax=1900                  -- a Discord message holds 2,000 characters
+-- A Discord message holds 2,000 characters, so the report comes as a list of
+-- messages, each whole lines and at most S.ReportMax bytes; nothing is left out.
+S.ReportMax=1900
 local function discord(v)
-  -- nothing a name or a title holds may read as markup or as a mention
-  v=tostring(v or ""):gsub("[%c|]"," "):gsub("([\\%*_~`>#%[%]%(%)])","\\%1"):gsub("@","@ ")
+  -- nothing a name or a title holds may read as markup, a mention or a link
+  v=tostring(v or ""):gsub("[%c|]"," "):gsub("([\\%*_~`>#%[%]%(%)])","\\%1"):gsub("@","@ "):gsub("://",": //")
   return v
 end
 local function itemName(id)
@@ -507,43 +509,57 @@ local function itemName(id)
   return name and (discord(name).." (#"..id..")") or ("item #"..id)
 end
 local TIER={wish="wishlist",main="main spec",off="off spec"}
+-- one line of names too long for a message is cut between names
+local function fit(lines,line,max)
+  while #line>max do
+    local cut
+    for at in line:gmatch("(), ") do if at<=max then cut=at else break end end
+    if not cut then cut=max end
+    lines[#lines+1]=line:sub(1,cut-1)
+    line=(line:sub(cut):gsub("^,? *",""))
+  end
+  lines[#lines+1]=line
+end
 function S.Report()
   local s=current()
   if not s or (s.stage~="running" and s.stage~="closed") or s.round then return nil end
-  local head={"**Raid report: "..discord(s.title).."**",
-    "Team: "..discord(s.crew).." · "..(date or os.date)("!%Y-%m-%d",s.t).." · run by "..discord(BT.me or "?")..
-      (s.stage=="closed" and "" or " · session still open")}
-  local kinds,order={},{"present","standby"}
-  local uncredited={}
+  local title="**Raid report: "..discord(s.title):sub(1,200).."**"
+  local max=S.ReportMax-#title-16                -- (room for the title and "(12/12)" on each message)
+  local lines={}
+  local function add(line) fit(lines,line,max) end
+  add("Team: "..discord(s.crew).." · "..(date or os.date)("!%Y-%m-%d",s.t).." · run by "..discord(BT.me or "?")..
+    (s.stage=="closed" and "" or " · session still open"))
+  local kinds,uncredited={},{}
   for _,p in pairs(s.people) do
     if p.attendance then
       kinds[p.attendance]=kinds[p.attendance] or {}
       table.insert(kinds[p.attendance],discord(p.name))
     elseif p.guid then uncredited[#uncredited+1]=discord(p.name) end
   end
-  local body={}
-  for _,kind in ipairs(order) do
+  for _,kind in ipairs({"present","standby"}) do
     local names=kinds[kind]
     if names then
       table.sort(names)
-      body[#body+1]="**"..(kind=="present" and "Attendance" or "Standby").." ("..#names..")**: "..table.concat(names,", ")
+      add("**"..(kind=="present" and "Attendance" or "Standby").." ("..#names..")**: "..table.concat(names,", "))
     end
   end
   if #uncredited>0 then
     table.sort(uncredited)
-    body[#body+1]="**In the raid, not credited ("..#uncredited..")**: "..table.concat(uncredited,", ")
+    add("**In the raid, not credited ("..#uncredited..")**: "..table.concat(uncredited,", "))
   end
-  local loot,rolls,used,spent={},{},{},{}
+  local loot,rolls,used,spent,won={},{},{},{},0
   for _,r in ipairs(s.audit) do
     local item=itemName(r.item)
     if r.winners=="PASS" then loot[#loot+1]="- "..item..": everyone passed"
     elseif r.delivered then
-      local won
-      for _,x in ipairs(r.rolled or {}) do if x.name==r.to then won=x end end
+      won=won+1
+      local mine
+      for _,x in ipairs(r.rolled or {}) do if x.name==r.to then mine=x end end
       loot[#loot+1]="- "..item.." to **"..discord(r.to).."** ("..(TIER[r.tier] or "roll")..
-        (won and (", rolled "..won.roll..(won.bonus>0 and (" +"..won.bonus) or "")) or "")..")"..
-        (r.debit>0 and (" · Dad KP used "..r.debit) or "")
-      if r.debit>0 then
+        (mine and (r.tiebreak and (", won the tie-break with "..mine.roll)
+          or (", rolled "..mine.roll..(mine.bonus>0 and (" +"..mine.bonus) or ""))) or "")..")"..
+        ((r.debit or 0)>0 and (" · Dad KP used "..r.debit) or "")
+      if (r.debit or 0)>0 then
         if not used[r.to] then used[r.to]=0;spent[#spent+1]=r.to end
         used[r.to]=used[r.to]+r.debit
       end
@@ -557,26 +573,29 @@ function S.Report()
       rolls[#rolls+1]="- "..item..(r.tiebreak and " (tie-break)" or "")..": "..table.concat(parts,", ")
     end
   end
-  body[#body+1]="**Loot won ("..#loot..")**"
-  if #loot==0 then body[#body+1]="- none" end
-  for _,line in ipairs(loot) do body[#body+1]=line end
+  add("**Loot won ("..won..")**")
+  if #loot==0 then add("- none") end
+  for _,line in ipairs(loot) do add(line) end
   table.sort(spent)
   local kp={}
   for _,name in ipairs(spent) do kp[#kp+1]=discord(name).." "..used[name] end
-  body[#body+1]="**Dad KP used**: "..(#kp>0 and table.concat(kp,", ") or "none")
-  local out=table.concat(head,"\n").."\n"..table.concat(body,"\n")
-  -- the rolls come last and are the part left out when a message would not hold them
-  local left=0
+  add("**Dad KP used**: "..(#kp>0 and table.concat(kp,", ") or "none"))
   if #rolls>0 then
-    local text="\n**Rolls**"
-    for i,line in ipairs(rolls) do
-      if #out+#text+#line+1>S.ReportMax-60 then left=#rolls-i+1;break end
-      text=text.."\n"..line
-    end
-    if left<#rolls then out=out..text end
-    if left>0 then out=out.."\n(rolls of "..left.." more item"..(left==1 and "" or "s").." left out for length)" end
+    add("**Rolls**")
+    for _,line in ipairs(rolls) do add(line) end
   end
-  return out,#out>S.ReportMax
+  -- whole lines into as few messages as hold them
+  local bodies,body={},nil
+  for _,line in ipairs(lines) do
+    if body and #body+1+#line>max then bodies[#bodies+1]=body;body=nil end
+    body=body and (body.."\n"..line) or line
+  end
+  bodies[#bodies+1]=body
+  local out={}
+  for i,text in ipairs(bodies) do
+    out[i]=title..(#bodies>1 and (" ("..i.."/"..#bodies..")") or "").."\n"..text
+  end
+  return out
 end
 function S.Abort() session=nil end
 function S.View()

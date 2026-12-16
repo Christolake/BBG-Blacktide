@@ -2279,7 +2279,13 @@ do
       BT.GoWBridge={Teams=function() return {} end}
       window:GetScript("OnUpdate")(window,2)
       button(BT.L.team_why):Click()
+      assert(said==BT.Lf("team_why_unlisted",1,"Nobody Here"),"no team: a team from the signed list counts as known")
+      local keepView=view;view=nil
+      BT.RaidPoints.ShowSection(1)
+      button(BT.L.team_why):Click()
       assert(said==BT.L.team_why_none and hasText(BT.L.team_why_none_short),"no team: no teams have arrived")
+      view=keepView
+      BT.RaidPoints.ShowSection(1)
       BT.GoWBridge={Teams=function() return {{id="999",name="Fixture"}} end,Members=function() return {{name="Test"}} end}
       window:GetScript("OnUpdate")(window,2)
       button(BT.L.team_why):Click()

@@ -104,7 +104,10 @@ ranks[6] = "Captain"; test(not B.RaidOperatorSelf(), "with no rank named Iron Lo
 myRank = 8; B.me = "Tyjin Gravespeaker"; test(B.RaidOperatorSelf(), "a team's configured leader counts as its Iron Lord"); B.me = "Me"
 officer = true; test(B.RaidOperatorSelf(), "officers as before"); officer = false
 B.InGuild = function() return false end; myRank = 5
-test(not B.RaidOperatorSelf(), "nobody outside a guild")
+test(not B.RaidOperatorSelf() and not T.CanAdminister(), "nobody outside a guild, Administration included")
+B.InGuild = function() return true end
+myRank = -1; test(not B.RaidOperatorSelf(), "a rank the game did not give is no rank")
+myRank = 4.5; test(not B.RaidOperatorSelf(), "nor one that is not a whole number")
 B.InGuild = function() return true end
 GetGuildInfo, GuildControlGetNumRanks, GuildControlGetRankName = oldInfo, oldNum, oldName
 

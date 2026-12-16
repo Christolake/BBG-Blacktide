@@ -181,14 +181,36 @@ function S.Teams()
   if not t.list or now() - (t.at or 0) > KEEP then return nil end
   return t.list, t.at, t.by
 end
-function S.Wishes(name)
-  for key, w in pairs(db().wishes) do
-    if now() - (w.at or 0) <= KEEP and S.SameCharacter(w.name or key, name) then return w.items, w.at end
+-- A member's own shared list, or the pasted import's (read where it is kept,
+-- so it ends with the import: eight days, this guild) - whichever is newer.
+local function sharedWishes(name)
+  if type(name) ~= "string" then return nil end
+  local wishes = db().wishes
+  local w = wishes[BT.Short(name):lower()]          -- (the usual case: no walk of the whole table)
+  if w and now() - (w.at or 0) <= KEEP then return w end
+  for key, other in pairs(wishes) do
+    if now() - (other.at or 0) <= KEEP and S.SameCharacter(other.name or key, name) then return other end
   end
 end
+function S.Wishes(name)
+  local w = sharedWishes(name)
+  local items, at = nil, nil
+  if S.ImportedItems then items, at = S.ImportedItems(name) end
+  if items and (not w or (w.at or 0) < at) then return items, at, true end
+  if w then return w.items, w.at end
+end
 function S.AllWishes()
-  local out = {}
-  for _, w in pairs(db().wishes) do if now() - (w.at or 0) <= KEEP then out[#out + 1] = w end end
+  local out, have = {}, {}
+  for key, w in pairs(db().wishes) do
+    if now() - (w.at or 0) <= KEEP then out[#out + 1] = w; have[key] = #out end
+  end
+  local i = S.Imported and S.Imported()
+  for key, entry in pairs(i and i.list or {}) do
+    local at = have[key]
+    local row = { name = entry.name, items = entry.items, at = i.at, imported = true }
+    if not at then out[#out + 1] = row
+    elseif (out[at].at or 0) < i.at then out[at] = row end
+  end
   return out
 end
 
@@ -290,16 +312,10 @@ function S.Import(text)
   end
   table.sort(unknown)
   if n == 0 then return false, "roster", unknown end
+  -- Kept apart from what members shared (never copied into it): the planner and
+  -- the rosters read it through S.Wishes, where a member's own newer list wins,
+  -- and it is gone from every view when it expires.
   d.import = { at = parsed.at, by = BT.me, guild = guild, chars = n, items = items, list = list }
-  -- what the planner and the rosters show: unless that member's own list is newer.
-  -- Mine comes from my own GoW whenever it has one.
-  local mine, ownGoW = (BT.me or "?"):lower(), S.MyItems() ~= nil
-  for key, entry in pairs(list) do
-    local old = d.wishes[key]
-    if not (key == mine and ownGoW) and (not old or (old.at or 0) < parsed.at) then
-      d.wishes[key] = { name = entry.name, items = entry.items, at = parsed.at, imported = true }
-    end
-  end
   return true, { chars = n, items = items, unknown = unknown, at = parsed.at }
 end
 -- the import this client holds for my guild, while it is at most eight days old

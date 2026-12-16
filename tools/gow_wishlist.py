@@ -42,7 +42,7 @@ def convert(feed, at):
         if name.lower() not in wanted:
             wanted[name.lower()] = (name, {})
             order.append(name.lower())
-        if row.get("isObtained") is True:
+        if row.get("isObtained"):
             continue
         added = row.get("addedOn")
         items = wanted[name.lower()][1]
@@ -66,7 +66,7 @@ def convert(feed, at):
         total += len(ids)
         parts.append(name + ":" + ".".join(map(str, ids)))
     text = f"BTWISH1;{at};{len(parts)};{total};" + ";".join(parts)
-    if len(text) > MAX_TEXT:
+    if len(text.encode("utf-8")) > MAX_TEXT:              # the addon counts bytes
         raise ValueError("The line is too long to paste in game.")
     return text, len(parts), total, notes
 
@@ -79,15 +79,20 @@ def main():
     try:
         if a.feed.stat().st_size > MAX_FILE:
             raise ValueError("The file is too large to be a wishlist.")
-        text, chars, total, notes = convert(json.loads(a.feed.read_text(encoding="utf-8")), int(time.time()))
+        # stamped with when the file was saved, not when it is converted: an old
+        # export must not outrank the lists members shared since
+        at = min(int(time.time()), int(a.feed.stat().st_mtime))
+        text, chars, total, notes = convert(json.loads(a.feed.read_text(encoding="utf-8-sig")), at)
         if a.out:
             a.out.write_text(text, encoding="utf-8", newline="")
         else:
             print(text)
         for note in notes:
             print(note, file=sys.stderr)
-        print(f"{chars} characters, {total} items. Paste the line in Spoils of War > Administration within eight days.",
+        print(f"{chars} characters, {total} items. Paste the line in Spoils of War > Administration within eight days of saving the file.",
               file=sys.stderr)
+    except RecursionError:
+        p.exit(1, "Not converted: the file is not a wishlist.\n")
     except (OSError, ValueError) as exc:
         p.exit(1, f"Not converted: {exc}\n")
 

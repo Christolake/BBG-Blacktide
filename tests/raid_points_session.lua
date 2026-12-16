@@ -93,19 +93,22 @@ test(not S.Attendance("one","clear",true),"delivered receipts retain approved at
 -- the raid report for the Discord log channel
 BT.me="Demo One"
 local keepInfo=GetItemInfo
-GetItemInfo=function(id) return id==123 and "Blade of *Tests* |cffff0000@everyone" or nil end
+GetItemInfo=function(id) return id==123 and "Blade of *Tests* |cffff0000@everyone http://x.example" or nil end
 local before=S.View().people[1].balance
-local report,long=S.Report()
-test(report and not long and report:find("**Raid report: Demo raid**",1,true) and report:find("run by Demo One",1,true)
+local function reportText() local r=S.Report();return r and table.concat(r,"\n"),r end
+local report,parts=reportText()
+test(report and #parts==1 and report:find("**Raid report: Demo raid**",1,true) and report:find("run by Demo One",1,true)
   and report:find("session still open",1,true),"report names the raid and who ran it")
 test(report:find("**Attendance (2)**: Demo One, Demo Two",1,true),"report lists attendance")
-test(report:find("to **Demo One** (",1,true) and report:find("rolled 80",1,true),"report lists the loot won and the roll")
-test(report:find("everyone passed",1,true) and report:find("(tie-break)",1,true) and report:find("Demo Two 70",1,true),"report keeps passes, tie-breaks and every roll")
+test(report:find("to **Demo One** (wishlist, won the tie-break with 80)",1,true),"report lists the loot won and how it was won")
+test(report:find("**Loot won (1)**",1,true) and report:find("everyone passed",1,true),"passed rounds are listed and not counted as loot")
+test(report:find("(tie-break)",1,true) and report:find("Demo Two 70",1,true),"report keeps tie-breaks and every roll")
 test(report:find("**Dad KP used**: none",1,true),"report says when no Dad KP was used")
-test(not report:find("|",1,true) and not report:find("@everyone",1,true) and report:find("\\*Tests\\*",1,true),"report carries no markup, pipes or mentions from names")
+test(not report:find("|",1,true) and not report:find("@everyone",1,true) and not report:find("://",1,true)
+  and report:find("\\*Tests\\*",1,true),"report carries no markup, pipes, mentions or links from names")
 test(S.View().people[1].balance==before and S.View().stage=="running","report changes nothing")
 GetItemInfo=nil
-test(S.Report():find("item #123",1,true),"report falls back to the item number")
+test(reportText():find("item #123",1,true),"report falls back to the item number")
 GetItemInfo=keepInfo
 local raw=S.Draft()
 local parsed=raw and R.Replay(raw,domain,0)
@@ -116,7 +119,7 @@ test(not R.Replay((raw:gsub(":90:0",":101:0",1)),domain,0),"reject out-of-range 
 test(parsed and parsed.members.one.balance==10 and parsed.raids[eventID],"valid extension and full occurrence hash")
 test(R.View().members[1].balance==5 and R.View().sequence==1,"unsigned draft never changes signed balance")
 test(not S.OpenRound(123),"closed draft immutable")
-test(S.Report() and not S.Report():find("session still open",1,true),"report after closing")
+test(reportText() and not reportText():find("session still open",1,true),"report after closing")
 test(S.Review():find("PASS",1,true),"operator can audit no-award rounds")
 test(S.Review() and S.Review():find("abc%-long") and S.Review():find("Demo One",1,true),"review retains event provenance and rolls")
 test(not R.Import(raw,string.rep("0",512)),"draft cannot bypass signature")
@@ -165,11 +168,24 @@ events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo Two rolls 90 (1-100)")
 test(S.View().round.pending==1 and S.ResumeTiebreak(),"expired tie can collect missing rolls")
 test(pair(100,40) and S.View().round.winners[1]=="Demo Two" and S.ConfirmDelivery(true),"previous tied player's roll remains locked")
 now=now-121
-test(S.Report():find("Dad KP used 10",1,true) and S.Report():find("**Dad KP used**: Demo One 10",1,true),"report gives the Dad KP used, by raider")
+test(reportText():find("Dad KP used 10",1,true) and reportText():find("**Dad KP used**: Demo One 10",1,true),"report gives the Dad KP used, by raider")
 do
+  -- too long for one message: several, each whole lines under the limit, nothing left out
+  local whole=reportText()
   local keep=S.ReportMax;S.ReportMax=260
-  local short=S.Report()
-  test(short and short:find("left out for length",1,true) and short:find("**Loot won",1,true),"a long report drops rolls first, never loot")
+  local joined,several=reportText()
+  local fits,numbered,lines=true,true,0
+  for i,m in ipairs(several) do
+    fits=fits and #m<=S.ReportMax
+    numbered=numbered and m:find("**Raid report: Demo raid** ("..i.."/"..#several..")",1,true)==1
+  end
+  for line in whole:gmatch("[^\n]+") do
+    if not line:find("**Raid report",1,true) then
+      lines=lines+1
+      if not joined:find(line,1,true) then fits=false end
+    end
+  end
+  test(#several>1 and fits and numbered and lines>5,"a long report is split into numbered messages that each fit, with every line kept")
   S.ReportMax=keep
 end
 test(S.Draft() and S.Review():find("reroll",1,true) and R.View().members[1].balance==10,"tiebreak audit is provisional")

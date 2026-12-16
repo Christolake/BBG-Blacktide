@@ -170,6 +170,7 @@ end
 -- what the raiders in my group still wish for, by item: who wants each one.
 -- Only those in the raid (or party) right now, from the wishlists the Company
 -- shared or an officer pasted; mine from my own Guilds of WoW.
+local wishCache={}
 local function raidWishRows()
   local names,seen={},{}
   local function add(unit)
@@ -181,6 +182,12 @@ local function raidWishRows()
   if IsInRaid and IsInRaid() then for i=1,math.min(n,40) do add("raid"..i) end
   elseif n>0 then add("player");for i=1,math.min(n-1,4) do add("party"..i) end end
   if #names==0 then return {},0,0 end
+  -- the list is redrawn every two seconds: the same group is read again only
+  -- every ten, since each raider's list is looked up among all those shared
+  table.sort(names)
+  local key=table.concat(names,"\n")
+  local t=BT.Now and BT.Now() or 0
+  if wishCache.key==key and t-wishCache.at<10 and t>=wishCache.at then return wishCache.rows,wishCache.shared,#names end
   local byItem,order,shared={},{},0
   for _,name in ipairs(names) do
     local ids
@@ -210,6 +217,7 @@ local function raidWishRows()
     rows[#rows+1]=row
   end
   table.sort(rows,function(a,b) if a.n~=b.n then return a.n>b.n end return a.item<b.item end)
+  wishCache.key,wishCache.at,wishCache.rows,wishCache.shared=key,t,rows,shared
   return rows,shared,#names
 end
 
@@ -664,8 +672,15 @@ local function build(panel, content)
     -- or the teams are here and none lists this character
     changeButton.why=nil
     if not myTeam and not other and not example then
-      local known=0
-      for _ in pairs((gowTeams())) do known=known+1 end
+      -- every team the Teams page lists counts: Guilds of WoW's, the signed
+      -- list's and the settings'
+      local known,seen=0,{}
+      local function count(name)
+        if type(name)=="string" and name~="" and not seen[name] then seen[name]=true;known=known+1 end
+      end
+      for name in pairs((gowTeams())) do count(name) end
+      for _,m in ipairs(view and view.members or {}) do count(m.crew) end
+      for _,t in ipairs(BT.Config and BT.Config.spoilsTeams or {}) do count(t.name) end
       local me=tostring(BT.me or (UnitName and UnitName("player")) or "?")
       changeButton.why=known==0 and L.team_why_none or BT.Lf("team_why_unlisted",known,me)
       changeButton:SetLabel(L.team_why)
@@ -967,6 +982,8 @@ local function build(panel, content)
     else
       local view,temporary,example=currentView(officer)
       local key=(example and "example" or "")..tostring(viewTeam)..(view and tostring(view.sequence) or "inactive")..tostring(officer)..tostring(BT.GuildName and BT.GuildName())
+        -- without a team the bar says why: look again every ten seconds, in case teams arrived
+        ..(myTeamName and "" or tostring(math.floor((BT.Now and BT.Now() or 0)/10)))
       if not force and lastKey==key and not wishes and not (rolls and localRolls) then return end
       verified:SetText(example and ("|cffd8423f"..L.raid_preview_note.."|r") or view and BT.Lf(temporary and "raid_read_verified" or "raid_points_verified",view.phase,view.sequence)
         or (officer and L.raid_points_unverified or L.raid_read_note))
@@ -995,7 +1012,7 @@ local function build(panel, content)
     if section==2 then state={crew=P.NextCrew(state.crew),week=state.week,raid=state.raid}
     elseif section==3 then reports=not reports
     elseif rolls then localRolls=not localRolls
-    elseif wishes then raidWishes=not raidWishes
+    elseif wishes then raidWishes=not raidWishes;wishCache.key=nil
     else
       local D=BT.RaidPointsDemo
       UI.Menu(L.raid_demo_new,{

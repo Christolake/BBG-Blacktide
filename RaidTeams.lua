@@ -51,7 +51,7 @@ end
 local function aboveIronLord()
   if not GetGuildInfo or not GuildControlGetNumRanks or not GuildControlGetRankName then return false end
   local _,_,mine=GetGuildInfo("player")
-  if type(mine)~="number" or (issecretvalue and issecretvalue(mine)) then return false end
+  if (issecretvalue and issecretvalue(mine)) or type(mine)~="number" or mine<0 or mine%1~=0 then return false end
   local n=GuildControlGetNumRanks() or 0
   if type(n)~="number" or n>20 then return false end
   for i=1,n do
@@ -64,8 +64,11 @@ end
 -- Lords and every rank above the Iron Lord's. Read from the game's own rank each
 -- time, never from a message. The points a session drafts still need the GM's
 -- signature before they count.
-function T.CanAdminister() return BT.RealOfficerSelf()==true or T.IsIronLord() or aboveIronLord() end
-function BT.RaidOperatorSelf() return BT.InGuild()==true and T.CanAdminister() end
+function T.CanAdminister()
+  if not BT.InGuild or BT.InGuild()~=true then return false end       -- (a rank only counts in the guild)
+  return BT.RealOfficerSelf()==true or T.IsIronLord() or aboveIronLord()
+end
+function BT.RaidOperatorSelf() return T.CanAdminister() end
 
 -- { name, leader, color = {r,g,b}, outline = {r,g,b} or nil }
 function T.Info(name,leader)

@@ -216,11 +216,36 @@ test(#S.Wishes("Member") == 3 and S.Wishes("Member")[1] == 11, "what the planner
 test(#S.Wishes("Quitter") == 1 and S.Wishes("Quitter")[1] == 77, "a member who is not in the import keeps their own")
 handlers.GWS("Member", "GUILD", "k", tostring(clock - 10), "1", "1", "42")
 test(S.Wishes("Member")[1] == 42 and #S.ImportedItems("Member") == 3, "a member's own newer list wins in the planner; the import stays whole")
-local sentBefore = #sent
-S.Tick()
-local leaked = false
-for i = sentBefore + 1, #sent do if sent[i][1] == "GWS" and tostring(sent[i][5]):find("11", 1, true) then leaked = true end end
-test(not leaked, "the import is never sent on")
+-- the import never goes over the wire, whatever my own Guilds of WoW holds
+do
+  local function leaked(from)
+    for i = from + 1, #sent do
+      for _, v in ipairs(sent[i]) do
+        local text = "." .. tostring(v) .. "."
+        if sent[i][1] == "GWS" and text:find(".102.", 1, true) then return true end
+      end
+    end
+    return false
+  end
+  test(#S.ImportedItems(B.me) == 2 and S.ImportedItems(B.me)[2] == 102, "(my own character is in the import)")
+  test(B.db.gowShare.wishes[B.me:lower()] == nil and B.db.gowShare.wishes["member"].items[1] == 42,
+    "the import is kept apart: it is never written among the lists members shared")
+  local from = #sent
+  S.ShareMine(true); S.Tick()
+  test(#sent == from, "no Guilds of WoW on this client: nothing is sent at all")
+  test(#S.Wishes(B.me) == 2, "and the views show my pasted list")
+  GuildsOfWow = { Wishlists = { state = { allItems = {} } } }
+  from = #sent
+  S.ShareMine(true); S.Tick()
+  test(not leaked(from), "an empty Guilds of WoW: nothing of the import is sent")
+  GuildsOfWow = { Wishlists = { state = { allItems = { { characterName = "Lakhae", characterRealmNormalized = "Forever", itemId = 101 } } } } }
+  from = #sent
+  S.ShareMine(true); S.Tick()
+  test(#sent > from and not leaked(from) and S.Wishes(B.me)[1] == 101 and #S.Wishes(B.me) == 1,
+    "my own list goes out as before, nothing of the import with it, and my own newer list is what shows")
+  GuildsOfWow = nil
+  B.db.gowShare.wishes[B.me:lower()] = nil
+end
 B.officer = true
 ok, why = S.Import(line(clock - 7200, 1, 1, "Member:1"))
 test(not ok and why == "older" and #S.ImportedItems("Member") == 3, "an older line does not replace a newer import")
@@ -239,6 +264,10 @@ S.Diagnose()
 test(table.concat(prints, "\n"):find("gs_import_have:1:1:", 1, true), "/bt gow says what was pasted")
 clock = clock + 8 * 86400 + 1
 test(not S.Imported() and S.ImportedItems("Member") == nil, "after eight days the import is no longer used")
+B.db.gowShare.wishes["member"] = nil
+local held = false
+for _, w in ipairs(S.AllWishes()) do held = held or w.imported == true end
+test(S.Wishes("Member") == nil and not held, "nor shown in the planner or the rosters: it is never kept as a member's own list")
 clock = clock - 8 * 86400 - 1
 B.GuildName = function() return "The Tide Rises" end
 test(not S.Imported(), "nor on a character of another guild")

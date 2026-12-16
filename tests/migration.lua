@@ -20,6 +20,14 @@ do
   local icons=b.ChatIcons("MAGE",race,sex)
   check(icons:find("|A:raceicon128-orc-female",1,true)==1 and icons:find("mage:17:17",1,true),"race then class in Messenger")
   check(b.ChatIcons("INVALID","Bad|T",3)=="","no icon markup from arbitrary input")
+  -- Skyborne: Forever's own portrait, under another name (raceicon128-skyborne-<sex>-c60)
+  local oldTex=C_Texture
+  C_Texture={GetAtlasInfo=function(k)return k=="raceicon128-skyborne-male-c60" or k=="raceicon128-skyborne-female-c60" end}
+  check(b.RaceAtlas("SkyborneAlliance",2)=="raceicon128-skyborne-male-c60","High Order Skyborne: Forever's portrait")
+  check(b.RaceAtlas("SkyborneHorde",3)=="raceicon128-skyborne-female-c60","Windshaper Skyborne: the same art")
+  check(b.RaceAtlas("Skyborne",3)=="raceicon128-skyborne-female-c60","the client's own Skyborne token")
+  check(b.RaceAtlas("Orc",2)==nil and b.RaceAtlas(nil,2)==nil,"no portrait the client doesn't have")
+  C_Texture=oldTex
   local oldRoster,oldKinship=b.roster,KinshipRP
   b.roster={Example={guid="fixture"}}
   TRP3_NameUtil.GetQualifiedNameByGUID=function(guid) if guid=="fixture" then return "Example-Realm" end end

@@ -121,6 +121,8 @@ local function read()
   end
   local added = merge(d.list, events)
   d.read = BT.Now()
+  -- quick exits (joined and left within a day) for the officers' blacklist
+  if BT.Blacklist then pcall(BT.Blacklist.Scan, d.list) end
   if G.Refresh then G.Refresh() end
   return added
 end
@@ -208,7 +210,13 @@ local function build()
   filterBtn:SetPadKey("PAD4")
   search = UI.EditBox(c, 220, 26)
   search:SetPoint("LEFT", filterBtn, "RIGHT", 8, 0)
-  UI.Placeholder(search, "glog_search")
+  UI.Placeholder(search, "glog_search", function()
+    local items={}
+    for i,k in ipairs(FILTERS) do
+      items[i]={text=L["glog_f_"..k],onClick=function() filterIdx=i;G.Refresh() end}
+    end
+    return items
+  end)
   search:SetScript("OnTextChanged", function() G.Refresh() end)
   local refresh = UI.Button(c, 120, 26, "refresh_btn", function() lastQuery = 0; G.Query() end)
   refresh:SetPoint("TOPRIGHT", 0, 0)

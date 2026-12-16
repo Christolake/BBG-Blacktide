@@ -17,9 +17,28 @@ local member="M|one|crew-a|Demo One"
 local raid="\nR|r1|crew-a\nA|one|present\nE"
 test(not R.View(),"inactive until signed policy")
 test(T.InstallPolicy(F.policy.raw,F.policy.sig,"gm"),"test GM policy accepted")
+BT.InGuild=function() return guild=="Blacktide" end
+BT.GuildName=function() return guild end
+BT.RealOfficerSelf=function() return false end
+test(BT.ExperimentalVisible("spoils") and not BT.ExperimentalVisible("deeds"),"members can access only the intended tab")
+test(R.ReadCopy(F.one.sig.."\n"..F.one.raw),"member can verify a public signed copy")
+local balances,temporary=R.MemberView()
+test(temporary and balances.members[1].balance==5 and not BT.db.raidPoints and not R.View(),"read-only copy has no accounting authority or saved state")
+test(not R.ReadCopy(F.one.sig.."\n"..F.two.raw) and R.MemberView().sequence==1,"tampered copy rejected")
+test(R.ReadCopy(F.two.sig.."\n"..F.two.raw) and not R.ReadCopy(F.one.sig.."\n"..F.one.raw),"member copy cannot roll back")
+test(not R.ReadCopy(F.fork.sig.."\n"..F.fork.raw) and not BT.db.raidPoints,"unsigned replacement or fork cannot change saved data")
+guild="Other";test(not R.MemberView() and not BT.ExperimentalVisible("spoils"),"guild switch clears temporary copy")
+guild="Blacktide";test(not R.MemberView(),"temporary balances stay cleared")
+BT.RealOfficerSelf=function() return true end
+test(not R.ReadCopy(F.two.sig.."\n"..F.two.raw),"officers cannot use a member copy as session authority")
 test(not R.Import(F.one.raw,string.rep("0",512)),"invalid signature rejected")
 test(R.Import(F.one.raw,F.one.sig),"GM ledger accepted")
 test(R.View().members[1].balance==5,"Phase I attendance")
+local signed=R.CopySigned()
+test(signed and signed:sub(1,10)=="RP-SIGNED:","officer can copy public signed list")
+BT.RealOfficerSelf=function() return false end
+test(not R.CopySigned() and R.ReadCopy(signed) and R.MemberView().sequence==1,"member verifies officer clipboard without admin access")
+BT.RealOfficerSelf=function() return true end
 local view=R.View();view.members[1].balance=60
 test(R.View().members[1].balance==5,"returned view cannot corrupt cached balance")
 test(R.Import(F.one.raw,F.one.sig),"same revision idempotent")

@@ -130,6 +130,7 @@ local function install(guild, t, members, n, by, via)
     entry.bstPolicy=state.version;entry.bstDomain=BT.Trust.Domain()
   end
   BT.db.crewRoster[key or guild]=entry
+  if type(BT.Mentions)=="table" then BT.Mentions.Invalidate() end
   if Cr.Refresh then Cr.Refresh() end
   return true
 end
@@ -553,7 +554,16 @@ function Cr.Open()
     local c = win.content
     search = UI.EditBox(c, 200, 24)
     search:SetPoint("TOPLEFT", 0, 0)
-    UI.Placeholder(search, "search_players_ph")
+    UI.Placeholder(search, "search_players_ph", function()
+      local items={
+        {text=onlyOnline and L.crew_show_all or L.crew_show_online,onClick=function() onlyOnline=not onlyOnline;Cr.Refresh() end},
+        {text=L.crew_both_guilds,onClick=function() guildFilter=0;Cr.Refresh() end},
+      }
+      for i,g in ipairs(guildChoices()) do
+        items[#items+1]={text=g,onClick=function() guildFilter=i;Cr.Refresh() end}
+      end
+      return items
+    end)
     search:SetScript("OnTextChanged", function() Cr.Refresh() end)
     onlineBtn = UI.Button(c, 190, 24, nil, function() onlyOnline = not onlyOnline; Cr.Refresh() end)
     onlineBtn:SetPoint("LEFT", search, "RIGHT", 8, 0)

@@ -25,7 +25,7 @@ local function teamID(v)
   if type(v)=="number" and v>=1 and v<=9007199254740991 and v==math.floor(v) then return string.format("%.0f",v) end
   if plain(v,128) and v:match("^[%w_-]+$") then return v end
 end
-function G.Teams()
+function G.LiveTeams()
   local w,reason=scope()
   if not w then return {},reason end
   local raw=call(w,"GetGuildTeams")
@@ -40,7 +40,7 @@ function G.Teams()
   table.sort(rows,function(a,b) return a.name==b.name and a.id<b.id or a.name<b.name end)
   return rows,#rows==0 and "empty" or "ok"
 end
-function G.WishlistCounts()
+function G.LiveWishlistCounts()
   local w,d,realm=scope()
   if not w then return {},d end
   if call(w,"IsWishlistDataStale")~=false then return {},"stale" end
@@ -66,10 +66,10 @@ function G.WishlistCounts()
   -- a reported non-stale state, not independent proof of export freshness.
   return counts,"reported"
 end
-function G.Members(id)
+function G.LiveMembers(id)
   local w,d,realm=scope()
   if not w then return nil,d end
-  local teams,status=G.Teams()
+  local teams,status=G.LiveTeams()
   if status~="ok" then return nil,status end
   local found
   for _,t in ipairs(teams) do if t.id==id then found=t end end
@@ -91,7 +91,7 @@ function G.Members(id)
   local raw=call(w,"BuildRosterMemberSet",original)
   if type(raw)~="table" then return nil,"unsupported" end
   local result,seen={},{}
-  local counts,wl=G.WishlistCounts()
+  local counts,wl=G.LiveWishlistCounts()
   for name,value in pairs(raw) do
     if #result>=200 or value~=true or not plain(name,141) then return nil,"invalid" end
     local n,r=name:match("^([^%-]+)%-(.+)$")
@@ -101,4 +101,50 @@ function G.Members(id)
   end
   table.sort(result,function(a,b)return a.key<b.key end)
   return result,wl,found.name
+end
+
+-- This client's own GoW first; when it holds nothing, what the Company shared
+-- (GoWShare.lua: wishlists from each member, teams from an officer).
+local function shared() return BT.GoWShare end
+function G.Teams()
+  local rows,status=G.LiveTeams()
+  if status=="ok" or not shared() then return rows,status end
+  local list=shared().Teams()
+  if not list then return rows,status end
+  local out={}
+  for _,t in ipairs(list) do out[#out+1]={id=t.id,name=t.name} end
+  return out,"shared"
+end
+function G.WishlistCounts()
+  local counts,status=G.LiveWishlistCounts()
+  if (status=="reported" and next(counts)) or not shared() then return counts,status end
+  local out={}
+  for _,w in ipairs(shared().AllWishes()) do
+    if type(w.name)=="string" then
+      local n=#(w.items or {})
+      local realm=GetNormalizedRealmName and GetNormalizedRealmName()
+      out[w.name:lower()]=n
+      if type(realm)=="string" and not w.name:find("-",1,true) then out[(w.name.."-"..realm):lower()]=n end
+    end
+  end
+  return out,next(out) and "shared" or status
+end
+function G.Members(id)
+  local members,status,name=G.LiveMembers(id)
+  if members or not shared() then return members,status,name end
+  for _,t in ipairs(shared().Teams() or {}) do
+    if t.id==id then
+      local result={}
+      for _,full in ipairs(t.members) do
+        local n,r=full:match("^([^%-]+)%-(.+)$")
+        if n then
+          local items=shared().Wishes(n)
+          result[#result+1]={name=n,realm=r,key=full:lower(),wishlist=items and #items or nil}
+        end
+      end
+      table.sort(result,function(a,b) return a.key<b.key end)
+      return result,"shared",t.name
+    end
+  end
+  return nil,status
 end

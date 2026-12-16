@@ -1,5 +1,74 @@
 # Changelog
 
+## 1.3.13
+
+- **Game Pit (beta):** five table games for the whole Company - Death Roll, High / Low, Tic-tac-toe, Bluff (a two-player card game of bluffing and raises, to 10, 15 or 30 points) and Dead Man's Hand (a Blackjack with the four roles as suits). One game or a series (first to 2, 3 or 4), stakes in silver or gold (only written down), Try it against a practice dummy, a log of the game, a turn clock, the series and points along the top, and a controller cursor throughout.
+- Game Pit dice: Death Roll rolls one die a digit (the first one shrinks with the range, a coin for 0-1; 1000 is 0 0 0 and a golden 1), the dice that don't count burst, the rest close up; High / Low rolls Spoils of War's five d20s, poor to epic. Dice in the roller's class colour, sounds of their own, and a low toll that climbs as Death Roll nears 1.
+- Bluff: the four rare cards (1 of Swords LEGEND, 1 of Shields EPIC, 7 of Swords SUPERIOR, 7 of Shields RARE), then by number; Swords beat Shields. The hand's cards stay on the table, darken once decided, and go back to the deck before the next deal.
+- Spoils of War (beta): Dad KP shows your team's roster with Dad KP and wishlist counts; teams come from Guilds of WoW, no signed list needed; the wishlist reads your own Guilds of WoW list (Forever names and rulesets) with item, slot, boss, raid and GoW Tag; item level and equipped gear for each team member, with missing enchants; Administration moved here for officers and Iron Lords.
+- Guilds of WoW: members share their own wishlist and officers their teams with the Company automatically; `/bt gow` shows what was received and under which name.
+- Grunt's rank label takes the game's NPC speech colour.
+- The Company channel is paced (one message every 1.2 s) and waits when the game asks to slow down, so the chat no longer fills with 'The number of messages that can be sent is limited'.
+- Fixed a blocked action when Boss Kills or Kill Streaks registered the combat log on clients that forbid it.
+
+
+- Bounty Board sections, as War Council and Spoils of War: a sidebar with Bounties, Rivals, News, Grudges, Slayers, You, Unpaid and (officers) Audit; Rivals and its pages open inside the board, no longer in a window of their own. A darker, Blacktide board behind the scrolls; Active, Closed and All side by side with a search box (name, guild or poster); the wanted poster shows the bounty, how often we killed them, how often they killed one of us and when they were last seen.
+
+- Rivals, laid out like Grudgekeeper: the enemy guilds in a column on the left; the one you pick on the right, drawn as two banners - Blacktide's and theirs, each from its tabard - with the score between, their players and the bounty button. An enemy guild's tabard is read from any player of theirs the game shows a guildmate, and shared with the guild (cosmetic only); until then it flies its faction's banner.
+
+- Rivals has Grudgekeeper's other pages: News (the Company's latest kills and deaths), Grudges (your own enemies: who killed you, whom you killed) and You (your rank, kills, deaths, bounties, best streak and nemesis).
+
+- Rivals no longer needs witnesses: every kill and death a member's addon reports counts, and every kill scores on the Slayers board. Officers still have the Audit to void a member's reports. (Bounty payments keep their own kill check.)
+
+- Campfire: a bar along the top moves between its sections (Campfire, Bounty Board, Voyages, Top Donors, Game Pit) without going back to the cards; on a controller, LT and RT do the same and stop at the ends.
+
+- Bounty Board and Rivals with a controller: the D-pad moves between the sidebar, the guilds and their players; Y changes the period and X starts a bounty on their worst player.
+
+- Bounties: 'Let an officer decide' is gone; every bounty names its reward. Only an officer whose rank can take gold out of the guild bank can make the bank pay.
+
+- Call for help: when an enemy player kills you in the open world, a small window offers Ask for help. Your guild and the rest of the Company get a banner with where you fell and who killed you, and a skull marks the spot on the world map and minimap for 5 minutes. Nothing is sent until you press it, at most once a minute. Settings > Guild alerts can turn other members' calls off.
+
+- Auto bounty now counts PvP deaths in the same zone (3 within 15 minutes by default), whoever the killers. The death window then offers Create bounty on the player who killed you most there, instead of opening the WANTED poster on its own.
+
+- Faction and PvP rank badges on the nameplates of PvP-flagged players, using the game's own art: beside the health bar, or right after the name when the game shows names only. A badge alone sits in the middle. Settings > Nameplates chooses whose plates (everyone, the enemy faction only, or off) and which badges (faction and rank, faction only, rank only), with a preview. In battlegrounds the bar's border takes the faction colour.
+
+- The welcome banner shows once a day per character: a reconnect or /reload before 6 am shows only a guild message that changed since.
+
+- The guild logo in chat now starts at the one-line shield; speech bubbles keep the large logo. Saves still on the old default (huge) move to the shield once.
+
+
+- Workshop: recipes show in the colour of the item they make (common, uncommon, rare, epic...), in the lists and the recipe window. Enchants keep the list's colour.
+
+- Guild map: guildmates confirmed on your layer show in their class colour; the others at 80% of it. A guildmate counts as on your layer for 10 minutes after the game shows them to you (their nameplate, your target or mouseover) in the zone you are in; a zone change starts over. The game doesn't tell addons the layer, so nothing else can confirm it, and nothing about it is sent.
+
+- The Credits picture comes alive: sparks rise from the campfire, magic leaves drift from the druid's staff, lightning flickers about the shaman's hammer, a wicked black and dark red aura with a soft holy flicker wraps the paladin's hands, light glints on his armour, the orc warrior's axe heats red, sheds embers and catches the light, the priest's staff shines, the warlocks' demons smoulder in fel smoke with motes circling them and burning eyes, and the lantern flickers. It only runs while Credits is open.
+
+- Spoils of War buttons take the guild website's look: a pointed plate with a dark red rim and rivets, crimson when hovered or selected, the label in spaced capitals.
+
+- Rival guilds show a crest over their players' names, friendly or enemy, the way ours shows the Kraken: their own tabard emblem from the game on a disc of their colour, or a picture of our own where we have one. Rivals are D Y N A S T Y and the guild our officers mark in Rivals. Other enemies' nameplates are unchanged.
+
+- Fixed a blocked action when the welcome banner or a guild editor requested the message of the day. The greeting still appears if the game has no message to show.
+
+- Tied players reroll with `/roll 100` without a Dad KP bonus. Only the final winner can be charged, once the officer confirms delivery.
+
+- Members can check Dad KP and local Raid Progress in Spoils of War. Officers can copy a verified points list for members to read until reload, open raid sessions directly and close rounds where everyone passed.
+- Officers can preview tab names directly in War Council. The preview stays on the current client until reload.
+
+- A killing blow detected by the hunter’s addon lets guildmates pay a bounty without a witness. The board distinguishes detected, verified and manually confirmed kills. A detection alone never adds leaderboard points or locks a payer out of the board.
+
+- Fixed profession alerts that could repeat an old milestone when a guildmate logged in or refreshed the Workshop.
+
+- Open the Game Pit at the Campfire or type `/bt truco` to practise Argentine Truco against a Horde veteran. Play to 15 without flor, using the mouse or controller. The match stays on your client until reload or logout.
+- Guild and Company chat now highlight your full name or unique first name without @. Chat settings let you turn off plain-name matching or the five-second mention notice independently.
+- Mention a player by full name, unique first name or unique surname across available Company rosters. Known roleplay names work too. Whisper Messenger counts unread mentions of your name or rank. Try a private preview with `/bt mention` or `/bt mention rank`.
+- Settings can hide chat logos, speech bubble logos, nameplate crests and minimap effects. Banner messages stay in chat and verified officer announcements remain on screen.
+- The third radial menu page offers D-pad shortcuts for Blacktide and Whisper Messenger outside combat.
+- Animated rolls now support combat and `/roll 160`. Spoils of War still requires a standard 1–100 roll before bonuses.
+- Company chat, quest links: a quest linked in the other guild's chat is now a link you can click, in the chat window and in the Messenger. It shows the quest's own title when your game knows it and "Quest #1234" until then (the sender's wording is never shown). Before, a quest your game had not loaded became plain text.
+- Company chat for guildmates without the addon: the copy written into guild chat keeps more of its links. Quest links are sent as links when the game provides one; an item the game is still loading is waited for (up to 3 seconds) instead of being written as "[#1234]"; and when a line is too long for all of its links, the ones that fit stay links instead of the whole line becoming plain text. Only links the game itself generates are ever sent.
+- Settings has a search box above its sections: type a word or two and both lists narrow to the settings that match, in every section at once, with the number found beside each section. It looks at a setting's name, its section and its current value, ignores capitals and accents, and accepts Lua patterns (`name.*plate`). Escape or the x clears it.
+- Company milestones as banners: when a member of the other guild of the Company reaches a level milestone, equips their first epic or legendary, learns to ride or reaches Exalted, you now get the banner, with their guild's name under the text, where 1.3.12 showed one chat line. Settings > Alert display > 'Milestones from the other guilds of the Company' chooses Banner, Chat line or Off; each kind's own switch still applies. Level milestones of members without the addon cross too, passed on by their guild's chat relay. Still only from a verified member of the other guild, once per member and milestone; at most four banners from the whole guild in ten minutes (the rest stay chat lines), never in place of one of your own guild's banners, and a passed-on level is a banner only for a name on that guild's roster.
+
 ## 1.3.12
 
 - Clearer wording everywhere: about 250 texts rewritten in all four languages to read like the game's own UI (short, say what happens, who it affects and what to do), with a single glossary: Company approval, officer list, relayed chat, Dad KP. Confirmations before irreversible actions (deleting a rank rule, clearing the rank queue, removing unchecked musters, voiding Rivals reports); the "message shortened" notice is no longer shown to players as a red error. New writing guide in docs/WRITING-STYLE.md for anyone adding text (credit: Koffin Karl).

@@ -138,13 +138,16 @@ end
 --  Debts: { payer, to, amount, kind ("reward" | "share"), state }
 --    state: "received", "paid", "forgiven", "owed"
 -- ---------------------------------------------------------------------------
-function P.Debts(b)
+-- The board can offer voluntary payment for the hunter's own detection.
+-- Keep those offers out of debt reminders, penalties and automatic mail matching.
+function P.Debts(b,includeOffers)
   local out = {}
-  if not ours(b) or b.status ~= "slain" or not b.verified or not b.slainBy then return out end
+  if not ours(b) or b.status ~= "slain" or not b.slainBy then return out end
+  if not b.verified and not (includeOffers and b.evidence=="D") then return out end
   local hunter = BT.Short(b.slainBy)
   local function add(payer, amount, kind)
     if not payer or payer == "" or amount <= 0 or payer:lower() == hunter:lower() then return end
-    local st = "owed"
+    local st = b.verified and "owed" or "offer"
     if b.got and b.got[payer] == "r" then st = "received"
     elseif b.forgiven and b.forgiven[payer] then st = "forgiven"
     elseif b.paid and b.paid[payer] then st = "paid" end
@@ -208,7 +211,7 @@ function P.SayPaid(id)
   if not ours(b) then return false end
   b.paid = b.paid or {}
   b.paid[me()] = BT.Now()
-  BT.Comms.Broadcast("BY", b.id)
+  BT.Comms.Broadcast("BY", b.id, b.slainAt)
   changed()
   return true
 end
@@ -220,7 +223,7 @@ function P.SayGot(id, payer, came)
   payer = BT.Short(payer or "")
   b.got = b.got or {}
   b.got[payer] = came and "r" or "n"
-  BT.Comms.Broadcast("BI", b.id, payer, came and "r" or "n")
+  BT.Comms.Broadcast("BI", b.id, payer, came and "r" or "n", b.slainAt)
   changed()
   return true
 end
@@ -232,7 +235,7 @@ function P.Forgive(id, payer)
   payer = BT.Short(payer or "")
   b.forgiven = b.forgiven or {}
   b.forgiven[payer] = BT.me
-  BT.Comms.Broadcast("BF", b.id, payer)
+  BT.Comms.Broadcast("BF", b.id, payer, b.slainAt)
   changed()
   return true
 end
@@ -266,20 +269,28 @@ BT.Comms.On("BP", function(sender, dist, gk, id, copper, rev)
   if setShare(b, who, copper, rev) then changed() end
 end)
 
-BT.Comms.On("BY", function(sender, dist, gk, id)
+-- New senders append the claim time. Legacy payments are safe only
+-- before an order has been reopened.
+local function paymentMatches(b,at)
+  if not ours(b) or b.status~="slain" or not b.slainBy then return false end
+  if at==nil then return not b.reopenedAt end
+  return b.slainAt~=nil and tonumber(at)==b.slainAt
+end
+
+BT.Comms.On("BY", function(sender, dist, gk, id, at)
   local who = guildmate(sender, dist)
   if not who or not Sec.Budget("bounty_pay:" .. who, 20, 600) then return end
   local b = B().Get(tostring(id or ""))
-  if not ours(b) then return end
+  if not paymentMatches(b,at) then return end
   b.paid = b.paid or {}
   if not b.paid[who] then b.paid[who] = BT.Now(); changed() end
 end)
 
-BT.Comms.On("BI", function(sender, dist, gk, id, payer, state)
+BT.Comms.On("BI", function(sender, dist, gk, id, payer, state, at)
   local who = guildmate(sender, dist)
   if not who or not Sec.Budget("bounty_pay:" .. who, 20, 600) then return end
   local b = B().Get(tostring(id or ""))
-  if not ours(b) or not b.slainBy or BT.Short(b.slainBy):lower() ~= who:lower() then return end   -- (the hunter only)
+  if not paymentMatches(b,at) or BT.Short(b.slainBy):lower() ~= who:lower() then return end   -- (the hunter only)
   if state ~= "r" and state ~= "n" then return end
   payer = BT.Short(Sec.CleanName(payer or "", 40))
   if payer == "" or payer == "?" then return end
@@ -288,11 +299,11 @@ BT.Comms.On("BI", function(sender, dist, gk, id, payer, state)
   changed()
 end)
 
-BT.Comms.On("BF", function(sender, dist, gk, id, payer)
+BT.Comms.On("BF", function(sender, dist, gk, id, payer, at)
   local who = guildmate(sender, dist)
   if not who or not BT.IsOfficerName(who) then return end                -- (a real officer)
   local b = B().Get(tostring(id or ""))
-  if not ours(b) then return end
+  if not paymentMatches(b,at) then return end
   payer = BT.Short(Sec.CleanName(payer or "", 40))
   if payer == "" or payer == "?" then return end
   b.forgiven = b.forgiven or {}
@@ -308,9 +319,9 @@ function P.SayMine()
       if personal(b) and payerOf(b) == me() and P.RewardAuthorized(b) then n=n+1; sendConsent(b) end
       local s = b.pot and b.pot[me()]
       if s and (s.c or 0) > 0 and B().IsActive(b) then n = n + 1; BT.Comms.Broadcast("BP", b.id, s.c, s.rev or now) end
-      if b.paid and b.paid[me()] then n = n + 1; BT.Comms.Broadcast("BY", b.id) end
+      if b.paid and b.paid[me()] then n = n + 1; BT.Comms.Broadcast("BY", b.id, b.slainAt) end
       if b.slainBy and BT.IsMe(BT.Short(b.slainBy)) then
-        for payer, st in pairs(b.got or {}) do n = n + 1; BT.Comms.Broadcast("BI", b.id, payer, st) end
+        for payer, st in pairs(b.got or {}) do n = n + 1; BT.Comms.Broadcast("BI", b.id, payer, st, b.slainAt) end
       end
     end
   end
@@ -319,28 +330,57 @@ end
 -- ---------------------------------------------------------------------------
 --  The mailbox: fill in a debt; a mail sent marks it paid, money taken marks it received
 -- ---------------------------------------------------------------------------
+local prepared
 function P.FillMail(d)
+  prepared=nil
   if not d or not SendMailNameEditBox then return false end
-  pcall(function()
+  local b=B().Get(d.b.id)
+  local valid=false
+  for _,current in ipairs(P.Debts(b,true)) do
+    if current.payer==me() and current.to==d.to and current.amount==d.amount
+       and (current.state=="owed" or current.state=="offer") then valid=true;break end
+  end
+  if not valid then return false end
+  local subject=BT.Lf("pay_mail_subject", B().Display(b))
+  local ok=pcall(function()
     if MailFrameTab_OnClick and MailFrameTab2 then MailFrameTab_OnClick(nil, 2) end
     SendMailNameEditBox:SetText(d.to)
-    if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText(BT.Lf("pay_mail_subject", B().Display(d.b))) end
+    if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText(subject) end
     if SetSendMailMoney then SetSendMailMoney(d.amount) end
   end)
-  return true
+  if ok then prepared={id=b.id,at=b.slainAt,subject=subject,to=d.to,amount=d.amount} end
+  return ok
 end
 
+BT.On("MAIL_CLOSED",function() prepared=nil end)
 local lastMail
 if hooksecurefunc and SendMail then
-  hooksecurefunc("SendMail", function(name)
+  hooksecurefunc("SendMail", function(name,subject)
     local money = GetSendMailMoney and GetSendMailMoney() or 0
     lastMail = { to = BT.Short(tostring(name or "")), money = money or 0 }
+    if prepared and prepared.subject==subject and prepared.to==lastMail.to and prepared.amount==money then
+      lastMail.prepared=prepared
+    end
+    prepared=nil
   end)
 end
 BT.On("MAIL_SEND_SUCCESS", function()
   local m = lastMail
   lastMail = nil
   if not m or m.money <= 0 then return end
+  if m.prepared then
+    local b=B().Get(m.prepared.id)
+    if b and b.slainAt==m.prepared.at then
+      for _,d in ipairs(P.Debts(b,true)) do
+        if d.payer==me() and d.to==m.to and d.amount==m.money and (d.state=="owed" or d.state=="offer") then
+          P.SayPaid(b.id)
+          BT.Print(BT.Lf("pay_marked_paid", B().Money(d.amount), d.to, B().Display(b)))
+          break
+        end
+      end
+    end
+    return
+  end
   local left = m.money
   for _, d in ipairs(P.IOwe()) do
     if d.to:lower() == m.to:lower() and d.amount <= left then

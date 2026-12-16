@@ -102,7 +102,7 @@ local BT={
 C_Spell={GetSpellName=function(id) return "Recipe "..id end}
 local function button(label)
   for _,f in ipairs(frames) do
-    if f.kind=="Button" and type(rawget(f,"label"))=="table" and f.label:GetText()==label and f:IsVisible() then return f end
+    if f.kind=="Button" and type(rawget(f,"label"))=="table" and (f.label:GetText()==label or rawget(f,"warKey")==label) and f:IsVisible() then return f end
   end
   error("button not found: "..label)
 end
@@ -209,8 +209,7 @@ StaticPopupDialogs=nativeDialogs
 assert(loadfile("Roleplay.lua"))("Blacktide",BT)
 assert(StaticPopupDialogs==nativeDialogs and next(nativeDialogs)==nil,"bounty dialog must not register at addon load")
 assert(loadfile("Professions.lua"))("Blacktide",BT)
--- Campfire: only the four implemented tools are visible. The eight artwork
--- pairs are ready, but the four future functions have no click actions.
+-- Campfire: the Game Pit is available with or without officer tools.
 local originalGrid=BT.UI.Grid
 local campfire
 BT.UI.Grid=function(parent,opt)
@@ -219,10 +218,16 @@ BT.UI.Grid=function(parent,opt)
   return result
 end
 BT.RealOfficerSelf=function() return true end
-BT.ExperimentalVisible=function() return BT.RealOfficerSelf() end
+BT.ExperimentalVisible=function(feature) return feature=="spoils" or BT.RealOfficerSelf() end
 local deedsOpens=0
 BT.LoreUI={Open=function() deedsOpens=deedsOpens+1 end}
 local board=BT.Roleplay.Build()
+do
+  local content=make("Frame")
+  content:SetSize(useHorde and 740 or 852,482)
+  board:SetParent(content)
+  board:SetWidth(740)
+end
 BT.UI.Grid=originalGrid
 local campColor="a65c4e"
 -- no colour chosen by the officers: the art takes the website's blood red
@@ -241,7 +246,7 @@ BT.Voyages.Refresh=function() mustersOpens=mustersOpens+1 end
 BT.Bounty.Enabled=function() return bountyOn end
 BT.Bank.OpenBoard=function() donorsOpens=donorsOpens+1 end
 board.OnShowTab()
-assert(campfire and #campfire.data==4 and campfire.cols==4 and campfire.maxCards==4)
+assert(campfire and #campfire.data==5 and campfire.cols==5 and campfire.maxCards==5)
 assert(campfire.frame:GetWidth()==720 and 184+campfire.frame:GetHeight()<=482)
 assert(campfire.cards[1].icon:GetWidth()==96 and campfire.cards[1].artAnchor.point[3]==30 and campfire.cards[1].icon.point[3]==0)
 local campNames={"bountyBoard","musters","topDonors","gamePit","companyHonors",
@@ -287,15 +292,110 @@ assert(donorsOpens==1 and not board.canBack())
 campfire.cards[3]:Click();assert(donorsOpens==2)
 assert(campfire.cards[4].icon.texture:match("campfire\\companyChronicles$"))
 campfire.cards[4]:Click();assert(deedsOpens==1)
+do
+  UISpecialFrames=UISpecialFrames or {}
+  tinsert=table.insert
+  assert(loadfile("Truco.lua"))("Blacktide",BT)
+  assert(loadfile("TrucoUI.lua"))("Blacktide",BT)
+  GetTime = GetTime or function() return 1 end
+  do -- the Game Pit (its handlers are tested in tests/game_pit.lua)
+    local comms=BT.Comms or {}
+    BT.Comms=comms
+    local register=comms.On
+    comms.On=function() end
+    assert(loadfile("GamePit.lua"))("Blacktide",BT)
+    assert(loadfile("GamePitDice.lua"))("Blacktide",BT)
+    assert(loadfile("GamePitUI.lua"))("Blacktide",BT)
+    comms.On=register
+  end
+  assert(campfire.cards[5].icon.texture:match("gamePit$"))
+  campfire.cards[5]:Click()
+  local pit=BT.GamePit.OpenWindow()
+  assert(pit:IsShown(),"the Game Pit card opens the guild's table games")
+  assert(pit:GetParent()==board and board.titleKey=="gp_title" and board.canBack())
+  assert(#BT.GamePit.GAMES==5 and BT.GamePit.GAME.deadhand and BT.GamePit.GAME.bluff and not BT.GamePit.GAME.truco,"five games: Bluff is the simple Truco")
+  assert(board.hintFn()==BT.L.gp_hint_lobby and button("tr_games"))
+  do -- a Bluff hand on the table: my cards, the round, a raise to answer
+    local G=BT.GamePit
+    local oldTag=BT.PlayerTag
+    BT.PlayerTag=BT.PlayerTag or function(n) return n end
+    local oldIsMe=BT.IsMe
+    BT.IsMe=BT.IsMe or function(n) return n==BT.me end
+    G.mine={id="b1",game="bluff",host=BT.me,status="play",players={BT.me,"Rival"},stake=0,score={3,5},worth=2,turn=1,
+      hands={{3,14,20}},cards={7},rounds={1},otherCards=2,hand=4,lastHand={winner=2,points=1,how="fold"}}
+    pit.refresh()
+    assert(hasText("bf_worth") and hasText("bf_your_turn") and board.hintFn()==BT.L.bf_hint,"Bluff: worth, my turn, its hint")
+    G.mine.pending={by=2,to=3,back=2}
+    pit.refresh()
+    assert(hasText("bf_raised") and button("bf_fold"):IsShown() and button("bf_reraise"):IsShown(),"a raise to answer: Call, Fold, Re-raise")
+    G.mine=nil
+    pit.refresh()
+    assert(hasText("gp_desc_bluff"),"back in the lobby on Bluff, the table's game")
+    board.onAction("DOWN")
+    assert(hasText("gp_desc_deadhand"))
+    G.mine={id="d1",game="deadhand",host=BT.me,status="play",players={BT.me,"Rival"},stake=5000,turn=1,
+      hands={{1,23},{26}},goal=3,wins={}}
+    pit.refresh()
+    assert(button("gp_stand"):IsShown() and board.hintFn()==BT.L.gp_dead_hint)
+    local oldSound, oldKit, played = PlaySound, SOUNDKIT, {}
+    SOUNDKIT=nil
+    PlaySound=function(id) played[#played+1]=id; return true end
+    G.mine.status,G.mine.winner="done",BT.me
+    pit.refresh()
+    pit.refresh()
+    assert(#played==1 and played[1]==880,"one short cue per game won: the message of the day banner's")
+    G.mine.status="play"
+    pit.refresh()
+    G.mine.status,G.mine.complete="done",true
+    pit.refresh()
+    assert(#played==2 and played[2]==878,"quest completed only for the match")
+    G.mine.status="play"
+    pit.refresh()
+    G.mine.status,G.mine.complete,G.mine.winner,G.mine.loser="done",nil,"Rival",BT.me
+    pit.refresh()
+    assert(#played==3 and played[3]==847,"a lost game: failed quest")
+    PlaySound,SOUNDKIT=oldSound,oldKit
+    G.mine=nil
+    pit.refresh()
+    board.onAction("DOWN")
+    BT.PlayerTag,BT.IsMe=oldTag,oldIsMe
+  end
+  board.onAction("UP"); board.onAction("UP"); board.onAction("UP")      -- (the list stops at its ends: back from the last game)
+  assert(hasText("gp_desc_highlow"))
+  board.onAction("DOWN")
+  assert(hasText("gp_desc_ttt"))
+  assert(board.onBack() and not pit:IsShown() and not board.canBack())
+  local originalMain=BT.Main
+  board:Hide()
+  BT.Main={OpenTab=function(key) assert(key=="roleplay"); board:Show(); board.OnShowTab() end,
+    UpdateTitle=noop,UpdateHint=noop}
+  assert(BT.GamePit.OpenWindow()==pit and pit:IsVisible(),"direct open reuses Campfire")
+  board.onAction("UP")
+  assert(hasText("gp_desc_highlow") and board.onBack())
+  BT.Main=originalMain
+  assert(board.titleKey=="tab_roleplay" and not rawget(board,"hintFn"))
+  local tableFrame=BT.Truco.Open()
+  assert(tableFrame:IsShown())
+  for _,action in ipairs({"ALT","BACK","RIGHT","LEFT","ACCEPT","BACK"}) do tableFrame.ctx.onAction(action) end
+  assert(not tableFrame:IsShown())
+  local officer=BT.RealOfficerSelf
+  BT.RealOfficerSelf=function() return false end
+  BT.Roleplay.RefreshHub()
+  assert(#campfire.data==4 and campfire.data[4].key=="games")
+  campfire.cards[4]:Click();assert(pit:IsShown() and board.onBack())
+  BT.RealOfficerSelf=officer
+end
 mustersOn=false;BT.Roleplay.RefreshHub()
 assert(campfire.data[2].dim and campfire.data[2].key=="voyages_soon")
 campfire.cards[2]:Click();assert(not board.canBack())
 BT.db.voyagesOn=false; bountyOn=false; BT.Roleplay.RefreshHub()
 assert(campfire.data[1].dim and campfire.data[2].key=="off")
 campfire.cards[1]:Click();assert(not board.canBack())
+board.onAction("RTRIG")
+assert(donorsOpens==3,"triggers skip disabled modules")
 BT.db.voyagesOn=nil;bountyOn=true;BT.Network=nil
 BT.Roleplay.RefreshHub()
-print("Campfire: eight registered asset pairs, four active cards, live tint, gamepad and disabled actions OK")
+print("Campfire: public Game Pit, officer tools, live tint, gamepad and mouse OK")
 -- Rolled-scroll fields are live data and the portrait is below the painted aperture.
 bounties[1].full="Enemy of the Tide"
 bounties[1].guild="Stormguard"
@@ -320,7 +420,7 @@ local function visibleWood()
   local visible={}
   local parent
   for _,f in ipairs(frames) do
-    if f.texture=="Interface\\AddOns\\Blacktide\\Media\\bountyBoardWood" and f:IsVisible() then
+    if f.texture=="Interface\\AddOns\\Blacktide\\Media\\bountyBoardDark" and f:IsVisible() then
       parent=parent or f:GetParent()
       assert(f:GetParent()==parent,"only one board background visible")
       visible[#visible+1]=f
@@ -341,9 +441,10 @@ assert(tiles[6].texCoord[2]==158/320 and tiles[6].texCoord[4]==78/320)
 woodFrame:GetScript("OnSizeChanged")(woodFrame,200,200)
 local _,smaller=visibleWood()
 assert(#smaller==1 and smaller[1]==listGrain,"resize reuses tiles and hides excess")
-local woodFile=assert(io.open("Media/bountyBoardWood.tga","rb"))
+-- the dark Blacktide board: an uncompressed 32-bit 320x320 tile
+local woodFile=assert(io.open("Media/bountyBoardDark.tga","rb"))
 local woodHeader=woodFile:read(18);woodFile:close()
-assert(woodHeader:byte(3)==2 and woodHeader:byte(13)==0 and woodHeader:byte(14)==4 and woodHeader:byte(15)==0 and woodHeader:byte(16)==4 and woodHeader:byte(17)==32)
+assert(woodHeader:byte(3)==2 and woodHeader:byte(13)+woodHeader:byte(14)*256==320 and woodHeader:byte(15)+woodHeader:byte(16)*256==320 and woodHeader:byte(17)==32)
 assert(rolled.target:GetText():find("Enemy",1,true))
 assert(rolled.guild:GetText()=="<Stormguard>")
 assert(rolled.seen:GetText()=="Hillsbrad Foothills" and rolled.ago:GetText()=="ago")
@@ -414,6 +515,29 @@ end
 assert(whiteHeader(previewWarrant),"same-level target is white in the list preview")
 assert(hasText("wanted"),"list parchment uses wanted heading")
 
+do
+  local old=BT.GrudgeLink
+  local linked=false
+  local adopted=0
+  BT.GrudgeLink={Imported=function() return linked end,ToggleImport=function() linked=not linked;return linked end,
+    MineToAdopt=function() return {{},{}} end,AskAdopt=function() adopted=adopted+1 end,ShowWanted=function() end,
+    BoardItems=function() return linked and {{id="gk:dummy#1",gk=true,gkLocal=true,by="Member",payer="Member",
+      target="Imported",level=60,reward=1200,status="active",reason="test",posted=1,expires=2}} or {} end}
+  local oldMenu,menu=BT.UI.Menu
+  BT.UI.Menu=function(_,items) menu=items end
+  button("gk_import"):Click()
+  assert(#menu==4 and menu[1].text=="gk_import_show" and menu[2].text:find("gk_adopt_item",1,true),"Grudgekeeper menu: show theirs, move mine, wanted")
+  menu[1].onClick()
+  assert(linked and hasText("Imported"),"local Grudgekeeper import on the bounty board")
+  button("gk_stop"):Click()
+  assert(menu[1].text=="gk_import_hide")
+  menu[1].onClick()
+  assert(not linked and not hasText("Imported"),"ending the import removes its cards")
+  menu[2].onClick()
+  assert(adopted==1,"moving my own orders asks first (AskAdopt)")
+  BT.UI.Menu=oldMenu
+  BT.GrudgeLink=old
+end
 board.onAction("DOWN")
 assert(hasText("Second reason"),"list focus selects the second preview")
 assert(previewScroller:GetVerticalScroll()==0,"selection resets reading position")
@@ -447,6 +571,48 @@ UnitLevel,BT.U=savedUnitLevel,savedU
 print("Bounty warrants: both open views, nine slices, fixed palette, scroll wheel, selection reset and asset validation OK")
 board.onBack()
 assert(hasText("Enemy"),"back to list")
+-- The Bounty Board's sections: a sidebar, Rivals' pages inside the board
+do
+  local seen, host, savedRivals = {}, nil, BT.Rivals
+  BT.Rivals = { Open = noop,
+    Embed = function(parent) host = make("Frame", parent); host.ctx = { onAction = function(a) seen.action = a end }; return host end,
+    Show = function(g) seen.g = g end, Mode = function() return "guilds" end }
+  assert(button("bounty_section") and button("rivals_button") and button("unpaid_button"), "the sections in a sidebar")
+  assert(button("rivals_news") and button("rivals_grudges") and button("rivals_you"), "... with Grudgekeeper's News, Grudges and You")
+  assert(button("tab_roleplay") and button("tab_roleplay"):IsShown(), "the Campfire's sections in a bar along the top")
+  assert(button("voy_title") and button("tr_games"), "... the bar has the other Campfire sections")
+  button("hunters_button"):Click()
+  assert(host and host:IsShown() and seen.g == "hunters", "Slayers opens inside the board")
+  assert(not hasText("Enemy"), "the bounties step aside for the section")
+  board.onAction("ACCEPT")
+  assert(seen.action == "ACCEPT", "the controller drives the section")
+  board.onAction("PAGEUP")
+  assert(seen.g == "grudges", "the controller steps through the sections (Slayers -> Grudges)")
+  board.onBack()
+  assert(hasText("Enemy") and not host:IsShown(), "back from a section returns to the bounties")
+  button("rivals_news"):Click()
+  assert(seen.g == "news" and host:IsShown(), "News opens inside the board")
+  button("bounty_board"):Click()
+  assert(hasText("Enemy") and not host:IsShown(), "the bar's Bounty Board goes back to the bounties")
+  -- the controller: left from the first column to the sidebar, up / down its sections, A back in
+  board.onAction("LEFT")
+  board.onAction("DOWN")
+  assert(host:IsShown() and seen.g == nil, "the D-pad walks the sidebar: Bounties -> Rivals")
+  board.onAction("UP"); board.onAction("UP")
+  assert(hasText("Enemy") and not host:IsShown(), "... and stops at the top (no going round)")
+  board.onAction("ACCEPT")
+  board.onAction("DOWN")
+  assert(hasText("Enemy"), "A gives the controller back to the bounties")
+  -- LT / RT: the Campfire's sections, stopping at the ends
+  board.onAction("LTRIG")
+  assert(not hasText("Enemy"), "LT: back to the Campfire")
+  board.onAction("LTRIG")
+  assert(not hasText("Enemy"), "LT at the first section stays")
+  board.onAction("RTRIG")
+  assert(hasText("Enemy"), "RT: on to the Bounty Board")
+  BT.Rivals = savedRivals
+end
+print("Bounty Board sections: sidebar, Rivals inside, controller and back OK")
 -- The real create/edit window uses the same parchment, with the edit controls
 -- grouped in the sheet and publish/cancel in a separate footer.
 UISpecialFrames=UISpecialFrames or {}
@@ -493,10 +659,10 @@ for _,r in ipairs(rows) do assert(-r.point[3]+r:GetHeight()<=539,"field stays ab
 for i=1,11 do f.ctx.onAction("DOWN");assert(rows[i+1].sel:IsShown()) end
 f.ctx.onAction("RIGHT") -- non-officer skips bank, goes to other
 assert(f.payerOther:IsShown())
-f.ctx.onAction("RIGHT") -- decide
-assert(not f.payerOther:IsShown() and f.draftReward:GetText()=="reward_tbd")
+f.ctx.onAction("RIGHT") -- back to me: "Let an officer decide" is gone
+assert(not f.payerOther:IsShown() and f.draftReward:GetText()~="reward_tbd")
 f.ctx.onAction("ALT")
-assert(submitted.payer=="@decide" and f:IsShown() and f.msg:GetText():find("bounty_err_reason",1,true))
+assert(submitted.payer~="@decide" and f:IsShown() and f.msg:GetText():find("bounty_err_reason",1,true))
 f.ctx.onAction("BACK")
 assert(not f:IsShown())
 BT.Roleplay.OpenForm("a")
@@ -550,6 +716,66 @@ workshop.onAction("RIGHT")
 workshop.onAction("DOWN")
 assert(hasText("Recipe 102"),"second recipe displayed")
 assert(#errors==0,table.concat(errors,"\n"))
+do
+  local savedNow,savedIdentity,oldCreate=BT.Now,BT.Identity,CreateFrame
+  local tip,board,detail,recipes,editor
+  CreateFrame=function(kind,name,...)
+    local f=oldCreate(kind,name,...)
+    if name=="BlacktideCraftingOrders" then board=f
+    elseif name=="BlacktideOrderEditor" then editor=f
+    elseif name=="BlacktideRecipesFrame" then recipes=f
+    elseif name=="BlacktideRecipeFrame" then detail=f
+    elseif name=="BlacktideWorkshopTooltip" then f.SetHyperlink=function(_,v) tip=v end end
+    return f
+  end
+  GameTooltip={SetOwner=noop,Hide=noop,SetHyperlink=function(_,v) tip=v end}
+  BT.Now=function() return 1900000000 end
+  BT.Identity=function() return "Fixture" end
+  BT.db.recipes[102]={out=234,r="567:1"}
+  workshop.onAction("ACCEPT")
+  assert(detail and tip=="item:234","controller opens recipe item tooltip")
+  detail.tip:SetSize(258,190)
+  detail:GetScript("OnUpdate")(detail,.2)
+  assert(detail:GetWidth()==274 and detail.icon.point[1]=="TOP","compact detail fits actual tooltip")
+  detail.ctx.onAction("DOWN");detail.ctx.onAction("DOWN");detail.ctx.onAction("ACCEPT")
+  assert(tip=="item:567","reagent preview")
+  detail:Hide()
+  assert(BT.UI.ActiveSearch(workshop).edit==workshopSearch)
+  button("workshop_artisans"):Click()
+  workshop.onAction("ACCEPT")
+  assert(recipes and recipes:IsShown() and recipes:GetParent()==workshop)
+  local side=BT.UI.ActiveSearch(workshop)
+  assert(side and side.edit~=workshopSearch)
+  workshop.onAction("ACCEPT")
+  assert(detail:IsShown() and not recipes:IsShown() and not BT.UI.ActiveSearch(workshop))
+  local function press(...) for _,action in ipairs({...}) do workshop.onAction(action) end end
+  press("ACCEPT","RIGHT","ACCEPT","DOWN","DOWN","DOWN","ACCEPT","BACK")
+  assert(editor:IsShown() and editor.list.sel==1 and detail.draft.qty==3,"quantity preserved on back")
+  press("DOWN","ACCEPT","DOWN","DOWN","RIGHT","ACCEPT","DOWN","DOWN","DOWN","DOWN","DOWN","ACCEPT","BACK")
+  assert(editor:IsShown() and editor.list.sel==4 and detail.draft.pct==6 and detail.draft.mats=="artisan","tip preserved on back")
+  press("BACK")
+  assert(detail:IsShown() and not editor:IsShown(),"draft back to item")
+  press("ACCEPT")
+  assert(editor:IsShown() and detail.draft.qty==3 and detail.draft.pct==6,"reopen draft on same item")
+  press("BACK")
+  assert(workshop.onBack() and recipes:IsShown() and BT.UI.ActiveSearch(workshop)==side)
+  assert(workshop.onBack() and BT.UI.ActiveSearch(workshop).edit==workshopSearch)
+  assert(BT.Professions.Orders.Post(102,3,204,"artisan"))
+  button("order_title"):Click()
+  assert(board and board:IsShown() and hasText("order_open"),"order board")
+  local savedDate=date
+  date=function() return "12/12" end
+  press("ACCEPT","ACCEPT","BACK")
+  assert(editor:IsShown() and hasText("order_cancel"),"cancel dialog back to order")
+  press("ACCEPT","ACCEPT")
+  assert(board:IsShown() and hasText("order_empty") and not hasText("order_cancelled"),"cancelled order disappears")
+  press("ALT2","BACK")
+  assert(board:IsShown(),"recipe picker back to board")
+  date=savedDate
+  board:Hide()
+  BT.Now,BT.Identity,CreateFrame,GameTooltip=savedNow,savedIdentity,oldCreate,nil
+  BT.db.recipes[102],BT.db.craftingOrders=nil,nil
+end
 -- War Council: actual hub, all eight approved images, floating geometry,
 -- tooltip, keyboard/gamepad movement, mouse activation and return to hub.
 workshop:Hide()
@@ -589,6 +815,21 @@ BT.ChatRelay = {
   OfficerOnline = function() return officerOnline end,
 }
 local realBuildChatStatus=BT.Quarterdeck.BuildChatStatus   -- (the shared Company chat strip, kept for a later test)
+do
+  local checked=false
+  BT.UI.Menu("Ranks",{{text="Rank",keepOpen=true,isChecked=function() return checked end,
+    onClick=function() checked=not checked end}})
+  local row
+  for _,frame in ipairs(frames) do if rawget(frame,"menuCheck") then row=frame;break end end
+  assert(row and not row.menuCheck.mark:IsShown())
+  row:Click()
+  assert(checked and row.menuCheck.mark:IsShown())
+  row:Click()
+  assert(not checked and not row.menuCheck.mark:IsShown())
+  BT.UI.Menu("Other",{{text="Done"}})
+  assert(not row.menuCheck:IsShown() and row.cols[1]:IsShown())
+  BT.UI.CloseMenu()
+end
 local council=BT.Quarterdeck.Build()
 council.OnShowTab()
 local statusTexts = {}
@@ -877,7 +1118,7 @@ do
   BT.UI.Menu=function(title, options) assert(title=="rk_pick_rank"); items=options end
   assert(not rankBT.Ranks.CrewAction("LEFT") and not rankBT.Ranks.CrewAction("RIGHT"))
   rankButton:Click()
-  assert(#items==2 and items[1].text=="Veteran" and items[2].text=="Recruit")
+  assert(#items==3 and items[1].text=="Veteran" and items[2].text=="Recruit" and items[3].text:find("rk_expel",1,true),"ranks, then expel last")
   items[2].onClick()
   assert(rankButton.label:GetText()=="Recruit  ..." and #rankBT.Ranks.queue==0)
   items=nil
@@ -1053,6 +1294,71 @@ do
   end
   assert(settingsList.data[3].label()=="opt_my_chars" and settingsList.rows[3].headBg:IsShown())
   assert(settingsList.data[4].label()=="opt_bg_opacity" and not settingsList.rows[4].headBg:IsShown())
+  -- Search: both lists narrow to the settings that match, and come back.
+  do
+    local S=BT.Settings
+    assert(S.SearchText("|cffe3d8c4CRÉDITOS|r |TInterface\\x:0|t Ñandú")=="creditos  nandu", "no colours, icons, capitals or accents")
+    local function hit(text,typed) return S.SearchMatches(S.SearchText(text),S.SearchWords(typed)) end
+    assert(hit("Background opacity","OPAC back") and not hit("Background opacity","opac chat"), "every word, any order, any case")
+    assert(hit("Mensajes de la Compañía","compania") and hit("Compania","COMPAÑÍA"), "accents ignored both ways")
+    assert(hit("Name plates","name.*plate") and hit("Chat logo","^chat") and not hit("Guild chat","^chat"), "Lua patterns")
+    assert(hit("Width [px]","[px") and not hit("Width","[px") and hit("50%","%"), "a broken pattern is plain text, never an error")
+    assert(hit("Level 60","%d%d") and not hit("Level","%d") and hit("Level 60","%D"), "a class letter keeps its case")
+    assert(hit("Show a pop-up when mentioned","pop-up") and hit("Bate-papo","bate-papo") and hit("a+b (c)","a+b (c)"),
+      "punctuation is looked for as written before it is a pattern")
+    local started=os.clock()
+    assert(not hit(string.rep("setting text ",20),".*.*.*.*.*.*.*.*.*.*zq") and os.clock()-started<.2,
+      "a word with many repeats is never run as a pattern")
+    local full, general = #settingsCategories.data, #settingsList.data
+    local box=S.SearchBox
+    box:SetText("opacity"); box.scripts.OnTextChanged(box)
+    assert(settingsCategories.data[1].key=="settings_search_all" and settingsCategories.sel==1, "a search opens on all results")
+    assert(#settingsCategories.data<full+1 and #settingsCategories.data>=2, "only sections with a match are listed")
+    local rows=0
+    for _,o in ipairs(settingsList.data) do
+      if not o.isHeader then rows=rows+1; assert(o.label():find("opacity",1,true), "only matching settings: "..o.label()) end
+    end
+    assert(rows>=1 and rows==settingsCategories.data[1].count, "the count beside All results")
+    assert(settingsList.data[1].isHeader and settingsList.data[1].label():find("opt_sec_general",1,true), "results sit under their section")
+    settingsCategories.onClick(settingsCategories.data[2])
+    assert(settingsList.data[1].isHeader and #settingsList.data==settingsCategories.data[2].count+1, "a section shows its own matches")
+    S.Search("reopen")
+    local before,changed=BT.db.reopenLast,false
+    for _,o in ipairs(settingsList.data) do if o.label()=="opt_reopen_last" then o.change(1); changed=true end end
+    assert(changed and BT.db.reopenLast~=before, "a result is the live setting"); BT.db.reopenLast=before
+    S.Search("opt_sec_alerts")
+    assert(#settingsCategories.data==2 and settingsCategories.data[2].key=="opt_sec_alerts"
+      and settingsCategories.data[2].count==#settingsList.data-1 and settingsCategories.data[2].count>3, "a section's name finds all of its settings")
+    S.Search("")
+    for _,category in ipairs(settingsCategories.data) do
+      if category.key=="opt_sec_alerts" then settingsCategories.onClick(category); break end
+    end
+    settingsList.sel,settingsList.offset=5,1
+    S.Search("opacity")
+    assert(settingsList.offset==0 and settingsList.sel<=3, "results open from their top, not where the section was scrolled")
+    S.Search("")
+    assert(settingsList.sel==5 and settingsList.offset==1 and settingsList.data[1].label():find("opt_sec_alerts",1,true),
+      "clearing returns to the section, row and scroll left behind")
+    for _,category in ipairs(settingsCategories.data) do
+      if category.key=="opt_sec_general" then settingsCategories.onClick(category); break end
+    end
+    S.Search("no such setting [")
+    settingsCategories.onActivate(settingsCategories.data[1])
+    assert(not settingsList.showSel, "the controller never steps into a list with nothing to change")
+    assert(#settingsCategories.data==1 and #settingsList.data==1 and settingsList.data[1].isReadOnly
+      and settingsList.data[1].label()=="settings_search_none", "nothing found says so")
+    S.Search("credits")
+    assert(#settingsCategories.data==2 and settingsCategories.data[2].key=="opt_sec_credits", "Credits is found by name")
+    settingsCategories.onClick(settingsCategories.data[2])
+    assert(S.CreditsPage:IsShown(), "and opens its page")
+    box:SetText("x"); box.scripts.OnTextChanged(box)
+    box.scripts.OnEscapePressed(box)
+    assert(box:GetText()=="" and #settingsCategories.data==full and #settingsList.data==general
+      and settingsList.data[2].label()=="opt_crew_guide" and not S.CreditsPage:IsShown(), "Escape clears the search and returns to the section left behind")
+    S.Search("opacity"); settings.scripts.OnHide(settings)
+    assert(#settingsCategories.data==full and box:GetText()=="", "leaving Settings clears the search")
+    print("Settings search: words, accents, patterns, narrowing, Credits and clearing OK")
+  end
   for _, category in ipairs(settingsCategories.data) do
     if category.key=="opt_sec_alerts" then settingsCategories.onClick(category); break end
   end
@@ -1062,6 +1368,12 @@ do
       local page=BT.Settings.CreditsPage
       assert(page and page:IsShown() and not settingsList.frame:IsShown(), "Credits shows its own page in place of the list")
       assert(page.art.texture:find("credits.tga",1,true), "the creators' picture")
+      local fx=page.fx
+      assert(fx and fx.scripts.OnUpdate, "the picture has an animated layer")
+      for _=1,200 do fx.scripts.OnUpdate(fx,0.05) end           -- (10 seconds of sparks, lightning and glints)
+      local adds=0
+      for _,f in ipairs(frames) do if f.parent==fx and f.kind=="Texture" and f.texture and f.texture:find("Media\\fx\\",1,true) then adds=adds+1 end end
+      assert(adds>=25, "glows, sparks, lightning and glints over the picture ("..adds..")")
       assert(#page.headings==3 and page.headings[1]:GetText():find("credits_h_lead",1,true), "Creator and Lead first")
       assert(page.headings[2]:GetText():find("credits_h_devs",1,true) and page.headings[3]:GetText():find("credits_h_testers",1,true))
       local lead, devs, testers = page.names[1]:GetText(), page.names[2]:GetText(), page.names[3]:GetText()
@@ -1094,22 +1406,25 @@ do
   end
   local sample
   for _,f in ipairs(frames) do if rawget(f,"deco") then sample=f end end
-  assert(sample and sample:IsShown() and #settingsList.data==9)
+  assert(sample and sample:IsShown() and #settingsList.data==16)
   local deco=sample.deco
   assert(deco.icon:GetFrameLevel()>sample:GetFrameLevel())
   assert(deco.emblem.vertexColor[2]==1 and deco.emblem.vertexColor[3]==1)
   assert(deco.icon:GetHeight()==76 and deco.emblem:GetWidth()==76*7/8)
-  settingsList.data[4].slider.set(80)
-  settingsList.data[5].slider.set(50)
-  settingsList.data[6].change(-1)
-  settingsList.data[7].change(1)
+  settingsList.data[6].slider.set(80)
+  settingsList.data[7].slider.set(50)
+  settingsList.data[8].change(-1)
+  settingsList.data[9].change(1)
   assert(deco.icon:GetHeight()==40 and deco.emblem:GetHeight()==80)
   assert(deco.icon.point[4]==-1 and deco.icon.point[5]==3)
-  settingsList.data[8].change(1)
+  settingsList.data[10].change(1)
   assert(deco.emblem.vertexColor[2]==204/255 and deco.emblem.vertexColor[3]==170/255)
-  settingsList.data[4].slider.set(250)
+  settingsList.data[10].change(1)
+  assert(not deco.icon:IsShown() and BT.db.plateCrestColor=="off")
+  settingsList.data[10].change(-1)
+  settingsList.data[6].slider.set(250)
   assert(deco.icon:GetHeight()==100 and deco.emblem:GetHeight()==200 and deco.icon.point[4]==-1)
-  settingsList.data[9].change()
+  settingsList.data[11].change()
   assert(deco.emblem.vertexColor[2]==1 and not BT.db.plateCrestColor)
   assert(deco.icon:GetHeight()==76 and deco.icon.point[5]==2)
   for _,category in ipairs(settingsCategories.data) do
@@ -1119,6 +1434,20 @@ do
   local optionsList=settingsList
   local function option(key)
     for _,o in ipairs(optionsList.data) do if o.label()==key then return o end end
+  end
+  for _,category in ipairs(settingsCategories.data) do
+    if category.key=="opt_sec_chat" then
+      settingsCategories.onClick(category)
+      local size=assert(option("opt_emblem_size"))
+      BT.db.emblemChat,BT.db.emblemSize=true,3
+      size.change(1)
+      assert(BT.db.emblemChat==false and size.value()=="opt_hide")
+      option("opt_emblem_chat").change()
+      assert(BT.db.emblemChat and BT.db.emblemSize==3)
+    elseif category.key=="opt_sec_alertdisp" then
+      settingsCategories.onClick(category)
+      assert(option("opt_alert_chat").isReadOnly)
+    end
   end
   local savedOfficer=BT.IsOfficerSelf
   local settingsNetwork=BT.Network
@@ -1149,6 +1478,8 @@ do
   assert(effect.value()=="opt_notice_swirl")
   effect.change(1)
   assert(effect.value()=="opt_notice_glow")
+  effect.change(1)
+  assert(effect.value()=="opt_hide")
   BT.db.noticeEffect=nil
   assert(not option("opt_notice_book") and not option("opt_notice_joins") and option("opt_bounty_notices"))
   local savedNetwork, savedMax=BT.Network,BT.OfficerMaxRank
@@ -1253,6 +1584,26 @@ do
   BT.db.wmNotify=false;BT.WhisperLink.Setup()
   assert(definition.badge()==0 and refreshes==4)
   BT.db.wmPanel=false;emit(e);assert(refreshes==4)
+  do
+    local oldMentions=BT.Mentions
+    local fixture={me="Demo Light",roster={["Demo Light"]={}},db={},On=noop,
+      GuildName=BT.GuildName,DisplayProfile=noop,CachedRPName=noop,ChatIcons=function() return "" end,
+      ClassHex=function() return "|cff112233" end,IsMe=function(n) return n=="Demo Light" end}
+    assert(loadfile("Mentions.lua"))("Blacktide",fixture)
+    BT.Mentions=fixture.Mentions
+    BT.db.wmPanel=true
+    local ping={author="Member",g="Blacktide",text="Grats Demo!"}
+    listener(ping);assert(definition.badge()==1)
+    listener({author="Demo Light",g="Blacktide",text="Grats Demo!"})
+    assert(definition.badge()==1)
+    listener({author="Member",g="Blacktide",text="@Demo"});listener(e)
+    assert(definition.badge()==2)
+    ping.unverified=true;listener(ping);assert(definition.badge()==2)
+    definition.onMarkAllRead();assert(definition.badge()==0)
+    BT.db.wmMentions=false;ping.unverified=nil;listener(ping)
+    assert(definition.badge()==0)
+    BT.db.wmMentions=nil;BT.db.wmPanel=false;BT.Mentions=oldMentions
+  end
   local oldScope, oldSame, oldRemote, oldGuild, oldNow = BT.Network.CompanyChatScope, BT.SameGuild, BT.IsSisterGuild, BT.GuildName, BT.Now
   local id, guild, now = "fixture-company", "Blacktide", 1800000000
   BT.Network.CompanyChatScope = function() return id end
@@ -1286,8 +1637,14 @@ do
     return table.concat(lines,"\n")
   end
   local historyText = displayed()
+  BT.WhisperLink.Alert("Remote milestone")
+  assert(displayed():find("Remote milestone",1,true) and #BT.db.wmCompanyHistory[id].lines==2)
+  definition.onHide()
+  definition.onShow(historyPanel)
+  assert(displayed():find("Remote milestone",1,true))
   assert(historyText:find("Sent locally",1,true) and historyText:find("Received remotely",1,true)
     and historyText:find("wm_history_unread",1,true) and not historyText:find("Unverified line",1,true))
+  BT.Network.fleetLog={}
   id = "other-company"
   definition.onShow(make("Frame"))
   assert(not displayed():find("Sent locally",1,true))
@@ -1424,7 +1781,7 @@ do
     assert(row.cols[3].point[2]+row.cols[3]:GetWidth()<row.cols[4].point[2])
     assert(BT.UI.RankLabel("Guild Master",0,"Blacktide")=="|cff66d6efGuild Master|r")
     assert(BT.UI.RankLabel("Guild Master",0,"The Tide Rises")=="|cffffdf32Guild Master|r")
-    assert(BT.UI.RankLabel("Grunt")=="|cffffffffGrunt|r" and BT.UI.RankLabel("Initiate")=="|cffced4dfInitiate|r")
+    assert(BT.UI.RankLabel("Grunt")=="|cffffff9fGrunt|r" and BT.UI.RankLabel("Initiate")=="|cffced4dfInitiate|r")
     assert(BT.UI.RankLabel("Ravager")=="|cff44cbd4Ravager|r")
     m.rank=nil
     roster.render(row,m)
@@ -1470,7 +1827,7 @@ do
   BT.Roleplay.Build=stub("roleplay")
   BT.Professions.Build=stub("professions")
   BT.Settings={BuildSettings=stub("settings")}
-  BT.RaidPoints={Build=stub("spoils")}
+  BT.RaidPoints={Build=stub("spoils"),MaxBytes=131072}
   local origWindow=BT.UI.Window
   local main
   BT.UI.Window=function(...)
@@ -1532,9 +1889,9 @@ do
       if b:IsShown() then
         count=count+1
         if not useHorde then
-          local x = expected==4 and 26+(count-1)*209 or (count==1 and 26 or 26+186+(count-2)*130)
+          local x = expected==5 and 26+(count-1)*167 or (count==1 and 26 or 26+186+(count-2)*130)
           assert(b.tabX==x, "horizontal tabs reflow without gaps")
-          assert(b:GetWidth()==(expected==6 and i==1 and 186 or expected==6 and 130 or 209))
+          assert(b:GetWidth()==(expected==6 and i==1 and 186 or expected==6 and 130 or 167))
         else
           assert(b.baseY==-54-(count-1)*52,"side tabs reflow without gaps")
         end
@@ -1546,7 +1903,7 @@ do
       assert(main.padRB.point[5]==-54-(expected-1)*52-48-18)
     end
   end
-  assertVisibleTabs(4)
+  assertVisibleTabs(5)
   assert(buttons[1].locked and not panels.announce:IsShown())
   assert(not main.padLB:IsShown() and not main.padRB:IsShown())
   padActive=true
@@ -1564,13 +1921,15 @@ do
   main.ctx.onAction("NEXT")
   assert(BT.Main.IsTabShown("professions"))
   main.ctx.onAction("NEXT")
-  assert(BT.Main.IsTabShown("settings"))
-  main.ctx.onAction("NEXT")
-  assert(BT.Main.IsTabShown("settings"),"member cannot navigate to Spoils")
-  assert(not buttons[6]:IsShown() and not panels.spoils:IsShown())
+  assert(BT.Main.IsTabShown("spoils"),"member can navigate to Spoils")
+  assert(buttons[5]:IsShown() and panels.spoils:IsShown())
   BT.Main.OpenTab("spoils")
-  assert(BT.Main.IsTabShown("settings"),"direct tab access refused")
+  assert(BT.Main.IsTabShown("spoils"),"member read access")
+  main.ctx.onAction("NEXT")
+  assert(BT.Main.IsTabShown("settings"))
   assert(main.padLB.alpha==1 and main.padRB.alpha==0.5)
+  main.ctx.onAction("PREV")
+  assert(BT.Main.IsTabShown("spoils"))
   main.ctx.onAction("PREV")
   assert(BT.Main.IsTabShown("professions") and main.padRB.alpha==1)
   buttons[2]:Click()
@@ -1578,6 +1937,47 @@ do
   BT.Main.RefreshLocks()
   assertVisibleTabs(6)
   assert(BT.Main.IsTabShown("players"),"promotion preserves current tab")
+  do
+    local savedLabels,oldGuild,oldIdentity,oldTrim=BT.ModuleLabels,GetGuildInfo,BT.Identity,BT.Trim
+    local rank=1
+    GetGuildInfo=function() return "Demo",nil,rank end
+    BT.Identity=function() return "demo" end
+    BT.Trim=function(v) return v:match("^%s*(.-)%s*$") end
+    assert(loadfile("ModuleLabels.lua"))("BlacktideDev",BT)
+    local labels=BT.ModuleLabels
+    local original=BT.L.tab_spoils
+    local openWindow,admin,namesWindow
+    local priorWindow,priorAdmin=BT.UI.Window,BT.RaidPointsAdministration
+    BT.UI.Window=function(...) openWindow=origWindow(...);return openWindow end
+    assert(loadfile("RaidPointsAdministration.lua"))("BlacktideDev",BT)
+    BT.RaidPointsAdministration.Open()
+    admin=openWindow
+    admin.ctx.onAction("RIGHT")
+    namesWindow=openWindow
+    assert(namesWindow~=admin and namesWindow:IsShown(),"rank 1 opens local labels from Administration")
+    namesWindow.ctx.onAction("DOWN")
+    namesWindow.ctx.onAction("ACCEPT")
+    namesWindow.ctx.onAction("ALT2")
+    namesWindow.ctx.onAction("BACK")
+    rank=2;openWindow=admin
+    admin.ctx.onAction("RIGHT")
+    assert(namesWindow:IsShown(),"recognized officers can preview local tab names")
+    namesWindow.ctx.onAction("BACK")
+    admin.ctx.onAction("BACK")
+    rank=1
+    BT.UI.Window,BT.RaidPointsAdministration=priorWindow,priorAdmin
+    assert(labels.Set("raidRewards","Raid Night") and labels.Get("tab_spoils")=="Raid Night")
+    if not useHorde then assert(buttons[5].label:GetText()=="Raid Night") end
+    assert(BT.L.tab_spoils==original and not BT.db.moduleLabels,"preview never replaces translations or stores a setting")
+    assert(not labels.Set("raidRewards","|cffffffffFake") and not labels.Set("raidRewards",string.rep("x",21)))
+    assert(not labels.Set("chat","Fake"))
+    rank=2;officer=false
+    assert(not labels.Set("raidRewards","Bad") and not labels.Get("tab_spoils"))
+    rank=0;officer=true
+    assert(labels.Set("social","Camp") and labels.Get("tab_roleplay")=="Camp")
+    assert(labels.Set("social","") and not labels.Get("tab_roleplay"))
+    BT.ModuleLabels,GetGuildInfo,BT.Identity,BT.Trim=savedLabels,oldGuild,oldIdentity,oldTrim
+  end
   assert(main.padLB.alpha==1,"unlocking War Council re-enables LB")
   if not useHorde then
     local bar=buttons[2].tabBar
@@ -1630,7 +2030,7 @@ do
   else
     assert(main.crest:GetWidth()==118 and not main.sectionTitle)
     assert(buttons[1].icon and buttons[1].active)
-    local names={"warCouncil","roster","campfire","workshop","settings","spoilsOfWar"}
+    local names={"warCouncil","roster","campfire","workshop","spoilsOfWar","settings"}
     for i,name in ipairs(names) do
       local ico=buttons[i].icon
       assert(ico.texture=="Interface\\AddOns\\Blacktide\\Media\\tabs\\"..name)
@@ -1659,7 +2059,7 @@ do
   BT.Main.RefreshLocks()
   assert(BT.Main.IsTabShown("players"),"demoted officer no longer sees War Council")
   assert(main.padLB.alpha==0.5)
-  assertVisibleTabs(4)
+  assertVisibleTabs(5)
   assert(not panels.announce:IsShown())
   if not useHorde then
     local bar=buttons[2].tabBar
@@ -1686,14 +2086,53 @@ do
   BT.RaidPoints={
     MaxBytes=131072,View=function()return view end,
     ImportPasted=function(raw)pasted=raw;return false end,
+    AwardCost=function(b) return math.min(20,b) end,
+    AttendanceBalance=function(p,b) return math.min(p==1 and 40 or 60,b+(p==1 and 5 or 10)) end,
   }
+  local oldProgress,oldGuid,oldIdentity,oldNow=BT.RaidProgress,UnitGUID,BT.Identity,BT.Now
+  local opened=false
+  UnitGUID=function() return "demo" end
+  BT.Identity=function() return "test" end
+  BT.Now=function() return 6000 end
+  BT.RaidProgress={revision=1,Week=function() return 0,"Week" end,
+    NextCrew=function() return "red" end,
+    Rows=function(s)
+      local open=s.raid~=nil and s.raid~=false
+      local rows={{raidName="Onyxia's Lair",title="Onyxia's Lair",open=open,attempts=2,balance="1/?",
+        action=function() s.raid="ony" end}}
+      if open then rows[2]={main=s.crew,crew=s.week and "week" or "all",balance=1,action=function() opened=true end} end
+      return rows
+    end}
+  do -- the team crests and change requests (handlers are tested in tests/raid_teams.lua)
+    local comms,on=BT.Comms or {},BT.On
+    BT.Comms=comms
+    local register=comms.On
+    comms.On=function() end
+    BT.On=BT.On or function() end
+    assert(loadfile("RaidTeams.lua"))("BlacktideDev",BT)
+    comms.On,BT.On=register,on
+    BT.PlayerTag=BT.PlayerTag or function(name) return name end
+    BT.RoleTexture=BT.RoleTexture or function(code) return "roles\\"..code end
+  end
   assert(loadfile("RaidPointsUI.lua"))("BlacktideDev",BT)
   BT.RealOfficerSelf=function() return false end
+  BT.RaidPoints.MemberView=function() return view end
   BT.RaidPoints.Open()
-  assert(window==nil,"member cannot open standalone accounting preview")
+  assert(window:IsShown() and #list.data==0,"member read-only view opens")
+  local officerSession=0
+  local oldSessionUI=BT.RaidPointsSessionUI
+  BT.RaidPointsSessionUI={Open=function() officerSession=officerSession+1 end}
+  local readonly=window
+  window.ctx.onAction("ACCEPT")
+  assert(window~=readonly and officerSession==0,"member can only open the reader")
+  window.ctx.onAction("BACK")
+  window=readonly
   BT.RealOfficerSelf=function() return true end
   BT.RaidPoints.Open()
   assert(window:IsShown() and #list.data==0,"missing signed ledger shows no balance")
+  window.ctx.onAction("ACCEPT")
+  assert(officerSession==1,"officer can reach session from points tab")
+  BT.RaidPointsSessionUI=oldSessionUI
   local artBase,artFill
   for _,f in ipairs(frames) do
     local path=rawget(f,"texture")
@@ -1702,16 +2141,121 @@ do
       if path:match("spoilsOfWarFill$") then artFill=f end
     end
   end
-  assert(artBase and artFill and artBase:IsVisible() and artFill:IsVisible(),"Spoils art is visible in both layers")
+  if useHorde then
+    assert(artBase and artFill,"the Horde skin keeps the Spoils emblem")
+  else
+    assert(not artBase and not artFill,"the Blacktide skin shows no Spoils emblem")
+  end
   view={sequence=1,phase=1,members={{id="one",main="Demo One",crew="crew-a",balance=5}},
     history={{member="one",raid="raid-a",kind="present",delta=5}}}
   window.OnShowTab()
   assert(#list.data==1 and list.data[1].balance==5)
   window.ctx.onAction("ALT2")
   assert(#list.data==1 and list.data[1].crew:find("raid-a",1,true))
+  BT.RaidPoints.ShowSection(2)
+  assert(#list.data==0 and not list.frame:IsShown(),"Raids: the three banners, no list")
+  window.ctx.onAction("DOWN");window.ctx.onAction("DOWN")
+  window.ctx.onAction("ACCEPT")
+  assert(list.data[1].crew=="all","A on Onyxia's banner opens its bosses")
+  window.ctx.onAction("ALT2")
+  window.ctx.onAction("ALT")
+  assert(list.data[1].crew=="week" and list.data[1].main=="red")
+  window.ctx.onAction("ACCEPT");assert(opened)
+  opened=false;list.onClick(list.data[1]);assert(opened)
+  BT.RaidPoints.ShowSection(1)
+  assert(list.data[1].crew:find("raid-a",1,true))
+  do
+    local pointsWindow,pointsList=window,list
+    local oldBank,oldOfficer,oldLedger=BT.Bank,BT.IsOfficerSelf,BT.Ledger
+    BT.IsOfficerSelf=function() return false end
+    BT.Ledger=nil
+    BT.RaidProgress.Firsts=function()
+      return {{name="Boss",zone="Raid",stamp="01/01/26",raid="one",id=1}}
+    end
+    assert(loadfile("Bank.lua"))("BlacktideDev",BT)
+    BT.Bank.BoardRows=function() return {{name="Donor",gold=0,items=0}} end
+    board:Show()
+    local leaderboard=BT.Bank.OpenBoard()
+    local entries=list
+    assert(leaderboard:GetParent()==board and window==pointsWindow)
+    assert(entries.frame:GetWidth()==board:GetParent():GetWidth())
+    assert(entries.data[1].name=="Donor" and board.titleKey=="rp_board")
+    local match={game="ttt",host="Mine",players={"Mine","Other"},status="play",turn=1}
+    local isMe=BT.IsMe
+    BT.IsMe=function(name) return name=="Mine" end
+    BT.GamePit.mine=match
+    board.onAction("RTRIG")
+    assert(not leaderboard:IsShown() and board.titleKey=="gp_title")
+    assert(board.hintFn()==BT.L.gp_hint_table and hasText("gp_your_move") and hasText("gp_log"))
+    board.onAction("LTRIG")
+    assert(leaderboard:IsShown() and board.titleKey=="rp_board" and BT.GamePit.mine==match)
+    BT.GamePit.mine=nil
+    BT.IsMe=isMe
+    BT.Bank.OpenBoard(false)
+    board.onAction("ALT")
+    assert(entries.data[1].name=="Boss")
+    BT.RealOfficerSelf=function() return false end
+    BT.Bank.RefreshBoard()
+    assert(entries.data[1].name=="Boss" and leaderboard.toggle:IsShown(),"members can read progress")
+    BT.Bank.OpenBoard(true)
+    assert(entries.data[1].name=="Boss")
+    BT.RealOfficerSelf=function() return true end
+    BT.Bank.OpenBoard(true)
+    board.onAction("ACCEPT")
+    assert(not leaderboard:IsShown() and pointsList.data[1].crew=="all")
+    board:Hide()
+    window,list=pointsWindow,pointsList
+    BT.RaidPoints.ShowSection(1)
+    BT.Bank,BT.IsOfficerSelf,BT.Ledger=oldBank,oldOfficer,oldLedger
+  end
+  BT.RaidProgress,UnitGUID,BT.Identity,BT.Now=oldProgress,oldGuid,oldIdentity,oldNow
+  do
+    local realGow,realm,me,bridge=GuildsOfWow,GetNormalizedRealmName,BT.me,BT.GoWBridge
+    GetNormalizedRealmName=function() return "Realm" end
+    BT.me="Demo One"
+    GuildsOfWow={Wishlists={state={allItems={
+      {characterName="demo one",characterRealmNormalized="realm",itemId=123},
+      {characterName="demo one",characterRealmNormalized="realm",itemId=124,isObtained=true},
+      {characterName="demo one",characterRealmNormalized="elsewhere",itemId=125},
+      {characterName="other",characterRealmNormalized="realm",itemId=126},
+    }}}}
+    local menu,oldMenu=nil,BT.UI.Menu
+    BT.UI.Menu=function(_,entries) menu=entries end
+    window.ctx.onAction("MENU")
+    BT.UI.Menu=oldMenu
+    menu[1].onClick()
+    assert(#list.data==1 and list.data[1].item==123,"GoW pending items for current character only")
+    window.ctx.onAction("ALT2")
+    BT.GoWBridge={Teams=function() return {{id="999",name="Fixture"}} end,
+      Members=function() return {{name="Test"}} end}
+    BT.RaidPoints.ShowSection(3)
+    local listed=false
+    for _,row in ipairs(list.data) do listed=listed or (row.team=="Fixture" and row.crestTeam=="Fixture") end
+    assert(listed,"Teams lists the guild's teams with their crest")
+    window.ctx.onAction("ALT2")
+    assert(#list.data==1 and list.data[1].main=="Test","GoW team roster")
+    window.ctx.onAction("ALT")
+    assert(list.data[1].health==100,"team breakdown")
+    BT.GoWBridge={Teams=function() return {} end}
+    window:GetScript("OnUpdate")(window,2)
+    assert(#list.data==7 and list.data[1].balance:find("5",1,true),"dated aggregate fallback without roster")
+    BT.RaidPoints.ShowSection(1)
+    GuildsOfWow,GetNormalizedRealmName,BT.me,BT.GoWBridge=realGow,realm,me,bridge
+  end
   local signedWindow,signedList=window,list
   assert(loadfile("RaidPointsDemo.lua"))("BlacktideDev",BT)
+  local demoMenu,menuBefore={},BT.UI.Menu
+  BT.UI.Menu=function(_,entries) demoMenu=entries end
   window.ctx.onAction("ALT")
+  BT.UI.Menu=menuBefore
+  assert(#demoMenu==3 and demoMenu[2].text==BT.L.raid_preview_on,"demo button offers the raid and the example team")
+  demoMenu[2].onClick()
+  assert(#list.data==13 and BT.RaidPointsDemo.Previewing(),"example team fills the real Spoils list")
+  assert(view.members[1].balance==5,"example team never alters signed view")
+  BT.RaidPointsDemo.Preview(false)
+  window:GetScript("OnUpdate")(window,2)
+  assert(#list.data==#view.members,"leaving the example shows the signed view again")
+  demoMenu[1].onClick()
   assert(window~=signedWindow and window:IsShown() and #list.data==5,"demo opens a separate fake raid")
   assert(BT.RaidPointsDemo.View().people[1].balance==60 and view.members[1].balance==5,"demo never alters signed view")
   window.ctx.onAction("BACK")
@@ -1911,3 +2455,26 @@ do
   BT.Network.CompanyChatStatus, BT.Network.CompanyChatRoles, BT.ChatRelay = savedStatus, savedRoles, savedRelay
 end
 print("Company chat strip: relay and bridge named in Settings and Whisper Messenger OK")
+
+-- War Button: the website's call-to-action look on an ordinary button
+do
+  local U = BT.UI
+  assert(U.SpacedCaps("Answer the call") == "A N S W E R   T H E   C A L L", "spaced capitals")
+  local clicks = 0
+  local b = U.Button(make("Frame"), 400, 30, "raid_points_history", function() clicks = clicks + 1 end)
+  U.WarStyle(b)
+  assert(#b.warParts == 3, "three slices: point, middle, point")
+  for _, t in ipairs(b.warParts) do assert(t.texture:find("war_button.tga", 1, true)) end
+  assert(b.label:GetText() == U.SpacedCaps("raid_points_history"), "the label in spaced capitals")
+  assert(b.warParts[2].texCoord[3] == 0 and b.warLitParts[2].texCoord[3] == 0.5, "the dark row, the crimson row over it")
+  b.scripts.OnEnter(b); assert(b.warGoal == 1 and b.warLit == 0, "hovered: fading in")
+  U.WarFadeStep(0.09); assert(b.warLit > 0.4 and b.warLit < 0.6, "half way")
+  U.WarFadeStep(0.2); assert(b.warLit == 1 and b.warLitParts[2].alpha == 1, "hovered: the crimson row")
+  b.scripts.OnLeave(b); U.WarFadeStep(1); assert(b.warLit == 0, "at rest: the dark row")
+  b:SetActive(true); b.scripts.OnLeave(b); U.WarFadeStep(1); assert(b.warLit == 1, "active stays crimson")
+  b:SetLabel("Close session"); assert(b.label:GetText() == U.SpacedCaps("Close session") and rawget(b, "warKey") == nil)
+  b:Click(); assert(clicks == 1, "still a working button")
+  local narrow = U.WarStyle(U.Button(make("Frame"), 120, 30, nil))
+  narrow:SetLabel("Copy signed list"); assert(narrow.label:GetText() == "COPY SIGNED LIST", "too long to space: plain capitals")
+end
+print("War Button style OK")

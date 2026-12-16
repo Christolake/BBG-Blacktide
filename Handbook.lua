@@ -160,6 +160,7 @@ end
 local function newHandbook(parent)
 local win, list, search, title, body, cmdLine, actBtns
 local mode = "member"
+local sectionFilter
 
 -- officers see everything; members their own topics
 local function visible(e)
@@ -193,7 +194,7 @@ local function rows()
   for _, s in ipairs(SECTIONS) do
     local items = {}
     for _, e in ipairs(ENTRIES) do
-      if e.section == s and visible(e) then
+      if (not sectionFilter or s==sectionFilter) and e.section == s and visible(e) then
         local t, b = textOf(e)
         if hit(t, b) then items[#items + 1] = { kind = "entry", text = t, e = e } end
       end
@@ -274,7 +275,18 @@ local function open(asOfficer)
     local detail=parent and 446 or 510
     search = UI.EditBox(c, left-40, 24)
     search:SetPoint("TOPLEFT", 0, 0)
-    UI.Placeholder(search, "hb_search")
+    UI.Placeholder(search, "hb_search",function()
+      local items={{text=L.clear,onClick=function() sectionFilter=nil;search:SetText("");refresh() end}}
+      for _,section in ipairs(SECTIONS) do
+        for _,e in ipairs(ENTRIES) do
+          if e.section==section and visible(e) then
+            items[#items+1]={text=L["hb_s_"..section],onClick=function() sectionFilter=section;refresh() end}
+            break
+          end
+        end
+      end
+      UI.Menu(L.menu_filters,items)
+    end)
     search:SetScript("OnTextChanged", function() refresh() end)
     list = UI.VList(c, {
       rows = 16, rowH = 26, width = left-20,

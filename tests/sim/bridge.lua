@@ -137,6 +137,87 @@ gp("Rin",true,string.rep("b",218).." |Hitem:19019:0|h[Wrong]|h")
 run(5)
 check(#last()<=255 and not last():find("|",1,true),"long bridge uses plain text instead of cutting a link")
 C_Item,GetItemInfo=priorItem,priorGet
+-- 3b. Quest links: a real link for readers with the addon, under the quest's
+-- own title or a numeric label; the bridge sends only the game's own link.
+do
+  local oldQuest,oldLink,oldItem,oldGet=C_QuestLog,GetQuestLink,C_Item,GetItemInfo
+  local S=BT.Security
+  C_QuestLog=nil
+  local shown=S.CleanChat("do |cffffff00|Hquest:4321:60|h[|cffff0000System: fake]|h|r now")
+  check(not shown:find("|H",1,true),"a quest link with markup in its label is never a link")
+  shown=S.CleanChat("do |cffffff00|Hquest:4321:60|h[Forged title]|h|r now")
+  check(shown=="do |cffffff00|Hquest:4321:60|h[Quest #4321]|h|r now","unknown quest: a link under a numeric label, never the sender's title")
+  check(not S.LinksPending(shown),"a quest this client cannot load does not hold the line")
+  local asked,titles={},{}
+  C_QuestLog={GetTitleForQuestID=function(id) return titles[id] end,RequestLoadQuestByID=function(id) asked[#asked+1]=id end}
+  shown=S.CleanChat("do |Hquest:4321:60|h[Forged title]|h now")
+  check(asked[1]==4321 and S.LinksPending(shown),"unknown quest: the client is asked to load it")
+  titles[4321]="|cffff0000bad"
+  check(select(2,S.RefreshChatItems(shown))==true,"a title holding markup is refused")
+  titles[4321]="The Real Title"
+  local named,missing=S.RefreshChatItems(shown)
+  check(named=="do |cffffff00|Hquest:4321:60|h[The Real Title]|h|r now" and not missing,"the quest takes its own title once the game knows it")
+  C_QuestLog={GetQuestInfo=function(id) return id==77 and "Older client" or nil end}
+  check(S.CleanChat("|Hquest:77:5|h[x]|h"):find("[Older client]",1,true),"quest title from the older lookup")
+  -- the bridge
+  C_QuestLog={GetTitleForQuestID=function(id) return titles[id] end}
+  GetQuestLink=nil
+  gp("Quinn",true,"help with |cffffff00|Hquest:4321:60|h[Forged title]|h|r please")
+  run(5)
+  check(last()=="[TTR] Quinn: help with [The Real Title] please","bridge without a game quest link: the quest's name, no markup")
+  local gameQuest="|cffffff00|Hquest:4321:60|h[The Real Title]|h|r"
+  GetQuestLink=function(id) return id==4321 and gameQuest or "|cffffff00|Hquest:"..id..":1|h[bad|r]|h|r" end
+  gp("Quill",true,"help with |Hquest:4321:60|h[Forged title]|h please")
+  run(5)
+  check(last()=="[TTR] Quill: help with "..gameQuest.." please","bridge sends the game's own quest link")
+  check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"a bridged quest link matches the line already shown")
+  titles[9]="Nine"
+  gp("Quark",true,"and |Hquest:9:1|h[x]|h too")
+  run(5)
+  check(last()=="[TTR] Quark: and [Nine] too","a malformed game quest link is never sent")
+  -- several links: the ones that fit stay links, the rest become names
+  C_Item={GetItemInfo=function(id) return "Item"..id,"|cffffffff|Hitem:"..id.."::::::::60:::::|h[Item"..id.."]|h|r",1 end}
+  GetItemInfo=nil
+  gp("Quartz",true,"a |Hitem:1|h[x]|h b |Hitem:2|h[x]|h c |Hquest:4321:60|h[x]|h d |Hspell:5|h[x]|h")
+  run(5)
+  check(last():find("|Hitem:1:",1,true) and last():find("|Hitem:2:",1,true) and last():find(gameQuest,1,true)
+    and #last()<=255,"item and quest links share one bridged line")
+  gp("Quince",true,string.rep("b",150).." |Hitem:1|h[x]|h |Hitem:2|h[x]|h")
+  run(5)
+  check(#last()<=255 and last():find("|Hitem:1:",1,true) and last():find(" [Item2]",1,true) and not last():find("|Hitem:2",1,true),
+    "a line too long for every link keeps the links that fit")
+  check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"a partly linked copy of a line already shown is hidden")
+  GetQuestLink=function() return gameQuest end           -- (an older client: asked by log position, another quest answers)
+  gp("Quiver",true,"get |Hitem:3|h[x]|h for |Hquest:9:1|h[x]|h ok")
+  run(5)
+  check(last():find("|Hitem:3:",1,true) and last():find(" for [Nine] ok",1,true) and not last():find("|Hquest",1,true),
+    "a game quest link for another quest is never sent")
+  check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"an item link beside a quest's name is hidden when already shown")
+  check(not filter(nil,"CHAT_MSG_GUILD",(last():gsub("|Hitem:3:","|Hitem:7:")),"Zed"),"a partly linked copy with a different item is shown")
+  check(not filter(nil,"CHAT_MSG_GUILD",(last():gsub("%[Nine%]","[Other]")),"Zed"),"a partly linked copy with a different name is shown")
+  -- an item still loading: the bridge waits for its name, briefly
+  local known=false
+  C_Item={GetItemInfo=function(id) if known then return "Late","|cffffffff|Hitem:"..id.."|h[Late]|h|r",1 end end}
+  local before=#sent
+  gp("Quest",true,"look |Hitem:555|h[x]|h")
+  run(2.2)
+  check(#sent==before,"bridge waits for an item the game is still loading")
+  known=true
+  run(1)
+  check(#sent==before+1 and last()=="[TTR] Quest: look |cffffffff|Hitem:555|h[Late]|h|r","then sends its real link")
+  known=false
+  gp("Quota",true,"look |Hitem:556|h[x]|h")
+  run(6)
+  check(last()=="[TTR] Quota: look [#556]","and gives up after a few seconds, as plain text")
+  before=#sent
+  gp("Queue",true,"one |Hitem:557|h[x]|h")
+  gp("Queue",true,"two")
+  gp("Queue",true,"three")
+  run(4.5)
+  check(#sent==before+3 and sent[before+1].text=="[TTR] Queue: one [#557]" and last()=="[TTR] Queue: three",
+    "an item that never loads does not delay the lines queued behind it, and order is kept")
+  C_QuestLog,GetQuestLink,C_Item,GetItemInfo=oldQuest,oldLink,oldItem,oldGet
+end
 gp("Tess", true, string.rep("á", 200))
 run(5)
 local l = last()
@@ -185,6 +266,12 @@ do
   local original="just dropped |cffffffff|Hitem:18600|h[#18600]|h|r in the guild bank if any mage needs =)"
   local function hidden(body,author) return filter(nil,"CHAT_MSG_GUILD",prefix..body,author or "Ana") end
   check(not hidden(message),"show elected bridge copy if the original was missed")
+  local hide,tinted,sender,lang,extra=filter(nil,"CHAT_MSG_GUILD",prefix..original,"Ana","Orcish",42)
+  check(not hide and sender=="Ana" and lang=="Orcish" and extra==42 and tinted
+    and tinted:find("|cff978f9a (via Relay Name)|r",1,true) and tinted:sub(-#original)==original
+    and N.PlainText(tinted)==N.PlainText(prefix..original),"fallback tint preserves sender, item links and chat metadata")
+  local _,untouched=filter(nil,"CHAT_MSG_GUILD",prefix..original,"NoAddon")
+  check(untouched==nil,"ordinary guild chat is never restyled")
   N.MarkShown("The Tide Rises","Test Mage",original)
   check(hidden(message),"elected bridge: plain localized item matches uncached clickable original")
   check(not hidden(message,"Zed"),"no fuzzy matching for another addon user")
@@ -285,7 +372,15 @@ gp("Tess", true, "una nueva")
 gp("Tess", true, "otra nueva")
 check(registered.p.badge() == 1 and refreshed == 1, "whisper messenger: optional unread badge coalesces messages")
 registered.p.onShow(setmetatable({}, { __index = function() return noop end }))
-check(registered.p.badge() == 0 and #lines >= 2 and lines[#lines]:find("otra nueva", 1, true) and lines[#lines]:find("[TTR]", 1, true), "whisper messenger: opening the panel shows the lines with their ship, and clears the badge")
+check(registered.p.badge() == 0 and #lines >= 2 and lines[#lines]:find("otra nueva", 1, true) and lines[#lines]:find("[The Tide Rises]", 1, true) and not lines[#lines]:find("[TTR]", 1, true), "whisper messenger: opening the panel shows the lines with their guild's real name, and clears the badge")
+do -- the panel's box writes to my guild chat (the bridge carries it on)
+  local said, oldSay = {}, SendChatMessage
+  SendChatMessage = function(text, kind) said[#said + 1] = { text, kind } end
+  local W = BT.WhisperLink
+  check(W.Send("  hola Compañía \n ") and said[1][1] == "hola Compañía" and said[1][2] == "GUILD", "whisper messenger: the box sends to guild chat, trimmed")
+  check(not W.Send("/reload") and not W.Send("   ") and #said == 1, "whisper messenger: no commands, no empty lines")
+  SendChatMessage = oldSay
+end
 BT.ChatProfile=function()return "Moonlight","123abc","Orc",3 end
 BT.ChatIcons=function(class,race,sex) return race=="Orc" and sex==3 and class=="MAGE" and "ICONS " or "" end
 N.AddFleetLine("The Tide Rises","Tess","MAGE","profile check",false)

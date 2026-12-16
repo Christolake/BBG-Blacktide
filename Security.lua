@@ -103,7 +103,7 @@ local SAFE_LINKS = { item = true, spell = true, enchant = true, quest = true }
 -- write, so a forged link could read like a system or officer line. Each
 -- link is REBUILT from the game's own data: the item's real name and quality
 -- color, the spell's real name, the quest's real title. When the game doesn't
--- know an item yet, use a numeric label until the client can load it.
+-- know an item or a quest yet, use a numeric label until the client can load it.
 local function itemInfo(id)
   local api = C_Item
   local function lookup(get)
@@ -115,6 +115,19 @@ local function itemInfo(id)
   if not name and (not api or api.GetItemInfo~=GetItemInfo) then name,quality=lookup(GetItemInfo) end
   if not name and api then name=lookup(api.GetItemNameByID) end
   return name,quality
+end
+
+-- The quest's title as this client knows it; never the sender's.
+local QUEST_PENDING = "Quest #"
+S.QUEST_PENDING = QUEST_PENDING
+local function questTitle(id)
+  local api = C_QuestLog
+  if not api then return end
+  for i=1,2 do
+    local get = i==1 and api.GetTitleForQuestID or i==2 and api.GetQuestInfo
+    local ok,title=pcall(get,id)
+    if ok and type(title)=="string" and title~="" and not title:find("[|%c%[%]]") then return title end
+  end
 end
 
 local function rebuildLink(kind, data, request)
@@ -143,22 +156,40 @@ local function rebuildLink(kind, data, request)
     if type(name) ~= "string" or name == "" then return nil end
     return "|cff71d5ff|H" .. kind .. data .. "|h[" .. name .. "]|h|r"
   elseif kind == "quest" then
-    local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
-    if type(title) ~= "string" or title == "" then return nil end
+    local title = questTitle(id)
+    if not title then
+      -- Like an item the game has not loaded: still a real link to click,
+      -- under a numeric label until the client knows the quest's own title.
+      local ask = C_QuestLog and C_QuestLog.RequestLoadQuestByID
+      if request~=false and ask then pcall(ask, id) end
+      return "|cffffff00|Hquest" .. data .. "|h[" .. QUEST_PENDING .. id .. "]|h|r"
+    end
     return "|cffffff00|Hquest" .. data .. "|h[" .. title .. "]|h|r"
   end
 end
 
--- Only replace item links already sanitized by CleanChat. This also relabels
--- saved links after a client language change, leaving ordinary [#123] alone.
+-- A line holds a link still under its numeric label, which the client may
+-- yet name. Quests only count where the client can be asked to load one.
+function S.LinksPending(text)
+  if text:find("|h[#",1,true) then return true end
+  return text:find("|h["..QUEST_PENDING,1,true)~=nil and C_QuestLog~=nil and C_QuestLog.RequestLoadQuestByID~=nil
+end
+
+-- Only replace item and quest links already sanitized by CleanChat. This also
+-- relabels saved links after a client language change, leaving ordinary
+-- [#123] alone.
 function S.RefreshChatItems(text,request)
   local missing=false
-  local result=text:gsub("|c%x%x%x%x%x%x%x%x|Hitem(:%d+[:%-%d]*)|h%[[^|%[%]]*%]|h|r",function(data)
-    if #data>240 then return end
-    local link=rebuildLink("item",data,request==true)
-    if link and link:find("|h[#",1,true) then missing=true end
-    return link
-  end)
+  local function again(kind)
+    return function(data)
+      if #data>240 then return end
+      local link=rebuildLink(kind,data,request==true)
+      if link and S.LinksPending(link) then missing=true end
+      return link
+    end
+  end
+  local result=text:gsub("|c%x%x%x%x%x%x%x%x|Hitem(:%d+[:%-%d]*)|h%[[^|%[%]]*%]|h|r",again("item"))
+  result=result:gsub("|c%x%x%x%x%x%x%x%x|Hquest(:%d+[:%-%d]*)|h%[[^|%[%]]*%]|h|r",again("quest"))
   return result,missing
 end
 

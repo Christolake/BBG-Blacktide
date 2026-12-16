@@ -191,7 +191,8 @@ end
 check(source.RaidPoints.Import(RF.one.raw,RF.one.sig),"raid sync signed source")
 source.TrustSync.Announce();advance(30)
 check(not receiver.RaidPoints.View(),"default preview must not distribute raid data")
-source.Config.experimental.sync=true;receiver.Config.experimental.sync=true
+source.Config.experimental.raidSync=true;receiver.Config.experimental.raidSync=true
+source.Lore={SyncDocument=function() error("points-only synchronization must never read Lore") end}
 advance(90);source.TrustSync.Announce();advance(30)
 check(receiver.RaidPoints.View() and receiver.RaidPoints.View().sequence==1,"raid sync signed journal crosses Company channel")
 local packedRaid=false

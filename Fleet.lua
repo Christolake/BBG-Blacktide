@@ -417,6 +417,12 @@ local function sisterRoster(g)
 end
 
 
+function F.MentionMembers(g)
+  if not BT.IsSisterGuild(g) then return end
+  local r=sisterRoster(g)
+  return r and r.members
+end
+
 function F.Vouch(who, claimed)
   if type(who) ~= "string" then return nil end
   if BT.roster[who] then
@@ -467,6 +473,9 @@ function F.ChatRank(g, name)
 end
 
 -- on that ship's roster when it is known
+-- the other guild's shared roster: name -> member (online, class...), or nil
+function F.SisterMembers(g) local r = sisterRoster(g); return r and r.members or nil end
+
 function F.Member(g, name)
   if BT.SameGuild(g, BT.GuildName()) then return BT.roster[name] ~= nil end
   local r = sisterRoster(g)
@@ -520,6 +529,8 @@ local function sisterOfficersOnline()
   end
   return out
 end
+
+F.SisterOfficersOnline = sisterOfficersOnline
 
 function F.Rotate()
   local d = data()

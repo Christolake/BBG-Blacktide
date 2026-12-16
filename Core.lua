@@ -58,14 +58,20 @@ BT.defaults = {
   lang = "auto",
   gamepad = "auto",          -- auto / on / off
   emblemChat = true,
+  mentionHighlight = true,
+  mentionPlain = true,
+  mentionNotice = true,
+  mentionSound = true,
   emblemBubbles = true,
-  emblemSize = 3,            -- logo size in chat frames: "shield" (1 line), 1 normal, 2 large, 3 huge (about 3 chat lines)
+  emblemSize = "shield",     -- logo size in chat frames: "shield" (1 line), 1 normal, 2 large, 3 huge (about 3 chat lines)
   joinBatch = 10,            -- group a wave of new members in one banner at this many (0 = off, 5 / 10 / 20 / 25)
-  emblemBubbleSize = false,  -- same choices for speech bubbles (false = not chosen yet: starts as the chat size)
+  emblemBubbleSize = 3,      -- same choices for speech bubbles (false in older saves: starts as the chat size)
   alerts = true,
-  alertChat = true,
   alertSound = true,
+  discordLabels = true,
+  quoteHighlight = true,
   alertSilent = false,
+  companyAlerts = "banner",  -- the other guild's milestones: banner / chat / off
   alertHideCombat = true,
   alertSize = 2,             -- (old 3-step size: only used once to start alertScale)
   bgOpacity = 90,            -- window background opacity in percent (Rigging)
@@ -80,6 +86,7 @@ BT.defaults = {
   minimap = true,
   minimapAngle = 215,
   roles = {},
+  teamRequests = {},         -- the Spoils of War team change I asked for, per character (RaidTeams.lua)
   prof = {},
   recipes = {},
   favorites = {},
@@ -109,6 +116,7 @@ BT.defaults = {
   chatCompactOnly = false, -- enable only after all Company clients update
   chatBridgeFullName = false, -- personal display preference for relay provenance
   wmNotify = false,           -- Company messages are quiet by default
+  wmMentions = true,
   wmHistory = false,          -- local Company chat retention is opt-in
   wmPanel = true,             -- a "Fleet" panel in Whisper Messenger, when it is installed (WhisperLink.lua)           -- new bounties in guild chat for members without the addon (Network.lua)
   guildMapMini = true,       -- guild pins on the minimap (needs guildMap on)
@@ -125,6 +133,8 @@ BT.defaults = {
   guildTabards = {},         -- guild -> tabard (emblem + colors) shared on the channel
   senderGuild = {},          -- community sender -> guild (seen in game, or first claim)
   plateTags = true,          -- guild tag + emblem on friendly nameplates
+  platePvPWho = "all",       -- faction + PvP rank badges on flagged players' nameplates: "all", "enemy" (other faction), "off"
+  platePvPShow = "both",     -- which badges: "both", "faction", "rank"
   theme = nil,               -- last accent used ({ accent = {r,g,b} }), applied at load
   skin = "blacktide",        -- local presentation, never transmitted
 }
@@ -147,6 +157,9 @@ BT.On("ADDON_LOADED", function(_, name)
   BlacktideDB = BlacktideDB or {}
   merge(BlacktideDB, BT.defaults)
   if BlacktideDB.guildMapConsent ~= true then BlacktideDB.guildMap = false end
+  -- 1.3.13 dev: the PvP badges switch became two choices (who, which badges)
+  if BlacktideDB.platePvP == false then BlacktideDB.platePvPWho = "off" end
+  BlacktideDB.platePvP = nil
   BT.db = BlacktideDB
   -- Recruitment moved to Discord: discard obsolete applications and badges.
   BT.db.joinReq, BT.db.joinAskNever, BT.db.joinAskedAt, BT.db.councilJoinNotices=nil,nil,nil,nil
@@ -174,7 +187,8 @@ end)
 -- ============================================================================
 function BT.Print(msg)
   if DEFAULT_CHAT_FRAME then
-    DEFAULT_CHAT_FRAME:AddMessage("|T" .. BT.Config.logo .. ":16|t |cffe3d8c4[Blacktide]|r " .. tostring(msg))
+    local icon = BT.db and BT.db.emblemChat==false and "" or "|T" .. BT.Config.logo .. ":16|t "
+    DEFAULT_CHAT_FRAME:AddMessage(icon .. "|cffe3d8c4[Blacktide]|r " .. tostring(msg))
   end
 end
 
@@ -373,11 +387,28 @@ function BT.SetClassIcon(tex, class)
   return false
 end
 
+-- Profession icons (the Discord set; development/profession_icon_assets.py):
+-- the round badge for banners, or the design alone (small) for the Workshop.
+-- By the game's skill line id; nil for the ones we have no art for.
+local PROF_FILES = { [171] = "alchemy", [164] = "blacksmithing", [185] = "cooking", [333] = "enchanting",
+  [202] = "engineering", [129] = "firstaid", [356] = "fishing", [182] = "herbalism", [165] = "leatherworking",
+  [186] = "mining", [393] = "skinning", [197] = "tailoring" }
+function BT.ProfessionIcon(id, small)
+  local file = PROF_FILES[tonumber(id) or 0]
+  return file and ("Interface\\AddOns\\" .. ADDON .. "\\Media\\professions\\" .. (small and "small\\" or "") .. file) or nil
+end
+
 -- Role icons: illustrated Horde set or original minimalist Blacktide set.
-local ROLE_FILES = { T = "tank", H = "heal", D = "dps", Y = "hybrid" }
-function BT.SetRoleIcon(tex, code)
+-- D is the sword (melee); R the bow (casters, hunters); DT, DH and TH are the
+-- hybrid without its wings, its shield or its sword.
+local ROLE_FILES = { T = "tank", H = "heal", D = "dps", Y = "hybrid", M = "dps", R = "ranged",
+  DT = "dps_tank", DH = "dps_heal", TH = "tank_heal" }
+function BT.RoleTexture(code)
   local minimal = BT.Skins and BT.Skins.Current().roleIcons == "minimal"
-  tex:SetTexture("Interface\\AddOns\\Blacktide\\Media\\roles\\" .. (minimal and "minimal\\" or "") .. (ROLE_FILES[code] or "dps"))
+  return "Interface\\AddOns\\Blacktide\\Media\\roles\\" .. (minimal and "minimal\\" or "") .. (ROLE_FILES[code] or "dps")
+end
+function BT.SetRoleIcon(tex, code)
+  tex:SetTexture(BT.RoleTexture(code))
   tex:SetTexCoord(0, 1, 0, 1)
 end
 
@@ -738,21 +769,34 @@ local function resolveProfile(name,out,icons)
   end
   if rp then rp=BT.Clip(rp:gsub("[%c]"," "),120) end
   if type(hex)~="string" or not hex:match("^%x%x%x%x%x%x$") then hex=nil end
-  return rp,hex,race,sex
+  return rp,hex,race,sex,title
+end
+
+-- The client's race portrait (atlas raceicon128-<race>-<sex>) for a race file
+-- token, or nil. Undead is "Scourge" to the client and "undead" to the atlas.
+-- WoW Forever's Skyborne (our SkyborneAlliance / SkyborneHorde tokens, or the
+-- client's "Skyborne") are drawn in Forever's own art under another name:
+-- raceicon128-skyborne-<sex>-c60, the only race icon with a suffix.
+local ATLAS_RACE={Scourge="undead",NightElf="nightelf",SkyborneAlliance="skyborne",SkyborneHorde="skyborne"}
+local ATLAS_SUFFIX={skyborne="-c60"}
+function BT.RaceAtlas(race,sex)
+  if type(race)~="string" or not race:match("^%a+$") or #race>24 then return nil end
+  if not (C_Texture and C_Texture.GetAtlasInfo) then return nil end
+  local token=ATLAS_RACE[race] or race:lower()
+  local base=token..(sex==3 and "-female" or "-male")
+  local extra=ATLAS_SUFFIX[token]
+  for _,prefix in ipairs({"raceicon128-","raceicon-"}) do
+    if extra and BT.U(C_Texture.GetAtlasInfo,prefix..base..extra) then return prefix..base..extra end
+    if BT.U(C_Texture.GetAtlasInfo,prefix..base) then return prefix..base end
+  end
+  return nil
 end
 
 function BT.ChatIcons(class,race,sex)
   local icons=""
-  if type(race)=="string" and race:match("^%a+$") and #race<=24 and (sex==2 or sex==3) then
-    local token=race=="Scourge" and "undead" or race:lower()
-    local suffix=token..(sex==3 and "-female" or "-male")
-    for _,prefix in ipairs({"raceicon128-","raceicon-"}) do
-      local atlas=prefix..suffix
-      if C_Texture and BT.U(C_Texture.GetAtlasInfo,atlas) then
-        icons="|A:"..atlas..":17:17|a "
-        break
-      end
-    end
+  if sex==2 or sex==3 then
+    local atlas=BT.RaceAtlas(race,sex)
+    if atlas then icons="|A:"..atlas..":17:17|a " end
   end
   if CLASS_FILES[class] then
     icons=icons.."|TInterface\\AddOns\\Blacktide\\Media\\classes\\"..CLASS_FILES[class]..":17:17|t "
@@ -765,9 +809,19 @@ local function displayData(name)
   local now=GetTime()
   local c=rpCache[name]
   if c and now-c.t<5 then return c.name,c.hex end
-  local rp,hex=resolveProfile(name)
-  rpCache[name]={t=now,name=rp,hex=hex}
+  local rp,hex,_,_,title=resolveProfile(name)
+  rpCache[name]={t=now,name=rp,hex=hex,title=title}
   return rp,hex
+end
+
+BT.DisplayProfile=displayData
+function BT.CachedRPName(name)
+  local c=rpCache[name]
+  if not c or not c.name then return end
+  if c.title and c.name:sub(1,#c.title+1):lower()==c.title:lower().." " then
+    return c.name:sub(#c.title+2)
+  end
+  return c.name
 end
 
 function BT.RPName(name)
@@ -776,16 +830,18 @@ function BT.RPName(name)
 end
 
 function BT.ChatProfile(name)
-  return resolveProfile(name,nil,true)
+  local rp,hex,race,sex,title=resolveProfile(name,nil,true)
+  if name and GetTime then rpCache[name]={t=GetTime(),name=rp,hex=hex,title=title} end
+  return rp,hex,race,sex
 end
 
 function BT.RPFields(name)
   local out={}
   if type(name)~="string" or name=="" then return out end
-  local rp,hex=resolveProfile(name,out)
+  local rp,hex,_,_,title=resolveProfile(name,out)
   out.NA=rp or out.NA
   out.hex=hex
-  rpCache[name]={t=GetTime(),name=rp,hex=hex}
+  rpCache[name]={t=GetTime(),name=rp,hex=hex,title=title}
   return out
 end
 
@@ -836,6 +892,42 @@ BT.OfficerMaxRank = maxRank
 -- sandbox build can replace these stubs; it is not included in releases.
 function BT.DevOfficer() return false end
 function BT.ToggleDevOfficer() return false end
+
+-- The group's master looter as the game reports it: a unit token ("player",
+-- "partyN", "raidN"), or nil when the loot method is not master loot.
+-- Newer clients only have C_PartyInfo.GetLootMethod (an Enum.LootMethod
+-- number); older ones the global GetLootMethod ("master"). When the game
+-- gives no index, the raid roster's master looter flag is used.
+function BT.MasterLooterUnit()
+  local function call(f, ...)
+    if type(f) ~= "function" then return nil end
+    local ok, a, b, c = pcall(f, ...)
+    if ok and not (issecretvalue and (issecretvalue(a) or issecretvalue(b) or issecretvalue(c))) then return a, b, c end
+  end
+  local method, partyIndex, raidIndex
+  if C_PartyInfo and C_PartyInfo.GetLootMethod then
+    method, partyIndex, raidIndex = call(C_PartyInfo.GetLootMethod)
+  end
+  if method == nil then method, partyIndex, raidIndex = call(GetLootMethod) end
+  local masterEnum = Enum and Enum.LootMethod and (Enum.LootMethod.Masterlooter or Enum.LootMethod.MasterLooter)
+  if not (method == "master" or (masterEnum ~= nil and method == masterEnum) or (masterEnum == nil and method == 2)) then return nil end
+  if call(IsInRaid) then
+    raidIndex = tonumber(raidIndex)
+    if raidIndex and raidIndex >= 1 and raidIndex <= 40 and raidIndex == math.floor(raidIndex) then return "raid" .. raidIndex end
+    local n = tonumber(call(GetNumGroupMembers)) or 0
+    if type(GetRaidRosterInfo) == "function" then
+      for i = 1, math.min(n, 40) do
+        local r = { pcall(GetRaidRosterInfo, i) }       -- ok, name, rank, ..., isML (11th value)
+        if r[1] and (r[12] == true or r[12] == 1) then return "raid" .. i end
+      end
+    end
+    return nil
+  end
+  partyIndex = tonumber(partyIndex)
+  if partyIndex == 0 then return "player" end
+  if partyIndex and partyIndex >= 1 and partyIndex <= 4 and partyIndex == math.floor(partyIndex) then return "party" .. partyIndex end
+  return nil
+end
 
 -- Officer by the real guild rank alone (never test mode).
 function BT.RealOfficerSelf()

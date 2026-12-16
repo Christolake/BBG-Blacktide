@@ -19,9 +19,9 @@ local ADDON, BT = ...
 --  Wire messages (see Comms.lua):
 --    B1  id rev target race class level sex guild rank by posted expires reward payer
 --    B2  id rev reason
---    B3  id status slainBy slainAt slainZone seen seenAt seenBy
+--    B3  id status slainBy slainAt slainZone seen seenAt seenBy verifiedBy [evidence]
 --    BN  id                 new bounty posted (banner)
---    BK  id killer zone     bounty claimed (banner)
+--    BK  id killer zone [slainAt evidence]     bounty claimed (banner)
 --    BQ                     "send me the board" (login)
 --    BZ                     "I am answering the BQ" (the others stay quiet)
 -- ============================================================================
@@ -402,7 +402,7 @@ local function send2(b)
 end
 local function send3(b)
   out(b, "B3", b.id, b.status or "active", b.slainBy or "", b.slainAt or 0, b.slainZone or "",
-    b.seen or "", b.seenAt or 0, b.seenBy or "", b.verified and (b.verifiedBy or "") or "")
+    b.seen or "", b.seenAt or 0, b.seenBy or "", b.verified and (b.verifiedBy or "") or "", b.evidence or "")
 end
 local function send4(b)
   out(b, "B4", b.id, b.r1 or 0, b.full or "", b.share == false and 0 or 1)
@@ -466,7 +466,6 @@ end
 local function bannerNew(b)
   notice(b, "new")
   if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "new") end
-  if not BT.db.bountyAlerts then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_new,
     text = BT.Lf("alert_bounty_new", B.Tag(b), b.by or "?") .. "\n" ..
@@ -475,28 +474,47 @@ local function bannerNew(b)
     icon = B.BANNER_NEW,
     sound = "bounty_new",
     -- another guild's bounty: chat line unless my officers show their banners
-    chatOnly = (b.from ~= nil and not BT.Network.ShowsBanners(b.from)),
+    chatOnly = not BT.db.bountyAlerts or (b.from ~= nil and not BT.Network.ShowsBanners(b.from)),
   })
+end
+
+-- Legacy claims have no source. Never infer an eyewitness from a manual approval.
+function B.ClaimLabel(b)
+  if b.verified then
+    local key=b.evidence=="C" and "detail_confirmed" or "detail_verified"
+    return BT.Lf(key,b.verifiedBy or "?")
+  end
+  return b.evidence=="D" and L.bounty_detected or L.bounty_unverified
 end
 
 local function bannerClaimed(b, force)
   notice(b, "claimed")
-  if not BT.db.bountyAlerts and not force then return end
   BT.Alerts.Push({
     title = L.alert_t_bounty_claimed,
     text = BT.Lf("alert_bounty_claimed", BT.PlayerTag(b.slainBy), B.Tag(b)) .. "\n" ..
            BT.Lf("alert_bounty_reward", B.Money(b.reward), B.PayerText(b)) ..
-           (b.verified and "" or ("\n|cffddd6cc" .. L.bounty_unverified .. "|r")),
+           ("\n|cffddd6cc" .. B.ClaimLabel(b) .. "|r"),
     chat = BT.Lf("alert_bounty_claimed", BT.FullName(b.slainBy), B.Display(b)),
     icon = B.BANNER_DEAD,
     sound = "bounty_claimed",
-    chatOnly = (not force and b.from ~= nil and not BT.Network.ShowsBanners(b.from)),
+    chatOnly = not force and (not BT.db.bountyAlerts or (b.from ~= nil and not BT.Network.ShowsBanners(b.from))),
   })
 end
 
 -- ---------------------------------------------------------------------------
 --  Actions
 -- ---------------------------------------------------------------------------
+-- Paying from the guild bank: an officer whose rank may take gold out of it
+-- (the game's own answer; where the client can't tell, any officer).
+function B.CanUseBank()
+  if not BT.IsOfficerSelf() then return false end
+  if CanWithdrawGuildBankMoney then
+    local ok, can = pcall(CanWithdrawGuildBankMoney)
+    if ok and type(can) == "boolean" then return can end
+  end
+  return true
+end
+
 -- f = { target, race, class, level, sex, guild, rank, reason, days, reward, payer, seen }
 -- Returns the bounty, or nil + error key.
 function B.Save(f, id)
@@ -506,9 +524,10 @@ function B.Save(f, id)
   if BT.roster[target] then return nil, "bounty_err_guild" end
   local reason = BT.Trim(f.reason)
   if reason == "" then return nil, "bounty_err_reason" end
-  if f.payer == B.GUILDBANK and not BT.IsOfficerSelf() then return nil, "bounty_err_bank" end
-  -- a reward, or "Let an officer decide"
-  if f.payer ~= B.DECIDE and (tonumber(f.reward) or 0) <= 0 then return nil, "bounty_err_reward" end
+  if f.payer == B.GUILDBANK and not B.CanUseBank() then return nil, "bounty_err_bank" end
+  -- always a reward ("Let an officer decide" is gone: an officer who can use
+  -- the guild bank pays from it instead)
+  if f.payer == B.DECIDE or (tonumber(f.reward) or 0) <= 0 then return nil, "bounty_err_reward" end
 
   local now = BT.Now()
   local b = id and db()[id]
@@ -575,22 +594,27 @@ function B.Remove(id)
 end
 
 -- killer: name of the guild member who slew the target.
--- An automatic claim is the killer's own word: it stays "unverified" until
--- another addon user saw the target die (see Witnesses). A claim made by hand
--- by the poster / an officer for SOMEONE ELSE counts as verified.
-function B.Claim(b, killer, zone, manual)
+local function sameActor(a, b)
+  if a == b then return true end
+  return type(BT.Rivals) == "table" and BT.Rivals.SamePlayer and BT.Rivals.SamePlayer(a, b) or false
+end
+
+-- D = the hunter's client detected a killing blow. Only V (independent
+-- witness) and C (authorized confirmation) retain the verified flag.
+function B.Claim(b, killer, zone, manual, detected)
   if not b or b.status == "slain" or b.status == "removed" then return false end
   b.status = "slain"
   b.slainBy = BT.Short(killer)
   b.slainAt = BT.Now()
   b.slainZone = BT.Clip(zone or zoneText(), 60)
   b.claim = nil
-  local byHand = manual and not BT.IsMe(b.slainBy)
+  local byHand = manual and B.CanManage(b) and not BT.IsMe(b.slainBy) and not sameActor(BT.me,b.slainBy)
+  b.evidence=byHand and "C" or (detected and not manual and b.slainBy==BT.me and "D" or nil)
   b.verified, b.verifiedBy = byHand or nil, byHand and BT.me or nil
   b.announced = true
   B.lastSlainAt = GetTime()
   send3(b)
-  out(b, "BK", b.id, b.slainBy, b.slainZone)
+  out(b, "BK", b.id, b.slainBy, b.slainZone, b.slainAt, b.evidence or "")
   bannerClaimed(b, true)
   changed()
   if B.CheckWitness then B.CheckWitness(b) end
@@ -601,20 +625,16 @@ end
 function B.MarkSlain(id, killer)
   local b = db()[id]
   killer = BT.Short(BT.Trim(killer))
-  if not b or not B.CanManage(b) or killer == "?" then return false end
+  if not b or not B.CanManage(b) or killer == "?" or BT.IsMe(killer) or sameActor(BT.me,killer) then return false end
   return B.Claim(b, killer, b.seen, true)
 end
 
 -- The poster or an officer confirms a kill nobody witnessed (never their own).
-local function sameActor(a, b)
-  if a == b then return true end
-  return type(BT.Rivals) == "table" and BT.Rivals.SamePlayer and BT.Rivals.SamePlayer(a, b) or false
-end
 
 function B.ConfirmKill(id)
   local b = db()[id]
   if not b or b.status ~= "slain" or b.verified or not B.CanManage(b) or BT.IsMe(b.slainBy) or sameActor(BT.me, b.slainBy) then return false end
-  b.verified, b.verifiedBy = true, BT.me
+  b.verified, b.verifiedBy, b.evidence = true, BT.me, "C"
   if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
   send3(b)
   changed()
@@ -769,7 +789,18 @@ local function pendingClaim(b, killer, zone)
   changed()
 end
 
-BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slainZone, seen, seenAt, seenBy, verifiedBy)
+-- A self-report is never proof. Only the rostered hunter can supply D,
+-- for the exact claim accepted above, never via a third-party relay.
+local function recordDetection(b,sender,dist,killer,at,evidence)
+  if evidence=="D" and not b.from and origin(dist)=="guild" and Sec.IsGuildmate(sender)
+    and sender==killer and b.slainBy==killer and not b.verified and b.slainAt==at
+    and at>=(b.posted or 0) and at>(b.reopenedAt or 0)
+    and ((b.expires or 0)==0 or at<=b.expires) then
+    b.evidence="D"
+  end
+end
+
+BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slainZone, seen, seenAt, seenBy, verifiedBy, evidence)
   if not guildOnly(dist) then return end
   local b = db()[clean(id, 40)]
   if not b or not b.target then return end
@@ -787,7 +818,7 @@ BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slain
       if status == "slain" then
         b.slainBy, b.slainAt, b.slainZone = killer, slainAt, clean(slainZone, 60)
         b.claim = nil
-        b.verified, b.verifiedBy = nil, nil
+        b.verified, b.verifiedBy, b.evidence = nil, nil, nil
         B.lastSlainAt = GetTime()
       end
     elseif verdict == "pending" then
@@ -798,13 +829,17 @@ BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slain
   if seenAt > (b.seenAt or 0) and seenAt <= BT.Now() + 300 and seen and seen ~= "" then
     b.seen, b.seenAt, b.seenBy = clean(seen, 60), seenAt, BT.Short(clean(seenBy, 40))
   end
+  if status=="slain" and b.status=="slain" then
+    recordDetection(b,sender,dist,BT.Short(clean(slainBy,40)),slainAt,evidence)
+  end
   -- "verified" travels with the status (sync), about the SAME claim. It is
   -- believed from my guild only, never from the killer, never self-witnessed.
   verifiedBy = BT.Short(clean(verifiedBy, 40))
-  if b.status == "slain" and not b.verified and verifiedBy ~= "?" and verifiedBy ~= b.slainBy
+  if status=="slain" and b.status == "slain" and not b.verified and verifiedBy ~= "?" and verifiedBy ~= b.slainBy
      and sender == verifiedBy and not sameActor(sender, b.slainBy) and mayChange(sender, b)
      and origin(dist) == "guild" and slainAt == b.slainAt and BT.Short(clean(slainBy, 40)) == b.slainBy then
     b.verified, b.verifiedBy = true, verifiedBy
+    b.evidence=evidence=="C" and "C" or nil
   end
   if b.status == "slain" and B.CheckWitness then B.CheckWitness(b) end
   changed()
@@ -819,19 +854,26 @@ BT.Comms.On("BN", function(sender, dist, gk, id)
   end
 end)
 
-BT.Comms.On("BK", function(sender, dist, gk, id, killer, zone)
+BT.Comms.On("BK", function(sender, dist, gk, id, killer, zone, at, evidence)
   if not guildOnly(dist) then return end
   local b = db()[id]
   killer = BT.Short(clean(killer, 40))
   if not b or not b.target or b.announced or b.status == "removed" then return end
+  if at==nil and b.reopenedAt then return end
+  if at~=nil then
+    at=tonumber(at)
+    if not at or at~=math.floor(at) or at<=(b.reopenedAt or 0) or at>BT.Now()+300 or at<(b.posted or 0) then return end
+  end
+  if b.status=="slain" and (killer~=b.slainBy or (at and at~=b.slainAt)) then return end
   local verdict = claimFrom(sender, dist, b, killer)
   if verdict == "pending" then pendingClaim(b, killer, zone) return end
   if verdict ~= "accept" then return end
   if b.status ~= "slain" then
-    b.status, b.slainBy, b.slainAt, b.slainZone = "slain", killer, BT.Now(), clean(zone, 60)
-    b.verified, b.verifiedBy = nil, nil
+    b.status, b.slainBy, b.slainAt, b.slainZone = "slain", killer, at or BT.Now(), clean(zone, 60)
+    b.verified, b.verifiedBy, b.evidence = nil, nil, nil
     B.lastSlainAt = GetTime()
   end
+  if at then recordDetection(b,sender,dist,killer,at,evidence) end
   b.claim = nil
   b.announced = true
   bannerClaimed(b)
@@ -840,15 +882,21 @@ BT.Comms.On("BK", function(sender, dist, gk, id, killer, zone)
 end)
 
 -- Reopen a claimed bounty (poster or my officers): undo a false claim.
+local function resetClaim(b,at)
+  b.status, b.slainBy, b.slainAt, b.slainZone, b.claim = "active", nil, nil, nil, nil
+  b.announced, b.reopenedAt = nil, at
+  b.verified, b.verifiedBy, b.witnessSent, b.evidence = nil, nil, nil, nil
+  -- A replacement hunter must not inherit payment for the previous claim.
+  b.paid,b.got,b.forgiven=nil,nil,nil
+end
+
 BT.Comms.On("BR", function(sender, dist, gk, id, at)
   if not guildOnly(dist) then return end
   local b = db()[id]
   if not b or not b.target or not mayChange(sender, b) then return end
   at = tonumber(at) or 0
-  if at <= (b.reopenedAt or 0) or at > BT.Now() + 300 then return end
-  b.status, b.slainBy, b.slainAt, b.slainZone, b.claim = "active", nil, nil, nil, nil
-  b.announced, b.reopenedAt = nil, at
-  b.verified, b.verifiedBy, b.witnessSent = nil, nil, nil
+  if at~=math.floor(at) or at <= (b.reopenedAt or 0) or at < (b.slainAt or 0) or at > BT.Now() + 300 then return end
+  resetClaim(b,at)
   changed()
 end)
 
@@ -856,9 +904,7 @@ function B.Reopen(id)
   local b = db()[id]
   if not b or not B.CanManage(b) then return false end
   local at = BT.Now()
-  b.status, b.slainBy, b.slainAt, b.slainZone, b.claim = "active", nil, nil, nil, nil
-  b.announced, b.reopenedAt = nil, at
-  b.verified, b.verifiedBy, b.witnessSent = nil, nil, nil
+  resetClaim(b,at)
   out(b, "BR", b.id, at)
   changed()
   return true
@@ -866,10 +912,10 @@ end
 
 function B.ConfirmClaim(id)
   local b = db()[id]
-  if not b or not b.claim or not B.CanManage(b) then return false end
+  if not b or not b.claim or not B.CanManage(b) or BT.IsMe(b.claim.by) or sameActor(BT.me,b.claim.by) then return false end
   local c = b.claim
   b.claim = nil
-  return B.Claim(b, c.by, c.zone)
+  return B.Claim(b, c.by, c.zone, true)
 end
 
 function B.RejectClaim(id)
@@ -1005,7 +1051,7 @@ local function acceptPending(b, witness)
   local c = b.claim
   b.status, b.slainBy, b.slainAt, b.slainZone = "slain", c.by, c.at, c.zone
   b.claim = nil
-  b.verified, b.verifiedBy = true, witness
+  b.verified, b.verifiedBy, b.evidence = true, witness, "V"
   B.lastSlainAt = GetTime()
   if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
 end
@@ -1017,12 +1063,12 @@ function B.CheckWitness(b)
   local claimer, at = claimOf(b)
   if not claimer or BT.IsMe(claimer) or sameActor(BT.me, claimer) then return end
   local t = deathSeen[b.target]
-  if not t or math.abs(t - (at or 0)) > WITNESS_WINDOW then return end
+  if not t or t<=(b.reopenedAt or 0) or math.abs(t - (at or 0)) > WITNESS_WINDOW then return end
   b.witnessSent = true
   BT.After(math.random() * 3, function()
-    local c2 = claimOf(b)
-    if c2 ~= claimer then b.witnessSent = nil return end
-    if b.claim then acceptPending(b, BT.me) else b.verified, b.verifiedBy = true, BT.me end
+    local c2,t2 = claimOf(b)
+    if c2 ~= claimer or t2~=at then b.witnessSent = nil return end
+    if b.claim then acceptPending(b, BT.me) else b.verified, b.verifiedBy, b.evidence = true, BT.me, "V" end
     out(b, "BV", b.id, t, claimer)
     changed()
   end)
@@ -1035,18 +1081,18 @@ BT.Comms.On("BV", function(sender, dist, gk, id, t, claimer)
   if not b or not b.target then return end
   claimer = BT.Short(clean(claimer, 40))
   local who, at = claimOf(b)
-  if not who or claimer ~= who or sameActor(sender, who) then return end      -- nobody witnesses their own kill
+  if not who or claimer ~= who or not Sec.IsGuildmate(sender) or sameActor(sender, who) then return end      -- nobody witnesses their own kill
   if not Sec.Budget("BV:" .. sender, 10, 600) then return end
   t = tonumber(t) or 0
   local now = BT.Now()
-  if t > now + FUTURE or math.abs(t - (at or 0)) > WITNESS_WINDOW then return end
+  if t~=math.floor(t) or t<=(b.reopenedAt or 0) or t > now + FUTURE or math.abs(t - (at or 0)) > WITNESS_WINDOW then return end
   if now - (at or 0) > 900 then return end                         -- witnesses come right after the kill
   if b.claim then
     -- a kill reported from another guild: only a witness from MY guild settles it
     if origin(dist) ~= "guild" then return end
     acceptPending(b, sender)
   else
-    b.verified, b.verifiedBy = true, sender
+    b.verified, b.verifiedBy, b.evidence = true, sender, "V"
     if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "slain") end
   end
   if BT.db.bountyAlerts then
@@ -1151,7 +1197,15 @@ local function isHostilePlayer(flags) return isPlayer(flags) and band(flags, HOS
 local function onMyKill(name, guid)
   if not B.Enabled() then return end
   local b = B.ForTarget(name)
-  if b then B.Claim(b, BT.me, zoneText()) end
+  if b then B.Claim(b, BT.me, zoneText(), false, true);return end
+  -- The honor chat line can precede PARTY_KILL for the same death.
+  b=recentFor(name)
+  if b and b.slainBy==BT.me and not b.verified and not b.evidence
+    and math.abs(BT.Now()-b.slainAt)<=3 then
+    b.evidence="D"
+    send3(b)
+    changed()
+  end
 end
 -- (Rivals.lua reads the game's own PARTY_KILL / UNIT_DIED events on WoW: Forever)
 B.KillDetected = onMyKill
@@ -1289,19 +1343,42 @@ BT.On("UNIT_TARGET", function(_, unit)
   if unit == "target" or unit == "mouseover" or unit:find("^nameplate") then watchUnit(unit) end
 end)
 
--- Auto bounty: the same player killed you N times (Settings) within a short
--- while (Config.bounty.autoWindow): a WANTED poster ready to post.
-local function offerAutoBounty(name, n)
-  local function go()
-    if not BT.Roleplay or not BT.Roleplay.OfferAutoBounty then return end
-    local info = B.Lookup(name) or {}
-    BT.Roleplay.OfferAutoBounty({
-      target = name, race = info.race, class = info.class, level = info.level, sex = info.sex,
-      guild = info.guild, rank = info.rank, seen = zoneText(),
-      reason = BT.Lf("autobounty_reason_window", n, math.floor((cfg().autoWindow or 900) / 60)),
-    })
+-- Auto bounty: N PvP deaths (Settings) in the same zone within a short while
+-- (Config.bounty.autoWindow), whoever the killers: the death window
+-- (HelpCall.lua) offers a WANTED poster on the one who killed me most there.
+local function autoBountyInfo(name, deaths, byThem)
+  local info = B.Lookup(name) or {}
+  return {
+    target = name, race = info.race, class = info.class, level = info.level, sex = info.sex,
+    guild = info.guild, rank = info.rank, seen = zoneText(),
+    reason = BT.Lf("autobounty_reason_zone", deaths, math.floor((cfg().autoWindow or 900) / 60), byThem),
+  }
+end
+
+-- my PvP deaths of the last while: { t, z = zone, n = killer }; returns the
+-- poster info when this zone reached the limit (and forgets that zone's streak)
+function B.CountDeath(name, zone, now)
+  local window, limit = cfg().autoWindow or 900, tonumber(BT.db.autoBounty) or 0
+  local list = {}
+  for _, e in ipairs(type(BT.db.pvpDeaths) == "table" and BT.db.pvpDeaths or {}) do
+    if type(e) == "table" and now - (tonumber(e.t) or 0) <= window then list[#list + 1] = e end
   end
-  BT.After(2, go)     -- (a moment after the death screen)
+  list[#list + 1] = { t = now, z = zone, n = name }
+  BT.db.pvpDeaths = list
+  if limit <= 0 then return nil end
+  local byName, count = {}, 0
+  for _, e in ipairs(list) do
+    if e.z == zone then count = count + 1; byName[e.n] = (byName[e.n] or 0) + 1 end
+  end
+  if count < limit then return nil end
+  -- who killed me most here (a tie: the latest)
+  local best, most = name, byName[name]
+  for n, k in pairs(byName) do if k > most then best, most = n, k end end
+  if B.ForTarget(best) then return nil end           -- (already wanted)
+  local keep = {}
+  for _, e in ipairs(list) do if e.z ~= zone then keep[#keep + 1] = e end end
+  BT.db.pvpDeaths = keep                             -- (asked once per streak)
+  return autoBountyInfo(best, count, most)
 end
 
 local function afterDeath(guess)
@@ -1314,17 +1391,13 @@ local function afterDeath(guess)
   local d = BT.db.deathsBy[a.name] or { n = 0, total = 0 }
   d.n, d.total, d.last = (d.n or 0) + 1, (d.total or 0) + 1, BT.Now()
   d.zone = zoneText()
-  -- the deaths within the window (default 15 minutes)
-  local now, window = BT.Now(), cfg().autoWindow or 900
-  local recent = {}
-  for _, t in ipairs(d.times or {}) do if now - t <= window then recent[#recent + 1] = t end end
-  recent[#recent + 1] = now
-  d.times = recent
+  d.times = nil                                    -- (before 1.3.13: the per-killer streak)
   BT.db.deathsBy[a.name] = d
-  local limit = tonumber(BT.db.autoBounty) or 0
-  if limit > 0 and #recent >= limit and not B.ForTarget(a.name) then
-    d.times = {}                                   -- (asked once per streak)
-    offerAutoBounty(a.name, #recent)
+  local zone = (GetRealZoneText and GetRealZoneText()) or ""
+  local offer = B.CountDeath(a.name, zone, BT.Now())
+  -- the death window: ask for help, and the poster when the streak is reached
+  if BT.HelpCall and BT.HelpCall.OnDeath then
+    BT.HelpCall.OnDeath({ killer = a.name, guid = a.guid, zone = zoneText(), bounty = offer })
   end
 end
 

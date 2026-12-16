@@ -60,9 +60,25 @@ function D.Confirm()
   end
   return false
 end
+function D.Reroll()
+  local s=state
+  if not s or s.stage~="tie" then return false end
+  local eligible,candidates={},{}
+  for _,id in ipairs(s.winners) do eligible[id]=true end
+  for _,p in ipairs(s.people) do
+    p.roll,p.bonus,p.total=nil,nil,nil
+    if eligible[p.id] then
+      p.roll=math.random(1,100)
+      p.bonus,p.total=0,p.roll
+      candidates[#candidates+1]={member=p.id,roll=p.roll,priority=1,balance=p.balance,activated=false,spent=false}
+    end
+  end
+  s.winners,s.score=R.Resolve(candidates)
+  s.stage=#s.winners==1 and "result" or "tie"
+  return true
+end
 function D.Next()
-  if not state or (state.stage~="delivered" and state.stage~="tie") then return false end
-  -- A tied demo trial is discarded, not awarded; no Phase II tie rule inferred.
+  if not state or state.stage~="delivered" then return false end
   state.stage="ready";state.winners=nil;state.score=nil;state.cost=nil;state.item=nil
   for _,p in ipairs(state.people) do p.roll=nil;p.bonus=nil;p.total=nil end
   return true
@@ -87,6 +103,107 @@ function D.View()
   end
   return v
 end
+
+-- Example teams for the real Spoils tab. RAM-only like the demo above: built
+-- from the same pure rules, never saved, signed, imported or sent; /reload or
+-- turning it off discards them. The UI only reads copies.
+local preview
+local CLASS_ID={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,SHAMAN=7,MAGE=8,WARLOCK=9,DRUID=11}
+-- name, class, main role, off role, Guilds of WoW spec
+local exampleTeams={
+  {name="Raid Team Black",me={"WARLOCK","R","H","Affliction"},roster={
+    {"Brannoc","WARRIOR","T","M","Protection"},{"Seliss","DRUID","T","TH","Guardian"},
+    {"Maelin","PRIEST","H","R","Holy"},{"Orvund","SHAMAN","H","DH","Restoration"},{"Tessaly","PALADIN","H","DT","Holy"},
+    {"Kaedric","WARRIOR","M","T","Arms"},{"Vyrelle","MAGE","R",nil,"Fire"},{"Durgash","WARLOCK","R",nil,"Affliction"},
+    {"Lunavi","ROGUE","M",nil,"Combat"},{"Fennick","HUNTER","R",nil,"Marksmanship"},{"Grisk","DRUID","M","H","Feral"},
+    {"Hollis","MAGE","R",nil,"Frost"}},
+   -- one raid a week. loot = {winner (1 = you, 2.. = roster order), item};
+   -- standby gets the same points; absent gets none.
+   raids={
+    {name="Onyxia's Lair",loot={},standby={}},
+    {name="Hyjal Summit",loot={{3,17075},{7,18816},{1,17182}},standby={10}},
+    {name="The Barrow Deeps",loot={{9,18832},{12,17063}},standby={5},absent={1}},
+    {name="Hyjal Summit",loot={{4,17075},{8,18816},{2,17076}},standby={1,13},absent={11}},
+    {name="Onyxia's Lair",loot={{1,18832},{6,17182},{13,17063}},standby={}}}},
+  {name="Raid Team Red",leader="Varkhal Ironmaw",roster={
+    {"Varkhal Ironmaw","WARRIOR","T","M","Protection"},{"Ysolde","PALADIN","H","T","Holy"},
+    {"Corvin","PRIEST","H",nil,"Discipline"},{"Tarsk","HUNTER","R",nil,"Beast Mastery"},
+    {"Mirela","ROGUE","M",nil,"Assassination"},{"Quillan","MAGE","R",nil,"Arcane"},
+    {"Brosk","SHAMAN","DH","H","Enhancement"},{"Nadja","WARLOCK","R",nil,"Destruction"}},
+   raids={
+    {name="Onyxia's Lair",loot={{2,17075}},standby={}},
+    {name="Hyjal Summit",loot={{5,18816},{1,17182}},standby={3}},
+    {name="Onyxia's Lair",loot={{7,18832}},standby={},absent={6}}}},
+}
+local function buildPreview(me)
+  local week,start=7*86400,1794182400  -- Mondays from 2026-11-09
+  local rows,history,rolls,teams,gow={}, {}, {}, {}, nil
+  for t,team in ipairs(exampleTeams) do
+    local members={}
+    local function add(id,r)
+      members[#members+1]={id=id,main=r[1],crew=team.name,balance=0,class=r[2],role1=r[3],role2=r[4],spec=r[5]}
+    end
+    if team.me then add("you",{me,team.me[1],team.me[2],team.me[3],team.me[4]}) end
+    for i,r in ipairs(team.roster) do add("t"..t.."m"..i,r) end
+    for n,raid in ipairs(team.raids) do
+      local at=start+(n-1)*week+72000+t*3600
+      local skip={}
+      for _,i in ipairs(raid.absent or {}) do skip[i]="absent" end
+      for _,i in ipairs(raid.standby) do skip[i]="standby" end
+      for k,drop in ipairs(raid.loot) do
+        local w=members[drop[1]]
+        local debit=R.AwardCost(w.balance)
+        local mine=team.me and drop[1]==1
+        if team.me and skip[1]~="absent" then
+          rolls[#rolls+1]={raid=raid.name,item=drop[2],at=at+k*900,member="you",priority=mine and 1 or 2,
+            roll=mine and 71 or (13+n*17+k*29)%95+1,bonus=mine and w.balance or 0,result=mine and "win" or "loss"}
+        end
+        w.balance=w.balance-debit
+        history[#history+1]={raid=raid.name,member=w.id,kind="loot",item=drop[2],award=raid.name.." #"..k,
+          at=at+k*900,balance=w.balance,delta=-debit}
+      end
+      for i,m in ipairs(members) do
+        if skip[i]~="absent" then
+          local before=m.balance
+          m.balance=R.AttendanceBalance(2,m.balance)
+          history[#history+1]={raid=raid.name,member=m.id,kind=skip[i] or "present",at=at+4*3600,
+            balance=m.balance,delta=m.balance-before}
+        end
+      end
+    end
+    for _,m in ipairs(members) do
+      rows[#rows+1]={id=m.id,main=m.main,crew=m.crew,balance=m.balance,class=m.class,role1=m.role1,role2=m.role2}
+    end
+    teams[#teams+1]={name=team.name,leader=team.leader,members=#members}
+    if t==1 then
+      gow={id="0",name=team.name,members={},purpose="",description=""}
+      for _,m in ipairs(members) do
+        local role=({T=1,TH=1,H=2,DH=2})[m.role1] or 3
+        gow.members[#gow.members+1]={name=m.main,specRoleId=role,classId=CLASS_ID[m.class],spec=m.spec}
+      end
+    end
+  end
+  table.sort(history,function(a,b) return a.at<b.at end)
+  table.sort(rows,function(a,b) return a.main:lower()<b.main:lower() end)
+  return {phase=2,sequence=#history,members=rows,history=history,rolls=rolls,raids={},example=true},gow,teams
+end
+local function copy(t)
+  if type(t)~="table" then return t end
+  local c={}
+  for k,v in pairs(t) do c[k]=copy(v) end
+  return c
+end
+function D.Preview(on,me)
+  if on then
+    local view,team,teams=buildPreview(type(me)=="string" and me~="" and me or "You")
+    preview={view=view,team=team,teams=teams}
+  else preview=nil end
+  return preview~=nil
+end
+function D.Previewing() return preview~=nil end
+function D.PreviewView() return preview and copy(preview.view) end
+function D.PreviewTeam() return preview and copy(preview.team) end
+function D.PreviewTeams() return preview and copy(preview.teams) end
 
 local win,refresh
 function D.Open()
@@ -130,7 +247,8 @@ function D.Open()
         add("raid_demo_random",function() run(D.Roll,false) end)
         add("raid_demo_scripted",function() run(D.Roll,true) end)
       elseif v.stage=="result" then add("raid_demo_confirm",function() run(D.Confirm) end)
-      elseif v.stage=="delivered" or v.stage=="tie" then add("raid_demo_next",function() run(D.Next) end) end
+      elseif v.stage=="tie" then add("raid_session_reroll",function() run(D.Reroll) end)
+      elseif v.stage=="delivered" then add("raid_demo_next",function() run(D.Next) end) end
       if v.stage=="ready" or v.stage=="delivered" then add("raid_demo_finish",function() run(D.Finish) end) end
       add("cancel",function() end);UI.Menu(L.raid_demo_title,menu)
     end
@@ -149,7 +267,7 @@ function D.Open()
         for _,id in ipairs(v.winners) do for _,p in ipairs(v.people) do if p.id==id then names[#names+1]=p.name end end end
         line=line.." / "..table.concat(names,", ").." ("..v.score..")"
       end
-      if v.cost~=nil then line=line.." / -" .. v.cost.." DKP" end
+      if v.cost~=nil then line=line.." / -" .. v.cost.." Dad KP" end
       status:SetText(line)
       list:SetData(v.people,true)
     end

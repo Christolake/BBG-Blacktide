@@ -110,6 +110,24 @@ G.LiveMembers = function() return { { name = "Ysolde", realm = "Forever" } } end
 test(S.ShareTeams() and sent[1][1] == "GTH" and sent[2][1] == "GTT" and sent[2][3] == "9" and sent[2][5] == "Ysolde-Forever", "an officer's GoW teams go out by themselves")
 test(not S.ShareTeams(), "not again while they are the same")
 B.officer = false
+-- an Iron Lord who is not an officer shares them too; others don't
+G.LiveTeams = function() return { { id = "9", name = "Raid Team Red" } }, "ok" end
+G.LiveMembers = function() return { { name = "Ysolde", realm = "Forever" }, { name = "Kor", realm = "Forever" } } end
+sent = {}
+test(not S.ShareTeams(true) and #sent == 0, "a member who leads nothing shares no teams")
+B.RaidTeams = { IsIronLord = function() return true end }
+test(S.ShareTeams(true) and sent[1][1] == "GTH", "an Iron Lord's GoW teams go out too")
+B.RaidTeams = nil
+-- and the guild takes them from an Iron Lord of the roster
+B.roster.Ironlord = { rank = "Iron Lord" }
+handlers.GTH("Ironlord", "GUILD", "k", tostring(clock + 10), "1")
+handlers.GTT("Ironlord", "GUILD", "k", tostring(clock + 10), "11", "Raid Team Black", "Kor-Forever")
+local fromLord = S.Teams()
+test(fromLord and fromLord[1] and fromLord[1].name == "Raid Team Black", "teams accepted from an Iron Lord")
+handlers.GTH("Member", "GUILD", "k", tostring(clock + 20), "1")
+handlers.GTT("Member", "GUILD", "k", tostring(clock + 20), "12", "Fake Team", "Kor-Forever")
+test(S.Teams()[1].name == "Raid Team Black", "but never from a plain member")
+B.roster.Ironlord = nil
 
 -- Musters: new GoW events published by themselves
 local imported
@@ -137,5 +155,19 @@ GuildsOfWow = nil
 prints = {}
 S.Diagnose()
 test(prints[3]:find("gs_diag_nogow", 1, true), "/bt gow without Guilds of WoW says so")
+
+-- the bridge reads teams through GoW's own roster reader when it has them
+do
+  local oldRoster = GoWRoster
+  GoWRoster = { GetGuildTeams = function() return { { id = 77, name = "Raid Team Black",
+    members = { { name = "Lakhae Sunblight", realmNormalized = "RPPvP" }, { name = "Kor", realmNormalized = "RPPvP" } } } } end }
+  assert(loadfile("GoWBridge.lua"))("Blacktide", B)
+  local Gb = B.GoWBridge
+  local rows, status = Gb.LiveTeams()
+  test(status == "ok" and rows[1].id == "77" and rows[1].name == "Raid Team Black", "teams from GoW's roster reader (rulesets, not the realm)")
+  local list, _, name = Gb.LiveMembers("77")
+  test(list and #list == 2 and name == "Raid Team Black" and list[1].realm == "RPPvP", "the team's members from it too")
+  GoWRoster = oldRoster
+end
 
 C_Timer, GuildsOfWow, GetNormalizedRealmName = oldTimer, oldGow, oldRealm

@@ -35,12 +35,11 @@ BT.Config = {
   crest = "Interface\\AddOns\\Blacktide\\Media\\Blacktide",
   icon = "Interface\\AddOns\\Blacktide\\Media\\BlacktideIcon",
 
-  -- Spoils of War teams (RaidTeams.lua): the Iron Lord who leads each one and,
-  -- when the name has no colour word, the crest's colour. Black is a softened
-  -- black with a bone outline so it reads on the dark windows.
-  spoilsTeams = {
-    { name = "Raid Team Black", leader = "Tyjin Gravespeaker", color = { .20, .20, .23 }, outline = { .86, .80, .68 } },
-  },
+  -- Spoils of War teams (RaidTeams.lua): the teams themselves come from Guilds
+  -- of WoW. An entry here only adds what GoW doesn't say - the Iron Lord who
+  -- leads one, or its crest's colour when the name has no colour word - e.g.
+  -- { name = "Raid Team Red", leader = "Name Surname", color = { .7, .2, .2 } }
+  spoilsTeams = {},
 
   -- Bug reports (/bt bug): the addon builds a link to a new issue here, with
   -- the details filled in; the player opens it in a browser. Change the url to

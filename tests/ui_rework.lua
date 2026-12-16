@@ -2238,7 +2238,7 @@ do
     assert(list.data[1].health==100,"team breakdown")
     BT.GoWBridge={Teams=function() return {} end}
     window:GetScript("OnUpdate")(window,2)
-    assert(#list.data==7 and list.data[1].balance:find("5",1,true),"dated aggregate fallback without roster")
+    assert(#list.data==0,"no team from GoW: an empty list, never a made-up roster")
     BT.RaidPoints.ShowSection(1)
     GuildsOfWow,GetNormalizedRealmName,BT.me,BT.GoWBridge=realGow,realm,me,bridge
   end

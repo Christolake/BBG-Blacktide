@@ -86,8 +86,8 @@ local function due(key,version,stage,now)
 end
 local function notify(title,msg)
   local push=BT.Alerts and BT.Alerts.Push
-  if not push or not BT.db.alertChat then BT.Print(title..": "..msg) end
-  if push then push({title=title,text=msg,kind="bst",sound="officer"}) end
+  if push then push({title=title,text=msg,kind="bst",sound="officer"})
+  else BT.Print(title..": "..msg) end
 end
 local lastChange,lastChangeAt
 function W.Check()

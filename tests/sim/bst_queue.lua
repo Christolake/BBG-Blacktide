@@ -20,11 +20,13 @@ C_Timer={NewTicker=function(delay,fn)
   local t={fn=fn};t.Cancel=function() t.dead=true end;ticks[#ticks+1]=t;return t
 end}
 SendAddonMessage=function(_,msg,dist,target) sent[#sent+1]={msg=msg,dist=dist,target=target} end
-GetTime=function() return 10 end
+local clock=10
+GetTime=function() return clock end
 assert(loadfile("Comms.lua"))("Blacktide",BT)
 local C=BT.Comms
 local function drain()
-  for _=1,5 do for _,t in ipairs(ticks) do if not t.dead then t.fn() end end end
+  -- (time moves on between ticks: the Company channel is paced, Comms.lua)
+  for _=1,5 do clock=clock+2; for _,t in ipairs(ticks) do if not t.dead then t.fn() end end end
 end
 C.Fleet("GP2","id",1,1,"text");stamp="generation-2";drain()
 check(#sent==0,"queued Company chat discarded after rotation")

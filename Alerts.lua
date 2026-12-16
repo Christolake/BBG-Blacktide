@@ -52,8 +52,9 @@ local THEME_OF_SOUND = {
   bounty_new = "BOUNTY", bounty_claimed = "CLAIMED",
 }
 local SOUNDS = {
-  level = { 888 },
-  level_max = { 12891, 8455, 888 },
+  level = { 888 },                          -- the game's own level-up "ding"
+  level_max = { 888 },                      -- the ding too, then the fanfare (FOLLOW)
+  level_fanfare = { 12891, 8455 },
   epic = { snd("UI_EPICLOOT_TOAST", 31578), 8454, 878 },
   legendary = { snd("UI_LEGENDARY_LOOT_TOAST", 63971), 8455, 878 },
   mount = { snd("IG_QUEST_LIST_COMPLETE", 878) },
@@ -65,13 +66,17 @@ local SOUNDS = {
   welcome = { snd("IG_PLAYER_INVITE", 880) },
   bounty_new = { snd("RAID_WARNING", 8959) },
   bounty_claimed = { snd("PVP_THROUGH_QUEUE", 8459), 8455 },
+  help = { snd("RAID_WARNING", 8959) },
+  boss = { 8455, snd("READY_CHECK", 8960) },
 }
 
+local FOLLOW = { level_max = "level_fanfare" }   -- a second sound a moment later
 function BT.PlaySound(kind)
   for _, id in ipairs(SOUNDS[kind or "welcome"] or SOUNDS.welcome) do
     local ok, willPlay = pcall(PlaySound, id, "Master")
-    if ok and willPlay ~= false then return end
+    if ok and willPlay ~= false then break end
   end
+  if FOLLOW[kind] and BT.After then BT.After(0.8, function() BT.PlaySound(FOLLOW[kind]) end) end
 end
 
 local function themeColor(theme)
@@ -225,15 +230,24 @@ local function build()
   f.divR:SetHeight(1)
   f.divR:SetPoint("TOPLEFT", f.title, "BOTTOM", 0, -6)
   f.divR:SetWidth(220)
-  f.text = tf:CreateFontString(nil, "OVERLAY")
-  setFont(f.text, BT.FontFile("medium", STANDARD_TEXT_FONT), BT.GameFonts() and 15 or 18, "")
+  local function bodyText(parent)
+    local fs=parent:CreateFontString(nil, "OVERLAY")
+    setFont(fs, BT.FontFile("medium", STANDARD_TEXT_FONT), BT.GameFonts() and 15 or 18, "")
+    fs:SetWidth(W - 190)
+    fs:SetJustifyH("CENTER")
+    fs:SetJustifyV("TOP")
+    fs:SetTextColor(unpack(BT.UI.colors.text))
+    fs:SetShadowColor(0, 0, 0, 1)
+    fs:SetShadowOffset(1, -1)
+    return fs
+  end
+  f.text=bodyText(tf)
   f.text:SetPoint("TOP", f.title, "BOTTOM", 0, -14)
-  f.text:SetWidth(W - 190)
-  f.text:SetJustifyH("CENTER")
-  f.text:SetJustifyV("TOP")
-  f.text:SetTextColor(unpack(BT.UI.colors.text))
-  f.text:SetShadowColor(0, 0, 0, 1)
-  f.text:SetShadowOffset(1, -1)
+  f.bulletinLayer=CreateFrame("Frame",nil,tf)
+  f.bulletinLayer:SetAllPoints(tf)
+  f.bulletinLayer:SetAlpha(0)
+  f.bulletin=bodyText(f.bulletinLayer)
+  f.bulletin:Hide()
 
   -- embers rising through the band, and the burst from the crest
   f.embers, f.burst = {}, {}
@@ -416,6 +430,7 @@ function A.OnUpdate(self, el)
     return
   end
   animate(current.t, el, current.dur, current.big)
+  if current.write then current.write(current.t) end
   -- the verified seal: dropped in big and pressed down (0.45 s in, 0.22 s long)
   if f.seal:IsShown() then
     local p = ease((current.t - 0.45) / 0.22)
@@ -423,6 +438,17 @@ function A.OnUpdate(self, el)
     f.seal:SetAlpha(p * math.min(1, self:GetAlpha() * 1.5))
   end
 end
+
+-- Where banners show (Rigging moves it): point, relative point, x, y on UIParent.
+-- Other centre-screen effects (KillStreak.lua) use the same spot, and wait
+-- while a banner is up (A.Busy).
+function A.BannerPoint()
+  local cp = BT.db and BT.db.alertPoint
+  if cp then return cp[1], cp[2], cp[3], cp[4] end
+  local p = POS[BT.db and BT.db.alertPos or 1] or POS[1]
+  return p[1], p[1], p[2], p[3]
+end
+function A.Busy() return current ~= nil end
 
 local function place()
   f:ClearAllPoints()
@@ -477,16 +503,180 @@ function A.GuildColor(gname)
   return { r, g, b }
 end
 
+-- Display only. The wire, bridge and deduplication key retain the original text.
+-- White symbol and Blurple from https://discord.com/branding
+local discordPath="|TInterface\\AddOns\\"..ADDON.."\\Media\\Discord:"
+local chatDiscordIcon=discordPath.."20:20:0:0|t "
+local function bannerDiscordIcon()
+  -- Keep the square texture inside the body line and lift it to cap height.
+  return discordPath..(BT.GameFonts() and "12:12:0:2" or "14:14:0:3").."|t "
+end
+local discordBlue,channelBlue="5865f2","a5afff"
+local endCode={H="|h",T="|t",A="|a",K="|k"}
+function A.DiscordText(text,banner)
+  if not text or (BT.db and BT.db.discordLabels==false) then return text end
+  local lower=text:lower()
+  if not lower:find("discord",1,true) and not text:find("#",1,true) then return text end
+  local discordIcon=banner and bannerDiscordIcon() or chatDiscordIcon
+  local parts,firstChannel,branded={},nil,false
+  local pos,start,color=1,1,""
+  while true do
+    local i=lower:find("[|#d]",pos)
+    if not i then break end
+    local ch=lower:sub(i,i)
+    pos=i+1
+    if ch=="|" then
+      local code=text:sub(pos,pos)
+      local ending=endCode[code]
+      if ending then
+        local j=text:find(ending,pos+1,true)
+        if j and code=="H" then j=text:find(ending,j+2,true) end
+        if not j then break end
+        pos=j+2
+      elseif code=="c" then
+        color=text:sub(i,i+9):match("^|c%x%x%x%x%x%x%x%x") or ""
+        if color~="" then pos=i+#color end
+      elseif code=="r" then color="";pos=pos+1
+      elseif code=="|" then pos=pos+1 end
+    elseif i==1 or text:sub(i-1,i-1):match("[%s%(%[%{,;:!%?\"']")
+      or (color~="" and text:sub(i-10,i-1)==color) then
+      local word=lower:sub(i):match("^#%a[%w_%-]*") or lower:sub(i):match("^discord")
+      if word then
+        local last=i+#word-1
+        local tail=text:sub(last+1)
+        if not tail:match("^[%w_/%-\128-\255]") and not tail:match("^%.%w") and
+          (ch=="d" or word:find("-",1,true) or lower:find("%f[%a]discord%f[%A]")) then
+          parts[#parts+1]=text:sub(start,i-1)
+          if ch=="d" and not branded then
+            parts[#parts+1]=discordIcon
+            branded=true
+          elseif ch=="#" and not firstChannel then firstChannel=#parts+1 end
+          parts[#parts+1]="|cff"..(ch=="d" and discordBlue or channelBlue)..text:sub(i,last).."|r"..color
+          start=last+1
+          pos=start
+        end
+      end
+    end
+  end
+  if not branded and firstChannel then table.insert(parts,firstChannel,discordIcon) end
+  parts[#parts+1]=text:sub(start)
+  return table.concat(parts)
+end
+
+-- Mark paired quotes only. Keep byte offsets stable while hiding WoW links
+-- and textures from the scanner, including quotes in their visible labels.
+local quotePairs={['"']='"',["'"]="'",["“"]="”",["‘"]="’",["«"]="»"}
+local quoteGold="|cffb89a62"
+local function quotedText(text)
+  if BT.db and BT.db.quoteHighlight==false then return text end
+  if not text:find("[\"'“‘«]") then return text end
+  local function mask(s) return string.rep(" ",#s) end
+  local plain=text:gsub("|H.-|h.-|h",mask):gsub("|T.-|t",mask):gsub("|A.-|a",mask):gsub("|K.-|k",mask)
+  local parts,start,active={},1,""
+  local close,first
+  for i,ch in plain:gmatch("()([%z\1-\127\194-\244][\128-\191]*)") do
+    if ch=="|" then
+      local code=plain:sub(i+1,i+1)
+      if code=="c" then active=plain:sub(i,i+9):match("^|c%x%x%x%x%x%x%x%x") or ""
+      elseif code=="r" then active="" end
+    elseif ch=="\n" then
+      close=nil
+    elseif close then
+      if ch==close and (ch~="'" or not plain:sub(i+1,i+1):match("[%w\128-\255]")) then
+        if i>first then
+          parts[#parts+1]=text:sub(start,first-1)
+          parts[#parts+1]=quoteGold
+          local cursor=first
+          for reset in plain:sub(first,i-1):gmatch("()|r") do
+            local last=first+reset
+            parts[#parts+1]=text:sub(cursor,last)..quoteGold
+            cursor=last+1
+          end
+          parts[#parts+1]=text:sub(cursor,i-1).."|r"..active
+          start=i
+        end
+        close=nil
+      end
+    elseif quotePairs[ch] and (ch~="'" or not plain:sub(i-1,i-1):match("[%w\128-\255]")) then
+      close,first=quotePairs[ch],i+#ch
+    end
+  end
+  parts[#parts+1]=text:sub(start)
+  return table.concat(parts)
+end
+
+function A.BannerText(text,banner)
+  return A.DiscordText(quotedText(text),banner)
+end
+
+-- Keep the whole bulletin laid out. Only the alpha of the glyphs changes.
+local function typewriter()
+  local fs=f.bulletin
+  local text=fs:GetText()
+  if not text or text=="" then return nil,0 end
+  local visible=text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("|T.-|t","*")
+    :gsub("|A.-|a","*"):gsub("|H.-|h(.-)|h","%1")
+  local _,count=visible:gsub("[^\128-\191]","")
+  local speed=math.max(65,count/2)
+  local gradient=fs.SetAlphaGradient
+  local last=-1
+  local primed=false
+  return function(t)
+    if not primed then
+      -- Let the client lay out the glyphs for a frame behind an invisible parent.
+      fs:SetAlpha(1)
+      fs:Show()
+      if gradient and not pcall(gradient,fs,0,1) then gradient=nil end
+      primed=true
+      return
+    end
+    local elapsed=t-.25
+    if elapsed<=0 then return end
+    local done=elapsed>=math.max(.12,(count+9)/speed)
+    local step=math.floor(elapsed*speed)
+    if gradient and (step~=last or done) then
+      last=step
+      local edge=math.min(9,step+1)
+      -- Finish beyond the last glyph with a positive width. A rejected
+      -- gradient must never interrupt the crest or edge animation.
+      local ok=pcall(gradient,fs,done and #text or step-edge+1,done and 1 or edge)
+      if not ok then
+        gradient=nil
+        fs:SetText(text)
+      end
+    end
+    f.bulletinLayer:SetAlpha(math.min(1,elapsed/.12))
+    if done then current.write=nil end
+  end,count
+end
+
 local function layout(a)
   local theme = themeFor(a)
   f.icon:SetTexture(a.icon or BT.BannerIcon())
   f.iconGlow:SetTexture(a.icon or BT.BannerIcon())
-  f.title:SetText(a.title or "BLACKTIDE")
-  f.text:SetText(a.text or "")
+  f.title:SetText(A.BannerText(a.title or "BLACKTIDE",true))
+  local text=a.text or ""
+  f.bulletinLayer:SetAlpha(0)
+  f.bulletin:Hide()
+  f.bulletin:SetAlpha(0)
+  if a.typeFrom then
+    f.bulletin:ClearAllPoints()
+    if a.typeFrom==1 then
+      f.bulletin:SetPoint("TOP",f.title,"BOTTOM",0,-14)
+    else
+      f.bulletin:SetPoint("TOP",f.text,"BOTTOM",0,-18)
+    end
+    f.bulletin:SetText(A.BannerText(text:sub(a.typeFrom),true))
+    text=text:sub(1,a.typeFrom-1):gsub("\n+$","")
+  end
+  f.text:SetText(A.BannerText(text,true))
   f.seal:SetShown(a.verified == true)
   f.seal:SetAlpha(0)
   if a.verified == true then f.seal.fill:SetVertexColor(themeColor(theme)) end
   local bh = f.text:GetStringHeight() or 16
+  if a.typeFrom then
+    bh=(a.typeFrom==1 and 0 or bh+18)+(f.bulletin:GetStringHeight() or 16)
+  end
   f:SetHeight(math.max(H, 20 + 34 + 14 + bh + 26))
   f.textFrame:SetHeight(f:GetHeight())
   applyTheme(theme)
@@ -531,36 +721,54 @@ function A.Next()
   local a
   repeat
     a = table.remove(queue, 1)
-  until not a or a.update or not a.at or GetTime() - a.at <= MAX_AGE
+  until not a or a.update or a.verified or not a.at or GetTime() - a.at <= MAX_AGE
   if not a then return end
   if not f then build() end
+  f:SetAlpha(0)
   place()
   local theme = layout(a)
   local len = #(a.text or "")
   current = { t = 0, test = a.test, update = a.update, big = theme.big, dur = (a.update and 9 or BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0),
-              len = len, keep = (a.sound == "officer") }
+              len = len, keep = (a.sound == "officer"), verified = a.verified and not a.test }
+  if a.kind=="welcome" then
+    local count=0
+    if a.typeFrom then current.write,count=typewriter() end
+    -- Reserve the configured time even when another alert is waiting.
+    -- Count visible characters only, excluding the greeting and markup.
+    current.keep=true
+    current.dur=(BT.db.alertDuration or 6)+math.min(6,math.max(0,count-40)/32)
+  end
   hurry()
-  f:SetAlpha(0)
   f:Show()
   if BT.db.alertSound then BT.PlaySound(a.sound) end
 end
 
 -- chat echo, like Por la Ñ: small crest + colored title + text (no [Blacktide] prefix)
 local function chatEcho(a)
-  local title = (a.title and a.title ~= "") and ("|cffe3d8c4" .. a.title .. "|r ") or ""
+  local title = (a.title and a.title ~= "") and ("|cffe3d8c4" .. A.BannerText(a.title) .. "|r ") or ""
   -- a milestone of the Company's other guild: its tag, as on Company chat lines
   local tag = ""
   if a.guild then
     local hex = BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(a.guild) or "978f9a"
     tag = "|cff" .. hex .. "[" .. a.guild .. "]|r "
   end
-  local line = "|T" .. (a.icon or BT.BannerIcon()) .. ":18|t " .. tag .. title .. (a.chat or a.text or "")
+  local icon = ""
+  if BT.db.emblemChat~=false or (a.icon and a.sound~="officer") then
+    local texture = a.icon or BT.BannerIcon()
+    if texture then icon = "|T" .. texture .. ":18|t " end
+  end
+  local line = icon .. tag .. title .. A.BannerText(a.chat or a.text or "")
   if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(line) end
+  if a.kind~="welcome" and not a.test and type(BT.WhisperLink)=="table" and BT.WhisperLink.Alert then
+    -- A local display only. Never send the formatted line back through chat.
+    pcall(BT.WhisperLink.Alert, line)
+  end
 end
 
--- The Company's other guild: its members' own milestones (level, riding,
--- exalted) arrive on the Company channel and show as one chat line, never a
--- banner. Only from a verified member of the other guild, never our own echo.
+-- The Company's other guild: its members' own milestones (level, gear,
+-- riding, exalted) arrive on the Company channel and show as ours do (see
+-- companyAlert). Only from a verified member of the other guild, never our
+-- own echo.
 local function sisterGuildOf(dist)
   if dist ~= "CHANNEL" then return nil end
   local C = BT.Comms
@@ -572,10 +780,34 @@ end
 local function toCompany(kind, ...)
   if BT.HasSisterGuild() then BT.Comms.Fleet(kind, ...) end
 end
+-- How the other guild's milestones show here (Settings > Alert display): the
+-- banner, as for our own guild (default), one chat line, or nothing. Either
+-- way the chat line carries their guild's tag; the banner names it below the
+-- text. The words are always ours: a name, a level, a kind, never their text.
+function A.CompanyMode()
+  local mode = BT.db and BT.db.companyAlerts
+  return (mode == "chat" or mode == "off") and mode or "banner"
+end
+local function companyAlert(guild, a)
+  local mode = A.CompanyMode()
+  if mode == "off" then return end
+  a.guild, a.chat = guild, a.text
+  -- A banner only where our officers allow that guild's banners, and at most
+  -- four in ten minutes from the whole guild: past that, the chat line alone.
+  local N = BT.Network
+  if mode == "chat" or a.chatOnly or (N and N.ShowsBanners and not N.ShowsBanners(guild))
+    or not BT.Security.Budget("company_banner:" .. guild:lower(), 4, 600) then
+    a.chatOnly = true
+  else
+    local hex = BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(guild) or "978f9a"
+    a.text = a.text .. "\n|cff" .. hex .. guild .. "|r"
+  end
+  A.Push(a)
+end
 
 -- a.chatOnly: only the chat line (no full-screen banner)
 -- Kinds of guild alerts, each can be turned off (Settings > Guild alerts).
-A.KINDS = { "level", "gear", "milestone", "mount", "crafting", "gathering", "secondary", "exalted", "joined", "welcome" }
+A.KINDS = { "level", "gear", "milestone", "mount", "crafting", "gathering", "secondary", "exalted", "joined", "welcome", "help", "boss", "streak" }
 local professionExamples = { crafting=164, gathering=186, secondary=185 }
 function A.KindOn(kind)
   local prefs = BT.db and BT.db.alertKinds
@@ -607,25 +839,31 @@ A.testing = 0                                   -- > 0 while a test / preview fu
 function A.Push(a)
   if not BT.db then return end
   if A.testing > 0 then a.test = true end
-  if a.kind and not A.KindOn(a.kind) then return end
   if a.test then
     if BT.db.alertHideCombat and InCombatLockdown() then return end
     local n = (current and current.test) and 1 or 0
     for _, q in ipairs(queue) do if q.test then n = n + 1 end end
     if n >= TEST_CAP then return end
   else
-    local key = (a.title or "") .. "\n" .. (a.text or "")
+    local key = (a.verified and "officer:" or "") .. (a.guild or "") .. "\n" .. (a.title or "") .. "\n" .. (a.text or "")
     local now = GetTime()
     if recent[key] and now - recent[key] < DEDUPE then return end
     if nRecent > 60 then recent, nRecent = {}, 0 end
     if not recent[key] then nRecent = nRecent + 1 end
     recent[key] = now
   end
-  if BT.db.alertChat or a.chatOnly then chatEcho(a) end
-  if not BT.db.alerts or a.chatOnly then return end
+  -- Personal settings only control the overlay. Never use the sound as
+  -- proof of officer status: updates and allied notices share that sound.
+  if not a.bannerOnly then chatEcho(a) end
+  if a.chatOnly then return end
+  if not (a.verified and not a.test) and (not BT.db.alerts or (a.kind and not A.KindOn(a.kind))) then return end
   if #queue >= 6 then
     local drop
-    for i,q in ipairs(queue) do if not q.update then drop=i;break end end
+    -- (another guild's milestone never pushes out a banner of our own)
+    local guest = a.guild and not a.verified
+    for i,q in ipairs(queue) do
+      if not q.update and (not q.verified or q.test) and (not guest or q.guild) then drop=i;break end
+    end
     if not drop then return end
     table.remove(queue,drop)
   end
@@ -653,9 +891,14 @@ function A.UpdateNotice(version,preview)
   if not BT.db.alerts then return end
   if preview and BT.db.alertHideCombat and InCombatLockdown() then return end
   for i=#queue,1,-1 do if queue[i].update then table.remove(queue,i) end end
-  if #queue>=6 then table.remove(queue,#queue) end
+  if #queue>=6 then
+    for i=#queue,1,-1 do
+      if not queue[i].verified or queue[i].test then table.remove(queue,i);break end
+    end
+    if #queue>=6 then return end
+  end
   table.insert(queue,1,a)
-  if current and not current.update and not A.unlocked and not (BT.db.alertHideCombat and InCombatLockdown()) then
+  if current and not current.verified and not current.update and not A.unlocked and not (BT.db.alertHideCombat and InCombatLockdown()) then
     f:Hide();current=nil
   end
   A.Next()
@@ -717,20 +960,80 @@ end
 -- ---------------------------------------------------------------------------
 --  Login alert: "THE TIDE IS RISING" / Welcome back, Name / guild message
 -- ---------------------------------------------------------------------------
-local function currentMotd()
-  local m = GetGuildRosterMOTD and GetGuildRosterMOTD() or nil
-  if type(m) == "string" and not (issecretvalue and issecretvalue(m)) then
-    m = m:gsub("^%s+", ""):gsub("%s+$", "")
-    if m ~= "" then return m end
+-- Reload may not replay GUILD_MOTD. Read the current guild's broadcast
+-- without invoking the protected legacy roster getter.
+local function guildBroadcast(guild)
+  if not C_Club or not guild or guild=="" then return end
+  if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return end
+  local function readable(v) return not issecretvalue or not issecretvalue(v) end
+  local function extract(info)
+    if not readable(info) or type(info)~="table" or not readable(info.name) or info.name~=guild then return end
+    local msg=info.broadcast
+    if readable(msg) and type(msg)=="string" then
+      msg=BT.Trim(msg)
+      if msg~="" then return msg end
+    end
   end
-  return nil
+  if C_Club.GetGuildClubId and C_Club.GetClubInfo then
+    local ok,id=pcall(C_Club.GetGuildClubId)
+    if ok and readable(id) and id then
+      local found,info=pcall(C_Club.GetClubInfo,id)
+      if found then return extract(info) end
+    end
+  end
+  if C_Club.GetSubscribedClubs and Enum and Enum.ClubType then
+    local ok,clubs=pcall(C_Club.GetSubscribedClubs)
+    if ok and readable(clubs) and type(clubs)=="table" then
+      for _,info in ipairs(clubs) do
+        if readable(info) and info.clubType==Enum.ClubType.Guild then
+          local msg=extract(info)
+          if msg then return msg end
+        end
+      end
+    end
+  end
 end
+local motdGuild, motdText, pendingMotd
+local starting, waitingGuild = true, nil
+function A.CurrentMotd()
+  local guild = BT.GuildName()
+  if guild and pendingMotd and starting then
+    motdGuild, motdText, pendingMotd = guild, pendingMotd, nil
+  end
+  if guild and motdGuild == guild then return motdText end
+  return guildBroadcast(guild)
+end
+
+BT.On("GUILD_MOTD", function(_, message)
+  motdGuild, motdText, pendingMotd = nil, nil, nil
+  if (issecretvalue and issecretvalue(message)) or type(message) ~= "string" then return end
+  message = BT.Trim(message)
+  local guild = BT.GuildName()
+  if message == "" then motdGuild=guild; return end
+  if guild then
+    motdGuild, motdText = guild, message
+    if waitingGuild == guild then
+      waitingGuild = nil
+      local seen = BT.db and type(BT.db.welcomeSeen) == "table" and BT.db.welcomeSeen[BT.me or UnitName("player") or "?"]
+      if type(seen) == "table" then seen.motd = message end
+      A.Push({title=BT.L.gm_motd, text=BT.Clip(message,240), kind="welcome", bannerOnly=true, typeFrom=1})
+    end
+  elseif starting then pendingMotd = message end
+end)
+
+BT.On("PLAYER_GUILD_UPDATE", function()
+  local guild = BT.GuildName()
+  if waitingGuild ~= guild then waitingGuild = nil end
+  if motdGuild ~= guild then motdGuild, motdText = nil, nil end
+  if guild then A.CurrentMotd()
+  elseif IsInGuild and not IsInGuild() then pendingMotd = nil end
+end)
 
 local function welcomeAlert(motd)
   local name = BT.me or UnitName("player") or "?"
   local hello = BT.Lf("alert_welcome_back", GOLD_NAME .. name .. "|r")
   local text = hello
-  if motd and motd ~= "" then text = hello .. "\n\n" .. motd:sub(1, 240) end
+  if motd and motd ~= "" then text = hello .. "\n\n" .. BT.Clip(motd, 240) end
   local cfg = BT.MyGuildCfg()
   local title = BT.L.alert_t_welcome
   if cfg and not cfg.welcomeTitle then title = (cfg.displayName or ""):upper() end
@@ -738,6 +1041,7 @@ local function welcomeAlert(motd)
     title = title,
     text = text,
     chat = hello,
+    typeFrom = text~=hello and #hello+3 or nil,
     sound = "welcome",
     kind = "welcome",
   }
@@ -747,25 +1051,54 @@ function A.Test()
   A.Push(welcomeAlert(BT.L.sample_motd))
 end
 
+-- The greeting comes once a day per character: logging back in after a
+-- disconnect (or a /reload) the same day shows only a guild message that
+-- changed since. The day turns at 6 in the morning, local time: a late
+-- night session still counts as the evening it started in.
+-- BT.db.welcomeSeen[character] = { day = "YYYY-MM-DD", motd = text }
+local DAY_STARTS = 6 * 3600
+local function today()
+  return (date or os.date)("%Y-%m-%d", (time or os.time)() - DAY_STARTS)
+end
+local function welcomeSeen()
+  if type(BT.db.welcomeSeen) ~= "table" then BT.db.welcomeSeen = {} end
+  return BT.db.welcomeSeen
+end
+local function me() return BT.me or UnitName("player") or "?" end
+local function motdBanner(motd)
+  return {title=BT.L.gm_motd, text=BT.Clip(motd,240), kind="welcome", bannerOnly=true, typeFrom=1}
+end
+
 local welcomed = false
 local function tryWelcome(final)
   if welcomed or not BT.db then return end
   local cfg = BT.MyGuildCfg()
   if not cfg then return end
-  local motd = currentMotd()
+  local motd = A.CurrentMotd()
   if not motd and not final then return end   -- give the MOTD a moment to arrive
   welcomed = true
+  local seen, day = welcomeSeen(), today()
+  local last = seen[me()]
+  if type(last) == "table" and last.day == day then
+    if motd and motd ~= last.motd then
+      last.motd = motd
+      A.Push(motdBanner(motd))
+    end
+    return
+  end
+  seen[me()] = { day = day, motd = motd }
+  if not motd then waitingGuild = BT.GuildName() end
   A.Push(welcomeAlert(motd))
 end
 
 BT.On("PLAYER_LOGIN", function()
   -- Allow the version hello exchange to precede the welcome banner.
   BT.After(18, function() tryWelcome(false) end)
-  BT.After(24, function() tryWelcome(true) end)
-end)
-
-BT.On("GUILD_MOTD", function()
-  if not welcomed and BT.me then BT.After(18, function() tryWelcome(false) end) end
+  BT.After(24, function()
+    tryWelcome(true)
+    starting, pendingMotd = false, nil
+  end)
+  BT.After(90, function() waitingGuild = nil end)
 end)
 
 -- ============================================================================
@@ -829,7 +1162,7 @@ function A.AnnounceLevel(name, level)
     or BT.Lf("alert_level", BT.PlayerTag(name, { noLevel = true }), level)
   local line2 = BT.Lf(isMax and "alert_count_max" or "alert_count_n", n, memberNoun(cfg), level, cfg.displayName)
   A.Push({
-    title = BT.Lf(isMax and "alert_t_level_max" or "alert_t_level_n", n, level),
+    title = BT.Lf("alert_t_ding", level),          -- "DING 40!": what everyone says in chat
     text = line1 .. "\n" .. line2,
     chat = line1 .. " " .. line2,
     sound = isMax and "level_max" or "level",
@@ -852,6 +1185,24 @@ BT.On("PLAYER_LEVEL_UP", function(_, newLevel)
   end
 end)
 
+function A.CompanyLevel(g, cfg, who, level, chatOnly)
+  if not BT.Security.Allow("company_level", who:lower() .. ":" .. level, 3600) then return end
+  local isMax = level >= cfg.milestones.levels[#cfg.milestones.levels]
+  companyAlert(g, { chatOnly = chatOnly, title = BT.Lf("alert_t_ding", level), text = BT.Lf("alert_level", BT.PlayerTag(who, { noLevel = true }), level),
+    sound = isMax and "level_max" or "level", theme = isMax and "MAX" or "LEVEL", kind = "level" })
+end
+
+-- Members without the addon: the guild's chat relay passes their level
+-- milestone to the other guild (only one client does, as for chat lines).
+function A.RelayLevel(name, level)
+  if not BT.HasSisterGuild() or BT.HasAddon(name) then return end
+  local N = BT.Network
+  local relay = N and N.CompanyChatRoles and N.CompanyChatRoles()
+  if not relay or not BT.IsMe(relay) then return end
+  if type(BT.ChatRelay) == "table" and BT.ChatRelay.Guard and not BT.ChatRelay.Guard() then return end   -- (as for chat lines)
+  toCompany("LR", name, level)
+end
+
 BT.Comms.On("L", function(sender, dist, gk, level)
   level = tonumber(level)
   if not level or level < 1 or level > 100 or level % 1 ~= 0 then return end
@@ -860,9 +1211,35 @@ BT.Comms.On("L", function(sender, dist, gk, level)
   local g = sisterGuildOf(dist)
   local cfg = g and BT.GuildCfgByName(g)
   if not cfg or not cfg.milestones or not milestoneOf(cfg, level) then return end
-  if not BT.Security.Allow("company_level", sender .. ":" .. level, 3600) then return end
-  A.Push({ text = BT.Lf("alert_level", BT.PlayerTag(sender, { noLevel = true }), level),
-    kind = "level", chatOnly = true, guild = g })
+  A.CompanyLevel(g, cfg, sender, level)
+end)
+
+-- A level milestone of a member of the other guild WITHOUT the addon, passed
+-- on by their guild's chat relay (it saw the level change on its own roster).
+-- The same limits as "L", and never a name from our own roster. The name is
+-- the sender's word: a banner only when the other guild's roster, as our
+-- officers hold it, has that member; otherwise one chat line. A name is
+-- letters, spaces, apostrophes and hyphens, and nothing else.
+local function rosterHas(members, name)
+  if type(members) ~= "table" then return false end
+  if members[name] then return true end
+  local lower = name:lower()
+  for who in pairs(members) do
+    if type(who) == "string" and (BT.Short(who) or who):lower() == lower then return true end
+  end
+  return false
+end
+BT.Comms.On("LR", function(sender, dist, gk, name, level)
+  level = tonumber(level)
+  if not level or level < 1 or level > 100 or level % 1 ~= 0 then return end
+  local g = sisterGuildOf(dist)
+  local cfg = g and BT.GuildCfgByName(g)
+  if not cfg or not cfg.milestones or not milestoneOf(cfg, level) then return end
+  if type(name) ~= "string" or #name > 40 or not name:match("^[%a\128-\255][%a\128-\255' %-]*$") then return end
+  if rosterHas(BT.roster, name) then return end
+  if not BT.Security.Budget("company_level_relay:" .. sender, 6, 600) then return end
+  local theirs = type(BT.Fleet) == "table" and BT.Fleet.MentionMembers and BT.Fleet.MentionMembers(BT.Comms.fromGuild)
+  A.CompanyLevel(g, cfg, name, level, not rosterHas(theirs, name))
 end)
 
 -- roster: compare each member's level with the last roster we saw
@@ -878,7 +1255,7 @@ BT.On("GUILD_ROSTER_UPDATE", function()
       local before = lastLevels[name]
       if before and lvl > before and not BT.IsMe(name) then
         for _, l in ipairs(cfg.milestones.levels) do
-          if before < l and lvl >= l then A.AnnounceLevel(name, l) end
+          if before < l and lvl >= l then A.AnnounceLevel(name, l); A.RelayLevel(name, l) end
         end
       end
     end
@@ -936,11 +1313,11 @@ local function checkEquipment()
     an.legendary = true
     an.epic = true
     A.Push({ title = BT.L.alert_t_legendary, text = gearText(nil, true, legId), sound = "legendary", icon = itemIcon(legId), kind = "gear" })
-    if broadcastAllowed() then BT.Comms.Broadcast("E", 5, legId or 0) end
+    if broadcastAllowed() then BT.Comms.Broadcast("E", 5, legId or 0); toCompany("E", 5) end
   elseif hasEpic and not an.epic then
     an.epic = true
     A.Push({ title = BT.L.alert_t_epic, text = gearText(nil, false, epicId), sound = "epic", icon = itemIcon(epicId), kind = "gear" })
-    if broadcastAllowed() then BT.Comms.Broadcast("E", 4, epicId or 0) end
+    if broadcastAllowed() then BT.Comms.Broadcast("E", 4, epicId or 0); toCompany("E", 4) end
   end
 end
 
@@ -955,10 +1332,17 @@ BT.On("PLAYER_EQUIPMENT_CHANGED", function()
 end)
 
 BT.Comms.On("E", function(sender, dist, gk, quality, itemId)
-  if dist ~= "GUILD" then return end
+  local guild = sisterGuildOf(dist)
+  if dist ~= "GUILD" and not guild then return end
   quality, itemId = tonumber(quality), tonumber(itemId)
   local leg = (quality == 5)
   if quality ~= 4 and quality ~= 5 then return end
+  if guild then
+    if not BT.Security.Allow("company_gear", sender .. ":" .. quality, 3600) then return end
+    companyAlert(guild, { title = leg and BT.L.alert_t_legendary or BT.L.alert_t_epic, text = gearText(sender, leg),
+      sound = leg and "legendary" or "epic", kind = "gear" })
+    return
+  end
   if not BT.Security.Allow("gear", sender, 60) then return end
   A.Push({
     title = leg and BT.L.alert_t_legendary or BT.L.alert_t_epic,
@@ -1082,7 +1466,7 @@ BT.Comms.On("M", function(sender, dist, gk, kind)
   local g = sisterGuildOf(dist)
   if not g or (kind ~= "epic" and kind ~= "basic") then return end
   if not BT.Security.Allow("company_mount", sender .. ":" .. kind, 3600) then return end
-  A.Push({ title = BT.L.alert_t_mount, text = BT.Lf(key, BT.PlayerTag(sender)), kind = "mount", chatOnly = true, guild = g })
+  companyAlert(g, { title = BT.L.alert_t_mount, text = BT.Lf(key, BT.PlayerTag(sender)), sound = "mount", kind = "mount" })
 end)
 
 -- --- Seeding (existing epics / mounts / levels are not announced on first run)
@@ -1356,10 +1740,10 @@ local function professionAlert(id)
   if spec then return spec[1], spec[2] end
   return "crafting", "alert_t_profession"
 end
-function A.AnnounceProfession(who, profName, rank, id)
+function A.AnnounceProfession(who, profName, rank, id, guild)
   if not BT.MyGuildCfg() or not who then return end
   id=tonumber(id) or A.ProfessionId(profName)
-  local key = who .. ":" .. tostring(id or profName)
+  local key = (guild or "") .. ":" .. who .. ":" .. tostring(id or profName)
   if profShown[key] then return end
   BT.Security.Cap(profShown,1000)
   profShown[key]=GetTime()
@@ -1371,7 +1755,9 @@ function A.AnnounceProfession(who, profName, rank, id)
       self and "" or BT.PlayerTag(who), rank, profName),
     sound = "profession",
     theme = "PROFESSION",
+    guild = guild,
     kind = kind,
+    icon = BT.ProfessionIcon and BT.ProfessionIcon(id) or nil,   -- the profession's badge, not the guild crest
   })
 end
 
@@ -1478,7 +1864,7 @@ BT.Comms.On("PM", function(sender, dist, gk, skill, rank, id)
   local name = A.ProfessionName(id)
   if not name then return end
   if not BT.Security.Allow("prof_master", sender .. ":" .. id, 3600) then return end
-  A.AnnounceProfession(sender, name, rank,id)
+  A.AnnounceProfession(sender, name, rank,id, dist=="CHANNEL" and BT.Comms.fromGuild or nil)
 end)
 
 -- --- Exalted with a faction (the game's "You are now Exalted with X.") -------
@@ -1541,9 +1927,8 @@ BT.Comms.On("XF", function(sender, dist, gk, faction)
   if faction == "" or not BT.Security.Budget("exalted_sender:" .. sender, 3, 600)
     or not knownFaction(faction) or not BT.Security.Allow("exalted", sender .. ":" .. faction, 3600) then return end
   if g then
-    -- the other guild: one chat line, no banner
-    A.Push({ title = BT.L.alert_t_exalted, text = BT.Lf("alert_exalted", BT.PlayerTag(sender), faction),
-      kind = "exalted", chatOnly = true, guild = g })
+    companyAlert(g, { title = BT.L.alert_t_exalted, text = BT.Lf("alert_exalted", BT.PlayerTag(sender), faction),
+      sound = "exalted", theme = "EXALTED", kind = "exalted" })
     return
   end
   A.AnnounceExalted(sender, faction)
@@ -1551,13 +1936,17 @@ end)
 
 -- --- Examples of each kind (Settings > Guild alerts > Show example) ----------
 function A.Preview(kind)
+  if kind=="discord" then
+    A.Push({title=BT.L.alert_t_officer,text=BT.L.discord_sample})
+    return
+  end
   local cfg = BT.MyGuildCfg() or BT.Config.guilds.blacktide
   local sample = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", level = 52 })
   local sampleNoLvl = BT.PlayerTag("Krauss Elmheim", { class = "MAGE", noLevel = true })
   local maxLvl = cfg.milestones.levels[#cfg.milestones.levels]
   if kind == "level" then
     local n = math.max(1, countAtLeast(maxLvl))
-    A.Push({ title = BT.Lf("alert_t_level_max", n, maxLvl),
+    A.Push({ title = BT.Lf("alert_t_ding", maxLvl),
       text = BT.Lf("alert_level", sampleNoLvl, maxLvl) .. "\n" .. BT.Lf("alert_count_max", n, memberNoun(cfg), maxLvl, cfg.displayName),
       sound = "level_max", theme = "MAX" })
   elseif kind == "gear" then
@@ -1584,6 +1973,12 @@ function A.Preview(kind)
       sound = "joined", theme = "JOIN" })
   elseif kind == "welcome" then
     A.Test()
+  elseif kind == "help" and BT.HelpCall then
+    BT.HelpCall.Preview()
+  elseif kind == "boss" and BT.BossKills then
+    BT.BossKills.Preview()
+  elseif kind == "streak" and BT.KillStreak then
+    BT.KillStreak.Test()
   end
 end
 
@@ -1639,7 +2034,7 @@ function A.ApplySize()
   f:SetWidth(curW)
   if f.textFrame then f.textFrame:SetWidth(curW - 150) end
   if f.title then f.title:SetWidth(curW - 170) end
-  if f.text then f.text:SetWidth(curW - 190) end
+  if f.text then f.text:SetWidth(curW - 190); f.bulletin:SetWidth(curW - 190) end
   if A.edit and A.edit:IsShown() then A.edit.sync() end
 end
 A.ApplyScale = A.ApplySize          -- (older name)

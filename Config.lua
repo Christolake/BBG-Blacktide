@@ -17,13 +17,14 @@ end
 
 function BT.ExperimentalVisible(feature)
   local mode = BT.Config and BT.Config.experimental and BT.Config.experimental[feature]
+  if mode == "members" then return BT.InGuild and BT.InGuild() or false end
   return mode == "public" or (mode == "officers" and BT.RealOfficerSelf and BT.RealOfficerSelf()) or false
 end
 
 BT.Config = {
   version = tocVersion(),
   -- Experimental signed content is local-only until its release review.
-  experimental = { deeds = "officers", spoils = "officers", sync = false },
+  experimental = { deeds = "officers", spoils = "members", sync = false },
   addonPrefix = "BLKT",
   -- Images (Media folder; game copies, 256x256 or 128x128 - originals in Art/):
   --   logo  : round Blacktide shield with the name (Blacktide banners, chat)
@@ -33,6 +34,13 @@ BT.Config = {
   logo = "Interface\\AddOns\\Blacktide\\Media\\logo",
   crest = "Interface\\AddOns\\Blacktide\\Media\\Blacktide",
   icon = "Interface\\AddOns\\Blacktide\\Media\\BlacktideIcon",
+
+  -- Spoils of War teams (RaidTeams.lua): the Iron Lord who leads each one and,
+  -- when the name has no colour word, the crest's colour. Black is a softened
+  -- black with a bone outline so it reads on the dark windows.
+  spoilsTeams = {
+    { name = "Raid Team Black", leader = "Tyjin Gravespeaker", color = { .20, .20, .23 }, outline = { .86, .80, .68 } },
+  },
 
   -- Bug reports (/bt bug): the addon builds a link to a new issue here, with
   -- the details filled in; the player opens it in a browser. Change the url to

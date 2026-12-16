@@ -63,10 +63,17 @@ local function group(realm,guild)
   return out
 end
 local function master(s)
-  local method,_,raidIndex=call(GetLootMethod)
-  if method~="master" or not int(raidIndex,40) then return false end
+  -- the game's master looter (C_PartyInfo.GetLootMethod on newer clients,
+  -- the global GetLootMethod on older ones: see BT.MasterLooterUnit)
+  local unit
+  if BT.MasterLooterUnit then unit=BT.MasterLooterUnit()
+  else
+    local method,_,raidIndex=call(GetLootMethod)
+    unit=method=="master" and int(raidIndex,40) and "raid"..raidIndex or nil
+  end
+  if type(unit)~="string" or not unit:match("^raid%d+$") then return false end
   local guid=call(UnitGUID,"player")
-  return guid~=nil and guid==call(UnitGUID,"raid"..raidIndex)
+  return guid~=nil and guid==call(UnitGUID,unit)
 end
 local function inGroup(s,p)
   local g=group(s.realm,s.guild)
@@ -159,16 +166,20 @@ function S.Declare(id,spec,activate)
 end
 function S.Start(approved)
   local s=current()
-  if not s or s.stage~="prepare" or approved~=true or BT.Now()>s.t or not master(s) then return false,"start" end
+  if not s or s.stage~="prepare" or approved~=true then return false,"start" end
+  if BT.Now()>s.t then return false,"event" end
+  if not master(s) then return false,"master" end
   local valid=false
   for _,e in ipairs(BT.Voyages.RaidEvents()) do if e.id==s.id and (e.scheduled or e.t)==s.scheduled then valid=true end end
-  if not valid or not groupMatches(s) then return false,"event" end
+  if not valid then return false,"event" end
+  if not groupMatches(s) then return false,"group" end
   local w=wishes(s)
   if not w then return false,"wishlist" end
   local present=0
   for _,p in pairs(s.people) do
     if p.guid then
-      if not p.spec or not inGroup(s,p) or not w[p.nameKey] then return false,"wishlist" end
+      if not p.spec then return false,"spec" end
+      if not w[p.nameKey] then return false,"wishlist" end
       present=present+1
     end
   end
@@ -177,21 +188,33 @@ function S.Start(approved)
   s.stage="running"
   return true
 end
+-- One reviewed operation, scoped to the frozen online roster. No credit
+-- for standby, guests or disconnected players. The GM still signs separately.
+function S.ApprovePresent(confirmed)
+  local s=current()
+  if not s or confirmed~=true or s.stage~="running" or s.round or not master(s) then return false,"master" end
+  if not groupMatches(s) then return false,"group" end
+  for _,p in pairs(s.people) do if p.guid then p.attendance="present" end end
+  return true
+end
 function S.Attendance(id,kind,confirmed)
   local s=current();local p=s and s.people[id]
-  if not p or s.stage~="running" or confirmed~=true or s.round then return false end
+  if not p or s.stage~="running" or confirmed~=true then return false end
+  if s.round and (s.round.state~="classify" or kind~="present") then return false end
   if kind=="present" then
     if not p.guid or not inGroup(s,p) then return false end
   elseif kind=="standby" then
     if s.phase~=2 or p.guid then return false end
-  elseif kind~="clear" then return false end
+  elseif kind=="clear" then
+    if p.delivered then return false,"attendance" end
+  else return false end
   if kind=="clear" then p.attendance=nil else p.attendance=kind end
   return true
 end
 
 -- Compile only the localized Blizzard format, including positional formats.
 -- Match complete system message, not a substring or a player's chat.
-function S.RollParser(fmt)
+local function rollParser(fmt,display)
   if not text(fmt,300) then return nil end
   local p,slots,i,nextSlot={}, {},1,1
   local seen={}
@@ -221,13 +244,21 @@ function S.RollParser(fmt)
     local v={}
     for j,k in ipairs(slots) do v[k]=captured[j] end
     local roll,low,high=tonumber(v[2]),tonumber(v[3]),tonumber(v[4])
-    if low==1 and high==100 and int(roll,100) and text(v[1],80) then return v[1],roll end
+    if low==1 and (high==100 or (display and high==160)) and int(roll,high) and text(v[1],80) then
+      if display then return v[1],roll,high end
+      return v[1],roll
+    end
   end
 end
+-- A visual d160 is never valid evidence for a d100 + DKP round.
+function S.RollParser(fmt) return rollParser(fmt,false) end
+function S.DisplayRollParser(fmt) return rollParser(fmt,true) end
 function S.OpenRound(item)
   local s=current()
-  if not s or s.stage~="running" or s.round or not master(s)
-    or not int(item,99999999) or s.roundNo>=250 then return false end
+  if not s or s.stage~="running" or s.round or s.roundNo>=250 then return false end
+  if not master(s) then return false,"master" end
+  if not int(item,99999999) then return false,"item" end
+  if not groupMatches(s) then return false,"group" end
   s.roundNo=s.roundNo+1
   s.round={item=item,id="drop-"..s.roundNo,tiers={},rolls={},state="classify"}
   return true
@@ -243,9 +274,14 @@ function S.Classify(id,tier)
 end
 function S.BeginRoll()
   local s=current();local r=s and s.round
-  if not r or r.state~="classify" or not master(s) or not S.RollParser(RANDOM_ROLL_RESULT) then return false end
-  if not groupMatches(s) then return false end
-  for id,p in pairs(s.people) do if p.guid and not r.tiers[id] then return false end end
+  if not r or r.state~="classify" or not S.RollParser(RANDOM_ROLL_RESULT) then return false end
+  if not master(s) then return false,"master" end
+  if not groupMatches(s) then return false,"group" end
+  -- Attendance cannot be changed during a roll. Check before locking the round.
+  for id,p in pairs(s.people) do
+    if p.guid and not r.tiers[id] then return false,"tier" end
+    if p.guid and r.tiers[id]~="pass" and p.attendance~="present" then return false,"attendance" end
+  end
   r.state="rolling";r.started=BT.Now()
   return true
 end
@@ -271,7 +307,9 @@ function S.Pass(id)
 end
 function S.CloseRoll()
   local s=current();local r=s and s.round
-  if not r or r.state~="rolling" or not master(s) or not groupMatches(s) then return false end
+  if not r or r.state~="rolling" then return false end
+  if not master(s) then return false,"master" end
+  if not groupMatches(s) then return false,"group" end
   local candidates,wishesCount={},0
   for id,roll in pairs(r.rolls) do
     local p=s.people[id];local t=r.tiers[id]
@@ -280,25 +318,37 @@ function S.CloseRoll()
     candidates[#candidates+1]={member=id,roll=roll,priority=t=="wish" and 1 or t=="main" and 2 or 3,
       balance=p.balance,activated=s.phase==2 and t=="wish" and p.active,spent=false}
   end
-  if #candidates==0 then return false end
   -- A classified wish who has not rolled must explicitly pass or roll; don't
-  -- silently change priority. Same for MS/OS. Ties may be rerolled in phase I.
+  -- silently change priority. Same for MS/OS. Only the tied players reroll.
   for id,t in pairs(r.tiers) do
-    if t~="pass" and (not r.restricted or r.restricted[id]) and not r.rolls[id] then return false end
+    if t~="pass" and (not r.restricted or r.restricted[id]) and not r.rolls[id] then return false,"pending" end
+  end
+  if #candidates==0 then
+    -- Everyone explicitly passed. Keep the item in the review without a receipt.
+    if r.restricted or #s.audit>=500 then return false end
+    s.audit[#s.audit+1]={item=r.item,drop=r.id,contested=false,score=0,winners="PASS",scores={}}
+    s.round=nil
+    return true
   end
   local contested=r.contested or wishesCount>=2
-  for _,c in ipairs(candidates) do c.activated=c.activated and contested end
+  -- A tiebreaker is a fresh d100 without a bonus. Preserve the original
+  -- contest and activation for the single debit on confirmed delivery.
+  for _,c in ipairs(candidates) do c.activated=c.activated and contested and not r.restricted end
   local winners,score=R.Resolve(candidates)
   if not winners then return false end
   -- Retain all closed round scores for the officer/GM review export, including
   -- tie attempts. This evidence is still untrusted until independently reviewed.
-  local record={item=r.item,drop=r.id,contested=contested,score=score,winners=table.concat(winners,","),scores={}}
+  local evidence={}
+  local record={item=r.item,drop=r.id,at=BT.Now(),tiebreak=r.restricted~=nil,contested=contested,score=score,winners=table.concat(winners,","),scores={}}
   for _,c in ipairs(candidates) do
     local p=s.people[c.member]
+    evidence[#evidence+1]=table.concat({c.member,c.priority,c.roll,c.activated and c.balance or 0},":")
     record.scores[#record.scores+1]=p.name.." | "..r.tiers[c.member].." | "..c.roll.." | +"..
       ((c.activated and not c.spent) and c.balance or 0)
   end
   table.sort(record.scores)
+  table.sort(evidence)
+  record.line=table.concat({"Z",r.id,r.item,record.at,table.concat(evidence,",")},"|")
   if #s.audit>=500 then return false end
   s.audit[#s.audit+1]=record
   r.winners,r.score,r.contested=winners,score,contested
@@ -309,11 +359,26 @@ function S.CloseRoll()
 end
 function S.Reroll()
   local s=current();local r=s and s.round
-  if not r or r.state~="tie" or s.phase~=1 or not master(s) or not groupMatches(s) then return false end
+  if not r or r.state~="tie" or not master(s) or not groupMatches(s) then return false end
   r.restricted={}
   for _,id in ipairs(r.winners) do r.restricted[id]=true end
   r.rolls={};r.state="rolling";r.started=BT.Now()
+  r.winners,r.score=nil,nil
   return true
+end
+-- A tie has no Pass option. If the window expired, let only the missing
+-- tied players finish. A roll already recorded cannot be replaced.
+function S.ResumeTiebreak()
+  local s=current();local r=s and s.round
+  if not r or r.state~="rolling" or not r.restricted or BT.Now()-r.started<120
+    or not master(s) or not groupMatches(s) then return false end
+  for id in pairs(r.restricted) do
+    if not r.rolls[id] then
+      r.started=BT.Now()
+      return true
+    end
+  end
+  return false
 end
 function S.ConfirmDelivery(confirmed)
   local s=current();local r=s and s.round
@@ -331,8 +396,9 @@ function S.ConfirmDelivery(confirmed)
   end
   -- Only confirmed delivery charges the provisional balance; losing a roll
   -- never charges. Subsequent rounds use the entire remaining balance.
+  p.delivered=true
   p.balance=p.balance-debit
-  s.receipts[#s.receipts+1]=row
+  s.receipts[#s.receipts+1]=row.."|@"..BT.Now()
   s.audit[#s.audit].delivered=true
   s.audit[#s.audit].debit=debit
   s.audit[#s.audit].remaining=p.balance
@@ -353,11 +419,21 @@ function S.Draft()
   local lines={}
   if s.phase==2 and s.bonusRules~=2 then lines[#lines+1]="B|2" end
   lines[#lines+1]="R|"..s.id.."|"..s.crew
-  for _,row in ipairs(s.receipts) do lines[#lines+1]=row end
+  local receipt=0
+  for _,record in ipairs(s.audit) do
+    if record.line then lines[#lines+1]=record.line end
+    if record.delivered then
+      receipt=receipt+1
+      lines[#lines+1]=s.receipts[receipt]
+    end
+  end
+  if receipt~=#s.receipts then return nil,"receipt" end
   local ids={}
   for id,p in pairs(s.people) do if p.attendance then ids[#ids+1]=id end end
+  if #ids==0 then return nil,"attendance" end
   table.sort(ids)
-  for _,id in ipairs(ids) do lines[#lines+1]="A|"..id.."|"..s.people[id].attendance end
+  local closed=BT.Now()
+  for _,id in ipairs(ids) do lines[#lines+1]="A|"..id.."|"..s.people[id].attendance.."|@"..closed end
   lines[#lines+1]="E"
   local raw,err=R.Draft(s.sequence,lines)
   if raw then s.stage="closed";s.draft=raw end
@@ -380,7 +456,7 @@ function S.Review()
   table.sort(participants)
   for _,line in ipairs(participants) do rows[#rows+1]=line end
   for _,r in ipairs(s.audit) do
-    rows[#rows+1]=r.drop.." item #"..r.item.." | contested: "..tostring(r.contested).." | winners: "..r.winners..
+    rows[#rows+1]=r.drop..(r.tiebreak and " reroll" or "").." item #"..r.item.." | contested: "..tostring(r.contested).." | winners: "..r.winners..
       " | score: "..r.score.." | delivered: "..tostring(r.delivered==true)..
       (r.delivered and (" | DKP debit: "..r.debit.." | remaining: "..r.remaining) or "")
     for _,line in ipairs(r.scores) do rows[#rows+1]=line end
@@ -397,13 +473,31 @@ function S.View()
   local v={stage=s.stage,title=s.title,sourceId=s.sourceId,phase=s.phase,crew=s.crew,people={},receipts=#s.receipts}
   local r=s.round
   if r then
-    v.round={state=r.state,item=r.item,score=r.score,winners={}}
+    v.round={state=r.state,item=r.item,score=r.score,winners={},pending=0,tiebreak=r.restricted~=nil}
+    if r.state=="rolling" then
+      v.round.seconds=math.max(0,120-(BT.Now()-r.started))
+      for id,tier in pairs(r.tiers) do
+        if tier~="pass" and not r.rolls[id] and (not r.restricted or r.restricted[id]) then
+          v.round.pending=v.round.pending+1
+        end
+      end
+    end
     for _,id in ipairs(r.winners or {}) do v.round.winners[#v.round.winners+1]=s.people[id].name end
   end
   for id,p in pairs(s.people) do
     v.people[#v.people+1]={id=id,name=p.name,balance=p.balance,active=p.active,spent=p.balance==0,
-      present=p.guid~=nil,spec=p.spec,attendance=p.attendance,tier=r and r.tiers[id],
+      delivered=p.delivered,present=p.guid~=nil,spec=p.spec,attendance=p.attendance,tier=r and (not r.restricted or r.restricted[id]) and r.tiers[id],
       roll=r and r.rolls[id],wish=r and p.wishlist and p.wishlist[r.item] or false}
+  end
+  if r then
+    local wishes=0
+    for _,p in ipairs(v.people) do if p.roll and p.tier=="wish" then wishes=wishes+1 end end
+    for _,p in ipairs(v.people) do
+      if p.roll then
+        p.bonus=(not r.restricted and wishes>1 and s.phase==2 and p.active and p.tier=="wish") and p.balance or 0
+        p.total=p.roll+p.bonus
+      end
+    end
   end
   table.sort(v.people,function(a,b)return a.name<b.name end)
   return v

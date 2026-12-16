@@ -45,6 +45,35 @@ assert(loadfile("Professions.lua"))("Blacktide", BT)
 local P = BT.Professions
 local function shown(name) return P.Shown(name) end
 
+-- A login or a Workshop refresh can deliver yesterday's skill increase.
+local received,reached=0,0
+BT.Alerts.AnnounceProfession=function() received=received+1 end
+BT.Alerts.ProfessionReached=function(id,rank)
+  assert(id==164 and rank==300)
+  reached=reached+1
+end
+for _,dist in ipairs({"GUILD","WHISPER"}) do
+  handlers.P("Smith",dist,"x",185,299,300,"Cooking",1,"101")
+  handlers.P("Smith",dist,"x",185,300,300,"Cooking",1,"101")
+  handlers.P("Smith",dist,"x",185,300,300,"Cooking",2,"102")
+  check(received==0 and BT.db.prof.Smith[185].rank==300 and #BT.db.prof.Smith[185].ids==2,
+    "workshop: "..dist.." updates saved recipes without replaying mastery")
+end
+local oldAPI,level,pid=C_TradeSkillUI,300,185
+C_TradeSkillUI={
+  GetBaseProfessionInfo=function() return {professionID=pid,skillLevel=level,professionName=pid==185 and "Cooking" or "Blacksmithing"} end,
+  GetAllRecipeIDs=function() return {101} end,
+  GetRecipeInfo=function() return {learned=true} end,
+}
+BT.db.prof.Me={[185]={rank=299,ids={101}}}
+events.TRADE_SKILL_SHOW()
+check(reached==0,"workshop: first local scan ignores stale saved rank")
+pid=164;level=299;events.TRADE_SKILL_LIST_UPDATE()
+level=300;events.TRADE_SKILL_LIST_UPDATE();events.TRADE_SKILL_LIST_UPDATE()
+check(reached==1,"workshop: live local transition still detected once")
+C_TradeSkillUI=oldAPI
+BT.db.prof.Me=nil
+
 -- a guildmate's recipes, on the guild channel
 handlers.P("Smith", "GUILD", "x", 164, 300, 300, "Blacksmithing", 1, "101,102")
 check(BT.db.prof.Smith[164] and P.Owners().Smith == "Blacktide", "workshop: a guildmate's recipes are kept with their guild")
@@ -94,4 +123,18 @@ check(not shown("Old"), "workshop: untagged data of someone not in my roster isn
 BT.roster.Old = {}
 events.GUILD_ROSTER_UPDATE()
 check(P.Owners().Old == "Blacktide" and shown("Old"), "workshop: untagged data takes the guild of the roster that has the player")
+-- recipe names in the colour of what they make
+do
+  local oldItem, oldColors = C_Item, ITEM_QUALITY_COLORS
+  ITEM_QUALITY_COLORS = { [2] = { hex = "|cff1eff00" }, [4] = { hex = "|cffa335ee" } }
+  local quality = { [9001] = 4, [9002] = 2 }
+  C_Item = { GetItemQualityByID = function(id) return quality[id] end, RequestLoadItemDataByID = function() end }
+  BT.db.recipes[501] = { out = 9001, r = "" }
+  BT.db.recipes[502] = { out = 9002, r = "" }
+  BT.db.recipes[503] = { out = 0, r = "" }
+  check(P.ColoredName(501, "Epic Sword") == "|cffa335eeEpic Sword|r", "workshop: an epic item's recipe in purple")
+  check(P.ColoredName(502, "Green Belt") == "|cff1eff00Green Belt|r", "workshop: an uncommon item's recipe in green")
+  check(P.ColoredName(503, "Enchant Boots") == "Enchant Boots", "workshop: an enchant (no item) keeps the list's colour")
+  C_Item, ITEM_QUALITY_COLORS = oldItem, oldColors
+end
 BT = nil

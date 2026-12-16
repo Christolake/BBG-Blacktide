@@ -31,7 +31,13 @@ local handlers, sent = {}, {}
 BT.Comms = { On = function(k, fn) handlers[k] = fn end, Community = noop, Broadcast = function(k, ...) sent[#sent + 1] = { k, ... } end, fromOwn = true }
 assert(loadfile("Security.lua"))("Blacktide", BT)
 assert(loadfile("Bounty.lua"))("Blacktide", BT)
+local events,hooks={},{}
+BT.On=function(k,fn) events[k]=fn end
+local oldHook,oldSend,oldMoney=hooksecurefunc,SendMail,GetSendMailMoney
+hooksecurefunc=function(k,fn) hooks[k]=fn end
+SendMail=noop
 assert(loadfile("BountyPay.lua"))("Blacktide", BT)
+hooksecurefunc,SendMail=oldHook,oldSend
 local B, P = BT.Bounty, BT.BountyPay
 local function bounty(id, by, reward, payer)
   BT.db.bounties[id] = { id = id, target = "Victim" .. id, by = by, reward = reward, payer = payer or by, status = "active", posted = now - 100, r1 = now - 100 }
@@ -68,6 +74,67 @@ for i = 1, 25 do BT.roster["M" .. i] = { rankIndex = 7 }; handlers.BP("M" .. i, 
 local n = 0
 for _ in pairs(full.pot) do n = n + 1 end
 check(n == 20, "pot: at most 20 backers (" .. n .. ")")
+
+-- Only a direct detection by the rostered hunter enables voluntary payment.
+do
+  BT.Alerts={Push=noop}
+  local own=bounty("direct","Dale",0)
+  B.Reindex()
+  B.KillDetected(own.target)
+  check(own.evidence=="D" and not own.verified and B.ClaimLabel(own)=="bounty_detected","direct kill detected without a witness")
+  check(sent[#sent][1]=="BK" and sent[#sent][6]=="D" and sent[#sent-1][11]=="D","both claim messages include detection")
+  officerSelf=true
+  check(not B.ConfirmKill(own.id),"hunter cannot confirm own detection")
+  officerSelf=false
+  handlers.BV("Me","GUILD","x",own.id,now,"Me")
+  check(not own.verified,"hunter cannot witness own detection")
+  handlers.BV("Zed","GUILD","x",own.id,now,"Me")
+  check(own.verified and own.evidence=="V" and B.ClaimLabel(own)=="detail_verified","independent witness verifies detection")
+  local remote=bounty("remote","Me",0)
+  remote.pot={Me={c=1200}}
+  handlers.B3("Hunter","GUILD","x",remote.id,"slain","Hunter",now,"Zone","",0,"","","D")
+  local offers=P.Debts(remote,true)
+  check(#offers==1 and offers[1].state=="offer" and #P.Debts(remote)==0 and not remote.verified,"detection enables payment without debt")
+  local oldName=SendMailNameEditBox
+  SendMailNameEditBox={SetText=noop}
+  GetSendMailMoney=function() return 1200 end
+  check(P.FillMail(offers[1]),"voluntary payment can prepare mail")
+  hooks.SendMail("Hunter","pay_mail_subject")
+  events.MAIL_SEND_SUCCESS()
+  check(P.Debts(remote,true)[1].state=="paid","matching successful mail marks voluntary payment")
+  SendMailNameEditBox,GetSendMailMoney=oldName,oldMoney
+  check(B.ConfirmKill(remote.id) and remote.evidence=="C" and B.ClaimLabel(remote)=="detail_confirmed","poster confirmation has a distinct label")
+  check(P.Debts(remote)[1].state=="paid","confirmation preserves payment")
+  check(B.Reopen(remote.id) and not remote.evidence,"reopen clears evidence")
+  handlers.BK("Hunter","GUILD","x",remote.id,"Hunter","Zone",now,"D")
+  check(remote.status=="active","late BK cannot reclaim reopened order")
+  handlers.BK("Hunter","GUILD","x",remote.id,"Hunter","Zone",now+1,"D")
+  remote.pot={Zed={c=1200}}
+  handlers.BY("Zed","GUILD","x",remote.id,now)
+  handlers.BY("Zed","GUILD","x",remote.id)
+  check(remote.evidence=="D" and P.Debts(remote,true)[1].state=="offer","new hunter never inherits prior payment")
+  handlers.BY("Zed","GUILD","x",remote.id,now+1)
+  check(P.Debts(remote,true)[1].state=="paid","matching voluntary payment syncs")
+  local relay=bounty("relay","Dale",0)
+  handlers.B3("Dale","GUILD","x",relay.id,"slain","Hunter",now,"Zone","",0,"","","D")
+  check(not relay.evidence,"poster cannot assert a hunter detection")
+  handlers.B3("Dale","GUILD","x",relay.id,"slain","Hunter",now,"Zone","",0,"","Dale","C")
+  check(relay.verified and relay.evidence=="C","authorized manual confirmation syncs")
+  local foreign=bounty("foreign","Me",0)
+  BT.Comms.fromOwn=false
+  handlers.BK("Visitor","CHANNEL","x",foreign.id,"Visitor","Zone",now,"D")
+  BT.Comms.fromOwn=true
+  check(foreign.status=="active" and foreign.claim and not foreign.evidence,"outside reports stay pending")
+  check(B.ConfirmClaim(foreign.id) and foreign.evidence=="C","poster can confirm pending report")
+  local delayed=bounty("delayed","Dale",0)
+  B.Claim(delayed,"Me","Zone")
+  check(not delayed.evidence,"honor line alone does not authorize payment")
+  B.KillDetected(delayed.target)
+  check(delayed.evidence=="D" and not delayed.verified,"direct event can follow the honor line")
+  local legacy=bounty("legacy","Dale",0)
+  handlers.BK("Hunter","GUILD","x",legacy.id,"Hunter","Zone")
+  check(legacy.status=="slain" and not legacy.evidence,"legacy messages do not imply direct detection")
+end
 
 -- the kill: nothing owed until it is verified
 b.status, b.slainBy, b.slainAt = "slain", "Hunter", now - 3600

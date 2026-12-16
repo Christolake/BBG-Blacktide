@@ -1,9 +1,51 @@
 # Raid points — Spoils of War (development pilot)
 
 Internal identifiers: `RaidPoints.lua`, `RaidPointsUI.lua`, `BT.RaidPoints`.
-Visible module name: Spoils of War. Open in Settings or `/bt spoils`.
+Visible module name: Spoils of War. Open the main tab or use `/bt spoils`.
 This is a **signed-journal and local session-capture pilot**, not an automated loot manager, and
 must not be used to award gear in a real raid yet.
+
+## 1.3.13 member views
+
+- **Raids** opens the observed encounter list. Select a raid or its banner,
+  then expand a boss and attempt for participants. The banner uses the
+  game's own loading screen for each raid (`/bt spoils screens` lists them).
+- **Dad KP** shows verified balances. Select a member for their ledger or
+  History for all operations. New A, W and L operations include a signed
+  suffix `|@<unix-seconds>` for attendance close or confirmed delivery.
+  Dates use local time. Undated operations stay valid. Older parsers reject
+  dated rows, so update readers and the signing workflow before distribution.
+- **Wishlist** shows pending items for this character and realm in the local
+  Guilds of WoW export. No changes are written back.
+- **Teams** reads scoped team membership and uses a secure post-hook on
+  GoW's Teams view for role and specialization details when available.
+  Armor reports use the class armor category. When no local export exists,
+  the dated Team Black summary contains aggregate counts only. Copy the team
+  URL for the web-only features.
+
+## 1.3.13 access and operator workflow
+
+- Guild members can read balances, award history and local raid progress. With
+  automatic distribution disabled, an officer can select **Copy Signed List**
+  in War Council > Administration. A member can paste the public RP-SIGNED
+  copy in **View Points List**. Verification requires an active GM policy.
+  A temporary copy is discarded on reload and cannot authorize sessions,
+  update saved balances or become a source for synchronization.
+- Progress comes from encounters observed by the current character. Member
+  observations last until reload or logout. Officers retain their existing
+  character history. The board cannot attest to a Company-wide first.
+- Officers open Raid Session from Dad KP. Select a future GoW event and crew,
+  set roles and activation, then start as Master Looter. Approve attendance
+  before the first eligible roll. During classification you can still approve
+  a present raider. A player with a delivery keeps their attendance.
+- Enter an item ID or link, classify every raider, then start the two-minute
+  roll window. Silence never counts as Pass. When everyone explicitly passes,
+  closing records the round for review without a delivery or debit.
+- Copy both the draft and review before reloading. The GM still reviews and
+  signs offline. No automatic item delivery or changes to chat are involved.
+- War Council > Tab Names lets officers
+  preview navigation labels in memory. The six generic IDs in ModuleLabels.lua
+  are separate from tab keys, commands, saved fields and protocol identifiers.
 
 ## Rules implemented
 
@@ -30,8 +72,15 @@ balance snapshot. A new revision must extend the previously accepted history.
 Only the active BST GM root signs the canonical domain- and epoch-bound
 document; no existing officer-roster key is granted accounting access.
 Invalid records do not mutate the ledger; a valid divergent signed revision
-freezes it. Only public signature and document are saved, never private keys.
-No game loot actions are registered; only verified public journal snapshots synchronize.
+freezes it. Only the public signature and document are saved, never private keys.
+The game-designated master looter opens `/bt loot` to run a group roll.
+A confirmed Give action attempts real loot distribution. Check the actual
+delivery before recording it separately. Neither action signs a balance.
+My rolls retains up to 200 local observations per character and guild.
+The signed view uses optional Z rows with item, timestamp, priority, roll
+and bonus. Upgrade every reader and the offline signer before using Z rows.
+Only verified public journal snapshots synchronize when raidSync is enabled.
+Group offers and choices use the party or raid addon channel.
 
 A locally verified signature does not prove a raid happened or that the
 signer is honest, and a new installation has no independent latest-version
@@ -53,7 +102,7 @@ work. Do not use production keys for development tests.
 ## Before production
 
 - Leadership confirms eight-week transition, inactive winner deductions,
-  contested eligibility, priority and tie handling, transfers and partial attendance.
+  contested eligibility, priority, transfers and partial attendance.
 - Approved member identities/alt links; distinct scoped Iron Lord and witness
   authorization and audit; record real session evidence and verify roll origin.
 - Native WoW rolls, frozen wishlist/Main Spec/activation, standby workflow,
@@ -88,8 +137,10 @@ provisional session evidence, not production Dad KP. Production BST policy is un
   action. The operator opens a round, explicitly marks every raider's tier or
   pass, opens a two-minute roll capture, then closes it. Only localized native
   CHAT_MSG_SYSTEM /roll 100 messages, exact character identity and the first
-  roll per round count. Phase I ties can be rerolled; phase II ties are blocked
-  until leadership settles bonus treatment. Two participating wishlist rolls
+  roll per round count. Only tied players reroll a fresh d100 without a points bonus in both phases.
+  Further ties repeat within that subset. The original activation and contest
+  determine the debit once the item is delivered. After the two-minute window,
+  the operator can resume missing tiebreak rolls without replacing recorded rolls. Two participating wishlist rolls
   are treated as contested for provisional review, not an authoritative rule.
   A contested win by an inactive member produces an explicit no-charge receipt
   under B|2. Activated winners use their reduced provisional balance in later
@@ -108,7 +159,7 @@ provisional session evidence, not production Dad KP. Production BST policy is un
   text file; the signer accepts it and can emit RP-SIGNED with --clipboard-out.
   These hex envelopes avoid WoW's pipe escaping; the actual signed bytes
   remain unchanged. No private key enters the addon.
-- Signed small journals (up to 25,024 bytes including signature) synchronize
+- When experimental sync is enabled, signed small journals (up to 25,024 bytes including signature) synchronize
   via request-driven, bounded BST transport on GUILD/FLEET only. Separate
   RPA/RPR/RPD messages, active policy and queue guards, per-kind rate budgets,
   and policy/roster priority; never on discovery/recovery channels. Larger
@@ -128,7 +179,7 @@ Choose a fake group of 5, 10, 20 or 40 and either phase. Random rolls or a
 clearly labelled scripted victory exercise the shared pure calculator and
 simulated delivery. The scripted case demonstrates the remaining-balance
 60 -> 40 -> 20 -> 0 path. Every demo item is a contested Wishlist drop.
-A tie is discarded as a demo trial, not resolved using an unconfirmed rule.
+Ties follow the same unmodified d100 reroll rule as the session.
 Dice preview is local; there are no synthetic game events, real rolls, game
 loot calls, Comms, signed drafts or SavedVariables. Closing discards the demo.
 
@@ -145,3 +196,25 @@ Group capacity is five and raid size 10/20/40. Event selection is local and
 CSV export is copyable. Draft stays in RAM until reload or rank/scope change;
 no synchronization or ledger writes. A changed signed revision hides balances.
 Real session preparation remains independent and requires original authority.
+
+## Teams, roles and team change (1.3.13, in development)
+
+- **Dad KP** shows the balance as a 60-bead donut. The header shows the
+  character's name in class colour, their team's crest (the guild shield with
+  the border in the team's colour; Black is a softened black with a bone
+  outline), the team's Iron Lord (`Config.spoilsTeams`), and the main and off
+  raid roles (the first two roles picked in the Roster; DPS is shown as melee
+  or ranged by class). The list shows roles instead of the team, which is
+  always the viewer's own unless another team is chosen.
+- **Teams** lists every team (points list crews, configured teams, Guilds of
+  WoW). Choosing one shows Dad KP and history for that team; the sidebar
+  shows which team is on screen and returns to your own. The Guilds of WoW
+  roster and reports are one button further.
+- **Ask to change** (`RaidTeams.lua`) broadcasts `SWT` on the guild channel;
+  online real officers get a banner and their client whispers `SWA` back.
+  Unconfirmed requests are resent once per login for a week. Provisional
+  rules: not inside a raid, only from a team, not to the same team, one
+  request a week. Nothing changes Crew or points; officers decide and sign.
+- `/bt spoils ejemplo` adds two fictional teams (Black and Red) in memory.
+- New role icons: `ranged` (bow), `dps_tank`, `dps_heal`, `tank_heal`, built
+  with `development/role_variant_assets.py`.

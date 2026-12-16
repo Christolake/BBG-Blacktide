@@ -24,7 +24,7 @@ packaged = {
     and not any(p == entry or p.startswith(entry + "/") for entry in ignored)
 }
 loaded = {p.strip() for p in toc.splitlines() if p.strip() and not p.startswith("#")}
-# Media: textures, plus the bundled fonts and their licences (SIL OFL 1.1 asks
+# Media: textures, our sounds, plus the bundled fonts and their licences (SIL OFL 1.1 asks
 # that the licence travels with the fonts)
 goodmountain = {"Media/fonts/Goodmountain/Goodmountain-Regular.otf", "Media/fonts/Goodmountain/LICENSE.md"}
 def media_ok(p):
@@ -32,6 +32,8 @@ def media_ok(p):
         return False
     low = p.lower()
     if low.endswith(".tga"):
+        return True
+    if p.startswith("Media/sounds/") and low.endswith(".ogg"):   # our own sounds (development/gamepit_sounds.py)
         return True
     if p in goodmountain:
         return True
@@ -66,6 +68,8 @@ retired = {
 }
 assert not retired & packaged, "Retired nautical / legacy artwork"
 required_art = {
+    "Media/campfire/gamePit.tga", "Media/campfire/gamePitFill.tga",
+    "Media/Discord.tga",
     *("Media/tabs/" + name + ".tga" for name in (
         "warCouncil", "roster", "campfire", "workshop", "settings")),
     "Media/campfire/musters.tga", "Media/campfire/mustersFill.tga",

@@ -129,4 +129,49 @@ check(#timers==2 and timers[2].delay>=6 and timers[2].delay<=14,"bounty sync: me
 handlers.BZ(officer,"GUILD")
 local before=#sent; timers[2].fn()
 check(#sent==before,"bounty sync: officer response suppresses fallback")
+-- "Let an officer decide" is gone; the guild bank pays only for an officer who can use it
+do
+  local B = BT.Bounty
+  local _, err = B.Save({ target = "Nodecide", reason = "x", reward = 0, payer = B.DECIDE })
+  check(err == "bounty_err_reward", "bounty: no more 'let an officer decide'")
+  local _, err2 = B.Save({ target = "Nobank", reason = "x", reward = 10000, payer = B.GUILDBANK })
+  check(err2 == "bounty_err_bank", "bounty: a member can't pay from the guild bank")
+  local oldOff, oldCan = BT.IsOfficerSelf, CanWithdrawGuildBankMoney
+  BT.IsOfficerSelf = function() return true end
+  CanWithdrawGuildBankMoney = function() return false end
+  check(not B.CanUseBank(), "bounty: an officer whose rank can't take gold out of the bank can't either")
+  CanWithdrawGuildBankMoney = function() return true end
+  check(B.CanUseBank(), "bounty: an officer who can use the guild bank can")
+  BT.IsOfficerSelf, CanWithdrawGuildBankMoney = oldOff, oldCan
+end
+-- Auto bounty (1.3.13): N PvP deaths in the same zone within the window,
+-- whoever the killers; the poster goes on the one who killed me most there
+do
+  local B = BT.Bounty
+  BT.db.autoBounty, BT.db.pvpDeaths = 3, nil
+  local t = 1000
+  check(B.CountDeath("Grimgor", "Ashenvale", t) == nil, "auto bounty: one death, nothing")
+  check(B.CountDeath("Skarn", "The Barrens", t + 60) == nil, "auto bounty: a death in another zone doesn't count here")
+  check(B.CountDeath("Skarn", "Ashenvale", t + 120) == nil, "auto bounty: two deaths in the zone, nothing yet")
+  local offer = B.CountDeath("Grimgor", "Ashenvale", t + 180)
+  check(offer and offer.target == "Grimgor", "auto bounty: the third death in the zone offers the poster on whoever killed me most")
+  check(B.CountDeath("Grimgor", "Ashenvale", t + 200) == nil, "auto bounty: asked once per streak")
+  check(#BT.db.pvpDeaths == 2, "auto bounty: the other zone's death is kept, this zone's streak forgotten")
+  BT.db.pvpDeaths = nil
+  B.CountDeath("Grimgor", "Ashenvale", t)
+  B.CountDeath("Skarn", "Ashenvale", t + 10)
+  check(B.CountDeath("Vex", "Ashenvale", t + 2000) == nil, "auto bounty: deaths older than the window don't count")
+  BT.db.pvpDeaths = nil
+  B.CountDeath("Grimgor", "Ashenvale", t); B.CountDeath("Skarn", "Ashenvale", t + 10)
+  offer = B.CountDeath("Vex", "Ashenvale", t + 20)
+  check(offer and offer.target == "Vex", "auto bounty: a tie goes to the latest killer")
+  BT.db.pvpDeaths, BT.db.autoBounty = nil, 0
+  for i = 1, 5 do check(B.CountDeath("Grimgor", "Ashenvale", t + i) == nil, "auto bounty: off in Settings, never offered") end
+  BT.db.autoBounty, BT.db.pvpDeaths = 2, nil
+  local oldFor = B.ForTarget
+  B.ForTarget = function(n) return n == "Grimgor" and {} or nil end
+  B.CountDeath("Grimgor", "Ashenvale", t)
+  check(B.CountDeath("Grimgor", "Ashenvale", t + 1) == nil, "auto bounty: never on someone already wanted")
+  B.ForTarget, BT.db.pvpDeaths = oldFor, nil
+end
 BT = nil

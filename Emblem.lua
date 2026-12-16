@@ -68,6 +68,7 @@ end
 
 -- Returns the processed text (same text when nothing matched).
 function Emblem.Process(msg, bubble)
+  if BT.db and ((bubble and BT.db.emblemBubbles==false) or (not bubble and BT.db.emblemChat==false)) then return msg end
   if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return msg end
   if msg == "" then return msg end
   local lower0 = msg:lower()
@@ -152,6 +153,12 @@ end
 BT.On("PLAYER_LOGIN", function()
   -- first time with separate sizes: bubbles start at the size chosen for chat
   if BT.db and not BT.db.emblemBubbleSize then BT.db.emblemBubbleSize = BT.db.emblemSize or 3 end
+  -- 1.3.13: chat starts at the one-line shield. Saves still on the old
+  -- default (huge) move to it once; bubbles keep their size.
+  if BT.db and not BT.db.emblemShieldDefault then
+    if BT.db.emblemSize == 3 then BT.db.emblemSize = "shield" end
+    BT.db.emblemShieldDefault = true
+  end
   if not ChatFrame_AddMessageEventFilter then return end
   for _, ev in ipairs(CHAT_EVENTS) do
     pcall(ChatFrame_AddMessageEventFilter, ev, chatFilter)

@@ -25,8 +25,8 @@ local TAB_DEFS = {
   { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\roster" },
   { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\campfire" },
   { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
+  { key = "spoils",      build = function() return BT.RaidPoints.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\spoilsOfWar", locked = function() return not BT.ExperimentalVisible("spoils") end },
   { key = "settings",    build = function() return BT.Settings.BuildSettings() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\settings" },
-  { key = "spoils",      build = function() return BT.RaidPoints.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\spoilsOfWar", topIcon = true, locked = function() return not BT.ExperimentalVisible("spoils") end },
 }
 
 -- ---------------------------------------------------------------------------
@@ -114,6 +114,15 @@ local function updateBack()
 end
 M.UpdateBack = updateBack
 
+function M.RefreshModuleLabels()
+  if not win or not BT.ModuleLabels then return end
+  for i,t in ipairs(tabs) do
+    local key="tab_"..TAB_DEFS[i].key
+    if rawget(t.button,"label") then t.button.label:SetText(BT.ModuleLabels.Get(key) or L[key]) end
+  end
+  M.UpdateTitle()
+end
+
 function M.UpdateTitle()
   if not win then return end
   updateBack()
@@ -126,6 +135,9 @@ function M.UpdateTitle()
     if win.crest then win.crest:SetTexture(BT.Config.icon) end
     local nested = t and t.panel.titleKey
     win.sectionTitle:SetText(nested and nested ~= ("tab_" .. d.key) and L[nested] or "")
+  elseif BT.ModuleLabels and BT.ModuleLabels.Get("tab_"..d.key) and (not key or key=="tab_"..d.key) then
+    win.title.labelKey=nil
+    win.title:SetText(BT.ModuleLabels.Get("tab_"..d.key))
   elseif key then
     win.title.labelKey = key
     win.title:SetText(L[key])
@@ -320,7 +332,7 @@ swirlWatch:SetScript("OnUpdate", function(_, e)
   if swirlElapsed < 0.5 then return end
   swirlElapsed = 0
   local on = (M.minimapAlert or 0) > 0 or GetTime() < noticePreviewUntil
-  if not on then if swirl then swirl:Hide() end return end
+  if not on or (BT.db and BT.db.noticeEffect=="off") then if swirl then swirl:Hide() end return end
   if not swirl then swirl = buildSwirl(UIParent) end
   local t, k = swirlTarget()
   if not t then swirl:Hide() return end
@@ -344,7 +356,7 @@ end)
 -- red a while when a wanted player is near
 M.qdAlert, M.bountyAlert, M.nearUntil = 0, 0, 0
 local function paintMinimap()
-  M.minimapAlert = (M.qdAlert or 0) + (M.bountyAlert or 0)
+  M.minimapAlert = (M.qdAlert or 0) + (M.bountyAlert or 0) + (tabAlerts.professions or 0)
   local red = GetTime() < (M.nearUntil or 0)
   if M.minimapBtn and M.minimapBtn.SetAlert then M.minimapBtn:SetAlert(M.minimapAlert, red) end
   if M.minimapAlert <= 0 and GetTime() >= noticePreviewUntil and swirl then swirl:Hide(); swirl.target = nil end
@@ -368,6 +380,7 @@ end
 
 function M.SetTabAlert(key, n)
   tabAlerts[key] = n or 0
+  if key=="professions" then paintMinimap() end
   if key == "announce" then
     M.qdAlert = n or 0
     paintMinimap()
@@ -426,9 +439,12 @@ local function build()
   for i, d in ipairs(TAB_DEFS) do
     local panel = d.build()
     panel:SetParent(win.content)
-    if horizontal and i==1 then
+    if horizontal and (i==1 or d.key=="spoils") then
       -- Keep the sidebar and fixed-width tools together inside the new frame.
       panel:SetScale((width-40)/(1004-40))
+      panel:SetAllPoints(win.content)
+    elseif not horizontal and d.key=="spoils" then
+      panel:SetScale(740/930)
       panel:SetAllPoints(win.content)
     elseif horizontal then
       panel:SetPoint("TOP",win.content,"TOP",0,0)
@@ -445,11 +461,12 @@ local function build()
     local b
     if horizontal then
       local width = i == 1 and 186 or regularWidth
-      b = UI.TopTab(tabBar, x, width, "tab_" .. d.key, "tab_tip_" .. d.key, d.locked ~= nil, click, d.topIcon and d.icon)
+      b = UI.TopTab(tabBar, x, width, "tab_" .. d.key, "tab_tip_" .. d.key, d.key=="announce", click, d.topIcon and d.icon)
       x = x + width
     else
       b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, click)
     end
+    if d.key == "spoils" then UI.BetaBadge(b, "TOPRIGHT", -2, 8, 10) end   -- (still in beta)
     tabs[i] = { button = b, panel = panel }
     b:SetAlert(tabAlerts[d.key] or 0)
   end
@@ -516,6 +533,8 @@ local function build()
     end
   end
   layoutTabs()
+  UI.OnRefresh(M.RefreshModuleLabels)
+  M.RefreshModuleLabels()
 
   updatePadTabs = function()
     local on = BT.GamePad.UIActive() and BT.GamePad.HasFocus(win)
@@ -668,12 +687,18 @@ local function buildMinimap()
       M.OpenTab("announce")
       return
     end
+    if (tabAlerts.professions or 0)>0 then
+      M.OpenTab("professions")
+      if M.IsTabShown("professions") then BT.Professions.Orders.Open() end
+      return
+    end
     M.Toggle()
   end)
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("Blacktide", 0.98, 0.86, 0.6)
     GameTooltip:AddLine("/bt", 1, 1, 1)
+    if (tabAlerts.professions or 0)>0 then GameTooltip:AddLine(L.order_title.." · "..tabAlerts.professions,1,.82,0) end
     if BT.IsOfficerSelf() and (M.qdAlert or 0)>0 then
       GameTooltip:AddLine(L.tab_announce, 1, 0.82, 0)
       if (M.councilJoins or 0)>0 then GameTooltip:AddLine(BT.Lf("qd_guild_sub",M.councilJoins),1,1,1) end
@@ -744,7 +769,7 @@ local function debug()
     "C_TradeSkillUI.GetRecipeInfo", "C_TradeSkillUI.GetRecipeSchematic", "C_Spell.GetSpellName",
     "C_Spell.GetSpellTexture", "C_SpellBook.IsSpellKnown", "C_Item.GetItemInfo", "C_Item.GetItemIconByID",
     "C_GuildInfo.GuildRoster", "C_PartyInfo.InviteUnit", "C_GamePad.IsEnabled",
-    "SetOverrideBindingClick", "RegisterStateDriver", "GetGuildRosterMOTD", "CLASS_ICON_TCOORDS",
+    "SetOverrideBindingClick", "RegisterStateDriver", "CLASS_ICON_TCOORDS",
     "CombatLogGetCurrentEventInfo", "GetPlayerInfoByGUID", "GetServerTime", "RACE_ICON_TCOORDS",
     "GetCoinTextureString", "C_NamePlate.GetNamePlates",
   }
@@ -776,6 +801,12 @@ SlashCmdList["BLACKTIDE"] = function(input)
   cmd = (cmd or ""):lower()
   if cmd == "" then
     M.Toggle()
+  elseif cmd == "truco" or cmd == "games" or cmd == "pit" then
+    BT.GamePit.OpenWindow()                     -- (Truco is hidden for now)
+  elseif cmd == "layer" then
+    if BT.GuildMap and BT.GuildMap.Diagnose then BT.GuildMap.Diagnose() end
+  elseif cmd == "mention" then
+    BT.Mentions.Preview(rest:lower()=="rank")
   elseif cmd == "deeds" then
     if rest:lower()=="drafts" then BT.LoreDraftsUI.Open()
     elseif rest:lower()=="inbox" then BT.LoreInboxUI.Open() else BT.LoreUI.Open() end
@@ -858,10 +889,17 @@ SlashCmdList["BLACKTIDE"] = function(input)
     end
   elseif cmd == "raidpoints" or cmd == "spoils" then
     if rest:lower()=="demo" then BT.RaidPointsDemo.Open()
+    elseif rest:lower()=="example" or rest:lower()=="ejemplo" then
+      BT.Print(BT.RaidPointsDemo.Preview(not BT.RaidPointsDemo.Previewing(),BT.me) and BT.L.raid_preview_note or BT.L.raid_preview_off)
+      M.OpenTab("spoils")
+    elseif rest:lower()=="screens" or rest:lower()=="pantallas" then BT.RaidPoints.LoadScreens()
+    elseif rest:lower():match("^band") or rest:lower():match("^franja") then BT.RaidPoints.Band(rest:match("^%S+%s*(.*)$"))
     elseif rest:lower()=="crew" or rest:lower()=="planner" then BT.RaidCrewPlanner.Open()
     elseif rest:lower()=="admin" then
-      if BT.RealOfficerSelf() then BT.Main.OpenTab("announce");BT.RaidPointsAdministration.Open() end
+      if BT.RaidPointsAdministration.Allowed() then M.OpenTab("spoils");BT.RaidPointsAdministration.Open() end
     else M.OpenTab("spoils") end
+  elseif cmd == "loot" or cmd == "roll" then
+    BT.LootRollUI.Slash()
   elseif cmd == "musters" or cmd == "muster" then
     BT.Voyages.Slash((rest or ""):lower())
   elseif cmd == "emblem" then
@@ -892,8 +930,13 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
   elseif cmd == "guide" or cmd == "handbook" then
     BT.Handbook.Open(true)                      -- officers: the Officer's Handbook; everyone else: the Crew Guide
+  elseif cmd == "gow" then
+    BT.GoWShare.Diagnose()                      -- what Guilds of WoW gave, under which name
   elseif cmd == "grudges" or cmd == "grudgekeeper" then
-    BT.GrudgeLink.Show()                        -- Grudgekeeper's kill orders, read only
+    local sub = rest:lower():match("^%s*(%S*)")
+    if sub == "wanted" then BT.GrudgeLink.ShowWanted()       -- enemies who killed guildmates
+    elseif sub == "adopt" then BT.GrudgeLink.AskAdopt()     -- my own orders as my Blacktide bounties
+    else BT.GrudgeLink.Show() end               -- Grudgekeeper's kill orders, read only
   elseif cmd == "network" then
     if rest:lower():match("^%s*compact%s*$") then
       BT.db.chatCompactOnly=not BT.db.chatCompactOnly
@@ -925,6 +968,15 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Intelligence.OpenDebug() -- read-only; Lakhae or actual officers
   elseif cmd == "guildlog" then
     BT.GuildLog.Open()                 -- who promoted / demoted / invited whom (officers)
+  elseif cmd == "dice" or cmd == "dados" then
+    -- /bt dice [n]: the die of that result (1-160), or one of each from 61 up
+    local n = tonumber(rest:match("^%s*(%d+)"))
+    if n then BT.DiceRolls.Preview(math.max(1, math.min(160, n)), math.max(1, math.min(160, n)))
+    else for _, v in ipairs({ 70, 90, 110, 130, 155 }) do BT.DiceRolls.Preview(v, v) end end
+  elseif cmd == "streak" or cmd == "racha" then
+    BT.KillStreak.Test()               -- what a kill streak looks like (nothing is sent)
+  elseif cmd == "blacklist" or cmd == "listanegra" then
+    BT.Blacklist.Open()                -- quick exits and blacklisted ex-members (officers, both guilds)
   elseif cmd == "debug" then
     debug()
   elseif cmd=="dev" and BT.ToggleDevOfficer() then
@@ -933,7 +985,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_loot", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
       if k=="help_bst" then
         DEFAULT_CHAT_FRAME:AddMessage("  "..BT.TrustSetup.Help())

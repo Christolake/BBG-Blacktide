@@ -44,7 +44,9 @@ local function rawSend(dist, target, msg)
   if not ok or result==false then return false end
   local enum=Enum and Enum.SendAddonMessageResult
   if type(result)=="number" and enum and enum.Success~=nil then
-    return result==enum.Success, true
+    local throttled=(enum.AddonMessageThrottle~=nil and result==enum.AddonMessageThrottle)
+      or (enum.ChannelThrottle~=nil and result==enum.ChannelThrottle)
+    return result==enum.Success, true, throttled
   end
   -- Older clients return nil: submitted, not a delivery confirmation.
   return true, result==true
@@ -57,7 +59,7 @@ local chatPriority={GP=true,GP2=true,GP3=true,GH3=true,GR3=true,CG2=true,CR2=tru
 -- and officer announcements (A guild, AP Company, AC allies): rare, small, rate
 -- limited, and meant to show for everyone at the same moment. They go ahead of
 -- bulk syncs (bank ledger, crew roster, alt links), behind chat and trust.
-local alertPriority={L=true,E=true,M=true,S=true,PM=true,XF=true,A=true,AP=true,AC=true}
+local alertPriority={L=true,LR=true,E=true,M=true,S=true,PM=true,XF=true,A=true,AP=true,AC=true}
 -- queue priority: 0 chat, 1 trust, 2 banners and announcements, 3 everything else
 local function priorityOf(kind)
   return chatPriority[kind] and 0 or bstPriority[kind] and 1 or alertPriority[kind] and 2 or 3
@@ -175,17 +177,27 @@ local function guardFor(dist,target,msg)
   end
 end
 
+-- The Company's channel is paced far below the guild: the game throttles a
+-- chat channel much sooner (and says so in chat, "The number of messages that
+-- can be sent is limited"). One channel message a CHANNEL_GAP; when the game
+-- answers "throttled", everything waits THROTTLE_WAIT before trying again.
+local CHANNEL_GAP, THROTTLE_WAIT = 1.2, 3
+local channelNext=0
 local function pump()
   local n=0
   while #queue>0 and n<2 do
     if GetTime()<bstBackoff then break end
     local index,best,normal
+    local channelBusy=GetTime()<channelNext
     -- normal: the best non-urgent item (guild banners before bulk syncs), which
     -- gets every 9th slot while chat and trust traffic keep the queue busy
     for i,m in ipairs(queue) do
-      if m.priority>=2 and (not normal or m.priority<queue[normal].priority) then normal=i end
-      if not index or m.priority<best then index,best=i,m.priority end
+      if not (channelBusy and m.dist=="CHANNEL") then
+        if m.priority>=2 and (not normal or m.priority<queue[normal].priority) then normal=i end
+        if not index or m.priority<best then index,best=i,m.priority end
+      end
     end
+    if not index then break end                       -- (only channel messages, still waiting their turn)
     if urgentRun>=8 and normal then index=normal end
     local item=table.remove(queue,index)
     if item.priority<2 then urgentRun=urgentRun+1 else urgentRun=0 end
@@ -199,10 +211,16 @@ local function pump()
       bump("dropped")
     else
       if item.dist=="WHISPER" then whisperedAt[lname(item.target)]=GetTime() end
-      local ok,known=rawSend(item.dist,item.target,item.msg)
+      if item.dist=="CHANNEL" then channelNext=GetTime()+CHANNEL_GAP end
+      local ok,known,throttled=rawSend(item.dist,item.target,item.msg)
       if ok then
         bump("submitted")
         if known then bump("confirmed") end
+      elseif throttled then
+        -- the game asked to slow down: wait, and send it again then (no retry spent)
+        bstBackoff=GetTime()+THROTTLE_WAIT
+        table.insert(queue,1,item)
+        break
       else
         bump("errors")
         item.retries=(item.retries or 0)+1
@@ -298,6 +316,15 @@ function Comms.Broadcast(kind, ...)
   for _, ch in ipairs(Comms.Channels()) do
     enqueue(ch.dist, ch.target, msg)
   end
+end
+
+-- My raid, or my party (master loot rolls, LootRoll.lua). Works without a
+-- guild: groups may include players of any guild.
+function Comms.Group(kind, ...)
+  local dist = (IsInRaid and IsInRaid()) and "RAID" or ((IsInGroup and IsInGroup()) and "PARTY" or nil)
+  if not dist then return false end
+  enqueue(dist, nil, build(kind, ...))
+  return true
 end
 
 function Comms.Whisper(target, kind, ...)
@@ -448,7 +475,9 @@ local FLEET_KINDS = {
   GP2 = true, GP3=true,GH3=true,GR3=true,CZ1=true, -- BST chat and compact capability
   GP = true,                   -- guild chat shared across the Fleet
   PM = true,                   -- verified member profession milestone (not officer authority)
-  L = true, M = true, XF = true, -- a member's own level milestone / riding / exalted: one chat line in the other guild (Alerts.lua)
+  E = true, -- first epic or legendary, quality only
+  L = true, M = true, XF = true, -- a member's own level milestone / riding / exalted, shown in the other guild (Alerts.lua)
+  LR = true,                   -- a level milestone of a member without the addon, passed on by the guild's chat relay (Alerts.lua)
   PS = true,                   -- "who crafts what?": the other guild's members answer me by whisper (Professions.lua)
   AP = true,                   -- officer announcement to the rest of the Fleet
   LK = true,                   -- a character's main / alt claim (Links.lua)
@@ -456,9 +485,21 @@ local FLEET_KINDS = {
   OV = true, OD = true,        -- the signed officer list (Officers.lua)
   RK = true, RDE = true,        -- a member's own kill / death of an enemy player (Rivals.lua)
   RW = true, RX = true,        -- a witness for one of them; an officer voiding a member's (Rivals.lua)
+  HLP = true,                  -- a member's call for help after a PvP death (HelpCall.lua)
+  GPO = true, GPC = true, GPQ = true, -- Game Pit tables, announced to the whole Company (GamePit.lua)
+  GWS = true, GWQ = true,      -- a member's own Guilds of WoW wishlist, and "send me yours" (GoWShare.lua)
+  GRS = true, GRQ = true,      -- a member's own equipped gear (item, enchant, suffix), and "send me yours" (Gear.lua)
+  GTH = true, GTT = true, GTQ = true, -- an officer's Guilds of WoW teams (GoWShare.lua checks the officer)
+}
+-- the group's own addon channel (RAID / PARTY): only master loot rolls
+-- (LootRoll.lua). The game guarantees the sender is in my group; the master
+-- looter's kinds are checked against the game's master looter there.
+local GROUP_KINDS = {
+  MLO = true, MLR = true, MLW = true,   -- master looter: roll open / roll now / result
+  MLC = true,                           -- a member's Need / Greed / Pass
 }
 -- per sender, per minute (received)
-local LIMITS = { lobby = 10, community = 300, fleet = 300, WHISPER = 200, GUILD = 600 }
+local LIMITS = { lobby = 10, community = 300, fleet = 300, WHISPER = 200, GUILD = 600, GROUP = 120 }
 
 local function channelId(name)
   if not name or name == "" or not GetChannelName then return nil end
@@ -673,6 +714,9 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
     -- guildmates too: an honest addon never sends more than 480 a minute
     -- (8 a second, see pump), so this only stops a flood from a modified one
     if not BT.Security.Budget("g:" .. who, LIMITS.GUILD, 60) then return end
+  elseif dist == "RAID" or dist == "PARTY" then
+    if not GROUP_KINDS[kind] then return end
+    if not BT.Security.Budget("grp:" .. who, LIMITS.GROUP, 60) then return end
   else
     return
   end

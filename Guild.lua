@@ -369,8 +369,7 @@ function G.Open()
   if not G.CanUse() then BT.Print(L.gm_officers_only) return end
   if BT.Quarterdeck and BT.IsOfficerSelf() then BT.Quarterdeck.Open("crew") return end
   if not win then build() end
-  local motd = GetGuildRosterMOTD and GetGuildRosterMOTD() or ""
-  if type(motd) == "string" and not (issecretvalue and issecretvalue(motd)) then motdBox:SetText(motd) end
+  motdBox:SetText(BT.Alerts.CurrentMotd() or "")
   statusText:SetText(L.gm_help)
   win:Show()
   BT.RequestRoster(true)

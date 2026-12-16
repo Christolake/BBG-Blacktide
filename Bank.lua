@@ -511,13 +511,33 @@ end
 -- top donors -----------------------------------------------------------------
 local bw, bList, bPeriod = nil, nil, 1
 
+local firsts=false
+local function canSeeFirsts()
+  return BT.RaidProgress and BT.ExperimentalVisible("spoils")
+end
+
 local function boardTitle()
   local p = K.PERIODS[bPeriod]
   return BT.Lf("bank_board_title", p > 0 and BT.Lf("bank_days", p) or L.bank_all_time)
 end
 
 function K.RefreshBoard()
-  if not bw or not bw:IsShown() then return end
+  if not bw or not bw:IsVisible() then return end
+  local allowed=canSeeFirsts()
+  if not allowed then firsts=false end
+  bw.toggle:SetShown(not not allowed)
+  if BT.Main then BT.Main.UpdateHint() end
+  bw.period:SetShown(not firsts)
+  bw.toggle:SetLabel(firsts and L.bank_board_card or L.rp_firsts)
+  bw.empty:SetText(firsts and L.rp_none or L.bank_empty)
+  if firsts then
+    local rows=BT.RaidProgress.Firsts()
+    bw.title:SetText(L.rp_firsts)
+    bw.note:SetText(L.rp_local)
+    bList:SetData(rows,true)
+    bw.empty:SetShown(#rows==0)
+    return
+  end
   bw.title:SetText(boardTitle())
   local rows, pub = K.BoardRows(K.PERIODS[bPeriod])
   bList:SetData(rows, true)
@@ -536,26 +556,75 @@ local function cyclePeriod(dir)
   K.RefreshBoard()
 end
 
-function K.OpenBoard()
+local function toggleFirsts()
+  if not canSeeFirsts() then return end
+  firsts=not firsts
+  bList:SetData({})
+  K.RefreshBoard()
+end
+
+function K.OpenBoard(showFirsts)
+  local host, width = BT.Roleplay.Section("donors", "rp_board")
+  if not host then return end
+  firsts=showFirsts==true and canSeeFirsts()
   if not bw then
-    bw = UI.Window("BlacktideBankBoardFrame", 560, 520, nil, { plaqueW = 320 })
-    bw.hintFn = function() return L.hint_bank_board end
-    local c = bw.content
+    bw = host
+    bw.refresh = K.RefreshBoard
+    local elapsed,revision,scope=0
+    bw:HookScript("OnUpdate",function(_,dt)
+      elapsed=elapsed+dt
+      if elapsed<1 then return end
+      elapsed=0
+      local key=canSeeFirsts() and BT.Identity() or false
+      local rev=BT.RaidProgress and BT.RaidProgress.revision
+      if key~=scope or (firsts and revision~=rev) then
+        scope,revision=key,rev
+        K.RefreshBoard()
+      end
+    end)
+    bw.hintFn = function()
+      if firsts then return L.rp_board_hint end
+      return L.hint_bank_board..(canSeeFirsts() and "  [X] "..L.rp_firsts or "")
+    end
+    local c = bw
+    bw.title = UI.Text(c, BT.Font("GameFontNormalLarge"))
+    bw.title:SetPoint("TOPLEFT", 6, -3)
+    bw.title:SetPoint("RIGHT", -220, 0)
+    bw.title:SetJustifyH("LEFT")
     bw.note = UI.Text(c, BT.Font("GameFontHighlightSmall"))
-    bw.note:SetPoint("TOPLEFT", 0, -4)
+    bw.note:SetPoint("TOPLEFT", 6, -33)
     bw.note:SetPoint("RIGHT", -110, 0)
     bw.note:SetJustifyH("LEFT")
     bw.note:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
     local per = UI.Button(c, 100, 24, nil, function() cyclePeriod(1) end)
-    per:SetPoint("TOPRIGHT", 0, 0)
+    bw.period=per
+    bw.toggle=UI.Button(c,200,24,nil,toggleFirsts)
+    bw.toggle:SetPoint("TOPRIGHT",0,0)
+    bw.toggle:SetPadKey("PAD3")
+    per:SetPoint("TOPRIGHT", 0, -28)
     per:SetLabel(L.bank_period)
     per:SetPadKey("PAD4")
     bList = UI.VList(c, {
-      rows = 15, rowH = 26, width = 520,
-      cols = { { x = 8, w = 30, justify = "RIGHT" }, { x = 48, w = 200 }, { x = 250, w = 150, justify = "RIGHT" }, { x = 410, w = 90, justify = "RIGHT" } },
+      rows = 14, rowH = 25, width = width,
+      cols = { { x = 8, w = 36, justify = "RIGHT" }, { x = 56, w = width - 460 },
+        { x = width - 396, w = 242, justify = "RIGHT" }, { x = width - 146, w = 120, justify = "RIGHT" } },
     })
-    bList.frame:SetPoint("TOPLEFT", 0, -32)
+    bList.frame:SetPoint("TOPLEFT", 0, -58)
+    bList.onClick=function(r)
+      if firsts and r.raid and canSeeFirsts() then
+        BT.Roleplay.CloseEmbedded("donors")
+        BT.RaidPoints.OpenProgress(r)
+      end
+    end
+    bList.onActivate=bList.onClick
     bList.render = function(row, r, idx)
+      if r.raid then
+        row.cols[1]:SetText(">")
+        row.cols[2]:SetText(r.name)
+        row.cols[3]:SetText(r.zone)
+        row.cols[4]:SetText(r.stamp:sub(1,8))
+        return
+      end
       local medal = idx == 1 and "|cffffd100" or idx == 2 and "|cffd8d8d8" or idx == 3 and "|cffe0904a" or "|cffbbbbbb"
       row.cols[1]:SetText(medal .. idx .. ".|r")
       local passed = (r.passedGold or 0) > 0 or (r.passedItems or 0) > 0
@@ -577,18 +646,23 @@ function K.OpenBoard()
     bw.empty:SetText(L.bank_empty)
     bList.onLeft = function() cyclePeriod(-1) end
     bList.onRight = function() cyclePeriod(1) end
-    bw.ctx.onAction = function(action)
-      if action == "BACK" then bw:Hide() return end
+    bw.onAction = function(action)
+      if action == "BACK" then BT.Roleplay.CloseEmbedded("donors") return end
+      if action=="ALT" then toggleFirsts() return end
+      if firsts then
+        if action~="LEFT" and action~="RIGHT" then bList:HandleAction(action) end
+        return
+      end
       if action == "ALT2" then cyclePeriod(1) return end
       if action == "LEFT" then cyclePeriod(-1) return end
       if action == "RIGHT" then cyclePeriod(1) return end
       bList:HandleAction(action)
     end
   end
-  bw:Show()
-  bw:Raise()
+  bList:SetData({})
+  BT.Roleplay.ShowEmbedded("donors")
   if BT.Ledger then BT.Ledger.AskBoard() end
-  K.RefreshBoard()
+  return bw
 end
 
 -- bank log and audit (officers) --------------------------------------------------
@@ -697,7 +771,14 @@ function K.OpenLog()
     viewBtn:SetPadKey("PAD3")
     search = UI.EditBox(c, 220, 24)
     search:SetPoint("TOPLEFT", 0, -30)
-    UI.Placeholder(search, "bank_search")
+    UI.Placeholder(search, "bank_search", function()
+      local items={}
+      for i,k in ipairs(K.FILTERS) do
+        items[i]={text=L["bank_f_"..k],onClick=function() lFilter=i;K.RefreshLog() end}
+      end
+      items[#items+1]={text=L.bank_log_menu,onClick=logMenu}
+      return items
+    end)
     search:SetScript("OnTextChanged", function(_, user) if user then lWho, lWhoName = nil, nil end; K.RefreshLog() end)
     lw.note = UI.Text(c, BT.Font("GameFontHighlightSmall"))
     lw.note:SetPoint("LEFT", search, "RIGHT", 12, 0)

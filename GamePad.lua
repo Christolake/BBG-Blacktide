@@ -37,7 +37,10 @@ local KEYS = {
   ALT2 = { "PAD4" },
   PREV = { "PADLSHOULDER" },
   NEXT = { "PADRSHOULDER" },
+  LTRIG = { "PADLTRIGGER" },  -- (a window's own sections: Campfire's; the one towards an open game window stays its hand-over)
+  RTRIG = { "PADRTRIGGER" },
   VIEW = { "PADBACK" },
+  SEARCH_FILTER = { "PADFORWARD" },
   MENU = { "PADRSTICK" },     -- right stick click (R3): a view's extra menu (filters...)
 }
 
@@ -88,7 +91,12 @@ local function changed()
   if BT.UI and BT.UI.PadChanged then BT.UI.PadChanged() end
 end
 
-local apply, clear
+local apply, clear, gameFocus
+local searchBound=false
+local function activeSearch()
+  local top=GP.Top()
+  return top and BT.UI and BT.UI.ActiveSearch and BT.UI.ActiveSearch(top.frame)
+end
 
 -- View: give the controller to the game's windows, or take it back
 local function toggleView()
@@ -99,7 +107,16 @@ local function toggleView()
 end
 
 function GP.Dispatch(action)
+  if (action=="LEFT" or action=="RIGHT") and GamepadRadial and GamepadRadial:IsShown() then return end
   if not applied or not GP.UIActive() or InCombatLockdown() or #stack == 0 then return end
+  if not yielded and not (action=="VIEW" and gameFocus()) and (action=="VIEW" or action=="SEARCH_FILTER" or action=="BACK") then
+    local s=activeSearch()
+    if s then
+      if action=="VIEW" then s.focus();return end
+      if action=="SEARCH_FILTER" then s.filter();return end
+      if s.edit:HasFocus() then s.edit:ClearFocus();return end
+    end
+  end
   if action == "VIEW" then toggleView() return end
   if yielded then return end
   local top = stack[#stack]
@@ -124,7 +141,7 @@ local function ensureDriver()
 end
 
 -- the game window that has the game's focus (read only), when one is open
-local function gameFocus()
+gameFocus=function()
   if not GP.NativeOn() then return nil end
   local m = GamepadMode and GamepadMode.FrameControlsManager
   if not (m and m.GetActiveFrame) then return nil end
@@ -154,7 +171,26 @@ function GP.ReturnKey()
   local side = gameFocus() and gameSide()
   if side == "left" then return "PADRTRIGGER" end      -- the game's window is on the left: RT comes back right
   if side == "right" then return "PADLTRIGGER" end
+  local top = stack[#stack]
+  if top and top.passive and not GP.PassiveBack() then return nil end
   return "PADBACK"
+end
+
+-- A PASSIVE window (ctx.passive: the call-for-help window after a death)
+-- appears without the controller, like the game's own popups: a press meant
+-- for the game (A to jump) never lands on it by surprise. View takes it -
+-- unless one of the game's popups (Release Spirit) is up: View is the game's
+-- focus button for that one, and from there LT / RT reaches ours.
+local function popupShown()
+  for i = 1, 4 do
+    local p = _G["StaticPopup" .. i]
+    if p and p.IsShown and p:IsShown() then return true end
+  end
+  return false
+end
+function GP.PassiveBack()
+  local top = stack[#stack]
+  return (top and top.passive and yielded and not gameFocus() and not popupShown()) and true or false
 end
 
 -- Never change the native pointer, glow or input legend, even temporarily.
@@ -197,7 +233,10 @@ function apply()
   -- given to the game's windows: only View and the trigger towards ours stay
   -- ours (to take it back)
   if yielded then
-    pcall(SetOverrideBindingClick, driver, true, "PADBACK", "BlacktideGP_VIEW")
+    local top = stack[#stack]
+    if not (top and top.passive) or GP.PassiveBack() then
+      pcall(SetOverrideBindingClick, driver, true, "PADBACK", "BlacktideGP_VIEW")
+    end
     if side then
       pcall(SetOverrideBindingClick, driver, true, side == "left" and "PADRTRIGGER" or "PADLTRIGGER", "BlacktideGP_VIEW")
     end
@@ -212,9 +251,14 @@ function apply()
   -- (protected actions such as guild invites need a real button press)
   local top = stack[#stack]
   local secure = (top and top.secure) or {}
+  local search=activeSearch()
+  searchBound=not not (search and not search.edit:HasFocus())
+  local handOver = side and (side == "left" and "PADLTRIGGER" or "PADRTRIGGER")
   for action, keys in pairs(KEYS) do
     for _, key in ipairs(keys) do
-      pcall(SetOverrideBindingClick, driver, true, key, secure[action] or ("BlacktideGP_" .. action))
+      if key ~= handOver and (action~="SEARCH_FILTER" or searchBound) then
+        pcall(SetOverrideBindingClick, driver, true, key, secure[action] or ("BlacktideGP_" .. action))
+      end
     end
   end
   applied = true
@@ -231,7 +275,7 @@ function GP.Push(ctx)
     if stack[i] == ctx then table.remove(stack, i) end
   end
   stack[#stack + 1] = ctx
-  yielded = false                     -- a window just opened: it takes the controller
+  yielded = ctx.passive and true or false   -- a window just opened: it takes the controller (a passive one waits)
   apply()
   changed()
 end
@@ -304,11 +348,90 @@ local function rightStickY() return sticks.ry end
 local hadGame = false
 local lastActive = nil
 local lastSide = nil
+local lastBack = false
 local scrollAcc = 0          -- rows the right stick has "earned" but not scrolled yet
 GP.debug = false
 local since = 0
+-- Forever reuses its eight segments on every page. Match both the active
+-- page dot and the Clock / Calendar / PvP layout without reading translated text.
+local radialHints, leftHint, rightHint, held
+local function thirdPage(r)
+  if not (r and r:IsShown() and r.PageIndicatorRight and r.PageIndicatorRight.GetAtlas
+      and r.PageIndicatorRight:GetAtlas()=="gamepad-radialgamemenu-cursorbg-neutral") then return end
+  for i=1,8 do
+    local segment=r["Segment"..i]
+    if not segment or segment:IsShown()~=(i==1 or i==2 or i==5) then return end
+  end
+  return r.ContextActionSelector
+end
+local function vacant(indicator)
+  local label=indicator and indicator.Label
+  if not label or not indicator:IsShown() then return false end
+  local text=label:GetText()
+  return not (issecretvalue and issecretvalue(text)) and (text==nil or text=="")
+end
+local function hint(anchor,text)
+  local label=radialHints:CreateFontString(nil,"OVERLAY","GameFontNormal")
+  label:SetPoint("CENTER",anchor,"CENTER")
+  label:SetWidth(146)
+  label:SetText(text)
+  return label
+end
+local function shortcuts(r)
+  if not BT.db or InCombatLockdown() or not GP.UIActive() then return end
+  local c=thirdPage(r)
+  if not c or not c.IndicatorLeft or not c.IndicatorRight then return end
+  local wm=SlashCmdList and SlashCmdList.WHISPERMESSENGER
+  return c,vacant(c.IndicatorLeft) and BT.Main and BT.Main.Open,
+    vacant(c.IndicatorRight) and type(wm)=="function" and wm
+end
+local function press(_,button)
+  if held or (button~="PADDLEFT" and button~="PADDRIGHT") then return end
+  local r=GamepadRadial
+  local _,left,right=shortcuts(r)
+  local open
+  if button=="PADDLEFT" then open=left else open=right end
+  if not open then return end
+  held=true
+  -- Let the current input finish before opening another controller window.
+  BT.After(0,function()
+    if GamepadRadial~=r then return end
+    local _,l,h=shortcuts(r)
+    if (button=="PADDLEFT" and l~=open) or (button=="PADDRIGHT" and h~=open) then return end
+    radialHints:Hide()
+    r:Hide()
+    BT.After(0,function()
+      if not InCombatLockdown() and not r:IsShown() then open() end
+    end)
+  end)
+end
+local function radialUpdate()
+  local c,left,right=shortcuts(GamepadRadial)
+  if not left and not right then
+    if radialHints then radialHints:Hide() end
+    held=nil
+    return
+  end
+  if not radialHints then
+    -- Own the prompts and listener. Do not change the game's labels,
+    -- register an input group or install any override bindings.
+    radialHints=CreateFrame("Frame",nil,UIParent)
+    -- The native DIALOG backdrop fades to black over lower-level labels.
+    radialHints:SetFrameStrata("FULLSCREEN_DIALOG")
+    radialHints:SetPropagateKeyboardInput(true)
+    radialHints:EnableGamePadButton(true)
+    radialHints:SetScript("OnGamePadButtonDown",press)
+    radialHints:SetScript("OnGamePadButtonUp",function() held=nil end)
+    leftHint=hint(c.IndicatorLeft,"Blacktide")
+    rightHint=hint(c.IndicatorRight,"Whisper Messenger")
+  end
+  leftHint:SetShown(not not left)
+  rightHint:SetShown(not not right)
+  radialHints:Show()
+end
 local watch = CreateFrame("Frame")
 watch:SetScript("OnUpdate", function(_, elapsed)
+  if (GamepadRadial and GamepadRadial:IsShown()) or (radialHints and radialHints:IsShown()) then radialUpdate() end
   if #stack == 0 or InCombatLockdown() then return end
   since = since + elapsed
   if since >= 0.15 then
@@ -326,13 +449,21 @@ watch:SetScript("OnUpdate", function(_, elapsed)
       yielded = true
       apply()
       changed()
-    elseif not game and yielded and hadGame then        -- the game's windows closed
+    elseif not game and yielded and hadGame and not (stack[#stack] and stack[#stack].passive) then   -- the game's windows closed
       yielded = false
       apply()
       changed()
     end
+    local back = GP.PassiveBack()                       -- (a passive window: View free or the game's popup's)
+    if back ~= lastBack then
+      lastBack = back
+      apply()
+      changed()
+    end
     local side = game and gameSide() or nil
-    if side ~= lastSide then                             -- re-aim LT / RT
+    local search=active and not yielded and activeSearch()
+    local bindFilter=not not (search and not search.edit:HasFocus())
+    if side ~= lastSide or (not yielded and bindFilter~=searchBound) then                             -- re-aim LT / RT
       lastSide = side
       apply()
       changed()

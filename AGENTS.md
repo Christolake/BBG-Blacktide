@@ -17,6 +17,12 @@ a handoff, not a substitute for the current code or the developer's latest instr
   what remains untested in-game. Never invent test results.
 - Do not commit, push, merge, tag, publish or change authority/configuration without the
   developer's explicit authorization for that operation. Do not create real keys in tests.
+- For each authorized commit that includes work by Codex, include the following
+  trailer exactly once after a blank line at the end of the commit message.
+  Preserve the original author and any other co-author trailers.
+
+  `Co-authored-by: Codex <noreply@openai.com>`
+
 - Do not store private developer/security context, credentials, player data or local paths
   in tracked files. This is a public repository.
 - Keep Lua 5.1 compatibility, gamepad and mouse/keyboard usability, and all supported locales.

@@ -237,6 +237,8 @@ local function buildOptions()
     toggle("diceAnimate", "opt_dice_animate"),
     toggle("diceSound", "opt_dice_sound"),
     toggle("diceOthers", "opt_dice_others"),
+    toggle("lootRollAnnounce", "opt_loot_announce"),
+    toggle("lootRollAuto", "opt_loot_auto"),
 
     header("opt_sec_map"),
     toggle("minimap", "opt_minimap", function() if BT.Main then BT.Main.UpdateMinimap() end end),

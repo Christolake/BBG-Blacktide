@@ -1962,7 +1962,14 @@ function UI.BetaBadge(parent, point, x, y, size)
   b:SetSize(math.max(size * 3.2, (t:GetStringWidth() or 0) + size), size + 6)
   b:SetPoint(point or "TOPRIGHT", parent, point or "TOPRIGHT", x or 0, y or 0)
   b.text = t
+  UI.betaBadges = UI.betaBadges or {}
+  UI.betaBadges[#UI.betaBadges + 1] = b
+  if BT.ScreenshotMode then b:SetAlpha(0) end
   return b
+end
+-- /bt screenshot: every BETA badge out of sight (alpha, so a badge's own Show/Hide still works)
+function UI.SetBetaBadges(visible)
+  for _, b in ipairs(UI.betaBadges or {}) do b:SetAlpha(visible and 1 or 0) end
 end
 
 function UI.TopTabBar(win)

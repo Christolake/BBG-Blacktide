@@ -93,4 +93,32 @@ for _, h in ipairs(view.history) do if h.kind == "loot" then loot = h end end
 test(bal.Ana == 5 and bal.Bo == 5 and bal.Cy == 5 and bal.Lead == 5 and bal.Dee == 5, "attendance: +5 for Red's four present; Blue only its bonus")
 test(loot and loot.item == 18205 and loot.by == "Lead", "the item, and who saved the raid")
 
+-- the raid's export: Discord text and CSV, from what was saved
+BT.UI = {}
+assert(loadfile("RaidExport.lua"))("Blacktide", BT)
+local X = BT.RaidExport
+local raids = X.Raids()
+test(#raids == 1 and raids[1].team == "Raid Team Red" and raids[1].attendees == 4 and raids[1].by == "Lead", "the raid in the list: team, attendance, who saved it")
+local sum = X.Summary(raids[1].id)
+local text, csv = X.Discord(sum), X.CSV(sum)
+test(text:find("Raid Team Red", 1, true) and text:find("raid_export_attendance (4): Ana, Bo, Cy, Lead", 1, true)
+  and text:find("18205 -> Ana", 1, true) and text:find("Bo 90", 1, true) and text:find("Ana 40 (raid_export_won)", 1, true)
+  and not text:find("|c", 1, true) and not text:find("|H", 1, true), "Discord: attendance, item, rolls, no game markup")
+local lines = 0
+for _ in csv:gmatch("[^" .. string.char(10) .. "]+") do lines = lines + 1 end
+test(csv:find("^raid,date,team,type,player") and lines == 1 + 4 + 1 + 2 and csv:find(",present,Ana,", 1, true)
+  and csv:find(",roll,Bo,", 1, true) and csv:find(",90,0,90,,,loss", 1, true), "CSV: a header, then attendance, the item and each roll")
+test(not X.Summary("nope"), "no summary for an unknown raid")
+-- bosses from this character's records, in the raid's time
+BT.RaidProgress = { Data = function() return { k = { bosses = { [1] = { name = "Onyxia", tries = {
+  { time = wall + 60, seconds = 252, win = true }, { time = wall + 30, seconds = 90, win = false }, { time = wall - 99999, seconds = 1, win = true } } } } } } end }
+local sum2 = X.Summary(raids[1].id)
+test(#sum2.bosses == 1 and sum2.bosses[1].wipes == 1 and X.Discord(sum2):find("Onyxia (4:12, raid_export_wipe", 1, true)
+  and X.CSV(sum2):find(",boss,,Onyxia,,,,,,kill,4:12,1", 1, true), "the boss killed during the raid, its time and wipes")
+-- the example: a whole made-up raid
+local ex = X.ExampleSummary()
+local exText = X.Discord(ex)
+test(#ex.attendance == 9 and #ex.loot == 3 and #ex.bosses == 1 and exText:find("loot_roll_example", 1, true)
+  and exText:find("62+50=112", 1, true), "the example raid: attendance, items, a boss and a Dad KP roll")
+
 for k, v2 in pairs(previous) do _G[k] = v2[1] end

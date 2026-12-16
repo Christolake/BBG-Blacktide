@@ -775,7 +775,7 @@ local function build(panel, content)
     local rows,names,mine={},{}
     for _,m in ipairs(view and view.members or {}) do
       names[m.id]=BT.PlayerTag(m.main,{noLevel=true,class=m.class})
-      if m.main==BT.me or (not mine and BT.IsMe and BT.IsMe(m.main)) then mine=m end
+      if m.id=="you" or m.main==BT.me or (not mine and BT.IsMe and BT.IsMe(m.main)) then mine=m end
     end
     -- the team on screen: the one picked in Teams, else mine (from the signed
     -- list, else from Guilds of WoW)
@@ -842,7 +842,7 @@ local function build(panel, content)
     if not historyMode then
       -- the team's roster: roles, Dad KP (0 without the signed list) and how
       -- many items each still wishes for (what they shared from Guilds of WoW)
-      columns(L.col_player,L.team_roles,L.rewards_balance,L.rewards_wl_count.."  ·  "..L.attune_head)
+      columns(L.col_player,L.col_class,L.rewards_balance,L.team_roles,L.rewards_wl_count.."  ·  "..L.attune_head)
       local Teams=BT.RaidTeams
       local seen={}
       local function wishCount(name)
@@ -861,12 +861,17 @@ local function build(panel, content)
         if m then main,off=m.role1,m.role2 end
         if not main then main,off=Teams.Roles(name,class) end
         local roles=main and ("|T"..BT.RoleTexture(main)..":16:16|t "..Teams.RoleLabel(main)
-          ..(off and ("   |T"..BT.RoleTexture(off)..":16:16|t "..Teams.RoleLabel(off)) or "")) or "—"
+          ..(off and ("  |T"..BT.RoleTexture(off)..":16:16|t") or "")) or "—"
+        local D=BT.RaidPointsDemo
+        local className=(D and D.ExampleTitle and D.ExampleTitle(name)) or (class and ((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class])
+          or (class:sub(1,1)..class:sub(2):lower()))) or "—"
+        local tag=BT.PlayerTag(name,{noLevel=true,class=class})
+        local hex=tag:match("^(|c%x%x%x%x%x%x%x%x)")
         local balance=m and m.balance or 0
         local n=wishCount(name)
         rows[#rows+1]={id=m and m.id,main=name,label=m and names[m.id] or BT.PlayerTag(name,{noLevel=true,class=class}),
-          crew=roles,balance=balance,mine=(m and m==mine) or (BT.IsMe and BT.IsMe(name)) or false,
-          health=100*balance/(cap or 40),col4=(n and tostring(n) or "|cff978f9a—|r")..
+          crew=hex and (hex..className.."|r") or className,col4=roles,balance=balance,mine=(m and m==mine) or (BT.IsMe and BT.IsMe(name)) or false,
+          health=100*balance/(cap or 40),col5=(n and tostring(n) or "|cff978f9a—|r")..
             -- (each raid that asks for an attunement: green attuned, red not; nothing when unknown)
             (BT.Attunement and BT.Attunement.Cell(name) and ("   "..BT.Attunement.Cell(name)) or "")}
       end
@@ -921,7 +926,7 @@ local function build(panel, content)
     for _,m in ipairs(view and view.members or {}) do
       if m.crew then
         add(m.crew);counts[m.crew]=counts[m.crew]+1
-        if m.main==BT.me or (BT.IsMe and BT.IsMe(m.main)) then mine=m.crew end
+        if m.id=="you" or m.main==BT.me or (BT.IsMe and BT.IsMe(m.main)) then mine=m.crew end
       end
     end
     for _,t in ipairs(BT.Config.spoilsTeams or {}) do add(t.name,t.leader) end

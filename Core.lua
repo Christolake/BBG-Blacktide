@@ -55,6 +55,7 @@ end)
 -- ============================================================================
 BT.defaults = {
   diceColor=true, diceIcons=true, diceBonus=true, diceAnimate=true, diceSound=false, diceOthers=false,
+  lootRollAnnounce=true, lootRollAuto=true,   -- Master Loot: steps in raid chat (for raiders without the addon); its window opens with the loot
   lang = "auto",
   gamepad = "auto",          -- auto / on / off
   emblemChat = true,
@@ -401,8 +402,10 @@ end
 -- Role icons: illustrated Horde set or original minimalist Blacktide set.
 -- D is the sword (melee); R the bow (casters, hunters); DT, DH and TH are the
 -- hybrid without its wings, its shield or its sword.
-local ROLE_FILES = { T = "tank", H = "heal", D = "dps", Y = "hybrid", M = "dps", R = "ranged",
-  DT = "dps_tank", DH = "dps_heal", TH = "tank_heal" }
+-- The four raid roles: Tank, Healer, DPS and Hybrid. Older codes (melee,
+-- ranged, two-role pairs) read as DPS or Hybrid.
+local ROLE_FILES = { T = "tank", H = "heal", D = "dps", Y = "hybrid", M = "dps", R = "dps",
+  DT = "hybrid", DH = "hybrid", TH = "hybrid" }
 function BT.RoleTexture(code)
   local minimal = BT.Skins and BT.Skins.Current().roleIcons == "minimal"
   return "Interface\\AddOns\\Blacktide\\Media\\roles\\" .. (minimal and "minimal\\" or "") .. (ROLE_FILES[code] or "dps")
@@ -446,6 +449,10 @@ function BT.PlayerTag(name, info)
   local level = tonumber(info.level or (r and r.level))
   local known = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
   local color = known and BT.ClassHex(class) or "|cffb89a62"
+  -- (Spoils of War's example team: its characters in the addon's palette)
+  local D = BT.RaidPointsDemo
+  local example = D and D.NameColor and D.NameColor(name)
+  if example then color = "|cff" .. example end
   local s = info.display and (color .. info.display .. "|r") or BT.FullName(name,color)
   if not info.noLevel and level and level > 0 then s = s .. " (" .. level .. ")" end
   return s

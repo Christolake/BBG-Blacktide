@@ -159,10 +159,10 @@ bt.Comms.Broadcast = function(kind, ...) sent[#sent + 1] = { "GUILD", kind, ... 
 local okSend = bt.HelpCall.Send()
 assert(okSend and sent[1][4] == 1440 and sent[1][5] == 1000 and sent[1][6] == 2000, "the call carries where I died")
 local link = bt.HelpCall.PinLink(1440, 1000, 2000)
-assert(link:find("|Haddon:Blacktide:help:1440:1000:2000|h", 1, true) and link:find("help_pin_link", 1, true), "a map pin link")
+assert(link:find("|Hworldmap:1440:1000:2000|h", 1, true) and link:find("help_pin_link", 1, true), "a map pin link")
 bt.roster.Pal = {}
 handlers.HLP("Pal", "GUILD", "x", "Hillsbrad Foothills", 1440, 1000, 2000, "Grimgor", "ROGUE", 38, "MAGE", 30)
-assert(pushed[#pushed].chat and pushed[#pushed].chat:find("|Haddon:Blacktide:help:1440:1000:2000|h", 1, true)
+assert(pushed[#pushed].chat and pushed[#pushed].chat:find("|Hworldmap:1440:1000:2000|h", 1, true)
   and not pushed[#pushed].text:find("|H", 1, true), "the chat line has the pin, the banner doesn't")
 
 GetTime, UnitClass, UnitLevel, IsInInstance, C_Map, GetRealZoneText = old.GetTime, old.UnitClass, old.UnitLevel, old.IsInInstance, old.C_Map, old.GetRealZoneText

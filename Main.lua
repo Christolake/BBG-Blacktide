@@ -803,6 +803,16 @@ SlashCmdList["BLACKTIDE"] = function(input)
     M.Toggle()
   elseif cmd == "truco" or cmd == "games" or cmd == "pit" then
     BT.GamePit.OpenWindow()                     -- (Truco is hidden for now)
+  elseif cmd == "screenshot" then
+    -- for pictures: no BETA badges, and Deeds shown; on this screen only, until /reload
+    BT.ScreenshotMode = not BT.ScreenshotMode
+    BT.UI.SetBetaBadges(not BT.ScreenshotMode)
+    -- (the example, rebuilt: you are Lakertman in it now, or yourself again)
+    local D = BT.RaidPointsDemo
+    if D and D.Previewing() then D.Preview(true, BT.me); if BT.RaidPoints.RefreshOpen then BT.RaidPoints.RefreshOpen() end end
+    if M.RefreshLocks then pcall(M.RefreshLocks) end
+    if BT.Roleplay and BT.Roleplay.RefreshHub then pcall(BT.Roleplay.RefreshHub) end
+    BT.Print(BT.ScreenshotMode and L.screenshot_on or L.screenshot_off)
   elseif cmd == "layer" then
     if BT.GuildMap and BT.GuildMap.Diagnose then BT.GuildMap.Diagnose() end
   elseif cmd == "mention" then
@@ -889,12 +899,13 @@ SlashCmdList["BLACKTIDE"] = function(input)
     end
   elseif cmd == "raidpoints" or cmd == "spoils" then
     if rest:lower()=="demo" then BT.RaidPointsDemo.Open()
-    elseif rest:lower()=="example" or rest:lower()=="ejemplo" then
+    elseif rest:lower()=="example" then
       BT.Print(BT.RaidPointsDemo.Preview(not BT.RaidPointsDemo.Previewing(),BT.me) and BT.L.raid_preview_note or BT.L.raid_preview_off)
       M.OpenTab("spoils")
-    elseif rest:lower()=="screens" or rest:lower()=="pantallas" then BT.RaidPoints.LoadScreens()
-    elseif rest:lower():match("^band") or rest:lower():match("^franja") then BT.RaidPoints.Band(rest:match("^%S+%s*(.*)$"))
+    elseif rest:lower()=="screens" then BT.RaidPoints.LoadScreens()
+    elseif rest:lower():match("^band") then BT.RaidPoints.Band(rest:match("^%S+%s*(.*)$"))
     elseif rest:lower()=="crew" or rest:lower()=="planner" then BT.RaidCrewPlanner.Open()
+    elseif rest:lower()=="export" then BT.RaidExport.Menu()
     elseif rest:lower()=="admin" then
       if BT.RaidPointsAdministration.Allowed() then M.OpenTab("spoils");BT.RaidPointsAdministration.Open() end
     else M.OpenTab("spoils") end
@@ -968,14 +979,14 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Intelligence.OpenDebug() -- read-only; Lakhae or actual officers
   elseif cmd == "guildlog" then
     BT.GuildLog.Open()                 -- who promoted / demoted / invited whom (officers)
-  elseif cmd == "dice" or cmd == "dados" then
+  elseif cmd == "dice" then
     -- /bt dice [n]: the die of that result (1-160), or one of each from 61 up
     local n = tonumber(rest:match("^%s*(%d+)"))
     if n then BT.DiceRolls.Preview(math.max(1, math.min(160, n)), math.max(1, math.min(160, n)))
     else for _, v in ipairs({ 70, 90, 110, 130, 155 }) do BT.DiceRolls.Preview(v, v) end end
-  elseif cmd == "streak" or cmd == "racha" then
+  elseif cmd == "streak" then
     BT.KillStreak.Test()               -- what a kill streak looks like (nothing is sent)
-  elseif cmd == "blacklist" or cmd == "listanegra" then
+  elseif cmd == "blacklist" then
     BT.Blacklist.Open()                -- quick exits and blacklisted ex-members (officers, both guilds)
   elseif cmd == "debug" then
     debug()

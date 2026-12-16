@@ -16,6 +16,8 @@ local function tocVersion()
 end
 
 function BT.ExperimentalVisible(feature)
+  -- /bt screenshot: Deeds shown on this screen, for pictures (until /reload)
+  if feature == "deeds" and BT.ScreenshotMode then return true end
   local mode = BT.Config and BT.Config.experimental and BT.Config.experimental[feature]
   if mode == "members" then return BT.InGuild and BT.InGuild() or false end
   return mode == "public" or (mode == "officers" and BT.RealOfficerSelf and BT.RealOfficerSelf()) or false

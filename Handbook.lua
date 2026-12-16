@@ -42,9 +42,27 @@ local ACTIONS = {
   hunters          = { "hb_a_hunters", function() BT.Rivals.Open("hunters") end },
   unpaid           = { "hb_a_unpaid", function() BT.Rivals.Open("unpaid") end },
   gow_events       = { "hb_a_gow_events", function() BT.Voyages.OpenGoWEvents() end },
+  spoils           = { "hb_a_spoils", tab("spoils") },
+  spoils_admin     = { "hb_a_spoils_admin", function()
+    if BT.RaidPointsAdministration and BT.RaidPointsAdministration.Allowed() then
+      if BT.Main then BT.Main.OpenTab("spoils") end
+      BT.RaidPointsAdministration.Open()
+    end
+  end },
+  spoils_example   = { "hb_a_spoils_example", function()
+    local D = BT.RaidPointsDemo
+    if D and not D.Previewing() then D.Preview(true, BT.me) end
+    if BT.Main then BT.Main.OpenTab("spoils") end
+  end },
+  loot_example     = { "hb_a_loot_example", function()
+    local D = BT.RaidPointsDemo
+    if D and not D.Previewing() then D.Preview(true, BT.me) end
+    if BT.LootRollUI and BT.LootRollUI.Example then BT.LootRollUI.Example() end
+  end },
+  spoils_export    = { "hb_a_spoils_export", function() if BT.RaidExport then BT.RaidExport.Menu() end end },
 }
 
-local SECTIONS = { "fleet", "officers", "announce", "bank", "links", "chars", "crew", "rivals", "chat" }
+local SECTIONS = { "spoils", "fleet", "officers", "announce", "bank", "links", "chars", "crew", "rivals", "chat" }
 
 local ENTRIES = {
   { id = "bst_setup", section = "officers", who = "officer", cmd = "/bt bst setup", actions = { "bst_setup" } },
@@ -76,6 +94,14 @@ local ENTRIES = {
   { id = "bountypay",    section = "rivals",     who = "both", cmd = "/bt unpaid", actions = { "unpaid" } },
   { id = "hunters",      section = "rivals",     who = "both", cmd = "/bt hunters", actions = { "hunters" } },
   { id = "gowcalendar",  section = "announce",   who = "officer", cmd = "/bt musters calendar", actions = { "gow_events" } },
+  -- Spoils of War: the raid leader's manual (Iron Lords and officers), and the raiders'
+  { id = "spoils_setup",  section = "spoils", who = "leader", cmd = "/bt spoils admin", actions = { "spoils_admin" } },
+  { id = "spoils_raid",   section = "spoils", who = "leader", cmd = "/bt loot", actions = { "loot_example" } },
+  { id = "spoils_adjust", section = "spoils", who = "leader", actions = { "spoils" } },
+  { id = "spoils_export", section = "spoils", who = "leader", cmd = "/bt spoils export", actions = { "spoils_export" } },
+  { id = "spoils_points", section = "spoils", who = "both", actions = { "spoils" } },
+  { id = "spoils_roll",   section = "spoils", who = "both", actions = { "loot_example" } },
+  { id = "spoils_try",    section = "spoils", who = "both", cmd = "/bt spoils example", actions = { "spoils_example", "loot_example" } },
 }
 local byId = {}
 for _, e in ipairs(ENTRIES) do byId[e.id] = e end
@@ -167,6 +193,8 @@ local function visible(e)
   if e.id=="bst_setup" then return mode=="officer" and type(BT.TrustSetup)=="table" and type(BT.TrustSetup.Role)=="function" and BT.TrustSetup.Role()~=nil end
   if bst() and (e.id=="sign" or e.id=="renew" or e.id=="resign" or e.id=="key") then return false end
   if mode == "officer" or e.who == "both" then return true end
+  -- the raid leader's topics: Iron Lords too (and officers, above)
+  if e.who == "leader" then return BT.RaidTeams and BT.RaidTeams.CanAdminister and BT.RaidTeams.CanAdminister() or false end
   return e.who == "member"
 end
 

@@ -43,10 +43,12 @@ test(T.Info("Equipo Azul").color[3] > .7, "Spanish colour words")
 test(T.Info("") == nil and T.Info(nil) == nil, "no team, no crest")
 test(T.Hex("Raid Team Black"):match("^|cff%x%x%x%x%x%x$") ~= nil, "inline colour")
 
--- roles: first = main, second = off; DPS told apart by class
+-- roles: the classic four (Tank, Healer, DPS, Hybrid); first = main, second = off
 local main, off = T.Roles("Me", "MAGE")
-test(main == "R" and off == "H", "ranged class gets the bow, second role is the off role")
-test(T.Roles("Ana", "ROGUE", "D") == "M" and T.Roles("Ana", "DRUID", "D") == "D", "melee class gets melee; unclear classes keep DPS")
+test(main == "D" and off == "H", "DPS for every class, second role is the off role")
+test(T.Roles("Ana", "ROGUE", "D") == "D" and T.Roles("Ana", "DRUID", "Y") == "Y", "DPS stays DPS; Hybrid is a role")
+test(T.RoleLabel("R") == "dps" and T.RoleLabel("M") == "dps" and T.RoleLabel("DH") == "hybrid" and T.RoleLabel("TH") == "hybrid",
+  "older codes read as DPS or Hybrid")
 test(T.RoleInline(nil) == "—" and T.RoleInline("TH"):find("roles\\TH", 1, true), "role with its icon")
 
 -- the request rules

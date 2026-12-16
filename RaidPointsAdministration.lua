@@ -52,7 +52,9 @@ function A.Open()
       else BT.Print(L.raid_ledger_failed) end
     end)
     addRaiders:SetPoint("TOPLEFT",0,-100)
-    for _,b in ipairs({import,session,copy,planner,labels,addRaiders}) do UI.WarStyle(b) end   -- (the website's call-to-action look)
+    local export=UI.Button(win.content,220,26,"raid_export_title",function() if BT.RaidExport then BT.RaidExport.Menu() end end)
+    export:SetPoint("LEFT",labels,"RIGHT",10,0)
+    for _,b in ipairs({import,session,copy,planner,labels,addRaiders,export}) do UI.WarStyle(b) end   -- (the website's call-to-action look)
     win.updateAccess=function()
       labels:SetShown(BT.ModuleLabels.Allowed())
       local officers=R.OfficerMode and R.OfficerMode()
@@ -70,7 +72,8 @@ function A.Open()
       elseif action=="ALT2" and area:IsShown() then entry:SetFocus()
       elseif action=="RIGHT" and BT.ModuleLabels.Allowed() then labels:Click()
       elseif action=="MENU" and copy:IsShown() then copy:Click()
-      elseif action=="LEFT" then planner:Click() end
+      elseif action=="LEFT" then planner:Click()
+      elseif action=="UP" then export:Click() end
     end
     win.hintFn=function() return (R.OfficerMode and R.OfficerMode() and L.raid_ledger_hint or L.raid_admin_hint)..(BT.ModuleLabels.Allowed() and "  [→] "..L.module_names or "") end
     win:HookScript("OnHide",function() entry:SetText("");entry:ClearFocus() end)

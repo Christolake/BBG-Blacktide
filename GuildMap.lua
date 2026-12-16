@@ -337,7 +337,7 @@ local function onEnter(pin)
   if not m or not GameTooltip then return end
   GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
   if m.help then
-    GameTooltip:SetText(L.help_title, 1, 0.3, 0.25)
+    GameTooltip:SetText(L.help_call_title, 1, 0.3, 0.25)
     GameTooltip:AddLine(BT.PlayerTag(pin.name, { class = m.cls, level = (m.lvl or 0) > 0 and m.lvl or nil }), 1, 1, 1)
     if m.killer and m.killer ~= "" then
       GameTooltip:AddLine(BT.Lf("help_pin_killer", BT.PlayerTag(m.killer, { class = m.kcls, level = (m.klvl or 0) > 0 and m.klvl or nil })), 1, 1, 1)

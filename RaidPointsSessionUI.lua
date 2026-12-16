@@ -153,6 +153,13 @@ function P.Open()
           entry:SetText("RP-DRAFT:"..draft:gsub(".",function(c) return string.format("%02x",c:byte()) end));entry:HighlightText();entry:SetFocus()
           return true
         end) end}
+        -- the raid's results as text for the Discord log channel; changes nothing
+        add(L.raid_session_report,function()
+          local report=S.Report()
+          if not report then return false end
+          entry:SetText(report);entry:HighlightText();entry:SetFocus()
+          BT.Print(L.raid_session_report_done);return true
+        end)
         if v.stage=="closed" then add(L.raid_session_review,function()
           local review=S.Review()
           if not review then return false end

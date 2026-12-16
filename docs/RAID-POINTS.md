@@ -251,3 +251,19 @@ changes: the operator must still be Master Looter and hold the GM-signed points
 list, the draft a session produces counts only once the GM signs it, and only
 officers copy the signed list.
 
+
+## Raid report for Discord
+
+The session's Actions menu has **Copy Raid Report for Discord** whenever no
+round is open, while the session runs and after it is closed. It fills the
+session's text box with plain text the raid leader copies and pastes in the
+guild's Discord log channel; the addon itself cannot reach Discord.
+
+The report holds the raid's title, team and date, who ran it, attendance and
+standby, raiders in the group not credited, each item with who received it,
+their tier and winning roll, the Dad KP used by raider, and every roll. It is
+the operator's own unsigned record, like the review: it is never sent over the
+addon's channels and changes nothing in the session. Names and titles are
+escaped so nothing in them reads as Discord markup or a mention. One Discord
+message holds 2,000 characters: a longer report leaves out rolls first and
+says how many items' rolls were left out.

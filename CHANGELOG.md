@@ -12,6 +12,7 @@
 - The 'new version' notice waits for two guildmates reporting a newer stable version, so one tester's build no longer alerts the whole guild (thanks CyberM00).
 - Spoils of War: officers and Iron Lords can paste the guild's Guilds of WoW wishlists in Administration (one line made by `tools/gow_wishlist.py` from the website's wishlist JSON), for the weeks nobody's GoW desktop app brought them into the game. Kept on that client for eight days and never sent on; the planner and rosters show it, and a raid session uses it when the client's own GoW holds no current list, saying so when it starts.
 - Spoils of War: Iron Lords, and every rank above the Iron Lord's, can open the planner and run a raid session, as officers do. The points a session drafts still need the GM's signature. The Iron Lord guild rank is now recognized by its name (only a team's configured leader was).
+- Spoils of War, raid session: **Copy Raid Report for Discord** in the session's Actions writes the raid's results as text to paste in a Discord log channel - attendance, standby, loot won with the winning roll, Dad KP used by raider, and every roll. It can be copied while the session runs or after it is closed, and changes nothing in the session. A report too long for one Discord message leaves out rolls first and says so.
 
 ## 1.3.13
 

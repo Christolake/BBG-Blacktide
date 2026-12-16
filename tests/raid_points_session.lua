@@ -90,6 +90,23 @@ test(S.CloseRoll() and S.View().round.winners[1]=="Demo One","winner determined"
 test(not S.ConfirmDelivery(false),"delivery requires confirmation")
 test(S.ConfirmDelivery(true),"no-charge receipt")
 test(not S.Attendance("one","clear",true),"delivered receipts retain approved attendance")
+-- the raid report for the Discord log channel
+BT.me="Demo One"
+local keepInfo=GetItemInfo
+GetItemInfo=function(id) return id==123 and "Blade of *Tests* |cffff0000@everyone" or nil end
+local before=S.View().people[1].balance
+local report,long=S.Report()
+test(report and not long and report:find("**Raid report: Demo raid**",1,true) and report:find("run by Demo One",1,true)
+  and report:find("session still open",1,true),"report names the raid and who ran it")
+test(report:find("**Attendance (2)**: Demo One, Demo Two",1,true),"report lists attendance")
+test(report:find("to **Demo One** (",1,true) and report:find("rolled 80",1,true),"report lists the loot won and the roll")
+test(report:find("everyone passed",1,true) and report:find("(tie-break)",1,true) and report:find("Demo Two 70",1,true),"report keeps passes, tie-breaks and every roll")
+test(report:find("**Dad KP used**: none",1,true),"report says when no Dad KP was used")
+test(not report:find("|",1,true) and not report:find("@everyone",1,true) and report:find("\\*Tests\\*",1,true),"report carries no markup, pipes or mentions from names")
+test(S.View().people[1].balance==before and S.View().stage=="running","report changes nothing")
+GetItemInfo=nil
+test(S.Report():find("item #123",1,true),"report falls back to the item number")
+GetItemInfo=keepInfo
 local raw=S.Draft()
 local parsed=raw and R.Replay(raw,domain,0)
 test(parsed and parsed.history[#parsed.history].at==now and parsed.history[#parsed.history].balance==parsed.members[parsed.history[#parsed.history].member].balance and parsed.history[#parsed.history-2].at==now,"signed attendance records closing time and resulting balance")
@@ -99,6 +116,7 @@ test(not R.Replay((raw:gsub(":90:0",":101:0",1)),domain,0),"reject out-of-range 
 test(parsed and parsed.members.one.balance==10 and parsed.raids[eventID],"valid extension and full occurrence hash")
 test(R.View().members[1].balance==5 and R.View().sequence==1,"unsigned draft never changes signed balance")
 test(not S.OpenRound(123),"closed draft immutable")
+test(S.Report() and not S.Report():find("session still open",1,true),"report after closing")
 test(S.Review():find("PASS",1,true),"operator can audit no-award rounds")
 test(S.Review() and S.Review():find("abc%-long") and S.Review():find("Demo One",1,true),"review retains event provenance and rolls")
 test(not R.Import(raw,string.rep("0",512)),"draft cannot bypass signature")
@@ -147,6 +165,13 @@ events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo Two rolls 90 (1-100)")
 test(S.View().round.pending==1 and S.ResumeTiebreak(),"expired tie can collect missing rolls")
 test(pair(100,40) and S.View().round.winners[1]=="Demo Two" and S.ConfirmDelivery(true),"previous tied player's roll remains locked")
 now=now-121
+test(S.Report():find("Dad KP used 10",1,true) and S.Report():find("**Dad KP used**: Demo One 10",1,true),"report gives the Dad KP used, by raider")
+do
+  local keep=S.ReportMax;S.ReportMax=260
+  local short=S.Report()
+  test(short and short:find("left out for length",1,true) and short:find("**Loot won",1,true),"a long report drops rolls first, never loot")
+  S.ReportMax=keep
+end
 test(S.Draft() and S.Review():find("reroll",1,true) and R.View().members[1].balance==10,"tiebreak audit is provisional")
 S.Abort()
 test(S.Prepare(eventID,"crew-a"),"session can be prepared anew before signing")
@@ -159,7 +184,7 @@ test(S.CloseRoll() and S.ConfirmDelivery(true),"inactive winner confirmed withou
 test(S.View().people[1].balance==10 and S.View().people[2].balance==10,"loser and inactive winner retain points")
 raw=S.Draft();parsed=raw and R.Replay(raw,domain,0)
 test(parsed and parsed.members.one.balance==20 and parsed.members.two.balance==20,"no debit for inactive winner in signed draft")
-officer=false;test(not S.View(),"rank revocation invalidates session")
+officer=false;test(not S.View() and not S.Report(),"rank revocation invalidates session")
 local parse=S.RollParser("%2$d (%3$d-%4$d) : %1$s")
 local name,roll=parse("75 (1-100) : Demo One")
 test(name=="Demo One" and roll==75 and not parse("75 (1-99) : Demo One"),"localized positional format")

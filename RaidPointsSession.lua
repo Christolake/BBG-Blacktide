@@ -360,11 +360,14 @@ function S.CloseRoll()
   -- tie attempts. This evidence is still untrusted until independently reviewed.
   local evidence={}
   local record={item=r.item,drop=r.id,at=BT.Now(),tiebreak=r.restricted~=nil,contested=contested,score=score,winners=table.concat(winners,","),scores={}}
+  record.rolled={}                -- the same rolls, kept apart for the raid report
   for _,c in ipairs(candidates) do
     local p=s.people[c.member]
     evidence[#evidence+1]=table.concat({c.member,c.priority,c.roll,c.activated and c.balance or 0},":")
     record.scores[#record.scores+1]=p.name.." | "..r.tiers[c.member].." | "..c.roll.." | +"..
       ((c.activated and not c.spent) and c.balance or 0)
+    record.rolled[#record.rolled+1]={name=p.name,tier=r.tiers[c.member],roll=c.roll,
+      bonus=(c.activated and not c.spent) and c.balance or 0}
   end
   table.sort(record.scores)
   table.sort(evidence)
@@ -422,6 +425,8 @@ function S.ConfirmDelivery(confirmed)
   s.audit[#s.audit].delivered=true
   s.audit[#s.audit].debit=debit
   s.audit[#s.audit].remaining=p.balance
+  s.audit[#s.audit].to=p.name
+  s.audit[#s.audit].tier=r.tiers[id]
   s.round=nil
   return true
 end
@@ -485,6 +490,93 @@ function S.Review()
   if #out>R.MaxBytes then return nil end
   -- Plain clipboard text, no WoW markup or arbitrary notes.
   return (out:gsub("|","/"))
+end
+-- The raid's results as plain text for a Discord log channel: attendance, loot
+-- won, Dad KP used and every roll. The addon cannot reach Discord, so the raid
+-- leader copies it and pastes it there. It is the operator's own record, the
+-- same unsigned evidence as the review, and changes nothing in the session.
+S.ReportMax=1900                  -- a Discord message holds 2,000 characters
+local function discord(v)
+  -- nothing a name or a title holds may read as markup or as a mention
+  v=tostring(v or ""):gsub("[%c|]"," "):gsub("([\\%*_~`>#%[%]%(%)])","\\%1"):gsub("@","@ ")
+  return v
+end
+local function itemName(id)
+  local ok,name=pcall(function() return GetItemInfo and GetItemInfo(id) end)
+  name=ok and type(name)=="string" and name~="" and name or nil
+  return name and (discord(name).." (#"..id..")") or ("item #"..id)
+end
+local TIER={wish="wishlist",main="main spec",off="off spec"}
+function S.Report()
+  local s=current()
+  if not s or (s.stage~="running" and s.stage~="closed") or s.round then return nil end
+  local head={"**Raid report: "..discord(s.title).."**",
+    "Team: "..discord(s.crew).." · "..(date or os.date)("!%Y-%m-%d",s.t).." · run by "..discord(BT.me or "?")..
+      (s.stage=="closed" and "" or " · session still open")}
+  local kinds,order={},{"present","standby"}
+  local uncredited={}
+  for _,p in pairs(s.people) do
+    if p.attendance then
+      kinds[p.attendance]=kinds[p.attendance] or {}
+      table.insert(kinds[p.attendance],discord(p.name))
+    elseif p.guid then uncredited[#uncredited+1]=discord(p.name) end
+  end
+  local body={}
+  for _,kind in ipairs(order) do
+    local names=kinds[kind]
+    if names then
+      table.sort(names)
+      body[#body+1]="**"..(kind=="present" and "Attendance" or "Standby").." ("..#names..")**: "..table.concat(names,", ")
+    end
+  end
+  if #uncredited>0 then
+    table.sort(uncredited)
+    body[#body+1]="**In the raid, not credited ("..#uncredited..")**: "..table.concat(uncredited,", ")
+  end
+  local loot,rolls,used,spent={},{},{},{}
+  for _,r in ipairs(s.audit) do
+    local item=itemName(r.item)
+    if r.winners=="PASS" then loot[#loot+1]="- "..item..": everyone passed"
+    elseif r.delivered then
+      local won
+      for _,x in ipairs(r.rolled or {}) do if x.name==r.to then won=x end end
+      loot[#loot+1]="- "..item.." to **"..discord(r.to).."** ("..(TIER[r.tier] or "roll")..
+        (won and (", rolled "..won.roll..(won.bonus>0 and (" +"..won.bonus) or "")) or "")..")"..
+        (r.debit>0 and (" · Dad KP used "..r.debit) or "")
+      if r.debit>0 then
+        if not used[r.to] then used[r.to]=0;spent[#spent+1]=r.to end
+        used[r.to]=used[r.to]+r.debit
+      end
+    end
+    if r.rolled and #r.rolled>0 then
+      local parts={}
+      for _,x in ipairs(r.rolled) do
+        parts[#parts+1]=discord(x.name).." "..x.roll..(x.bonus>0 and ("+"..x.bonus) or "").." ("..(TIER[x.tier] or x.tier)..")"
+      end
+      table.sort(parts)
+      rolls[#rolls+1]="- "..item..(r.tiebreak and " (tie-break)" or "")..": "..table.concat(parts,", ")
+    end
+  end
+  body[#body+1]="**Loot won ("..#loot..")**"
+  if #loot==0 then body[#body+1]="- none" end
+  for _,line in ipairs(loot) do body[#body+1]=line end
+  table.sort(spent)
+  local kp={}
+  for _,name in ipairs(spent) do kp[#kp+1]=discord(name).." "..used[name] end
+  body[#body+1]="**Dad KP used**: "..(#kp>0 and table.concat(kp,", ") or "none")
+  local out=table.concat(head,"\n").."\n"..table.concat(body,"\n")
+  -- the rolls come last and are the part left out when a message would not hold them
+  local left=0
+  if #rolls>0 then
+    local text="\n**Rolls**"
+    for i,line in ipairs(rolls) do
+      if #out+#text+#line+1>S.ReportMax-60 then left=#rolls-i+1;break end
+      text=text.."\n"..line
+    end
+    if left<#rolls then out=out..text end
+    if left>0 then out=out.."\n(rolls of "..left.." more item"..(left==1 and "" or "s").." left out for length)" end
+  end
+  return out,#out>S.ReportMax
 end
 function S.Abort() session=nil end
 function S.View()

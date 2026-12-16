@@ -711,7 +711,7 @@ local function buildMinimap()
       for i, u in ipairs(unread) do
         if i > 6 then break end
         local b = u.b
-        -- (a kill I may confirm says so: nothing verifies it but the poster or an officer)
+        -- (a kill I may confirm says so: nothing verifies it but an officer)
         local slain = BT.Bounty.CanConfirmKill(b) and "bounty_notice_confirm" or "bounty_notice_claimed"
         GameTooltip:AddLine((u.kind == "claimed" and BT.Lf(slain, BT.Bounty.Display(b), b.slainBy or "?")
           or BT.Lf("bounty_notice_new", BT.Bounty.Display(b), BT.Bounty.Money(b.reward), b.by or "?")), 0.9, 0.9, 0.9)

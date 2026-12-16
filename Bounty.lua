@@ -479,18 +479,10 @@ local function bannerNew(b)
   })
 end
 
--- Who can still confirm a kill nobody has confirmed (B.CanConfirmKill). My
--- guild's bounty: its poster or an officer, never the hunter, so a poster's
--- own kill names an officer only. Another guild's bounty (b.from): an
--- officer of MY guild, for my guild's board; its poster's word does not
--- reach me. The same two cases for the short status (bounty_unverified...)
--- and for the hunter's chat line (bounty_claim_next...).
+-- Only an officer of my guild confirms a kill (B.CanConfirmKill), so the
+-- short status and the hunter's chat line always name an officer.
 local sameActor
-local function awaiting(b)
-  if b.from then return "_officer" end
-  return b.by ~= nil and sameActor(b.by, b.slainBy) and "_officer" or ""
-end
-function B.AwaitingLabel(b) return L["bounty_unverified" .. awaiting(b)] end
+function B.AwaitingLabel(b) return L.bounty_unverified end
 
 -- C reads "Confirmed by". A kill verified without it (saved by an older
 -- version: V or nothing, a witness's vouch or a confirmation) reads
@@ -663,7 +655,7 @@ function B.Claim(b, killer, zone, manual, detected)
   b.slainAt = BT.Now()
   b.slainZone = BT.Clip(zone or zoneText(), 60)
   b.claim = nil
-  local byHand = manual and B.CanManage(b) and not BT.IsMe(b.slainBy) and not sameActor(BT.me,b.slainBy)
+  local byHand = manual and BT.IsOfficerSelf() and not BT.IsMe(b.slainBy) and not sameActor(BT.me,b.slainBy)
   b.evidence=byHand and "C" or (detected and not manual and b.slainBy==BT.me and "D" or nil)
   b.verified, b.verifiedBy = byHand or nil, byHand and BT.me or nil
   b.announced = true
@@ -681,14 +673,14 @@ function B.Claim(b, killer, zone, manual, detected)
     BT.After(B.CLAIM_HINT_AFTER, function()
       if BT.db.bountyAlerts and db()[b.id] == b and b.status == "slain" and b.slainAt == at and not b.verified
         and BT.IsMe(b.slainBy) then
-        BT.Print(BT.Lf("bounty_claim_next" .. awaiting(b), B.Display(b)))
+        BT.Print(BT.Lf("bounty_claim_next", B.Display(b)))
       end
     end)
   end
   return true
 end
 
--- Manual claim by the poster or an officer.
+-- Manual claim by the poster or an officer (verified only when an officer's).
 function B.MarkSlain(id, killer)
   local b = db()[id]
   killer = BT.Short(BT.Trim(killer))
@@ -696,16 +688,13 @@ function B.MarkSlain(id, killer)
   return B.Claim(b, killer, b.seen, true)
 end
 
--- Confirming a kill by hand: the only way it becomes verified. Who may: the
--- poster or an officer (B.CanManage), as before. Another guild's bounty
--- (b.from) is a saved record whose poster's word no longer reaches me
--- (bounties stopped travelling between guilds), so an officer of MY guild
--- confirms it, for my guild's board only: such a bounty never counts for
--- payments, leaderboard points or the guild chat line. Never the hunter,
--- nor a linked character of the hunter (sameActor).
+-- Confirming a kill by hand: the only way it becomes verified. Who may: an
+-- officer of MY guild, for my guild's bounties and for a saved bounty of
+-- another guild (b.from) alike. Not the poster. Never the hunter, nor a
+-- linked character of the hunter (sameActor).
 function B.CanConfirmKill(b)
   if not b or b.status ~= "slain" or b.verified or not b.slainBy then return false end
-  if not (B.CanManage(b) or (b.from ~= nil and BT.IsOfficerSelf())) then return false end
+  if not BT.IsOfficerSelf() then return false end
   return not (BT.IsMe(b.slainBy) or sameActor(BT.me, b.slainBy))
 end
 
@@ -895,7 +884,7 @@ end
 --   * An older client may still show "verified" for a kill I show as waiting,
 --     until someone who may confirms it; then both agree.
 local function mayConfirm(sender, b)
-  return mayChange(sender, b) or (b.from ~= nil and BT.IsOfficerName(sender))
+  return BT.IsOfficerName(sender) == true
 end
 
 BT.Comms.On("B3", function(sender, dist, gk, id, status, slainBy, slainAt, slainZone, seen, seenAt, seenBy, verifiedBy, evidence)

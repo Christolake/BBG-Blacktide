@@ -119,8 +119,8 @@ do
   says("Boss","Boss","C",byOfficer)
   check(byOfficer.slainBy=="Boss" and not byOfficer.verified,"an officer cannot confirm their own kill")
   says("Dale","Dale","C",byOfficer)
-  check(byOfficer.verified and byOfficer.evidence=="C","the poster confirms someone else's kill")
-  -- 1.3.12 and older send no evidence with a confirmation: taken from the poster or an officer only.
+  check(not byOfficer.verified,"the poster, not an officer, cannot confirm a kill")
+  -- 1.3.12 and older send no evidence with a confirmation: taken from an officer only.
   local old=bounty("oldconfirm","Dale",0)
   handlers.BK("Hunter","GUILD","x",old.id,"Hunter","Zone",now)
   says("Zed","Zed","",old);says("Hunter","Hunter",nil,old)
@@ -158,7 +158,12 @@ do
   events.MAIL_SEND_SUCCESS()
   check(P.Debts(remote,true)[1].state=="paid","matching successful mail marks voluntary payment")
   SendMailNameEditBox,GetSendMailMoney=oldName,oldMoney
-  check(B.ConfirmKill(remote.id) and remote.evidence=="C" and B.ClaimLabel(remote)=="detail_confirmed","poster confirmation has a distinct label")
+  local wasOfficer=officerSelf
+  officerSelf=false
+  check(not B.ConfirmKill(remote.id) and not remote.verified,"the poster, not an officer, cannot confirm")
+  officerSelf=true
+  check(B.ConfirmKill(remote.id) and remote.evidence=="C" and B.ClaimLabel(remote)=="detail_confirmed","an officer's confirmation has a distinct label")
+  officerSelf=wasOfficer
   check(P.Debts(remote)[1].state=="paid","confirmation preserves payment")
   check(B.Reopen(remote.id) and not remote.evidence,"reopen clears evidence")
   handlers.BK("Hunter","GUILD","x",remote.id,"Hunter","Zone",now,"D")
@@ -174,13 +179,15 @@ do
   handlers.B3("Dale","GUILD","x",relay.id,"slain","Hunter",now,"Zone","",0,"","","D")
   check(not relay.evidence,"poster cannot assert a hunter detection")
   handlers.B3("Dale","GUILD","x",relay.id,"slain","Hunter",now,"Zone","",0,"","Dale","C")
-  check(relay.verified and relay.evidence=="C","authorized manual confirmation syncs")
+  check(not relay.verified,"the poster's confirmation is not believed")
+  handlers.B3("Boss","GUILD","x",relay.id,"slain","Hunter",now,"Zone","",0,"","Boss","C")
+  check(relay.verified and relay.evidence=="C","an officer's manual confirmation syncs")
   local foreign=bounty("foreign","Me",0)
   BT.Comms.fromOwn=false
   handlers.BK("Visitor","CHANNEL","x",foreign.id,"Visitor","Zone",now,"D")
   BT.Comms.fromOwn=true
   check(foreign.status=="active" and foreign.claim and not foreign.evidence,"outside reports stay pending")
-  check(B.ConfirmClaim(foreign.id) and foreign.evidence=="C","poster can confirm pending report")
+  check(B.ConfirmClaim(foreign.id) and foreign.status=="slain" and not foreign.verified and foreign.evidence==nil,"the poster accepts a pending report; the kill still waits for an officer")
   local delayed=bounty("delayed","Dale",0)
   B.Claim(delayed,"Me","Zone")
   check(not delayed.evidence,"honor line alone does not authorize payment")

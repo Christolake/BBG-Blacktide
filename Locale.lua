@@ -1627,8 +1627,7 @@ strings.en = {
   share_chat_on = "Your guild chat is shared with the allied guilds (Settings to change).",
   share_chat_off = "Your guild chat stays in your guild (Settings to change).",
   bounty_confirm_kill = "Confirm the kill by %s",
-  bounty_unverified = "Awaiting the poster or an officer",
-  bounty_unverified_officer = "Awaiting an officer",
+  bounty_unverified = "Awaiting an officer",
   detail_verified = "Verified by %s",
   detail_confirmed = "Confirmed by %s",
   bounty_detected = "Detected by the hunter’s addon",
@@ -2177,7 +2176,7 @@ strings.en = {
   hb_a_hunters = "Open Slayers",
   hb_a_unpaid = "Open Unpaid",
   hb_bountypay_t = "Paying a bounty: the pot, debts and the lock",
-  hb_bountypay_b = "You can pay when the hunter’s addon detects the kill. Payment becomes due when the poster or an officer confirms the kill.\n\n1. To back a bounty: open it on the Bounty Board, press 'Gold...' > 'Add gold to this bounty'.\n2. To pay: open a mailbox, press 'Gold...' > 'Fill in a mail', then send it. Sending marks it paid.\n3. The slayer's addon marks it received when they take the gold.\n\n- At most 20 backers, 10,000g each; you can take your share out while the bounty is open.\n- A guild-bank reward is the officers' to pay, never a member's debt.\n- Owing for over 3 days blocks posting or backing bounties until you pay or an officer settles it in Unpaid (Rivals > Unpaid, /bt unpaid).",
+  hb_bountypay_b = "You can pay when the hunter’s addon detects the kill. Payment becomes due when an officer confirms the kill.\n\n1. To back a bounty: open it on the Bounty Board, press 'Gold...' > 'Add gold to this bounty'.\n2. To pay: open a mailbox, press 'Gold...' > 'Fill in a mail', then send it. Sending marks it paid.\n3. The slayer's addon marks it received when they take the gold.\n\n- At most 20 backers, 10,000g each; you can take your share out while the bounty is open.\n- A guild-bank reward is the officers' to pay, never a member's debt.\n- Owing for over 3 days blocks posting or backing bounties until you pay or an officer settles it in Unpaid (Rivals > Unpaid, /bt unpaid).",
   hb_hunters_t = "Slayers: who leads the hunt",
   hb_hunters_b = "Slayers (Rivals > Slayers, /bt hunters) ranks Company members: a kill 3 points, a verified bounty 5.\n\nHover a slayer for their kills, deaths, bounties, best streak, nemesis and last fight.",
   voy_gowcal_none = "Every Guilds of WoW event you can add is already in the game calendar.",
@@ -2236,8 +2235,7 @@ strings.en = {
   reason_empty = "no officers found to sign",
   reason_busy = "already signing; wait a moment",
   bug_shortened = "The report was long, so part of it was left out.",
-  bounty_claim_next = "Kill on %s recorded; the poster or an officer must confirm it.",
-  bounty_claim_next_officer = "Kill on %s recorded; an officer must confirm it.",
+  bounty_claim_next = "Kill on %s recorded; an officer must confirm it.",
 }
 
 -- ============================================================================
@@ -3855,8 +3853,7 @@ strings.es = {
   share_chat_on = "Tu chat de hermandad se comparte con las aliadas (cámbialo en Opciones).",
   share_chat_off = "Tu chat de hermandad queda en tu hermandad (cámbialo en Opciones).",
   bounty_confirm_kill = "Confirmar la muerte por %s",
-  bounty_unverified = "Falta que confirme el autor o un oficial",
-  bounty_unverified_officer = "Falta que confirme un oficial",
+  bounty_unverified = "Falta que confirme un oficial",
   detail_verified = "Verificada por %s",
   detail_confirmed = "Confirmada por %s",
   bounty_detected = "Detectada por el addon del cazador",
@@ -4389,7 +4386,7 @@ strings.es = {
   hb_a_hunters = "Abrir Verdugos",
   hb_a_unpaid = "Abrir Impagos",
   hb_bountypay_t = "Pagar una recompensa: el pozo, las deudas y el bloqueo",
-  hb_bountypay_b = "Podés pagar cuando el addon del cazador detecta la baja. El pago se vuelve obligatorio cuando la confirma quien publicó la recompensa o un oficial.\n\n1. Para aportar: abrí la recompensa en el tablón Se Busca y apretá 'Oro...' > 'Agregar oro a esta recompensa'.\n2. Para pagar: abrí un buzón, apretá 'Oro...' > 'Preparar el correo' y envialo. Al enviarlo queda marcada como pagada.\n3. El addon del verdugo la marca recibida cuando saca el oro.\n\n- Como mucho 20 aportantes, 10.000g cada uno; podés retirar tu parte mientras la recompensa esté abierta.\n- Una recompensa del banco de la hermandad la pagan los oficiales, nunca es deuda de un miembro.\n- Si debés hace más de 3 días, no podés publicar ni aportar hasta que pagues o un oficial lo salde en Impagos (Rivales > Impagos, /bt unpaid).",
+  hb_bountypay_b = "Podés pagar cuando el addon del cazador detecta la baja. El pago se vuelve obligatorio cuando la confirma un oficial.\n\n1. Para aportar: abrí la recompensa en el tablón Se Busca y apretá 'Oro...' > 'Agregar oro a esta recompensa'.\n2. Para pagar: abrí un buzón, apretá 'Oro...' > 'Preparar el correo' y envialo. Al enviarlo queda marcada como pagada.\n3. El addon del verdugo la marca recibida cuando saca el oro.\n\n- Como mucho 20 aportantes, 10.000g cada uno; podés retirar tu parte mientras la recompensa esté abierta.\n- Una recompensa del banco de la hermandad la pagan los oficiales, nunca es deuda de un miembro.\n- Si debés hace más de 3 días, no podés publicar ni aportar hasta que pagues o un oficial lo salde en Impagos (Rivales > Impagos, /bt unpaid).",
   hb_hunters_t = "Verdugos: quién lidera la caza",
   hb_hunters_b = "Verdugos (Rivales > Verdugos, /bt hunters) ordena a los miembros de la Compañía: una baja 3 puntos, una recompensa verificada 5.\n\nPasá el mouse sobre un verdugo para ver sus bajas, muertes, recompensas, mejor racha, némesis y última pelea.",
   voy_gowcal_none = "Todos los eventos de Guilds of WoW que podés agregar ya están en el calendario del juego.",
@@ -4448,8 +4445,7 @@ strings.es = {
   reason_empty = "no se encontraron oficiales para firmar",
   reason_busy = "ya se está firmando; esperá un momento",
   bug_shortened = "El informe era largo, así que una parte quedó afuera.",
-  bounty_claim_next = "Muerte de %s registrada; falta que la confirme el autor o un oficial.",
-  bounty_claim_next_officer = "Muerte de %s registrada; falta que la confirme un oficial.",
+  bounty_claim_next = "Muerte de %s registrada; falta que la confirme un oficial.",
 }
 
 -- ============================================================================

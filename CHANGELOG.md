@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.14-beta2
 
 - Master Loot runs the raid's Dad KP: the first item starts it for the team most of the raid is on (no Guilds of WoW event needed); the team's members in the raid count as present, including whoever joins later; guests roll without Dad KP; a raider who doesn't answer passes. The Total column follows the Dad KP rules, and More > End Raid & Save Dad KP saves attendance and items for the guild.
 - First epic and legendary banners: the chat line adds the item itself, a link to click and see it (also for the Company's other guild); the banner keeps it in words.
@@ -11,9 +11,6 @@
 - Spoils of War: the team roster shows who is attuned to the raids that need it (Onyxia's Lair, and the last three bosses of The Barrow Deeps): green attuned, red not, and for The Barrow Deeps your standing with The Watchers until the Brooch of the Wardens is made. Nothing shows until that player's addon has said.
 - Spoils of War: the menu is grouped into My raid, Raid session and Administration, with the active raid's wishlist for your group.
 - Spoils of War: the header no longer cuts the raid roles or the team request note, and the history arrow shows correctly.
-
-## 1.3.14-beta2
-
 - Spoils of War: no test team any more - the teams come from Guilds of WoW only.
 - Company chat for guildmates without the addon, profession links: a recipe or spell linked in the other guild's chat is now written into guild chat as a link when the game provides one for it. Before, that copy always showed it as plain text, so the same recipe was a link for some readers and not for others. A link to a whole profession (it names a player) stays plain text.
 - Company chat for guildmates without the addon, profession links: that copy carries a recipe or spell link only once every guildmate with the addon has a version that handles those links (1.3.14-beta2 or later) and your addon has heard from at least one of them, because an older version would show the copy beside the line it already showed; until then it names the recipe as before. If the game server does not deliver that copy within 5 seconds, it is written once more with the recipe as its name. A line another member already wrote for those guildmates is not written twice, whether that copy had the link or the name.

@@ -108,33 +108,40 @@ end
 -- from the same pure rules, never saved, signed, imported or sent; /reload or
 -- turning it off discards them. The UI only reads copies.
 local preview
-local CLASS_ID={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,SHAMAN=7,MAGE=8,WARLOCK=9,DRUID=11}
+local CLASS_ID={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,SHAMAN=7,MAGE=8,WARLOCK=9,MONK=10,DRUID=11}
 -- name, class, main role, off role, Guilds of WoW spec
+-- (the example team: the guild's own Artissanus Gherræ characters)
 local exampleTeams={
-  {name="Raid Team Black",me={"WARLOCK","R","H","Affliction"},roster={
-    {"Brannoc","WARRIOR","T","M","Protection"},{"Seliss","DRUID","T","TH","Guardian"},
-    {"Maelin","PRIEST","H","R","Holy"},{"Orvund","SHAMAN","H","DH","Restoration"},{"Tessaly","PALADIN","H","DT","Holy"},
-    {"Kaedric","WARRIOR","M","T","Arms"},{"Vyrelle","MAGE","R",nil,"Fire"},{"Durgash","WARLOCK","R",nil,"Affliction"},
-    {"Lunavi","ROGUE","M",nil,"Combat"},{"Fennick","HUNTER","R",nil,"Marksmanship"},{"Grisk","DRUID","M","H","Feral"},
-    {"Hollis","MAGE","R",nil,"Frost"}},
+  {name="Artissanus",me={"WARLOCK","D","H","Affliction"},roster={
+    {"Lakertman Thousandtruths","PALADIN","T","H","Protection"},{"Betacura Skullcrusher","WARRIOR","T","D","Protection"},
+    {"Roninx Johanthal","PRIEST","H",nil,"Holy"},{"Ripyizu Chakumane","SHAMAN","H","Y","Restoration"},
+    {"Axiifles Argenthorium","DRUID","Y","H","Balance"},{"Mauriñolto Selvayne","MAGE","D",nil,"Fire"},
+    {"Eltatoo Konfuzhan","WARLOCK","D",nil,"Destruction"},{"Cetacon Imperonhy","HUNTER","D",nil,"Marksmanship"},
+    {"Elnilo Frostblade","ROGUE","D",nil,"Combat"},{"Ahgwstoh Angusan","MONK","Y","H","Mistweaver"}},
    -- one raid a week. loot = {winner (1 = you, 2.. = roster order), item};
    -- standby gets the same points; absent gets none.
    raids={
     {name="Onyxia's Lair",loot={},standby={}},
     {name="Hyjal Summit",loot={{3,17075},{7,18816},{1,17182}},standby={10}},
-    {name="The Barrow Deeps",loot={{9,18832},{12,17063}},standby={5},absent={1}},
-    {name="Hyjal Summit",loot={{4,17075},{8,18816},{2,17076}},standby={1,13},absent={11}},
-    {name="Onyxia's Lair",loot={{1,18832},{6,17182},{13,17063}},standby={}}}},
+    {name="The Barrow Deeps",loot={{9,18832},{6,17063}},standby={5},absent={1}},
+    {name="Hyjal Summit",loot={{4,17075},{8,18816},{2,17076}},standby={1,9},absent={11}},
+    {name="Onyxia's Lair",loot={{1,18832},{6,17182},{9,17063}},standby={}}}},
   {name="Raid Team Red",leader="Varkhal Ironmaw",roster={
-    {"Varkhal Ironmaw","WARRIOR","T","M","Protection"},{"Ysolde","PALADIN","H","T","Holy"},
-    {"Corvin","PRIEST","H",nil,"Discipline"},{"Tarsk","HUNTER","R",nil,"Beast Mastery"},
-    {"Mirela","ROGUE","M",nil,"Assassination"},{"Quillan","MAGE","R",nil,"Arcane"},
-    {"Brosk","SHAMAN","DH","H","Enhancement"},{"Nadja","WARLOCK","R",nil,"Destruction"}},
+    {"Varkhal Ironmaw","WARRIOR","T","D","Protection"},{"Ysolde","PALADIN","H","T","Holy"},
+    {"Corvin","PRIEST","H",nil,"Discipline"},{"Tarsk","HUNTER","D",nil,"Beast Mastery"},
+    {"Mirela","ROGUE","D",nil,"Assassination"},{"Quillan","MAGE","D",nil,"Arcane"},
+    {"Brosk","SHAMAN","Y","H","Enhancement"},{"Nadja","WARLOCK","D",nil,"Destruction"}},
    raids={
     {name="Onyxia's Lair",loot={{2,17075}},standby={}},
     {name="Hyjal Summit",loot={{5,18816},{1,17182}},standby={3}},
     {name="Onyxia's Lair",loot={{7,18832}},standby={},absent={6}}}},
 }
+-- /bt screenshot: in the example "you" are Lakertman Thousandtruths (the team's
+-- first character), so no real player's name shows in a picture
+function D.MeName()
+  if BT.ScreenshotMode then return exampleTeams[1].roster[1][1] end
+  return BT.me or "You"
+end
 local function buildPreview(me)
   local week,start=7*86400,1794182400  -- Mondays from 2026-11-09
   local rows,history,rolls,teams,gow={}, {}, {}, {}, nil
@@ -143,17 +150,23 @@ local function buildPreview(me)
     local function add(id,r)
       members[#members+1]={id=id,main=r[1],crew=team.name,balance=0,class=r[2],role1=r[3],role2=r[4],spec=r[5]}
     end
-    if team.me then add("you",{me,team.me[1],team.me[2],team.me[3],team.me[4]}) end
-    for i,r in ipairs(team.roster) do add("t"..t.."m"..i,r) end
+    -- (as Lakertman: his row is mine, and what was his goes to me)
+    local asFirst=team.me and BT.ScreenshotMode
+    if team.me then
+      if asFirst then add("you",team.roster[1]) else add("you",{me,team.me[1],team.me[2],team.me[3],team.me[4]}) end
+    end
+    for i,r in ipairs(team.roster) do if not (asFirst and i==1) then add("t"..t.."m"..i,r) end end
+    local function pos(i) if asFirst and i>1 then return i-1 end return i end
+    local function remap(list) local out={} for _,i in ipairs(list or {}) do out[#out+1]=pos(i) end return out end
     for n,raid in ipairs(team.raids) do
       local at=start+(n-1)*week+72000+t*3600
       local skip={}
-      for _,i in ipairs(raid.absent or {}) do skip[i]="absent" end
-      for _,i in ipairs(raid.standby) do skip[i]="standby" end
+      for _,i in ipairs(remap(raid.absent)) do skip[i]="absent" end
+      for _,i in ipairs(remap(raid.standby)) do skip[i]="standby" end
       for k,drop in ipairs(raid.loot) do
-        local w=members[drop[1]]
+        local w=members[pos(drop[1])]
         local debit=R.AwardCost(w.balance)
-        local mine=team.me and drop[1]==1
+        local mine=team.me and pos(drop[1])==1
         if team.me and skip[1]~="absent" then
           rolls[#rolls+1]={raid=raid.name,item=drop[2],at=at+k*900,member="you",priority=mine and 1 or 2,
             roll=mine and 71 or (13+n*17+k*29)%95+1,bonus=mine and w.balance or 0,result=mine and "win" or "loss"}
@@ -178,7 +191,7 @@ local function buildPreview(me)
     if t==1 then
       gow={id="0",name=team.name,members={},purpose="",description=""}
       for _,m in ipairs(members) do
-        local role=({T=1,TH=1,H=2,DH=2})[m.role1] or 3
+        local role=({T=1,H=2})[m.role1] or 3
         gow.members[#gow.members+1]={name=m.main,specRoleId=role,classId=CLASS_ID[m.class],spec=m.spec}
       end
     end
@@ -193,6 +206,32 @@ local function copy(t)
   for k,v in pairs(t) do c[k]=copy(v) end
   return c
 end
+local PALETTE_BY_CLASS={PALADIN="f86b60",WARRIOR="a65c4e",PRIEST="d5f5ff",SHAMAN="7296ef",DRUID="f99d63",
+  MAGE="48c7ad",WARLOCK="c096f6",HUNTER="cbed57",ROGUE="e9d28b",MONK="82768f"}  -- Scarlet, Sanguine, Argentum, Cobalt, Ember, Tidesage, Amethyst, Fel, Aurum, Duskstone (the Loabound)
+local exampleClass={}
+for _,team in ipairs(exampleTeams) do
+  for _,r in ipairs(team.roster) do exampleClass[r[1]:lower()]=r[2] end
+end
+-- an example character's colour while the example is on (BT.PlayerTag), else nil
+function D.NameColor(name)
+  if not preview or type(name)~="string" then return nil end
+  local class=exampleClass[name:lower()]
+  return class and PALETTE_BY_CLASS[class] or nil
+end
+-- the example team's crest: Argentum, the colour Artissanus Gherræ has in the addon
+function D.TeamColor(name)
+  if preview and name=="Artissanus" then return {.835,.961,1} end
+end
+-- the example characters' own class titles (Artissanus Gherræ), shown in the Class column
+local TITLES={["lakertman thousandtruths"]="Inquisitor",["elnilo frostblade"]="Deathstalker",
+  ["ripyizu chakumane"]="Geomancer",["mauriñolto selvayne"]="Tidesage",["roninx johanthal"]="Cultist",
+  ["cetacon imperonhy"]="Ranger",["eltatoo konfuzhan"]="Hexxer",["ahgwstoh angusan"]="Loabound",
+  ["axiifles argenthorium"]="Starhawk",["betacura skullcrusher"]="Guardian"}
+function D.ExampleTitle(name)
+  if not preview or type(name)~="string" then return nil end
+  return TITLES[name:lower()]
+end
+function D.ExampleClass(name) return type(name)=="string" and exampleClass[name:lower()] or nil end
 function D.Preview(on,me)
   if on then
     local view,team,teams=buildPreview(type(me)=="string" and me~="" and me or "You")

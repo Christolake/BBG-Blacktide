@@ -40,8 +40,8 @@ test(not B.db and not B.Comms and not B.Trust,"no saved or network state require
 test(not D.Previewing() and not D.PreviewView(),"no example team until asked")
 test(D.Preview(true,"Tester") and D.Previewing(),"example team on")
 local ev=D.PreviewView()
-test(ev.example and ev.phase==2 and #ev.members==21,"example view shape (two teams)")
-test(#D.PreviewTeams()==2 and D.PreviewTeams()[1].members==13,"example team list")
+test(ev.example and ev.phase==2 and #ev.members==19,"example view shape (two teams)")
+test(#D.PreviewTeams()==2 and D.PreviewTeams()[1].members==11,"example team list")
 local byId,mine={}
 for _,m in ipairs(ev.members) do byId[m.id]=m;if m.main=="Tester" then mine=m end
   test(m.balance>=0 and m.balance<=60,"example balance within cap") end
@@ -56,8 +56,27 @@ for id,m in pairs(byId) do test((sums[id] or 0)==m.balance,"example history adds
 local wins=0
 for _,r in ipairs(ev.rolls) do test(r.member=="you","example rolls are the player's");if r.result=="win" then wins=wins+1 end end
 test(wins>0 and #ev.rolls>wins,"example rolls show wins and losses")
-test(#D.PreviewTeam().members==13,"example GoW team")
+test(#D.PreviewTeam().members==11,"example GoW team")
 ev.members[1].balance=999
 test(D.PreviewView().members[1].balance~=999,"example view cannot mutate state")
 test(not D.Preview(false) and not D.PreviewView() and not D.PreviewTeam(),"example team off")
 test(not B.db and not B.Comms,"example team needs no saved or network state")
+-- /bt screenshot: "you" are Lakertman Thousandtruths, and no real name shows
+B.ScreenshotMode=true
+test(D.Preview(true,"Tester") and D.MeName()=="Lakertman Thousandtruths","screenshot mode: you are Lakertman")
+local sv,team1=D.PreviewView(),0
+local you,real
+for _,m in ipairs(sv.members) do
+  if m.crew=="Artissanus" then team1=team1+1 end
+  if m.id=="you" then you=m end
+  if m.main=="Tester" then real=true end
+end
+test(team1==10 and you and you.main=="Lakertman Thousandtruths" and you.class=="PALADIN" and not real,"his row is yours; your name is nowhere")
+test(D.NameColor("Lakertman Thousandtruths")=="f86b60","in Scarlet, the example's Paladin colour")
+B.ScreenshotMode=nil
+test(D.Preview(true,"Tester") and D.MeName()=="You","off: yourself again")
+D.Preview(false)
+test(D.Preview(true,"Tester") and D.ExampleTitle("Lakertman Thousandtruths")=="Inquisitor" and D.ExampleTitle("Ahgwstoh Angusan")=="Loabound"
+  and not D.ExampleTitle("Tester"),"the example's class titles")
+D.Preview(false)
+test(not D.ExampleTitle("Lakertman Thousandtruths"),"no titles with the example off")

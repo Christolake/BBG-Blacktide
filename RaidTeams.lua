@@ -72,6 +72,7 @@ function T.Info(name,leader)
       if lower:find(w[1],1,true) then color,outline=w[2],w[3];break end
     end
   end
+  if not color and BT.RaidPointsDemo and BT.RaidPointsDemo.TeamColor then color=BT.RaidPointsDemo.TeamColor(name) end
   if not color then color={BT.UI and BT.UI.ArtAccent and BT.UI.ArtAccent() or .7,.2,.2} end
   return {name=name,leader=cfg.leader or leader,color=color,outline=outline}
 end
@@ -101,21 +102,16 @@ function T.Hex(name)
   return string.format("|cff%02x%02x%02x",c[1]*255,c[2]*255,c[3]*255)
 end
 
--- Raid roles: the roles a member picked in the Roster (first = main, second = off).
--- DPS is told apart as melee (sword) or ranged (bow) by class where it is clear.
-local RANGED={HUNTER=true,MAGE=true,WARLOCK=true,PRIEST=true}
-local MELEE={ROGUE=true,WARRIOR=true}
+-- Raid roles: the roles a member picked in the Roster (first = main, second = off),
+-- the classic four: Tank, Healer, DPS, Hybrid. (Older codes - melee, ranged,
+-- two-role pairs - read as DPS or Hybrid.)
 function T.Roles(name,class,codes)
   codes=codes or (BT.db and BT.db.roles and BT.db.roles[name]) or ""
   local list={}
-  for code in codes:gmatch("[THDY]") do
-    if code=="D" and RANGED[class] then code="R" elseif code=="D" and MELEE[class] then code="M" end
-    list[#list+1]=code
-  end
+  for code in codes:gmatch("[THDY]") do list[#list+1]=code end
   return list[1],list[2]
 end
-local ROLE_KEY={T="tank",H="healer",D="dps",Y="hybrid",M="role_melee",R="role_ranged",
-  DT="role_dps_tank",DH="role_dps_heal",TH="role_tank_heal"}
+local ROLE_KEY={T="tank",H="healer",D="dps",Y="hybrid",M="dps",R="dps",DT="hybrid",DH="hybrid",TH="hybrid"}
 function T.RoleLabel(code) return code and L[ROLE_KEY[code] or "dps"] or "—" end
 function T.RoleInline(code,size)
   if not code then return "—" end

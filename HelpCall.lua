@@ -78,35 +78,10 @@ end
 -- of the call is there) and, on clients with map pins, sets the game's pin.
 function H.PinLink(map, x, y)
   if not (map and map > 0 and x and x >= 0) then return nil end
-  return ("|cffffff00|Haddon:%s:help:%d:%d:%d|h[%s]|h|r"):format(ADDON, map, x, y, L.help_pin_link)
-end
-function H.OpenPin(map, x, y)
-  map, x, y = tonumber(map), tonumber(x), tonumber(y)
-  if not map or map <= 0 or not x or not y or x < 0 or x > 10000 or y < 0 or y > 10000 then return end
-  if C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
-    pcall(function()
-      if not C_Map.CanSetUserWaypointOnMap or C_Map.CanSetUserWaypointOnMap(map) then
-        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 10000, y / 10000))
-      end
-    end)
-  end
-  if OpenWorldMap then pcall(OpenWorldMap, map)
-  elseif WorldMapFrame then
-    pcall(function()
-      if ShowUIPanel then ShowUIPanel(WorldMapFrame) else WorldMapFrame:Show() end
-      if WorldMapFrame.SetMapID then WorldMapFrame:SetMapID(map) end
-    end)
-  end
-end
-local function onLink(link)
-  if type(link) ~= "string" then return end
-  local map, x, y = link:match("^addon:" .. ADDON .. ":help:(%d+):(%d+):(%d+)")
-  if map then H.OpenPin(map, x, y) end
-end
-if EventRegistry and EventRegistry.RegisterCallback then
-  EventRegistry:RegisterCallback("SetItemRef", function(_, link) onLink(link) end, H)
-elseif hooksecurefunc and SetItemRef then
-  hooksecurefunc("SetItemRef", function(link) onLink(link) end)
+  -- (an addon opening the world map taints the controller's interface: the
+  -- game's worldmap link is handled by the game itself, as a player's pin)
+  local label = type(MAP_PIN_HYPERLINK) == "string" and MAP_PIN_HYPERLINK or L.help_pin_link
+  return ("|cffffff00|Hworldmap:%d:%d:%d|h[%s]|h|r"):format(map, x, y, label)
 end
 
 local function killerTag(name, cls, lvl)
@@ -166,7 +141,7 @@ function H.Show(c, test)
   local where = (c.zone ~= "" and c.zone) or L.help_somewhere
   local text = by and BT.Lf("help_text", who, where, by) or BT.Lf("help_text_nokiller", who, where)
   local pin = c.map > 0 and c.x >= 0 and H.PinLink(c.map, c.x, c.y)
-  BT.Alerts.Push({ title = L.help_title, text = text, chat = pin and (text .. " " .. pin) or nil,
+  BT.Alerts.Push({ title = L.help_call_title, text = text, chat = pin and (text .. " " .. pin) or nil,
     kind = "help", sound = "help", guild = c.guild, test = test })
   if c.map > 0 and c.x >= 0 and BT.GuildMap and BT.GuildMap.SetHelp then
     BT.GuildMap.SetHelp(c.name, c.map, c.x / 10000, c.y / 10000, {

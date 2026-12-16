@@ -2276,7 +2276,7 @@ do
   BT.UI.Menu=menuBefore
   assert(#demoMenu==3 and demoMenu[2].text==BT.L.raid_preview_on,"demo button offers the raid and the example team")
   demoMenu[2].onClick()
-  assert(#list.data==13 and BT.RaidPointsDemo.Previewing(),"example team fills the real Spoils list")
+  assert(#list.data==11 and BT.RaidPointsDemo.Previewing(),"example team fills the real Spoils list (ten raiders and you)")
   assert(view.members[1].balance==5,"example team never alters signed view")
   BT.RaidPointsDemo.Preview(false)
   window:GetScript("OnUpdate")(window,2)

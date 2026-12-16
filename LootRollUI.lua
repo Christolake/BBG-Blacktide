@@ -33,8 +33,8 @@ end
 local demo
 local DEMO_ITEM = 18205   -- Eskhandar's Collar (Onyxia)
 local DEMO_RAIDERS = {
-  { "Kaelthorn", "need", 72, 35 }, { "Vexa", "need", 64, 50 }, { "Brannoc", "greed", 88, 20 },
-  { "Sylwen", "pass" }, { "Durgash", "need", 41, 60 }, { "Mirelle", "greed", 23, 15 },
+  { "Elnilo Frostblade", "need", 72, 35 }, { "Mauriñolto Selvayne", "need", 64, 50 }, { "Betacura Skullcrusher", "greed", 88, 20 },
+  { "Roninx Johanthal", "pass" }, { "Eltatoo Konfuzhan", "need", 41, 60 }, { "Cetacon Imperonhy", "greed", 23, 15 },
 }
 local function demoLink()
   local name, link = GetItemInfo and GetItemInfo(DEMO_ITEM)
@@ -49,7 +49,8 @@ local function demoView()
   end
   -- me, the raider of the other window
   local o = d.offer
-  rows[#rows + 1] = { key = "me", name = BT.me or "You", choice = o.mine, points = 30,
+  local D = BT.RaidPointsDemo
+  rows[#rows + 1] = { key = "me", name = D and D.MeName and D.MeName() or BT.me or "You", choice = o.mine, points = 30,
     roll = d.phase ~= "choose" and o.rolled or nil }
   -- Need before Greed, then roll + Dad KP (the bonus of a contested wish)
   local function score(e) return W.Total(e, true) or 0 end
@@ -69,7 +70,8 @@ end
 local function demoOffer()
   local d, o = demo, demo.offer
   local v = demoView()
-  return { id = "example", str = "item:" .. DEMO_ITEM, item = DEMO_ITEM, mlName = BT.me or "You", link = demoLink(),
+  local D = BT.RaidPointsDemo
+  return { id = "example", str = "item:" .. DEMO_ITEM, item = DEMO_ITEM, mlName = D and D.MeName and D.MeName() or BT.me or "You", link = demoLink(),
     icon = "Interface\\Icons\\inv_misc_head_dragon_01",
     phase = d.phase == "choose" and "choose" or d.phase == "roll" and "roll" or "done",
     mine = o.mine, rolled = o.rolled, mayRoll = d.phase == "roll" and o.mine and o.mine ~= "pass",
@@ -296,7 +298,13 @@ local function moreMenu()
   if LR.QuickRunning and LR.QuickRunning() then
     items[#items + 1] = { text = L.loot_roll_end_raid, onClick = function()
       UI.Menu(L.loot_roll_end_raid_q, { { text = L.yes, onClick = function()
-        if act(LR.EndRaid) then BT.Print(L.raid_ledger_saved) end
+        if act(LR.EndRaid) then
+          BT.Print(L.raid_ledger_saved)
+          -- the raid's summary, ready to copy for Discord
+          local X = BT.RaidExport
+          local last = X and X.Raids()[1]
+          if last then X.Open(last.id) end
+        end
       end }, { text = L.no } })
     end }
   end
@@ -330,7 +338,9 @@ local function buildMaster()
   list = UI.VList(c, { rows = 10, rowH = 22, width = 580, cols = cols })
   list.frame:SetPoint("TOPLEFT", 0, -94)
   list.render = function(row, e)
-    row.cols[1]:SetText(e.lead and ("|cff6fae8f" .. e.name .. "|r") or e.name)
+    -- (the example's raiders in their colours; a real raider as the game names them)
+    local shown = demo and BT.PlayerTag and BT.PlayerTag(e.name, { noLevel = true }) or e.name
+    row.cols[1]:SetText(e.lead and ("|cff6fae8f" .. e.name .. "|r") or shown)
     local choice = e.choice and L["loot_roll_" .. e.choice] or "-"
     if e.manual then choice = choice .. " " .. L.loot_roll_manual end
     if e.unsettled then choice = choice .. " *" end

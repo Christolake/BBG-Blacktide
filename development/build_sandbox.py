@@ -55,7 +55,7 @@ for line in toc.splitlines():
             needle='BT.On("CHAT_MSG_GUILD", function(_, text, author, ...)\n'
             if needle not in text: raise RuntimeError("Guild chat hook changed; sandbox build stopped")
             text=patch(text, needle,needle+"  if true then return end -- sandbox ignores guild chat\n")
-            needle="local function pump()\n"
+            needle="\nfunction pump()\n"                   # (declared local above it since the echo check)
             if needle not in text: raise RuntimeError("Bridge pump changed; sandbox build stopped")
             text=patch(text, needle,needle+"  if true then return end -- sandbox never writes guild chat\n")
         if line=="TrustSetup.lua":

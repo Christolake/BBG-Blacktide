@@ -10,7 +10,15 @@ GetRealmName = function() return SIM_REALM and "Realm" or "" end
 hooksecurefunc = noop
 UnitClass = function() return "Mage", "MAGE" end
 local timers, sent, filter = {}, {}, nil
-SendChatMessage = function(text, kind) sent[#sent + 1] = { text = text, kind = kind } end
+-- echo: how the game shows me my own guild line (nil: the server dropped it)
+local echo
+SendChatMessage = function(text, kind)
+  sent[#sent + 1] = { text = text, kind = kind, at = clock }
+  if echo then
+    local back = echo
+    timers[#timers + 1] = { at = clock + 0.4, fn = function() back(text) end }
+  end
+end
 ChatFrame_AddMessageEventFilter = function(ev, fn) if ev == "CHAT_MSG_GUILD" then filter = fn end end
 NUM_CHAT_WINDOWS = 0
 DEFAULT_CHAT_FRAME = { AddMessage = noop }
@@ -30,7 +38,7 @@ local me = "Bridger"
 local events, handlers, fleetSent = {}, {}, {}
 BT = setmetatable({
   U = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,   -- (Core.lua: a unit call, no secrets here)
-  db = { versions = { Bridger = "1.3.0-beta4", Zed = "1.3.0-beta4", Old = "1.2.2" }, versionAt = {} },
+  db = { versions = { Bridger = "1.3.0-beta4", Zed = "1.3.0-beta4", Old = "1.2.2" }, versionAt = { Zed = 1800000000, Old = 1800000000 }, versionCaps = {} },
   roster = { Bridger = { rankIndex = 7, online = true }, Zed = { rankIndex = 7, online = true },
              NoAddon = { rankIndex = 7, online = true }, Old = { rankIndex = 7, online = false } },
   Config = { community = { lobby = "BBGLobby", legacyChannels = {} }, fleetChatBridge = true,
@@ -47,7 +55,12 @@ BT = setmetatable({
   Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
   Short = function(n) return (tostring(n):gsub("%-[^%-]*$", "")) end,
   IsMe = function(n) return n == me end,
-  HasAddon = function(n) return BT.db.versions[n] ~= nil end,
+  HasAddon = function(n)                               -- (as Core.lua)
+    if BT.IsMe(n) then return true end
+    if not BT.db.versions[n] then return false end
+    local at = (BT.db.versionAt or {})[n]
+    return not at or BT.Now() - at < 60 * 86400
+  end,
   GuildName = function() return "Blacktide" end,
   InGuild = function() return true end,
   HasSisterGuild = function() return true end,
@@ -64,6 +77,7 @@ BT.me = me
 BT.Comms = setmetatable({
   On = function(k, fn) handlers[k] = fn end,
   VersionAtLeast = function(v, min) return v == min or v > min end,
+  PeerCan = function(name, cap) return (BT.db.versionCaps[name] or ""):find(cap, 1, true) ~= nil end,   -- (as Comms.lua)
   Fleet = function(kind, ...) fleetSent[#fleetSent + 1] = { kind, ... } return true end,
   CommunityId = function() return nil end,
 }, { __index = function() return noop end })
@@ -218,6 +232,73 @@ do
     "an item that never loads does not delay the lines queued behind it, and order is kept")
   C_QuestLog,GetQuestLink,C_Item,GetItemInfo=oldQuest,oldLink,oldItem,oldGet
 end
+-- 3c. Profession links: a recipe (an enchant or a spell link) is rebuilt under
+-- the game's own name; the bridge sends only the game's own link for that ID.
+do
+  local oldSpell,oldLink,oldInfo,oldItem,oldGet=C_Spell,GetSpellLink,GetSpellInfo,C_Item,GetItemInfo
+  local S=BT.Security
+  local names={[2018]="Rough Sharpening Stone",[7418]="Enchant Bracer - Minor Health",[133]="Fireball"}
+  C_Spell={GetSpellName=function(id) return names[id] end}
+  GetSpellInfo,GetSpellLink=nil,nil
+  local recipe="|cff71d5ff|Henchant:2018|h[Rough Sharpening Stone]|h|r"
+  check(S.CleanChat("lf |cffffd000|Henchant:2018|h[Blacksmithing: Forged]|h|r pst")=="lf "..recipe.." pst",
+    "a recipe link from the other guild is a link under the game's own name")
+  check(S.CleanChat("|cffff0000|Henchant:2018|h[x]|h|r and |Henchant:7418|h[y]|h")
+    ==recipe.." and |cff71d5ff|Henchant:7418|h[Enchant Bracer - Minor Health]|h|r","two recipe links in one line, neither with the sender's color")
+  check(S.CleanChat("|cffffd000|Henchant:999|h[Forged]|h|r")=="[Forged]","a recipe the game does not know is plain text")
+  check(S.CleanChat("|cffffd000|Henchant:2018:Player-1-0ABC|h[x]|h|r")=="[x]","a recipe link with other fields is plain text")
+  local trade=S.CleanChat("my |cffffd000|Htrade:Player-5139-01A2B3C4:2018:164|h[Blacksmithing]|h|r list")
+  check(trade=="my [Blacksmithing] list","a whole profession's link carries a player identifier: plain text")
+  -- the bridge
+  gp("Rhea",true,"lf |cffffd000|Henchant:2018|h[Blacksmithing: Forged]|h|r pst")
+  run(5)
+  check(last()=="[TTR] Rhea: lf [Rough Sharpening Stone] pst","bridge without a game recipe link: the recipe's name, no markup")
+  check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"a recipe's name matches the line already shown")
+  local gameRecipe="|cffffd000|Henchant:2018|h[Blacksmithing: Rough Sharpening Stone]|h|r"
+  local gameSpell="|cff71d5ff|Hspell:133:0|h[Fireball]|h|r"
+  local links={[2018]=gameRecipe,[133]=gameSpell,
+    [7418]="|cffffd000|Htrade:Player-5139-01A2B3C4:7418:333|h[Enchanting]|h|r"}
+  GetSpellLink=function(id) return links[id] or "|cff71d5ff|Hspell:2018:0|h[Other]|h|r" end
+  -- (every guildmate with the addon compares these links by ID, and the game shows me my own lines)
+  BT.db.versionCaps.Zed,BT.db.versionCaps.Old="S","S"
+  echo=function(text) filter(nil,"CHAT_MSG_GUILD",text,me) end
+  gp("Rhys",true,"lf |Henchant:2018|h[Forged]|h pst")
+  run(5)
+  check(last()=="[TTR] Rhys: lf "..gameRecipe.." pst","bridge sends the game's own recipe link")
+  check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"a bridged recipe link matches the line already shown, whatever its label")
+  check(not filter(nil,"CHAT_MSG_GUILD",(last():gsub("enchant:2018","enchant:7418")),"Zed"),"a bridged copy with another recipe is shown")
+  gp("Rook",true,"cast |cff71d5ff|Hspell:133:0|h[Forged]|h|r now")
+  run(5)
+  check(last()=="[TTR] Rook: cast "..gameSpell.." now","bridge sends the game's own spell link")
+  check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"a bridged spell link matches the line already shown")
+  gp("Ruth",true,"got |Henchant:7418|h[x]|h here")
+  run(5)
+  check(last()=="[TTR] Ruth: got [Enchant Bracer - Minor Health] here","a game link of another kind is never sent")
+  names[55]="Fifty-five"
+  gp("Ryan",true,"and |Hspell:55|h[x]|h too")
+  run(5)
+  check(last()=="[TTR] Ryan: and [Fifty-five] too","a game link for another spell is never sent")
+  links[55]="|cff71d5ff|Hspell:55:0|h[bad|r]|h|r"
+  gp("Rory",true,"or |Hspell:55|h[x]|h then")
+  run(5)
+  check(last()=="[TTR] Rory: or [Fifty-five] then","a malformed game spell link is never sent")
+  -- beside an item: both stay links; too long for both: the one that fits
+  C_Item={GetItemInfo=function(id) return "Item"..id,"|cffffffff|Hitem:"..id.."::::::::60:::::|h[Item"..id.."]|h|r",1 end}
+  GetItemInfo=nil
+  gp("Rune",true,"mats |Hitem:1|h[x]|h for |Henchant:2018|h[x]|h ok")
+  run(5)
+  check(last():find("|Hitem:1:",1,true) and last():find(gameRecipe,1,true) and #last()<=255,"an item and a recipe link share one bridged line")
+  check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"and that copy is hidden when already shown")
+  gp("Rain",true,string.rep("b",150).." |Hitem:1|h[x]|h |Henchant:2018|h[x]|h")
+  run(5)
+  check(#last()<=255 and last():find("|Hitem:1:",1,true) and last():find(" [Rough Sharpening Stone]",1,true)
+    and not last():find("|Henchant",1,true),"a line too long for every link writes the recipe as its name")
+  check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"a partly linked recipe copy of a line already shown is hidden")
+
+  echo=nil
+  BT.db.versionCaps.Zed,BT.db.versionCaps.Old=nil,nil
+  C_Spell,GetSpellLink,GetSpellInfo,C_Item,GetItemInfo=oldSpell,oldLink,oldInfo,oldItem,oldGet
+end
 gp("Tess", true, string.rep("á", 200))
 run(5)
 local l = last()
@@ -314,6 +395,341 @@ BT.Fleet.Id = function() return 7 end
 N.BridgeStatus()
 local all = table.concat(said, " / ")
 check(all:find("joined", 1, true) and all:find("heard", 1, true) and all:find("verified lines", 1, true) and all:find("not received", 1, true), "bridge: /bt bridge reports channel, lines heard, roster and the bridge")
+
+-- 12b. Recipe and spell links in the bridged copy: two bridges, guildmates on
+-- an older version, and a line the server drops.
+do
+  local oldSpell,oldLink,oldInfo,oldItem,oldGet=C_Spell,GetSpellLink,GetSpellInfo,C_Item,GetItemInfo
+  local names={[2018]="Rough Sharpening Stone",[7418]="Enchant Bracer - Minor Health",[133]="Fireball"}
+  C_Spell={GetSpellName=function(id) return names[id] end}
+  GetSpellInfo=nil
+  local gameRecipe="|cffffd000|Henchant:2018|h[Blacksmithing: Rough Sharpening Stone]|h|r"
+  local links={[2018]=gameRecipe,[133]="|cff71d5ff|Hspell:133:0|h[Fireball]|h|r"}
+  GetSpellLink=function(id) return links[id] end
+  C_Item={GetItemInfo=function(id) return "Item"..id,"|cffffffff|Hitem:"..id.."::::::::60:::::|h[Item"..id.."]|h|r",1 end}
+  GetItemInfo=nil
+  BT.db.versionCaps.Zed,BT.db.versionCaps.Old="S","S"
+  echo=function(text) filter(nil,"CHAT_MSG_GUILD",text,me) end
+  run(120)
+  -- (a) Two bridges: a line another bridge already wrote is not written
+  -- again, whichever form that bridge wrote (its game may give no link).
+  local function wrote(author,line)                    -- (what I then send, after another bridge's copy)
+    local n0=#sent
+    gp(author,true,line)
+    return function(copy,by)
+      local hidden=filter(nil,"CHAT_MSG_GUILD",copy,by or "Zed")
+      run(6)
+      return #sent-n0,hidden
+    end
+  end
+  local again,hidden=wrote("Sami","lf |Henchant:2018|h[x]|h pst")("[TTR] Sami: lf [Rough Sharpening Stone] pst")
+  check(again==0 and hidden,"a recipe line another bridge wrote as plain text is not written again ("..again..")")
+  again,hidden=wrote("Sara","lf |Henchant:2018|h[x]|h pst")("[TTR] Sara: lf "..gameRecipe.." pst")
+  check(again==0 and hidden,"a recipe line another bridge wrote as a link is not written again ("..again..")")
+  again,hidden=wrote("Seth","lf |Henchant:2018|h[x]|h pst")("[TTR] Seth: lf |cff71d5ff|Hspell:2018:0|h[Piedra de afilar]|h|r pst")
+  check(again==0 and hidden,"nor one written as a spell link under another language's name ("..again..")")
+  again,hidden=wrote("Sven","mats |Hitem:1|h[x]|h for |Henchant:2018|h[x]|h ok")(
+    "[TTR] Sven: mats |cffffffff|Hitem:1::::::::60:::::|h[Item1]|h|r for [Rough Sharpening Stone] ok")
+  check(again==0 and hidden,"nor one written with its item as a link and its recipe as a name ("..again..")")
+  again,hidden=wrote("Sven","mats |Hitem:1|h[x]|h for |Henchant:2018|h[x]|h now")("[TTR] Sven: mats [Item1] for [Rough Sharpening Stone] now")
+  check(again==0 and hidden,"nor one written all as plain text ("..again..")")
+  again,hidden=wrote("Skye","lf |Henchant:2018|h[x]|h pst")("[TTR] Skye: lf [Enchant Bracer - Minor Health] pst")
+  check(again==1 and not hidden,"a copy naming another recipe is not this line: shown, and mine is still written ("..again..")")
+  again=wrote("Sol","lf |Henchant:2018|h[x]|h pst")("[TTR] Sol: lf [Rough Sharpening Stone] pst","NoAddon")
+  check(again==1,"a line typed by a person never stops the bridge ("..again..")")
+
+  -- (b) Mixed builds: a guildmate on a build that compares these links by
+  -- their label would see the copy twice, so the copy names the recipe.
+  -- What counts is what the build says it can do, never its version number.
+  local function bridged(author,line) gp(author,true,line); run(6); return last() end
+  check(N.SpellLinksUnderstood(),"every guildmate with the addon understands recipe links")
+  BT.db.versionCaps.Zed=nil
+  check(not N.SpellLinksUnderstood(),"one guildmate on an older version does not")
+  BT.db.versions.Zed="1.3.13"
+  check(not N.SpellLinksUnderstood(),"nor an earlier build that already has this version's number")
+  BT.db.versions.Zed="9.9.9"
+  check(not N.SpellLinksUnderstood(),"nor any version number on its own")
+  BT.db.versions.Zed="1.3.0-beta4"
+  check(bridged("Tara","lf |Henchant:2018|h[x]|h pst")=="[TTR] Tara: lf [Rough Sharpening Stone] pst",
+    "with an older version in the guild the recipe is written as its name")
+  check(filter(nil,"CHAT_MSG_GUILD",last(),"Zed"),"and that copy is hidden for a reader of this version")
+  check(bridged("Theo","cast |Hspell:133|h[x]|h now")=="[TTR] Theo: cast [Fireball] now","a spell too")
+  local mixed=bridged("Tina","mats |Hitem:1|h[x]|h for |Henchant:2018|h[x]|h ok")
+  check(mixed=="[TTR] Tina: mats |cffffffff|Hitem:1::::::::60:::::|h[Item1]|h|r for [Rough Sharpening Stone] ok",
+    "item links are sent as before beside a recipe written as its name")
+  BT.db.versionCaps.Zed,BT.db.versionCaps.Old="S",nil
+  check(bridged("Tony","lf |Henchant:2018|h[x]|h pst")=="[TTR] Tony: lf [Rough Sharpening Stone] pst",
+    "an older version that is offline now counts too (it may log in during the line)")
+  BT.db.versionCaps.Old="S"
+  BT.db.versions.Gone="1.2.0"                                  -- (heard once, no longer in my guild)
+  local hasAddon=BT.HasAddon
+  BT.HasAddon=function(n) return n~="Old" and hasAddon(n) end  -- (Old: not heard for 60 days)
+  BT.db.versionCaps.Old=nil
+  check(N.SpellLinksUnderstood(),"a player who left the guild or was not heard for 60 days does not count")
+  check(bridged("Troy","lf |Henchant:2018|h[x]|h pst")=="[TTR] Troy: lf "..gameRecipe.." pst",
+    "with every guildmate up to date the recipe is a link again")
+  BT.HasAddon=hasAddon
+  BT.db.versions.Gone,BT.db.versionCaps.Old=nil,"S"
+  BT.db.versionCaps.Zed="QSX"
+  check(N.SpellLinksUnderstood(),"a build that says more than this one understands them too")
+  BT.db.versionCaps.Zed="QX"
+  check(not N.SpellLinksUnderstood(),"a build that says other things only does not")
+  BT.db.versionCaps.Zed="S"
+  -- a version saved without its date (by a version that kept none) would
+  -- count as "has the addon" for ever: it does not hold the links back
+  BT.db.versions.Mem,BT.roster.Mem="1.2.0",{rankIndex=7,online=false}
+  check(BT.HasAddon("Mem") and not BT.Comms.PeerCan("Mem","S") and N.SpellLinksUnderstood(),
+    "a guildmate whose version has no date does not hold recipe links back")
+  BT.db.versionAt.Mem=BT.Now()
+  check(not N.SpellLinksUnderstood(),"(heard again on that older version, they do)")
+  BT.db.versions.Mem,BT.db.versionAt.Mem,BT.roster.Mem=nil,nil,nil
+  -- Saved state only. Nobody says their version in this sim: BT.db is what
+  -- a reload finds, and a guildmate answers a hello once in their session.
+  check(N.SpellLinksUnderstood(),"right after a reload: saved, dated guildmates that understand recipe links open them")
+  check(bridged("Wade","lf |Henchant:2018|h[x]|h pst")=="[TTR] Wade: lf "..gameRecipe.." pst","and the recipe is written as a link")
+  local DAY=86400
+  local zedAt,oldAt=BT.db.versionAt.Zed,BT.db.versionAt.Old
+  BT.db.versionAt.Zed,BT.db.versionAt.Old=nil,nil
+  check(BT.HasAddon("Zed") and BT.Comms.PeerCan("Zed","S") and not N.SpellLinksUnderstood(),"no guildmate with a dated version: no recipe links")
+  check(bridged("Walt","lf |Henchant:2018|h[x]|h pst")=="[TTR] Walt: lf [Rough Sharpening Stone] pst","and the recipe is written as its name")
+  BT.db.versionAt[me],BT.db.versionCaps[me]=BT.Now(),"S"
+  check(not N.SpellLinksUnderstood(),"my own version is no guildmate's")
+  BT.db.versionAt[me],BT.db.versionCaps[me]=nil,nil
+  BT.db.versions.Stranger,BT.db.versionAt.Stranger,BT.db.versionCaps.Stranger="9.9.9",BT.Now(),"S"
+  check(not N.SpellLinksUnderstood(),"somebody who is not in my guild opens nothing")
+  BT.db.versions.Stranger,BT.db.versionAt.Stranger,BT.db.versionCaps.Stranger=nil,nil,nil
+  BT.db.versionAt.Zed,BT.db.versionCaps.Old=zedAt,nil
+  check(N.SpellLinksUnderstood(),"one dated guildmate that understands them is enough; an older one without a date is ignored")
+  BT.db.versionAt.Old=BT.Now()-59*DAY
+  check(not N.SpellLinksUnderstood(),"one guildmate heard 59 days ago on an older version: no recipe links")
+  BT.db.versionAt.Old=BT.Now()-60*DAY
+  check(N.SpellLinksUnderstood(),"heard 60 days ago: no longer counted")
+  BT.db.versionCaps.Old="S"
+  BT.db.versionAt.Zed=BT.Now()-60*DAY
+  check(not N.SpellLinksUnderstood(),"every guildmate last heard 60 days ago: nobody is known, no recipe links")
+  BT.db.versionAt.Zed=BT.Now()-60*DAY+1
+  check(N.SpellLinksUnderstood(),"(one second less: known)")
+  BT.db.versionAt.Zed,BT.db.versionAt.Old=zedAt,oldAt
+  local savedVersions,savedAt,savedCaps=BT.db.versions,BT.db.versionAt,BT.db.versionCaps
+  BT.db.versions,BT.db.versionAt={},{}
+  check(not N.SpellLinksUnderstood(),"a new install that knows no guildmate's version: no recipe links")
+  BT.db.versions,BT.db.versionAt=nil,nil
+  check(not N.SpellLinksUnderstood(),"nor with nothing saved at all")
+  BT.db.versions,BT.db.versionAt,BT.db.versionCaps=savedVersions,savedAt,{}
+  check(not N.SpellLinksUnderstood(),"nor when no guildmate ever said what their version can do")
+  BT.db.versionCaps=savedCaps
+  check(N.SpellLinksUnderstood(),"(all restored: recipe links)")
+  -- a link the game answers with that is no spell or recipe link is never sent
+  for _,other in ipairs({"|cffffffff|Hitem:7418|h[Enchant Bracer - Minor Health]|h|r","|cffffff00|Hquest:7418|h[Enchant Bracer - Minor Health]|h|r",
+      "|cffffd000|Htrade:7418|h[Enchant Bracer - Minor Health]|h|r","|cff71d5ff|Hspellbook:7418|h[Enchant Bracer - Minor Health]|h|r"}) do
+    links[7418]=other
+    check(bridged("Tyra","lf |Henchant:7418|h[x]|h "..other:match("|H(%a+)"))=="[TTR] Tyra: lf [Enchant Bracer - Minor Health] "..other:match("|H(%a+)"),
+      "the game's answer for a recipe is sent only as a spell or recipe link ("..other:match("|H(%a+)")..")")
+  end
+  links[7418]="|cff71d5ff|Hspell:7418:0|h[Enchant Bracer - Minor Health]|h|r"
+  check(bridged("Tyra","lf |Henchant:7418|h[x]|h pst")=="[TTR] Tyra: lf "..links[7418].." pst","(the same recipe as a spell link is sent)")
+  -- a game link over 220 bytes is never sent, even in a line it would fit
+  local function longLink(n)
+    local open,close="|cff71d5ff|Hspell:7418:0|h[","]|h|r"
+    return open..string.rep("n",n-#open-#close)..close
+  end
+  links[7418]=longLink(220)
+  check(#links[7418]==220 and bridged("Vera","a |Henchant:7418|h[x]|h")=="[TTR] Vera: a "..links[7418],"a game link of 220 bytes is sent")
+  links[7418]=longLink(221)
+  check(#links[7418]==221 and #("[TTR] Vera: b "..links[7418])<=255
+    and bridged("Vera","b |Henchant:7418|h[x]|h")=="[TTR] Vera: b [Enchant Bracer - Minor Health]","a longer one is written as its name, though the line had room")
+  links[7418]=nil
+
+  -- (c) The server may drop a line over a link. A line sent with a spell or
+  -- recipe link is checked against my own echo; without one it is written
+  -- once more with those links as names.
+  local function sends(author,line,secs)
+    local n0=#sent
+    gp(author,true,line)
+    run(secs or 12)
+    local out={}
+    for i=n0+1,#sent do out[#out+1]=sent[i] end
+    return out
+  end
+  local out=sends("Uma","lf |Henchant:2018|h[x]|h pst")
+  check(#out==1 and out[1].text=="[TTR] Uma: lf "..gameRecipe.." pst","the echo arrives (chat window): the recipe link is written once ("..#out..")")
+  echo=function(text) events.CHAT_MSG_GUILD(nil,text,me) end
+  out=sends("Una","lf |Henchant:2018|h[x]|h pst")
+  check(#out==1 and out[1].text:find("|Henchant:2018|h",1,true),"the echo arrives with guild chat in no window: written once ("..#out..")")
+  echo=function(text) events.CHAT_MSG_GUILD(nil,(text:gsub("|cffffd000","|cffffffff"):gsub("Blacksmithing: ","")).."|0",me) end
+  out=sends("Uri","lf |Henchant:2018|h[x]|h pst")
+  check(#out==1,"an echo the game rewrote (colour, label, suffix) is still my line: written once ("..#out..")")
+  echo=function(text) events.CHAT_MSG_GUILD(nil,(text:gsub("enchant:2018","enchant:7418")),me) end
+  out=sends("Uxue","lf |Henchant:2018|h[x]|h pst")
+  check(#out==2,"my own line with another recipe is not this line's echo ("..#out..")")
+  echo=function(text) events.CHAT_MSG_GUILD(nil,"[TTR] Urs: lf [Rough Sharpening Stone] pst","NoAddon") end
+  out=sends("Urs","lf |Henchant:2018|h[x]|h pst")
+  check(#out==2,"the same words typed by a guildmate are not my echo ("..#out..")")
+  echo=nil
+  out=sends("Ugo","lf |Henchant:2018|h[x]|h pst")
+  check(#out==2 and out[1].text=="[TTR] Ugo: lf "..gameRecipe.." pst" and out[2].text=="[TTR] Ugo: lf [Rough Sharpening Stone] pst",
+    "no echo: the line is written once more with the recipe as its name ("..#out..")")
+  check(N.ECHO_WAIT==5 and #out==2 and out[2].at-out[1].at>=5 and out[2].at-out[1].at<=5.2,"five seconds after the first copy")
+  check(#out==2 and out[2].kind=="GUILD" and not out[2].text:find("|",1,true),"as plain text, to guild chat")
+  out=sends("Ula","mats |Hitem:1|h[x]|h for |Henchant:2018|h[x]|h and |Hspell:133|h[x]|h")
+  check(#out==2 and out[2].text=="[TTR] Ula: mats |cffffffff|Hitem:1::::::::60:::::|h[Item1]|h|r for [Rough Sharpening Stone] and [Fireball]",
+    "no echo: the second copy keeps the item link, as before recipes were links")
+  -- the second copy is my line too: no third
+  echo=function(text) if not text:find("|Henchant",1,true) then filter(nil,"CHAT_MSG_GUILD",text,me) end end
+  out=sends("Uwe","lf |Henchant:2018|h[x]|h pst",30)
+  check(#out==2,"the second copy is never followed by a third ("..#out..")")
+  echo=nil
+  out=sends("Udo","lf |Henchant:2018|h[x]|h pst",30)
+  check(#out==2,"not even when the second copy has no echo either ("..#out..")")
+  -- item and quest links: exactly as before, no check and no second copy
+  out=sends("Ivy","look |Hitem:1|h[x]|h")
+  check(#out==1 and out[1].text:find("|Hitem:1:",1,true),"an item link without an echo is not written again ("..#out..")")
+  out=sends("Ian","just words")
+  check(#out==1,"a line without links is not written again ("..#out..")")
+  do
+    local oldQ,oldL=C_QuestLog,GetQuestLink
+    local quest="|cffffff00|Hquest:4321:60|h[The Real Title]|h|r"
+    C_QuestLog={GetTitleForQuestID=function() return "The Real Title" end}
+    GetQuestLink=function() return quest end
+    out=sends("Ike","do |Hquest:4321:60|h[x]|h")
+    check(#out==1 and out[1].text=="[TTR] Ike: do "..quest,"a quest link without an echo is not written again ("..#out..")")
+    C_QuestLog,GetQuestLink=oldQ,oldL
+  end
+  BT.db.versionCaps.Zed=nil
+  out=sends("Ira","lf |Henchant:2018|h[x]|h pst")
+  check(#out==1 and not out[1].text:find("|",1,true),"a recipe sent as its name is not checked or written again ("..#out..")")
+  BT.db.versionCaps.Zed="S"
+  -- an older version is heard between the queue and the send: the line
+  -- goes out with the recipe as its name, once, and is not checked
+  local n1=#sent
+  gp("Ines",true,"lf |Henchant:2018|h[x]|h pst")
+  check(#sent==n1 and N.SpellLinksUnderstood(),"(the line waits in the queue, made while recipe links were understood)")
+  BT.db.versionCaps.Zed=nil
+  run(12)
+  check(#sent==n1+1 and last()=="[TTR] Ines: lf [Rough Sharpening Stone] pst",
+    "an older version heard before the line is sent: the recipe is sent as its name, once ("..(#sent-n1)..")")
+  BT.db.versionCaps.Zed="S"
+  -- the echo in the chat window ends the wait: nothing is queued when it is over
+  echo=function(text) filter(nil,"CHAT_MSG_GUILD",text,me) end
+  run(120)
+  n1=#sent
+  gp("Uda",true,"lf |Henchant:2018|h[x]|h pst")
+  run(2.1)
+  local heardAt=sent[#sent].at
+  run(heardAt+N.ECHO_WAIT+0.1-clock)
+  local random=math.random
+  math.random=function(m) return m and 1 or 0 end     -- (an idle queue then sends after exactly 0.5 seconds)
+  N.Bridge("The Tide Rises","Uda","right after the wait")
+  math.random=random
+  run(3)
+  check(#sent==n1+2 and sent[#sent].at-heardAt<N.ECHO_WAIT+0.7,
+    "after an echo in the chat window no second copy takes a turn in the queue ("..(#sent-n1).." lines, "..(sent[#sent].at-heardAt).." s)")
+  echo=nil
+  -- the second copy passes the relay's own check again, like the first
+  do
+    local oldRelay,relayOk=rawget(BT,"ChatRelay"),true
+    BT.ChatRelay={Guard=function() return function() return relayOk end end}
+    local recipeLine=BT.Security.CleanChat("lf |Henchant:2018|h[x]|h pst")
+    run(120)
+    n1=#sent
+    N.Bridge("The Tide Rises","Gus",recipeLine)
+    run(12)
+    check(#sent==n1+2 and last()=="[TTR] Gus: lf [Rough Sharpening Stone] pst","(with the relay's check passing, the second copy is written: "..(#sent-n1)..")")
+    n1=#sent
+    N.Bridge("The Tide Rises","Guy",recipeLine)
+    run(2.1)
+    check(#sent==n1+1,"(the first copy went out)")
+    relayOk=false
+    run(12)
+    check(#sent==n1+1,"the relay's check fails while waiting: no second copy ("..(#sent-n1)..")")
+    BT.ChatRelay=oldRelay
+  end
+  -- while waiting: another bridge writes it, or I stop being the bridge
+  local n0=#sent
+  gp("Uli",true,"lf |Henchant:2018|h[x]|h pst")
+  run(2.1)
+  check(#sent==n0+1,"(the first copy went out)")
+  filter(nil,"CHAT_MSG_GUILD","[TTR] Uli: lf [Rough Sharpening Stone] pst","Zed")
+  run(10)
+  check(#sent==n0+1,"another bridge wrote the line meanwhile: no second copy ("..(#sent-n0)..")")
+  n0=#sent
+  gp("Ulf",true,"lf |Henchant:2018|h[x]|h pst")
+  run(2.1)
+  BT.roster.NoAddon.online=false
+  run(10)
+  check(#sent==n0+1,"nobody without the addon is online any more: no second copy ("..(#sent-n0)..")")
+  BT.roster.NoAddon.online=true
+  -- the echo only just late: it stops the second copy while that waits in the queue
+  n0=#sent
+  gp("Uta",true,"lf |Henchant:2018|h[x]|h pst")
+  run(2.1)
+  local first=sent[#sent]
+  gp("Uta",true,"and another line")                    -- (the queue is busy: the second copy waits its turn)
+  clock=first.at+N.ECHO_WAIT
+  for i=#timers,1,-1 do                                -- (run the wait's timer only)
+    if timers[i].at<=clock then local t=table.remove(timers,i); t.fn() end
+  end
+  events.CHAT_MSG_GUILD(nil,first.text,me)
+  run(10)
+  check(#sent==n0+2 and last()=="[TTR] Uta: and another line","an echo that arrives before the second copy's turn cancels it ("..(#sent-n0)..")")
+  -- one line a second, second copies included
+  run(120)
+  n0=#sent
+  for i=1,4 do gp("Usha"..i,true,"lf |Henchant:2018|h[x]|h "..i) end
+  run(30)
+  local spaced=true
+  for i=n0+2,#sent do if sent[i].at-sent[i-1].at<0.999 then spaced=false end end
+  check(#sent-n0==8 and spaced,"second copies keep the pace of a line a second ("..(#sent-n0)..")")
+  -- a flood of dropped lines: second copies have the limit of first copies
+  run(120)
+  n0=#sent
+  for i=1,15 do gp("Flood",true,"lf |Henchant:2018|h[x]|h "..i) end
+  run(60)
+  local rich,flat=0,0
+  for i=n0+1,#sent do if sent[i].text:find("|Henchant",1,true) then rich=rich+1 else flat=flat+1 end end
+  check(rich==6 and flat==6,"one person: at most 6 lines a minute, each written again at most once ("..rich.."/"..flat..")")
+  -- a full queue (20 lines waiting): the second copy is dropped, like any line over the limit
+  run(120)
+  n0=#sent
+  gp("Uma2",true,"lf |Henchant:2018|h[x]|h pst")
+  run(2.1)
+  first=sent[#sent]
+  check(#sent==n0+1 and first.text:find("|Henchant:2018|h",1,true)~=nil,"(the first copy went out)")
+  for i=1,19 do gp("Filler"..i,true,"line "..i) end
+  local oldLf,oldBounty=BT.Lf,rawget(BT,"Bounty")
+  BT.Lf,BT.Bounty=function(k,...) return k.." "..table.concat({...}," ") end,{}
+  N.SayBounty({id="full1",target="Fullqueue",reward=1,by="Dale"},"new")
+  BT.Lf,BT.Bounty=oldLf,oldBounty
+  local wait
+  for i,t in ipairs(timers) do if t.at==first.at+N.ECHO_WAIT then wait=table.remove(timers,i) break end end
+  local dropped=N.bridgeStats.dropped
+  clock=first.at+N.ECHO_WAIT
+  if wait then wait.fn() end
+  check(wait~=nil and N.bridgeStats.dropped==dropped+1,"with 20 lines waiting the second copy is dropped ("..(N.bridgeStats.dropped-dropped)..")")
+  run(60)
+  local second,fillers=0,0
+  for i=n0+2,#sent do
+    if sent[i].text=="[TTR] Uma2: lf [Rough Sharpening Stone] pst" then second=second+1 else fillers=fillers+1 end
+  end
+  check(second==0 and fillers==20,"and never written: the 20 lines that waited are ("..second.."/"..fillers..")")
+  -- a line still loading an item, with a recipe: checked the same way
+  do
+    local known=false
+    C_Item={GetItemInfo=function(id) if known then return "Late","|cffffffff|Hitem:"..id.."|h[Late]|h|r",1 end end}
+    run(120)
+    n0=#sent
+    gp("Uzi",true,"look |Hitem:555|h[x]|h and |Henchant:2018|h[x]|h")
+    run(2.2)
+    known=true
+    run(12)
+    check(#sent==n0+2 and sent[n0+1].text=="[TTR] Uzi: look |cffffffff|Hitem:555|h[Late]|h|r and "..gameRecipe
+      and sent[n0+2].text=="[TTR] Uzi: look |cffffffff|Hitem:555|h[Late]|h|r and [Rough Sharpening Stone]",
+      "a line that waited for an item is checked too ("..(#sent-n0)..")")
+  end
+  echo=nil
+  BT.db.versionCaps.Zed,BT.db.versionCaps.Old=nil,nil
+  C_Spell,GetSpellLink,GetSpellInfo,C_Item,GetItemInfo=oldSpell,oldLink,oldInfo,oldItem,oldGet
+end
 
 -- 13. bounties in guild chat for guildmates without the addon
 BT.Bounty = {}
@@ -460,6 +876,23 @@ BT.db.versions.Aaron="1.3.0-beta4"
 run(46)
 events.CHAT_MSG_GUILD(nil,"stale member is relayed","Aaron")
 check(#fleetSent>before and N.IBridge(),"BST expired readiness fails over")
+do -- a line with its own ID is written whatever another bridge wrote; its second copy is not
+  local oldSpell,oldLink,oldInfo=C_Spell,GetSpellLink,GetSpellInfo
+  local gameRecipe="|cffffd000|Henchant:2018|h[Blacksmithing: Rough Sharpening Stone]|h|r"
+  C_Spell={GetSpellName=function() return "Rough Sharpening Stone" end}
+  GetSpellInfo,GetSpellLink=nil,function() return gameRecipe end
+  BT.db.versionCaps.Zed,BT.db.versionCaps.Old="S","S"
+  local recipeLine=BT.Security.CleanChat("lf |Henchant:2018|h[x]|h pst")
+  local n0=#sent
+  filter(nil,"CHAT_MSG_GUILD","[TTR] Tess: lf [Rough Sharpening Stone] pst","Zed")
+  N.Bridge("The Tide Rises","Tess",recipeLine,nil,nil,"event-recipe")
+  run(2.1)
+  check(#sent==n0+1 and last()=="[TTR] Tess: lf "..gameRecipe.." pst","BST line with its own ID is written after another bridge's copy ("..(#sent-n0)..")")
+  run(12)
+  check(#sent==n0+1,"its second copy is not: that line is in guild chat already ("..(#sent-n0)..")")
+  BT.db.versionCaps.Zed,BT.db.versionCaps.Old=nil,nil
+  C_Spell,GetSpellLink,GetSpellInfo=oldSpell,oldLink,oldInfo
+end
 local old=#sent
 N.Bridge("The Tide Rises","Tess","queued before revocation",nil,nil,"event")
 stamp="new-generation"

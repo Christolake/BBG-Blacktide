@@ -478,13 +478,29 @@ local function bannerNew(b)
   })
 end
 
+-- Who can still confirm, on this client, a kill nobody has confirmed. My
+-- guild's bounty: a witness (a guildmate with the addon who saw it), its
+-- poster or an officer (B.CanManage), never the hunter (B.ConfirmKill), so a
+-- poster's own kill does not name the poster. Another guild's bounty: a
+-- witness only. Its poster confirms on their own client, and that
+-- confirmation is believed from my guild only (the B3 and BK handlers).
+-- The same three cases for the short status (bounty_unverified...) and for
+-- the hunter's chat line (bounty_claim_next...), which also says what a
+-- witness is.
+local sameActor
+local function awaiting(b)
+  if b.from then return "_witness" end
+  return b.by ~= nil and sameActor(b.by, b.slainBy) and "_officer" or ""
+end
+function B.AwaitingLabel(b) return L["bounty_unverified" .. awaiting(b)] end
+
 -- Legacy claims have no source. Never infer an eyewitness from a manual approval.
 function B.ClaimLabel(b)
   if b.verified then
     local key=b.evidence=="C" and "detail_confirmed" or "detail_verified"
     return BT.Lf(key,b.verifiedBy or "?")
   end
-  return b.evidence=="D" and L.bounty_detected or L.bounty_unverified
+  return b.evidence=="D" and L.bounty_detected or B.AwaitingLabel(b)
 end
 
 local function bannerClaimed(b, force)
@@ -515,10 +531,47 @@ function B.CanUseBank()
   return true
 end
 
+-- A typed name in the wrong case ("grimgor", "GRIMGOR", "GrimGor") never
+-- matches the player the game shows, so that bounty would never be sighted,
+-- warned about or claimed. Spell it as a player I have seen; else the way the
+-- game spells every name: one capital, the rest lower case.
+-- Letters: A-Z and the accented Latin ones the game allows in names
+-- (U+00C0-U+00DE and U+00E0-U+00FE, two bytes each in UTF-8, "\195" then
+-- \128-\158 or \160-\190; not the signs U+00D7 and U+00F7). Any other
+-- byte is left as typed. The typed name is never used as a pattern.
+local function lowerLetter(c) return string.char(c:byte() + 32) end
+local function lowerAccent(c) return c ~= "\151" and "\195" .. string.char(c:byte() + 32) or nil end
+local function lowerName(s)
+  return (s:gsub("[A-Z]", lowerLetter):gsub("\195([\128-\158])", lowerAccent))
+end
+local function capitalize(word)
+  local a, b = word:byte(1, 2)
+  if a >= 97 and a <= 122 then return string.char(a - 32) .. word:sub(2) end
+  if a == 195 and b and b >= 160 and b <= 190 and b ~= 183 then return "\195" .. string.char(b - 32) .. word:sub(3) end
+  return word
+end
+local function properName(name)
+  local seen = BT.db and BT.db.seen
+  local low = lowerName(name)
+  if type(seen) == "table" then
+    if seen[name] then return name end
+    local found
+    for known in pairs(seen) do
+      -- (the same length: only the case differs; the first by name if two do)
+      if type(known) == "string" and #known == #name and lowerName(known) == low and (not found or known < found) then found = known end
+    end
+    if found then return found end
+  end
+  return (low:gsub("%S+", capitalize))
+end
+B.ProperName = properName             -- (tests)
+B.CLAIM_HINT_AFTER = 8                -- seconds after my own kill before the hint (see B.Claim)
+
 -- f = { target, race, class, level, sex, guild, rank, reason, days, reward, payer, seen }
 -- Returns the bounty, or nil + error key.
 function B.Save(f, id)
   local target = BT.Short(BT.Trim(f.target))
+  if target ~= "?" and target ~= "" then target = properName(target) end
   if target == "?" or target == "" then return nil, "bounty_err_name" end
   if BT.IsMe(target) then return nil, "bounty_err_self" end
   if BT.roster[target] then return nil, "bounty_err_guild" end
@@ -594,7 +647,7 @@ function B.Remove(id)
 end
 
 -- killer: name of the guild member who slew the target.
-local function sameActor(a, b)
+function sameActor(a, b)
   if a == b then return true end
   return type(BT.Rivals) == "table" and BT.Rivals.SamePlayer and BT.Rivals.SamePlayer(a, b) or false
 end
@@ -618,6 +671,19 @@ function B.Claim(b, killer, zone, manual, detected)
   bannerClaimed(b, true)
   changed()
   if B.CheckWitness then B.CheckWitness(b) end
+  -- my own kill: say what still has to happen before the reward is owed
+  -- (a moment later: a witness nearby usually vouches within seconds).
+  -- A chat line like the witness's own, so it follows the same setting. It
+  -- names only those who can confirm this kill (as B.AwaitingLabel).
+  if BT.IsMe(b.slainBy) and not b.verified then
+    local at = b.slainAt
+    BT.After(B.CLAIM_HINT_AFTER, function()
+      if BT.db.bountyAlerts and db()[b.id] == b and b.status == "slain" and b.slainAt == at and not b.verified
+        and BT.IsMe(b.slainBy) then
+        BT.Print(BT.Lf("bounty_claim_next" .. awaiting(b), B.Display(b)))
+      end
+    end)
+  end
   return true
 end
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.14
+## 1.3.14-beta1
 
 - Spoils of War: the raid teams from Guilds of WoW load on Forever. Blacktide now reads them the way Guilds of WoW does (by ruleset, not by the in-game realm), with their members, and the guild leader or any Iron Lord shares them with the Company by themselves.
 - The 'new version' notice waits for two guildmates reporting a newer stable version, so one tester's build no longer alerts the whole guild (thanks CyberM00).

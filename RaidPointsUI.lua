@@ -764,10 +764,12 @@ local function build(panel, content)
     local example=BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing()
     if other or not myTeam then
       changeButton:Hide()
-      memberSince:SetText("")
-      changeNote:SetText(other and L.team_join_gow or L.team_change_noTeam)
+      memberSince:SetText(other and L.team_join_gow or L.team_change_noTeam)
+      memberSince:SetHeight(64)
+      changeNote:SetText("")
     else
       changeButton:Show()
+      memberSince:SetHeight(28)
       local since=Teams.TeamSince and Teams.TeamSince(myTeam)
       if since and since>0 then
         local now=(GetServerTime and GetServerTime()) or time()
@@ -1087,8 +1089,9 @@ local function build(panel, content)
       if not force and lastKey==key and not wishes and not (rolls and localRolls) then return end
       verified:SetText(example and ("|cffd8423f"..L.raid_preview_note.."|r") or view and BT.Lf(view.officers and "raid_ledger_verified" or temporary and "raid_read_verified" or "raid_points_verified",view.phase,view.sequence)
         or (officer and L.raid_points_unverified or L.raid_read_note))
-      history:SetLabel(L.raid_points_history)
+      history:SetLabel((historyMode or wishes or rolls) and L.raid_show_balances or L.raid_show_history)
       demo:SetLabel(L.raid_demo_new)
+      demo:SetShown(rolls and true or false)          -- (the demo raid: /bt spoils demo)
       planner:SetLabel(L.raid_crew_title)
       lastKey=key
       list:SetData(ledger(view),true)

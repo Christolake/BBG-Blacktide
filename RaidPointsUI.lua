@@ -717,6 +717,21 @@ local function build(panel, content)
   UI.OnRefresh(function() trim:SetColorTexture(UI.ArtAccent()) end)
   local verified=label(profile,nil,3,83,width-6,"GameFontHighlightSmall")
   verified:SetHeight(32);verified:SetJustifyV("TOP")
+  -- what each part of that line means (the Dad KP book: phase, who keeps it, changes saved)
+  local verifiedTip=CreateFrame("Frame",nil,profile)
+  verifiedTip:SetPoint("TOPLEFT",verified,"TOPLEFT",0,0)
+  verifiedTip:SetSize(width-6,16)
+  verifiedTip:EnableMouse(true)
+  verifiedTip:SetScript("OnEnter",function(s)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(s,"ANCHOR_BOTTOMLEFT")
+    GameTooltip:SetText(L.raid_book_title,1,.82,0)
+    for _,key in ipairs({"raid_book_phase","raid_book_kept","raid_book_changes"}) do
+      GameTooltip:AddLine(L[key],1,1,1,true)
+    end
+    GameTooltip:Show()
+  end)
+  verifiedTip:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
   local cap
   local function updateProfile(view,mine,earned,spent,team,members)
     cap=view and (view.phase==1 and 40 or 60)

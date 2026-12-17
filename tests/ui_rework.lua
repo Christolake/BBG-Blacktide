@@ -2165,6 +2165,15 @@ do
     BT.RoleTexture=BT.RoleTexture or function(code) return "roles\\"..code end
   end
   assert(loadfile("RaidPointsUI.lua"))("BlacktideDev",BT)
+  do
+    -- a teammate's wishlist: what they shared (no Guilds of WoW here)
+    local oldShare=BT.GoWShare
+    BT.GoWShare={Wishes=function(n) return n=="Ana" and {19019,19019,18205} or nil end,
+      SameCharacter=function(a,b) return a==b end}
+    local rows=BT.RaidPoints.MemberWishlist("Ana")
+    assert(#rows==2 and #BT.RaidPoints.MemberWishlist("Bo")==0,"a teammate's shared wishlist, each item once")
+    BT.GoWShare=oldShare
+  end
   BT.RealOfficerSelf=function() return false end
   BT.RaidPoints.MemberView=function() return view end
   BT.RaidPoints.Open()
@@ -2299,9 +2308,12 @@ do
     BT.GoWBridge={Teams=function() return {{id="999",name="Fixture"}} end,
       Members=function() return {{name="Test"}} end}
     BT.RaidPoints.ShowSection(3)
-    local listed=false
-    for _,row in ipairs(list.data) do listed=listed or (row.team=="Fixture" and row.crestTeam=="Fixture") end
-    assert(listed,"Teams lists the guild's teams with their crest")
+    -- the teams as cards (a few), each with its crest and name
+    local R=BT.RaidPoints
+    local card
+    for i=1,R.cardsShown do if R.cards[i].name:GetText():find("Fixture",1,true) then card=R.cards[i] end end
+    assert(card and card:IsShown(),"Teams shows the guild's teams as cards")
+    assert(R.TeamCardNav("DOWN") and R.cards[R.cardSel].focusFrame:IsShown(),"the controller moves on the cards")
     window.ctx.onAction("ALT2")
     assert(#list.data==1 and list.data[1].main=="Test","GoW team roster")
     window.ctx.onAction("ALT")

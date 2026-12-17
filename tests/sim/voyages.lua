@@ -133,5 +133,21 @@ handlers.GA("Boss", "GUILD", "x", "zz9", "[K9]", NOW, 1, 1, "Ana:1,Bo:2")
 local got = V.WebAnswers({ id = "x", cal = { title = "Boss night [K9]" } })
 check(got.ana == 1 and got.bo == 2, "web answers: from an officer, matched to the calendar event by its GoW key")
 
+-- a GoW event passed on to the guild, now also in the game calendar (GoW titles it
+-- "Name-GoW<key>", some minutes apart): listed once, the calendar's
+do
+  handlers.VU("Mem", "GUILD", "x", "g717650", NOW, T + 7200, 5, "Yule Tidings", "")
+  local function count()
+    local n = 0
+    for _, e in ipairs(V.List()) do if e.title == "Yule Tidings" then n = n + 1 end end
+    return n
+  end
+  check(count() == 1, "yule: the passed-on event, before the calendar has it")
+  local oldList = V.Cal.list
+  V.Cal.list = { { id = "c1", t = T + 7200 + 600, title = "Yule Tidings", cal = { title = "Yule Tidings-GoW717650" } } }
+  check(count() == 1, "yule: once in the calendar, listed only once")
+  V.Cal.list = oldList
+end
+
 GuildsOfWow, C_Calendar, C_AddOns, C_DateAndTime = nil, nil, nil, nil
 BT = nil

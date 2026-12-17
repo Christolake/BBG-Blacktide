@@ -114,9 +114,13 @@ function V.List()
   local cal = V.Cal and V.Cal.list or {}
   for _, e in pairs(s.events) do
     local dup = false
-    if e.src == "gow" then
+    -- a Guilds of WoW event passed on to the guild (by an officer, or a member's
+    -- not checked yet) that is now in the game calendar: the calendar's one only
+    -- (GoW titles it "Name-GoW123456"; its time may differ by some minutes)
+    if e.src == "gow" or (type(e.id) == "string" and e.id:sub(1, 1) == "g") then
       for _, c in ipairs(cal) do
-        if math.abs(c.t - e.t) <= 120 and c.cal.title:find(e.title, 1, true) then dup = true break end
+        if math.abs(c.t - e.t) <= 3600 and type(e.title) == "string" and e.title ~= ""
+          and (c.cal.title:find(e.title, 1, true) or c.title == e.title) then dup = true break end
       end
     end
     if not dup then out[#out + 1] = e end
@@ -602,7 +606,8 @@ function Cal.Scan()
               local ev = {
                 id = id, t = t, kind = kindOf(e.eventType),
                 src = gow and "gow" or "cal",
-                title = BT.SafeName(gow and readable(gow.title) and gow.title or e.title, 60),
+                -- (without GoW's key: "Yule Tidings-GoW717650" reads "Yule Tidings")
+                title = BT.SafeName(gow and readable(gow.title) and gow.title or (e.title:gsub("%-GoW%w+$", "")), 60),
                 desc = (gow and readable(gow.description) and BT.SafeName(gow.description, 300)) or (old and old.desc) or "",
                 by = readable(e.invitedBy) and BT.Short(e.invitedBy) or nil,
                 rsvp = old and old.rsvp or {},

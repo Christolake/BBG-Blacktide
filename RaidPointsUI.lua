@@ -62,6 +62,112 @@ local function wishRow(id, item)
     balance = label, item = id }
 end
 
+-- A teammate's wishlist: from my own Guilds of WoW (the guild's wishlists it
+-- exported: tags, bosses), else what that member shared (GoWShare: the items).
+function R.MemberWishlist(name)
+  local rows, seen = {}, {}
+  local same = BT.GoWShare and BT.GoWShare.SameCharacter
+  local function isThem(n)
+    if not same then return plain(n):lower() == name:lower() end
+    local ok, r = pcall(same, plain(n), name)
+    return ok and r == true
+  end
+  local function include(item)
+    local id = tonumber(item.itemId)
+    if not id or id <= 0 or id > 99999999 or id % 1 ~= 0 or item.isObtained or seen[id] then return end
+    seen[id] = true
+    rows[#rows + 1] = wishRow(id, item)
+  end
+  local gow = rawget(_G, "GuildsOfWow")
+  local data = gow and gow.Wishlists and gow.Wishlists.state and gow.Wishlists.state.guildWishlistData
+  if type(data) == "table" and data.guild == BT.GuildName() then
+    for _, entry in ipairs(data.wishlists or {}) do
+      if type(entry) == "table" and isThem(entry.name) then
+        for _, item in ipairs(entry.wishlist or {}) do if type(item) == "table" then include(item) end end
+      end
+    end
+  end
+  if #rows == 0 then
+    local items = BT.GoWShare and BT.GoWShare.Wishes(name)
+    for _, id in ipairs(items or {}) do include({ itemId = id }) end
+  end
+  return rows
+end
+
+-- ---------------------------------------------------------------------------
+--  Teams as cards: two columns, up to six (more: the list). Each card: crest,
+--  name in the team's colour, Iron Lord, second, members, and "your team".
+-- ---------------------------------------------------------------------------
+R.cards, R.cardSel = {}, 1
+function R.HideTeamCards()
+  for _, c in ipairs(R.cards) do c:Hide() end
+  R.cardsShown = 0
+end
+function R.ShowTeamCards(host, rows, onClick)
+  local Teams = BT.RaidTeams
+  local W, H, GAP = math.floor((host.width - 12) / 2), 98, 10
+  R.HideTeamCards()
+  for i, r in ipairs(rows) do
+    if i > 6 then break end
+    local c = R.cards[i]
+    if not c then
+      c = CreateFrame("Button", nil, host.content)
+      c:SetSize(W, H)
+      local bg = c:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(unpack(UI.colors.field))
+      c.edge = c:CreateTexture(nil, "BORDER"); c.edge:SetPoint("TOPLEFT"); c.edge:SetPoint("BOTTOMLEFT"); c.edge:SetWidth(5)
+      local line = c:CreateTexture(nil, "BORDER"); line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT"); line:SetHeight(1)
+      line:SetColorTexture(.61, .42, .24, .6)
+      c.crest = Teams.Crest(c, 48); c.crest:SetPoint("LEFT", 14, 0)
+      local function text(font, top)
+        local fs = UI.Text(c, BT.Font(font))
+        fs:SetPoint("TOPLEFT", 74, -top); fs:SetWidth(W - 82); fs:SetJustifyH("LEFT"); fs:SetWordWrap(false)
+        return fs
+      end
+      c.name = text("GameFontNormalLarge", 10)
+      c.l1 = text("GameFontHighlightSmall", 38)
+      c.l2 = text("GameFontHighlightSmall", 54)
+      c.l3 = text("GameFontHighlightSmall", 74)
+      UI.AddFocus(c, 2)
+      c:SetScript("OnEnter", function(s) s:SetFocused(true) end)
+      c:SetScript("OnLeave", function(s) s:SetFocused(R.padCards and R.cardSel == s.index) end)
+      R.cards[i] = c
+    end
+    c.index = i
+    local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+    c:ClearAllPoints()
+    c:SetPoint("TOPLEFT", host.content, "TOPLEFT", host.x + col * (W + 12), -(145 + row * (H + GAP)))
+    local info = Teams.Info(r.team, r.leaders) or {}
+    local color = info.outline or info.color or { .7, .2, .2 }
+    c.edge:SetColorTexture(color[1], color[2], color[3], 1)
+    c.crest:SetTeam(r.team, info.leader)
+    c.name:SetText(Teams.Hex(r.team) .. r.team .. "|r")
+    c.l1:SetText(info.leader and (L.team_leader .. "  " .. BT.PlayerTag(info.leader, { noLevel = true })
+      .. (info.pending and ("  |cff978f9a" .. L.team_leader_pending .. "|r") or "")) or ("|cff978f9a" .. L.team_noLeader .. "|r"))
+    c.l2:SetText(info.second and (L.team_second .. "  " .. BT.PlayerTag(info.second, { noLevel = true })) or "")
+    c.l3:SetText(r.balance .. (r.mine and ("   ·   |cff6fae8f" .. L.team_yours .. "|r") or ""))
+    c:SetScript("OnClick", function() R.cardSel = i; onClick(r) end)
+    c:SetFocused(R.padCards and R.cardSel == i)
+    c:Show()
+    R.cardsShown = i
+  end
+  if R.cardSel > R.cardsShown then R.cardSel = math.max(1, R.cardsShown) end
+end
+-- the controller on the cards: up / down / right move, A opens
+function R.TeamCardNav(action)
+  local n = R.cardsShown or 0
+  if n == 0 then return false end
+  if action == "UP" or action == "DOWN" or action == "RIGHT" then
+    R.padCards = true
+    R.cardSel = (R.cardSel - 1 + (action == "UP" and -1 or 1)) % n + 1
+    for i = 1, n do R.cards[i]:SetFocused(i == R.cardSel) end
+    return true
+  elseif action == "ACCEPT" and R.padCards then
+    R.cards[R.cardSel]:Click()
+    return true
+  end
+  return false
+end
+
 local function personalWishlist()
   local gow=rawget(_G,"GuildsOfWow")
   local w=gow and gow.Wishlists
@@ -910,7 +1016,14 @@ local function build(panel, content)
       return rows
     end
     if wishes then
-      local ok,items=pcall(personalWishlist)
+      local ok,items
+      if R.wishOf then
+        ok,items=pcall(R.MemberWishlist,R.wishOf)
+        extra:SetText(BT.Lf("spoils_wishlist_of",BT.PlayerTag(R.wishOf,{noLevel=true})))
+        if not ok or #items==0 then extra:SetText(BT.Lf("spoils_wishlist_none",BT.PlayerTag(R.wishOf,{noLevel=true})));return {} end
+      else
+        ok,items=pcall(personalWishlist)
+      end
       if not ok or #items==0 then extra:SetText(L.rewards_missing);return {} end
       columns(L.rewards_wl_item,L.rewards_wl_slot,L.rewards_wl_tag,L.rewards_wl_boss,L.rewards_wl_raid)
       return items
@@ -1019,7 +1132,7 @@ local function build(panel, content)
     local rows={}
     for _,name in ipairs(order) do
       local info=Teams.Info(name,leaders[name])
-      rows[#rows+1]={main="        "..Teams.Hex(name)..name.."|r",crestTeam=name,team=name,mine=name==mine,
+      rows[#rows+1]={main="        "..Teams.Hex(name)..name.."|r",crestTeam=name,team=name,mine=name==mine,leaders=leaders[name],
         crew=Teams.LeaderText(info) or L.team_noLeader,
         balance=counts[name]>0 and BT.Lf("team_members",counts[name]) or "—"}
     end
@@ -1034,6 +1147,7 @@ local function build(panel, content)
     hero:SetShown(raids and raidDetail)
     for _,c in ipairs(cards) do c:SetShown(raids and not raidDetail) end
     list.frame:SetShown(not raids or raidDetail)
+    if not (teams and not gowDetail) then R.HideTeamCards() end
     profile:SetShown(points);status:SetShown(not points)
     if not points then
       extra:Hide()
@@ -1054,8 +1168,15 @@ local function build(panel, content)
         ..(BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing() and ("\n|cffd8423f"..L.raid_preview_note.."|r") or ""))
       history:Show();history:SetLabel("Guilds of WoW")
       demo:Hide();planner:Hide()
-      list:SetData(rows,true)
+      if #rows>0 and #rows<=6 then
+        list.frame:Hide()
+        R.ShowTeamCards({content=content,x=x,width=width},rows,list.onClick)
+      else
+        R.HideTeamCards()
+        list:SetData(rows,true)
+      end
     elseif teams then
+      R.HideTeamCards()
       observeTeams()
       local ok,rows,heading,n,id,description,selectedTeam=pcall(teamsView,teamIndex,reports)
       if not ok then rows,heading,n,id={},L.rewards_teamMissing,0,nil end
@@ -1138,6 +1259,7 @@ local function build(panel, content)
     else
       historyMode=not wishes and not rolls and not historyMode
       filter,wishes,selectedEntry,rolls=nil,false,nil,false
+      R.wishOf=nil
     end
     switch(section)
   end)
@@ -1198,6 +1320,7 @@ local function build(panel, content)
     sidebar[id]=b
   end
   wishlist=UI.Button(content,194,32,"rewards_wishlist",function()
+    R.wishOf=nil
     wishes=true;rolls=false;historyMode=false;filter=nil;switch(1)
   end)
   wishlist:SetPoint("TOPLEFT",0,-181)
@@ -1253,6 +1376,17 @@ local function build(panel, content)
       refresh(true)
       if item.item then showItem(item) end
     elseif item.item then showItem(item)
+    elseif section==1 and not historyMode and not wishes and item.main then
+      local function history() filter=item.id;historyMode=true;R.memberHistory=true;switch(1) end
+      local opts={{text=L.spoils_view_wishlist,onClick=function()
+        R.wishOf=(not item.mine) and item.main or nil;wishes=true;rolls=false;historyMode=false;filter=nil;switch(1)
+      end}}
+      if item.id then
+        opts[#opts+1]={text=L.spoils_view_history,onClick=history}
+        if R.CanAdjust() then opts[#opts+1]={text=L.spoils_adjust,onClick=function() R.AdjustMenu(item,history) end} end
+      end
+      opts[#opts+1]={text=L.cancel}
+      UI.Menu(BT.PlayerTag(item.main,{noLevel=true}),opts)
     elseif section==1 and item.id then
       local function history() filter=item.id;historyMode=true;R.memberHistory=true;switch(1) end
       if not historyMode and R.CanAdjust() then R.AdjustMenu(item,history) else history() end
@@ -1269,6 +1403,7 @@ local function build(panel, content)
   UI.OnRefresh(function() if panel:IsVisible() then switch(section) end end)
   panel.onAction=function(action)
     if R.Nav and R.Nav(action) then return end
+    if section==3 and not gowDetail and R.TeamCardNav(action) then return end
     -- the three raid banners: up / down to choose, A to open
     if section==2 and not raidDetail and (action=="UP" or action=="DOWN" or action=="ACCEPT") then
       if action=="ACCEPT" then cards[cardSel]:Click()

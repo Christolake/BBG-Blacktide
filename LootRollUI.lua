@@ -162,10 +162,15 @@ local function buildOffer()
   f.pass:SetPoint("LEFT", f.greed, "RIGHT", 6, 0)
   f.roll = UI.Button(c, 240, 32, "loot_roll_roll", function() roll() end)
   f.roll:SetPoint("TOPLEFT", 0, -104)
+  -- a quick raid with Dad KP: my Main Spec and Dad KP for the raid
+  f.declare = UI.Button(c, 438, 26, nil, function() W.DeclareMenu() end)
+  f.declare:SetPoint("TOPLEFT", 0, -142)
+  f.declare:Hide()
 
   f.ctx.onAction = function(action)
     local o = currentOffer()
     if action == "BACK" then f:Hide()
+    elseif action == "UP" and o and o.dkp then W.DeclareMenu()
     elseif o and o.phase == "choose" then
       if action == "ACCEPT" then choose("need")
       elseif action == "ALT" then choose("greed")
@@ -175,7 +180,10 @@ local function buildOffer()
       elseif action == "ALT2" then choose("pass") end
     end
   end
-  f.hintFn = function() return L.loot_roll_hint end
+  f.hintFn = function()
+    local o = currentOffer()
+    return L.loot_roll_hint .. ((o and o.dkp) and ("   " .. L.loot_roll_declare_hint) or "")
+  end
 
   local elapsed = 0
   f:SetScript("OnUpdate", function(_, dt)
@@ -202,6 +210,12 @@ function W.RefreshOffer()
     f.pass:ClearAllPoints(); f.pass:SetPoint("LEFT", f.greed, "RIGHT", 6, 0)
   end
   f.roll:SetShown(rolling and o.mayRoll and not o.rolled)
+  local d = LR.Declared and LR.Declared()
+  f.declare:SetShown(o.dkp ~= nil and o.phase ~= "done")
+  if o.dkp then
+    f.declare:SetLabel(d and BT.Lf("loot_roll_declare_set", L[d.spec] or d.spec, d.active and L.loot_roll_dkp_on or L.loot_roll_dkp_off)
+      or L.loot_roll_declare)
+  end
   local status
   if choose then
     status = o.mine and BT.Lf("loot_roll_you_chose", L["loot_roll_" .. o.mine]) .. "\n" .. L.loot_roll_wait_start or L.loot_roll_choose
@@ -225,6 +239,65 @@ function W.RefreshOffer()
   if demo then status = "|cffd8423f" .. L.loot_roll_example .. "|r\n" .. status end
   f.status:SetText(status)
 end
+
+-- Main Spec, then (Phase II) whether to add my whole Dad KP to my contested wishlist rolls
+function W.DeclareMenu()
+  local o = currentOffer()
+  if not o or not o.dkp then return end
+  local function pick(spec)
+    if o.dkp ~= 2 then
+      if LR.Declare(spec, false) then BT.Print(BT.Lf("loot_roll_declare_sent", L[spec])) end
+      return
+    end
+    UI.Menu(L.loot_roll_dkp_q, {
+      { text = L.loot_roll_dkp_yes, onClick = function() if LR.Declare(spec, true) then BT.Print(BT.Lf("loot_roll_declare_sent", L[spec])) end end },
+      { text = L.loot_roll_dkp_no, onClick = function() if LR.Declare(spec, false) then BT.Print(BT.Lf("loot_roll_declare_sent", L[spec])) end end },
+      { text = L.cancel } })
+  end
+  UI.Menu(L.loot_roll_declare_title, {
+    { text = L.tank, onClick = function() pick("tank") end },
+    { text = L.healer, onClick = function() pick("healer") end },
+    { text = L.dps, onClick = function() pick("dps") end },
+    { text = L.cancel } })
+end
+
+-- who runs a quick raid: each raider's Main Spec, Dad KP and standby (for a
+-- raider without Blacktide, after asking them; standby approved here)
+local function raidersMenu()
+  local S = BT.RaidPointsSession
+  local people, phase = S and S.QuickPeople and S.QuickPeople()
+  if not people then return end
+  local items = {}
+  for _, p in ipairs(people) do
+    local state = (L[p.spec] or p.spec) .. (phase == 2 and ("  ·  " .. (p.active and L.loot_roll_dkp_on or L.loot_roll_dkp_off)) or "")
+    if p.altKey then state = state .. "  ·  " .. L.loot_roll_on_alt end
+    if p.attendance == "standby" then state = state .. "  ·  " .. L.loot_roll_standby
+    elseif S.StandbyAsked(p.id) then state = state .. "  ·  |cffb89a62" .. L.loot_roll_standby_asks .. "|r"
+    elseif not p.guid and not p.attendance then state = state .. "  ·  |cff978f9a" .. L.loot_roll_absent .. "|r" end
+    if p.locked then state = state .. "  ·  " .. L.loot_roll_locked end
+    items[#items + 1] = { text = p.name .. "   " .. state, onClick = function()
+      local opts = {}
+      if not p.locked and p.guid then
+        for _, spec in ipairs({ "tank", "healer", "dps" }) do
+          opts[#opts + 1] = { text = L[spec] .. (phase == 2 and ("  ·  " .. L.loot_roll_dkp_on) or ""), onClick = function()
+            act(S.QuickDeclare, p.id, spec, phase == 2) end }
+          if phase == 2 then
+            opts[#opts + 1] = { text = L[spec] .. "  ·  " .. L.loot_roll_dkp_off, onClick = function() act(S.QuickDeclare, p.id, spec, false) end }
+          end
+        end
+      end
+      if phase == 2 and not p.guid and p.attendance ~= "standby" then
+        opts[#opts + 1] = { text = L.loot_roll_standby_approve, onClick = function() act(S.QuickStandby, p.id) end }
+      end
+      if #opts == 0 then BT.Print(phase == 2 and L.loot_roll_nothing_to_set or L.loot_roll_standby_p1) return end
+      opts[#opts + 1] = { text = L.cancel }
+      UI.Menu(p.name, opts)
+    end }
+  end
+  items[#items + 1] = { text = L.cancel }
+  UI.Menu(L.loot_roll_raiders, items)
+end
+W.RaidersMenu = raidersMenu
 
 function LR.ShowOffer()
   if not BT.db or BT.db.lootRollWindow == false then return end
@@ -296,6 +369,7 @@ local function moreMenu()
     items[#items + 1] = { text = L.loot_roll_announce_only, onClick = function() act(LR.AnnounceWinner) end }
   end
   if LR.QuickRunning and LR.QuickRunning() then
+    items[#items + 1] = { text = L.loot_roll_raiders, onClick = raidersMenu }
     items[#items + 1] = { text = L.loot_roll_end_raid, onClick = function()
       UI.Menu(L.loot_roll_end_raid_q, { { text = L.yes, onClick = function()
         if act(LR.EndRaid) then

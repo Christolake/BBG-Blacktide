@@ -951,6 +951,41 @@ function BT.IsOfficerSelf()
   return rankIndex ~= nil and rankIndex >= 0 and rankIndex <= maxRank()
 end
 
+-- A view-only rank (Config observerRanks, by the game's rank name): War Council
+-- shows, but the addon's officer actions stay greyed. Only what the game itself
+-- lets that rank do works (invite, promote, remove, message of the day...).
+-- Other players never trust it: they check the officer rank, as always.
+function BT.ObserverSelf()
+  if not BT.InGuild() or BT.IsOfficerSelf() then return false end
+  local _, rankName = GetGuildInfo("player")
+  local cfg = BT.MyGuildCfg and BT.MyGuildCfg()
+  if type(rankName) ~= "string" or (issecretvalue and issecretvalue(rankName)) then return false end
+  for _, r in ipairs(cfg and cfg.observerRanks or {}) do
+    if type(r) == "string" and r:lower() == rankName:lower() then return true end
+  end
+  return false
+end
+function BT.CanSeeWarCouncil() return BT.IsOfficerSelf() or BT.ObserverSelf() end
+-- another guildmate's rank is a view-only one (by the roster the server keeps)
+function BT.IsObserverName(name)
+  local r = BT.roster and type(name) == "string" and BT.roster[name]
+  local cfg = BT.MyGuildCfg and BT.MyGuildCfg()
+  if not r or type(r.rank) ~= "string" then return false end
+  for _, x in ipairs(cfg and cfg.observerRanks or {}) do
+    if type(x) == "string" and x:lower() == r.rank:lower() then return true end
+  end
+  return false
+end
+-- what the game lets my rank do (its own guild permissions)
+local GAME_CAN = { invite = "CanGuildInvite", promote = "CanGuildPromote", demote = "CanGuildDemote",
+  remove = "CanGuildRemove", motd = "CanEditMOTD", officernote = "CanEditOfficerNote" }
+function BT.GameCan(what)
+  local f = GAME_CAN[what] and _G[GAME_CAN[what]]
+  if type(f) ~= "function" then return false end
+  local ok, yes = pcall(f)
+  return ok and yes == true
+end
+
 -- Officer status of another player is taken from the server-provided roster,
 -- so it cannot be faked through addon messages. The name is looked up EXACTLY
 -- as Comms gives it: a guildmate is "Name" (Comms maps connected-realm

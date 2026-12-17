@@ -453,8 +453,8 @@ function R.AdjustMenu(item,history)
           UI.Menu(BT.Lf("raid_adjust_q",amount,name,why),{
             {text=L.yes,onClick=function()
               if BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing() then BT.Print(L.raid_adjust_example);return end
-              local ok=BT.RaidLedger.Adjust(item.id,n,code)
-              BT.Print(ok and BT.Lf("raid_adjust_done",amount,name,why) or L.raid_ledger_failed)
+              local ok,err=BT.RaidLedger.Adjust(item.id,n,code)
+              BT.Print(ok and BT.Lf("raid_adjust_done",amount,name,why) or (err=="team" and L.raid_ledger_not_team) or L.raid_ledger_failed)
             end},
             {text=L.no}})
         end}
@@ -465,6 +465,17 @@ function R.AdjustMenu(item,history)
   end
   items[#items+1]={text=L.cancel}
   UI.Menu(name,items)
+end
+
+function R.AddRaiders()
+  local G=BT.RaidLedger
+  if BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing() then BT.Print(L.raid_adjust_example);return end
+  if not G or not G.CanEdit() then BT.Print(L.raid_error_authority);return end
+  local ok,n=G.AddRaiders(G.TeamRaiders())
+  if ok then BT.Print(BT.Lf("raid_ledger_added",n))
+  elseif n=="none" then BT.Print(L.raid_ledger_none)
+  else BT.Print(L.raid_ledger_failed) end
+  if R.RefreshOpen then R.RefreshOpen() end
 end
 
 local function build(panel, content)
@@ -501,9 +512,11 @@ local function build(panel, content)
     if BT.RaidPointsAdministration then BT.RaidPointsAdministration.Open() end
   end)
   adminButton:SetPoint("TOPLEFT",flat and 0 or 48,-8)
-  UI.WarStyle(adminButton)
+  -- (only the GM-signed mode needs that window: its list to paste and copy;
+  -- otherwise each action sits under its own section in the column)
   local function adminAccess()
     local ok=BT.RaidPointsAdministration and BT.RaidPointsAdministration.Allowed() or false
+    if R.OfficerMode and R.OfficerMode() then ok=false end
     adminButton:SetShown(ok);title:SetShown(not ok)
   end
   adminAccess()
@@ -722,7 +735,7 @@ local function build(panel, content)
       teamName:SetText(myTeam and (Teams.Hex(myTeam)..myTeam.."|r") or L.team_change_noTeam)
     end
     crest:SetTeam(team or myTeam,info and info.leader)
-    leader:SetText(info and info.leader and (L.team_leader.."  "..BT.PlayerTag(info.leader,{noLevel=true})) or "")
+    leader:SetText(Teams.LeaderText(info) or "")
     local main,off
     if mine then
       if mine.role1 then main,off=mine.role1,mine.role2 else main,off=Teams.Roles(mine.main,mine.class) end
@@ -944,7 +957,7 @@ local function build(panel, content)
     for _,name in ipairs(order) do
       local info=Teams.Info(name,leaders[name])
       rows[#rows+1]={main="        "..Teams.Hex(name)..name.."|r",crestTeam=name,team=name,mine=name==mine,
-        crew=info.leader and (L.team_leader.."  "..BT.PlayerTag(info.leader,{noLevel=true})) or L.team_noLeader,
+        crew=Teams.LeaderText(info) or L.team_noLeader,
         balance=counts[name]>0 and BT.Lf("team_members",counts[name]) or "—"}
     end
     return rows,mine
@@ -1095,7 +1108,6 @@ local function build(panel, content)
   end)
   sessionButton:SetPoint("TOPLEFT",0,-390)
   -- the guild website's call-to-action look
-  for _,b in ipairs({history,demo,planner,sessionButton}) do UI.WarStyle(b) end
   switch=function(id)
     section=id
     selectedEntry=nil
@@ -1242,8 +1254,19 @@ local function build(panel, content)
         show=function() return BT.RealOfficerSelf() or (BT.RaidLedger and BT.RaidLedger.CanEdit()) or false end},
       {group="admin",key="spoils_dkp",go=function() clear();sidebar[1]:Click() end,
         on=function() return section==1 and not (wishes or rolls or R.raidWishes) and (not historyMode or R.memberHistory) end},
+      {group="admin",key="raid_ledger_add",sub=true,go=function() R.AddRaiders() end,
+        show=function()
+          return section==1 and not (wishes or rolls or R.raidWishes) and (not historyMode or R.memberHistory)
+            and R.OfficerMode and R.OfficerMode() and BT.RaidLedger and BT.RaidLedger.CanEdit() or false
+        end},
       {group="admin",key="rewards_teams",go=function() clear();sidebar[3]:Click() end,on=function() return section==3 and not gowDetail end},
+      {group="admin",key="team_set_leader",sub=true,go=function() if BT.RaidTeams then BT.RaidTeams.LeaderMenu() end end,
+        show=function() return section==3 and not gowDetail and BT.RealOfficerSelf() and BT.RaidTeams~=nil or false end},
+      {group="admin",key="raid_crew_title",sub=true,go=function() if BT.RaidCrewPlanner then BT.RaidCrewPlanner.Open() end end,
+        show=function() return section==3 and not gowDetail and BT.RealOfficerSelf() and BT.RaidCrewPlanner~=nil or false end},
       {group="admin",key="spoils_raid_history",go=function() clear();sidebar[2]:Click() end,on=function() return section==2 end},
+      {group="admin",key="raid_export_title",sub=true,go=function() if BT.RaidExport then BT.RaidExport.Menu() end end,
+        show=function() return section==2 and BT.RaidExport~=nil end},
     }
     local heads={}
     for _,g in ipairs({"mine","session","admin"}) do
@@ -1252,7 +1275,7 @@ local function build(panel, content)
       heads[g]=h
     end
     for _,d in ipairs(defs) do
-      d.button=UI.Button(content,194,26,d.key,function() R.navAt=nil;d.go();R.NavLayout() end)
+      d.button=UI.Button(content,d.sub and 180 or 194,26,d.key,function() R.navAt=nil;d.go();R.NavLayout() end)
     end
     -- which entries this player has, in order (the controller walks these)
     R.NavVisible=function()
@@ -1272,7 +1295,7 @@ local function build(panel, content)
           heads[d.group]:ClearAllPoints();heads[d.group]:SetPoint("TOPLEFT",4,-y);heads[d.group]:Show()
           y=y+17;lastGroup=d.group
         end
-        d.button:ClearAllPoints();d.button:SetPoint("TOPLEFT",0,-y);d.button:Show()
+        d.button:ClearAllPoints();d.button:SetPoint("TOPLEFT",d.sub and 14 or 0,-y);d.button:Show()   -- (a section's action: indented under it)
         d.button:SetActive(d.on and d.on() or false)
         y=y+29
       end

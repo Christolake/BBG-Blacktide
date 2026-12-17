@@ -233,6 +233,9 @@ BT.Config = {
       -- The primary guild has ranks 0-3 (Guild Master, Warchief, Warlord,
       -- Blood Guard). The company policy below is authoritative, not this legacy field.
       officerMaxRank = 3,
+      -- Ranks that see War Council but only do what the game lets their rank do
+      -- (BT.ObserverSelf): never officers in the addon, never trusted by others.
+      observerRanks = { "Stone Guard" },
 
       milestones = {
         levels = { 40, 50, 60 },
@@ -262,6 +265,7 @@ BT.Config = {
       crest = "Interface\\AddOns\\Blacktide\\Media\\TheTideRises",
       pin = "Interface\\AddOns\\Blacktide\\Media\\pins\\kraken",
       officerMaxRank = 2,
+      observerRanks = { "Stone Guard" },
       altGuild = true,                    -- the alt guild of the company: main/alt links (Links.lua) look for a main here
       milestones = {
         levels = { 40, 50, 60 },

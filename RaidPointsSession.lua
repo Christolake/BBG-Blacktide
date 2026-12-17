@@ -181,6 +181,42 @@ local function gowWishes(s)
   local ok,w=pcall(wishes,s)
   return ok and w or nil
 end
+-- the Main Spec a raider picked in the Roster (first role), until they declare one
+local SPEC_OF={T="tank",H="healer",D="dps",Y="dps",M="dps",R="dps"}
+local function roleSpec(name)
+  local codes=BT.db and BT.db.roles and BT.db.roles[name]
+  local c=type(codes)=="string" and codes:match("[THDYMR]")
+  return c and SPEC_OF[c] or "dps"
+end
+-- members in the raid on a confirmed alt (Links): main's key -> the alt's key
+local function altsInGroup(g,realm)
+  local out={}
+  local Lk=BT.Links
+  if not g or not Lk or not Lk.MainOf then return out end
+  for k,m in pairs(g) do
+    local ok,main,status=pcall(Lk.MainOf,m.name)
+    if ok and status=="confirmed" and type(main)=="string" then
+      local mk=nameKey(main,realm,realm)
+      if mk and mk~=k and not g[mk] then out[mk]=k end
+    end
+  end
+  return out
+end
+-- One Dad KP raid per team a night (the guide: per scheduled raid): when did
+-- this team's last quick raid save its attendance, within 12 hours (or nil)
+function S.RecentQuick(token)
+  local G=BT.RaidLedger
+  if G and G.Practicing and G.Practicing() then return nil end      -- (practice: as many as wanted)
+  local st=G and (G.WorkState or G.State)()
+  if not st or type(token)~="string" then return nil end
+  local now,last=BT.Now(),nil
+  for _,h in ipairs(st.history or {}) do
+    local m=st.members[h.member]
+    if type(h.raid)=="string" and h.raid:match("^q%d+$") and (h.kind=="present" or h.kind=="standby")
+      and m and m.crew==token and h.at and now-h.at<12*3600 then last=math.max(last or 0,h.at) end
+  end
+  return last
+end
 function S.QuickStart()
   if current() then return false,"active" end
   if not R.OfficerMode() then return false,"authority" end
@@ -200,6 +236,11 @@ function S.QuickStart()
     end
   end
   if not crew then return false,"group" end
+  -- (a second start the same night would count the attendance twice)
+  local token
+  for _,m in ipairs(view.members) do if m.crew==crew then token=m.crewToken or crew;break end end
+  local last=S.RecentQuick(token)
+  if last then return false,"tonight",last end
   local t=BT.Now()
   local id="q"..t
   if view.raids[id] then return false,"event" end
@@ -215,12 +256,21 @@ function S.QuickStart()
       if k then
         local p=g[k]
         s.people[m.id]={id=m.id,name=m.main,nameKey=k,balance=m.balance,initialBalance=m.balance,
-          guid=p and p.online and p.guid or nil,active=false,spec="dps",wishlist=w[k] or {},
+          guid=p and p.online and p.guid or nil,active=false,spec=roleSpec(m.main),wishlist=w[k] or {},
           attendance=p and p.online and "present" or nil}
       end
     end
   end
+  -- a member here on an alt: present (Dad KP is per member, on the main), but
+  -- rolls as a guest: mains come first (the guide's Alt Protection)
+  local alts=altsInGroup(g,realm)
+  for _,p in pairs(s.people) do
+    local a=not p.guid and alts[p.nameKey]
+    if a and g[a].online then p.altKey,p.attendance=a,"present" end
+  end
   session=s
+  -- a leader still waiting for an officer: the raid is told its Dad KP stays pending
+  if BT.RaidLedger and BT.RaidLedger.WarnRaid then pcall(BT.RaidLedger.WarnRaid) end
   return true,crew
 end
 -- someone of the team joined (or came back online) since: present now
@@ -238,7 +288,88 @@ function S.QuickRefresh()
       p.wishlist=p.wishlist or w[p.nameKey] or {}
     end
   end
+  local alts=altsInGroup(g,s.realm)
+  for _,p in pairs(s.people) do
+    local a=not p.guid and not p.attendance and alts[p.nameKey]
+    if a and g[a].online then p.altKey,p.attendance=a,"present" end
+  end
   return true
+end
+-- A quick raid: each raider's Main Spec and Dad KP activation (the guide: decided
+-- before the raid). From their own addon, or set by who runs the raid for one
+-- without it. Locked once they take part in a roll.
+function S.QuickDeclare(id,spec,active)
+  local s=current();local p=s and s.people[id]
+  if not p or not s.quick or s.stage~="running" or p.locked
+    or (spec~="tank" and spec~="healer" and spec~="dps") or type(active)~="boolean" then return false end
+  p.spec,p.active,p.declared=spec,(s.phase==2 and active) or false,true
+  return true
+end
+function S.QuickPeople()
+  local s=current()
+  if not s or not s.quick then return nil end
+  local out={}
+  for _,p in pairs(s.people) do out[#out+1]=p end
+  table.sort(out,function(a,b) return a.name<b.name end)
+  return out,s.phase
+end
+
+-- Standby (Phase II): a raider asks from their addon (/bt standby: whoever runs
+-- their team's raid is told), and who runs the raid approves it in Master Loot.
+--   SBR  (guild)    a raider asks
+--   SBA  (whisper)  the raid's client answers: "asked" (got it) / "ok" (approved)
+local function personByName(s,name)
+  local short=(BT.Short and BT.Short(name) or name):lower()
+  for _,p in pairs(s.people) do
+    if p.name:lower()==short or p.nameKey==short then return p end
+  end
+  local Lk=BT.Links
+  local ok,main,status=false,nil,nil
+  if Lk and Lk.MainOf then ok,main,status=pcall(Lk.MainOf,name) end
+  if ok and status=="confirmed" and type(main)=="string" then
+    local mk=(BT.Short and BT.Short(main) or main):lower()
+    for _,p in pairs(s.people) do
+      if p.name:lower()==mk or p.nameKey==mk then return p end
+    end
+  end
+end
+local askedAt
+function S.AskStandby()
+  if not BT.InGuild() then return false end
+  askedAt=BT.Now()
+  BT.Comms.Broadcast("SBR","1")
+  BT.Print(BT.L.raid_standby_sent)
+  return true
+end
+function S.QuickStandby(id)
+  local s=current();local p=s and s.people[id]
+  if not p or not s.quick then return false end
+  if not S.Attendance(id,"standby",true) then return false end
+  local who=s.asks and s.asks[id]
+  if who then s.asks[id]=nil;BT.Comms.Whisper(who,"SBA","ok") end
+  return true
+end
+function S.StandbyAsked(id) local s=current();return s and s.asks and s.asks[id]~=nil or false end
+if BT.Comms and BT.Comms.On then
+BT.Comms.On("SBR",function(sender,dist)
+  if dist~="GUILD" or BT.IsMe(sender) then return end
+  local s=current()
+  if not s or not s.quick or not BT.Security.Budget("sbr:"..sender,3,300) then return end
+  local p=personByName(s,sender)
+  if not p or p.guid then return end
+  s.asks=s.asks or {}
+  if s.asks[p.id] then return end
+  s.asks[p.id]=sender
+  BT.Print(BT.Lf(s.phase==2 and "raid_standby_asked" or "raid_standby_asked_p1",p.name))
+  BT.Comms.Whisper(sender,"SBA","asked")
+end)
+BT.Comms.On("SBA",function(sender,dist,gk,state)
+  if dist~="WHISPER" or not askedAt or BT.Now()-askedAt>6*3600 then return end
+  if not BT.Security.Budget("sba:"..sender,4,300) then return end
+  local who=BT.Short and BT.Short(sender) or sender
+  if state=="ok" then BT.Print(BT.Lf("raid_standby_ok",who))
+  elseif state=="asked" then BT.Print(BT.Lf("raid_standby_got",who)) end
+end)
 end
 function S.Quick() local s=current();return s and s.quick or false end
 
@@ -272,6 +403,7 @@ function S.Start(approved)
   if present==0 then return false,"group" end
   for _,p in pairs(s.people) do p.wishlist=w[p.nameKey] end
   s.stage="running"
+  if BT.RaidLedger and BT.RaidLedger.WarnRaid then pcall(BT.RaidLedger.WarnRaid) end
   return true
 end
 -- One reviewed operation, scoped to the frozen online roster. No credit
@@ -356,6 +488,7 @@ function S.Classify(id,tier)
   if tier=="wish" and not p.wishlist[r.item] then return false end
   if (tier=="main" or tier=="off") and p.wishlist[r.item] then return false end
   r.tiers[id]=tier
+  if tier~="pass" then p.locked=true end
   return true
 end
 function S.BeginRoll()
@@ -556,7 +689,7 @@ function S.Abort() session=nil end
 function S.View()
   local s=current()
   if not s then return nil end
-  local v={stage=s.stage,title=s.title,sourceId=s.sourceId,phase=s.phase,crew=s.crew,people={},receipts=#s.receipts}
+  local v={stage=s.stage,title=s.title,sourceId=s.sourceId,phase=s.phase,crew=s.crew,people={},receipts=#s.receipts,quick=s.quick}
   local r=s.round
   if r then
     v.round={state=r.state,item=r.item,score=r.score,winners={},pending=0,tiebreak=r.restricted~=nil}
@@ -573,7 +706,8 @@ function S.View()
   for id,p in pairs(s.people) do
     v.people[#v.people+1]={id=id,name=p.name,balance=p.balance,active=p.active,spent=p.balance==0,
       delivered=p.delivered,present=p.guid~=nil,spec=p.spec,attendance=p.attendance,tier=r and (not r.restricted or r.restricted[id]) and r.tiers[id],
-      roll=r and r.rolls[id],wish=r and p.wishlist and p.wishlist[r.item] or false}
+      roll=r and r.rolls[id],wish=r and p.wishlist and p.wishlist[r.item] or false,
+      locked=p.locked,declared=p.declared,alt=p.altKey}
   end
   if r then
     local wishes=0

@@ -43,12 +43,7 @@ local ACTIONS = {
   unpaid           = { "hb_a_unpaid", function() BT.Rivals.Open("unpaid") end },
   gow_events       = { "hb_a_gow_events", function() BT.Voyages.OpenGoWEvents() end },
   spoils           = { "hb_a_spoils", tab("spoils") },
-  spoils_admin     = { "hb_a_spoils_admin", function()
-    if BT.RaidPointsAdministration and BT.RaidPointsAdministration.Allowed() then
-      if BT.Main then BT.Main.OpenTab("spoils") end
-      BT.RaidPointsAdministration.Open()
-    end
-  end },
+  spoils_admin     = { "hb_a_spoils", tab("spoils") },      -- (its actions sit under each section now)
   spoils_example   = { "hb_a_spoils_example", function()
     local D = BT.RaidPointsDemo
     if D and not D.Previewing() then D.Preview(true, BT.me) end
@@ -95,7 +90,7 @@ local ENTRIES = {
   { id = "hunters",      section = "rivals",     who = "both", cmd = "/bt hunters", actions = { "hunters" } },
   { id = "gowcalendar",  section = "announce",   who = "officer", cmd = "/bt musters calendar", actions = { "gow_events" } },
   -- Spoils of War: the raid leader's manual (Iron Lords and officers), and the raiders'
-  { id = "spoils_setup",  section = "spoils", who = "leader", cmd = "/bt spoils admin", actions = { "spoils_admin" } },
+  { id = "spoils_setup",  section = "spoils", who = "leader", cmd = "/bt spoils", actions = { "spoils_admin" } },
   { id = "spoils_raid",   section = "spoils", who = "leader", cmd = "/bt loot", actions = { "loot_example" } },
   { id = "spoils_adjust", section = "spoils", who = "leader", actions = { "spoils" } },
   { id = "spoils_export", section = "spoils", who = "leader", cmd = "/bt spoils export", actions = { "spoils_export" } },
@@ -363,6 +358,7 @@ local function open(asOfficer)
     actBtns = {}
     for i = 1, 2 do
       local b = UI.Button(c, parent and 214 or 220, 26, nil, function() run(i) end)
+      if parent then UI.OfficerAction(b) end          -- (the Officer's Handbook in War Council)
       b:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", left + (i - 1) * (parent and 222 or 232), parent and 30 or 14)
       b:SetPadKey(i == 1 and "PAD3" or "PAD4")
       b:Hide()

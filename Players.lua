@@ -356,7 +356,7 @@ function P.Build()
   list = UI.VList(panel, {
     rows = 13, rowH = 24, width = 730,
     cols = { { x = 46, w = 176 }, { x = 224, w = 44, justify = "CENTER" },
-      { x = 372, w = 136 }, { x = 516, w = 194 } },
+      { x = 392, w = 120 }, { x = 516, w = 194 } },
     buildRow = function(r)
       r.dot = r:CreateTexture(nil, "ARTWORK")
       r.dot:SetSize(8, 8)
@@ -364,6 +364,8 @@ function P.Build()
       r.cIcon = r:CreateTexture(nil, "ARTWORK")
       r.cIcon:SetSize(18, 18)
       r.cIcon:SetPoint("LEFT", 22, 0)
+      r.rankIcon = UI.RankIconFrame(r, 12)               -- the rank's icon, before its name
+      r.rankIcon:SetPoint("LEFT", 374, 0)
       r.rIcons = {}
       for i = 1, 4 do
         local t = r:CreateTexture(nil, "ARTWORK")
@@ -380,6 +382,8 @@ function P.Build()
     row.cols[1]:SetText(BT.FullName(m.name,BT.ClassHex(m.class)))
     row.cols[2]:SetText(m.level)
     row.cols[3]:SetText(UI.RankLabel(m.rank,m.rankIndex))
+    UI.SetRankIcon(row.rankIcon, m.rank, m.rankIndex)
+    row.rankIcon:SetAlpha(m.online and 1 or 0.45)
     row.cols[4]:SetText(m.zone or "")
     local roles = BT.db.roles[m.name] or ""
     local n = 0

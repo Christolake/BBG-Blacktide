@@ -121,4 +121,59 @@ local exText = X.Discord(ex)
 test(#ex.attendance == 9 and #ex.loot == 3 and #ex.bosses == 1 and exText:find("loot_roll_example", 1, true)
   and exText:find("62+50=112", 1, true), "the example raid: attendance, items, a boss and a Dad KP roll")
 
+-- one Dad KP raid per team a night (the guide counts scheduled raids)
+local okT, whyT = S.QuickStart()
+test(not okT and whyT == "tonight", "a second start the same night: no second attendance")
+wall = wall + 13 * 3600
+-- Cy comes on a confirmed alt
+units.raid6, online.Cyalt = "Cyalt", true
+BT.Links = { MainOf = function(n) if n == "Cyalt" then return "Cy", "confirmed" end end }
+test(S.QuickStart(), "the next night starts again")
+local function person(n) for _, p in ipairs(S.View().people) do if p.name == n then return p end end end
+test(person("Cy").attendance == "present" and not person("Cy").present and person("Cy").alt == "cyalt",
+  "a member on an alt: present on their main, rolling as a guest")
+test(person("Ana").spec == "dps" and S.QuickDeclare(person("Ana").id, "healer", true)
+  and person("Ana").spec == "healer" and not person("Ana").active and person("Ana").declared,
+  "Main Spec declared (Phase I: no Dad KP to activate)")
+test(not S.QuickDeclare(person("Ana").id, "mage", false), "only Tank, Healer or DPS")
+test(S.OpenRound(18205) and S.Classify(person("Ana").id, "main") and person("Ana").locked, "Ana takes part in a roll")
+test(not S.QuickDeclare(person("Ana").id, "dps", false), "then her declaration is locked")
+test(not S.QuickStandby(person("Cy").id), "no standby in Phase I")
+S.CancelRound()
+local d2 = S.Draft()
+test(d2 and G.Commit(d2), "the second night is saved")
+S.Abort()
+local bal2 = {}
+for _, m in ipairs(R.View().members) do bal2[m.main] = m.balance end
+test(bal2.Cy == 10 and bal2.Ana == 10, "the member on an alt earns the attendance on their main")
+
+-- practice: the whole quick raid on a made-up journal of the raid's guildmates; nothing saved or sent
+local realRaw = BT.db.raidLedger[guild].raw
+local sentKinds = {}
+BT.Comms.Broadcast = function(k) sentKinds[#sentKinds + 1] = k end
+local wasOfficer = BT.RealOfficerSelf
+BT.RealOfficerSelf = function() return false end          -- (anyone may practice)
+test(not G.CanEdit(), "not an officer nor a leader: no Dad KP")
+test(G.StartPractice(2) and G.Practicing() and G.CanEdit() and R.View().phase == 2, "practice on, Phase II")
+local pv = R.View()
+test(#pv.members == 5 and pv.members[1].crew == "Practice", "the raid's guildmates on one team (the guest isn't)")
+test(S.QuickStart(), "a practice raid starts")
+local function pp(n) for _, p in ipairs(S.View().people) do if p.name == n then return p end end end
+test(pp("Ana").balance == 40 and pp("Bo").balance == 30, "Phase II: everyone starts with some Dad KP")
+test(S.QuickDeclare(pp("Ana").id, "healer", true) and pp("Ana").active, "Phase II: Dad KP can be activated")
+test(S.OpenRound(18205) and S.Classify(pp("Ana").id, "main") and S.Classify(pp("Bo").id, "pass")
+  and S.Classify(pp("Lead").id, "pass") and S.Classify(pp("Cyalt").id, "pass") and S.Classify(pp("Dee").id, "pass")
+  and S.BeginRoll(), "a round")
+events.CHAT_MSG_SYSTEM(nil, "Ana rolls 33 (1-100)")
+test(S.CloseRoll() and S.ConfirmDelivery(true), "Ana wins it (Main Spec, no contest: no debit)")
+local d3 = S.Draft()
+local okP, howP = G.Commit(d3)
+S.Abort()
+test(okP and howP == "practice" and #sentKinds == 0 and BT.db.raidLedger[guild].raw == realRaw, "saved only in practice: nothing sent, the guild's Dad KP untouched")
+local pb = {}
+for _, m in ipairs(R.View().members) do pb[m.main] = m.balance end
+test(pb.Ana == 50 and pb.Bo == 40, "practice balances: +10 attendance")
+test(G.StopPractice() and not G.Practicing() and R.View().members[1].crew ~= "Practice", "practice off: back to the real journal")
+BT.RealOfficerSelf = wasOfficer
+
 for k, v2 in pairs(previous) do _G[k] = v2[1] end

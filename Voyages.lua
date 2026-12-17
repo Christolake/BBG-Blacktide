@@ -142,10 +142,18 @@ end
 
 function V.Counts(e)
   local c = { 0, 0, 0 }
-  for _, st in pairs(e.rsvp or {}) do
+  local seen = {}
+  for who, st in pairs(e.rsvp or {}) do
     if c[st] then c[st] = c[st] + 1 end
+    seen[tostring(who):lower()] = true
   end
-  return c[1], c[2], c[3]
+  -- answers given on the Guilds of WoW website or in Discord (V.WebAnswers),
+  -- for whoever hasn't answered here: counted too, and how many of them
+  local web = 0
+  for who, st in pairs(V.WebAnswers and V.WebAnswers(e) or {}) do
+    if not seen[who] and c[st] then c[st] = c[st] + 1; web = web + 1 end
+  end
+  return c[1], c[2], c[3], web
 end
 
 -- a voyage accepted from the wire / the form: nil when it is not valid
@@ -873,6 +881,127 @@ function V.ImportGoW(verbose, confirmed)
   return n
 end
 
+-- ---------------------------------------------------------------------------
+--  Answers given on the Guilds of WoW website / in Discord. Whoever's Guilds of
+--  WoW addon has them (its upcoming events carry each member's answer) reads
+--  them - read only, nothing of GoW's is written - and an officer or a
+--  view-only rank shares a short list with the guild, so Musters counts them
+--  for everybody. Only the answers (yes / maybe / no) travel, never more.
+--    GA  key gowKey at part total "Name:1,Name:3,..."
+-- ---------------------------------------------------------------------------
+local function webStore()
+  local g = BT.GuildName()
+  if not BT.db or not g then return nil end
+  BT.db.gowAnswers = type(BT.db.gowAnswers) == "table" and BT.db.gowAnswers or {}
+  BT.db.gowAnswers[g] = type(BT.db.gowAnswers[g]) == "table" and BT.db.gowAnswers[g] or {}
+  return BT.db.gowAnswers[g]
+end
+local function webKey(g) return (tostring(g.id or ""):gsub("[^%w]", "")):sub(1, 40) end
+-- the answers in my own Guilds of WoW data, per event: key -> { k = eventKey, a = { name = state } }
+local function readWeb()
+  local out = {}
+  local guild = BT.GuildName()
+  for i, g in ipairs(gowEvents() or {}) do
+    if i > 200 then break end
+    if type(g) == "table" and g.guild == guild and type(g.inviteMembers) == "table" and webKey(g) ~= "" then
+      local a, n = {}, 0
+      for _, m in ipairs(g.inviteMembers) do
+        local name = type(m) == "table" and readable(m.name) and m.name
+        local st = name and fromStatus(tonumber(m.inviteStatus))
+        if st and st > 0 and n < 300 then a[BT.Short(name)] = st; n = n + 1 end
+      end
+      out[webKey(g)] = { k = readable(g.eventKey) and g.eventKey or "", a = a, n = n }
+    end
+  end
+  return out
+end
+-- a Musters event's web answers: name (lower case) -> state
+function V.WebAnswers(e)
+  local s = webStore()
+  if not s or not e then return {} end
+  local entry
+  -- (an imported Musters event is "g" and the first 14 letters of GoW's id)
+  if type(e.id) == "string" and e.id:sub(1, 1) == "g" and #e.id > 1 then
+    local short = e.id:sub(2)
+    entry = s[short]
+    if not entry then
+      for k, x in pairs(s) do if type(k) == "string" and k:sub(1, #short) == short then entry = x; break end end
+    end
+  end
+  if not entry and e.cal and readable(e.cal.title) then
+    for _, x in pairs(s) do
+      if type(x) == "table" and type(x.k) == "string" and x.k ~= "" and e.cal.title:find(x.k, 1, true) then entry = x; break end
+    end
+  end
+  local out = {}
+  for who, st in pairs(entry and entry.a or {}) do out[tostring(who):lower()] = st end
+  return out
+end
+
+-- read mine, keep it, and (officers, view-only ranks) tell the guild what changed
+local sentSig = {}
+function V.ShareWeb()
+  if not V.HasGoW() then return end
+  local s = webStore()
+  if not s then return end
+  local mine = readWeb()
+  local now = BT.Now()
+  local sharer = BT.IsOfficerSelf() or (BT.ObserverSelf and BT.ObserverSelf()) or false
+  for key, x in pairs(mine) do
+    local list = {}
+    for who, st in pairs(x.a) do list[#list + 1] = who .. ":" .. st end
+    table.sort(list)
+    local sig = table.concat(list, ",")
+    s[key] = { k = x.k, a = x.a, at = now }
+    if sharer and BT.InGuild() and sentSig[key] ~= sig then
+      sentSig[key] = sig
+      -- in parts that keep each message short
+      local parts, cur = {}, {}
+      local size = 0
+      for _, item in ipairs(list) do
+        if size + #item + 1 > 150 then parts[#parts + 1] = table.concat(cur, ","); cur, size = {}, 0 end
+        cur[#cur + 1] = item; size = size + #item + 1
+      end
+      parts[#parts + 1] = table.concat(cur, ",")
+      for i, p in ipairs(parts) do
+        if i > 20 then break end
+        BT.Comms.Broadcast("GA", key, x.k, now, i, math.min(#parts, 20), p)
+      end
+    end
+  end
+  changed()
+end
+
+local incomingWeb = {}
+BT.Comms.On("GA", function(sender, dist, gk, key, eventKey, at, part, total, items)
+  if dist ~= "GUILD" or BT.IsMe(sender) then return end
+  if not (BT.IsOfficerName(sender) or (BT.IsObserverName and BT.IsObserverName(sender))) then return end
+  if not BT.Security.Budget("ga:" .. sender, 60, 60) then return end
+  key = type(key) == "string" and key:match("^%w+$") and key:sub(1, 40)
+  at, part, total = tonumber(at), tonumber(part), tonumber(total)
+  if not key or not at or at > BT.Now() + 300 or not part or not total or total < 1 or total > 20 or part < 1 or part > total then return end
+  local s = webStore()
+  if not s or (s[key] and (s[key].at or 0) > at) then return end
+  local inc = incomingWeb[key]
+  if not inc or inc.at ~= at then inc = { at = at, got = 0, total = total, a = {}, seen = {} }; incomingWeb[key] = inc end
+  if inc.seen[part] then return end
+  inc.seen[part], inc.got = true, inc.got + 1
+  local n = 0
+  for who, st in (items or ""):gmatch("([^:,]+):([123])") do
+    if n < 300 and readable(who) and #who <= 60 then inc.a[who] = tonumber(st); n = n + 1 end
+  end
+  if inc.got >= inc.total then
+    incomingWeb[key] = nil
+    s[key] = { k = readable(eventKey) and BT.SafeName(eventKey, 60) or "", a = inc.a, at = at }
+    changed()
+  end
+end)
+-- every few minutes (Guilds of WoW's data changes when its app syncs), and at login
+BT.On("PLAYER_LOGIN", function()
+  BT.After(45, function() pcall(V.ShareWeb) end)
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(300, function() pcall(V.ShareWeb) end) end
+end)
+
 -- /bt voyages [gow | calendar]
 function V.Slash(sub)
   if sub == "calendar" or sub == "cal" then
@@ -968,9 +1097,10 @@ local function refreshDetail()
   D.by:SetText(e.by and BT.Lf("voy_by", BT.PlayerTag(e.by, { noLevel = true })) or "")
   if e.unchecked then D.by:SetText(BT.Lf("voy_unchecked_by", BT.PlayerTag(e.by or "?", { noLevel = true }))) end
   D.desc:SetText((e.desc and e.desc ~= "") and e.desc or L.voy_no_desc)
-  local y, m, n = V.Counts(e)
+  local y, m, n, web = V.Counts(e)
   D.counts:SetText(STATE_HEX[1] .. L.voy_yes .. " " .. y .. "|r   " .. STATE_HEX[2] .. L.voy_maybe .. " " .. m .. "|r   " ..
-                   STATE_HEX[3] .. L.voy_no .. " " .. n .. "|r")
+                   STATE_HEX[3] .. L.voy_no .. " " .. n .. "|r" ..
+                   ((web or 0) > 0 and ("   |cff978f9a" .. BT.Lf("voy_web_count", web) .. "|r") or ""))
   local mine = V.MyState(e)
   for i, b in ipairs(D.btns) do b:SetActive(mine == i) end
   if e.cal then

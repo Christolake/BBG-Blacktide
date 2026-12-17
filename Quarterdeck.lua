@@ -183,7 +183,7 @@ local function setView(v)
   end
 end
 BT.Ranks.OpenView = function(v, focusContent)
-  if not BT.IsOfficerSelf() then return end
+  if not (BT.CanSeeWarCouncil and BT.CanSeeWarCouncil() or BT.IsOfficerSelf()) then return end
   if BT.Main then BT.Main.OpenTab("announce") end
   if panel then
     if focusContent then contentFocus = true end
@@ -297,6 +297,15 @@ function Q.Build()
   split=BT.Skins.Current().councilLayout=="list"
   local status, refreshStatus = Q.BuildChatStatus(panel)
   local statusHeight = status:GetHeight()
+  -- a view-only rank: say so at the top
+  local observer = UI.Text(panel, BT.Font("GameFontHighlightSmall"), "observer_banner")
+  observer:SetPoint("BOTTOMRIGHT", -8, 6)
+  observer:SetJustifyH("RIGHT")
+  observer:SetTextColor(.85, .26, .25)
+  local function refreshObserver() observer:SetShown(BT.ObserverSelf and BT.ObserverSelf() or false) end
+  refreshObserver()
+  BT.On("GUILD_ROSTER_UPDATE", refreshObserver)
+  BT.On("PLAYER_GUILD_UPDATE", refreshObserver)
   local actionY=-statusHeight
   if type(BT.TrustSetup)=="table" and type(BT.TrustSetup.Role)=="function" and type(BT.TrustSetup.Open)=="function" then
     local setup=UI.Button(panel,270,24,"hb_a_bst_setup",function() BT.TrustSetup.Open() end)

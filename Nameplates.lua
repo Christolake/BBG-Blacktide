@@ -242,6 +242,16 @@ local function tagColor(guild)
   return BT.Network.AllyColor(guild)
 end
 
+-- The player's rank in their guild (mine and allied ones): the guild's name in
+-- that rank's colour, and the rank's icon beside it (UI.RankKit: the kit's icons).
+function P.GuildRank(unit)
+  if not GetGuildInfo then return nil end
+  local ok, guild, rankName, rankIndex = pcall(GetGuildInfo, unit)
+  if not ok or type(rankName) ~= "string" or type(rankIndex) ~= "number"
+    or (issecretvalue and (issecretvalue(rankName) or issecretvalue(rankIndex))) then return nil end
+  return rankName, rankIndex, BT.UI.RankKit(rankName, rankIndex, guild), BT.UI.RankHex(rankName, rankIndex, guild), guild
+end
+
 -- mine and allied guilds: their color and the crest
 local function ours(guild)
   if not guild or guild == "" then return false end
@@ -294,6 +304,9 @@ local function build(plate)
   d.edge = full:CreateTexture(nil, "BORDER")         -- (not used for the crest)
   d.edge:Hide()
   d.tag = d:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  d.rank = BT.UI.RankIconFrame(d, 12)                -- the rank icon, left of the guild's name
+  d.rank:SetPoint("RIGHT", d.tag, "LEFT", -2, 0)
+  d.rank:Hide()
   d.tag:SetShadowColor(0, 0, 0, 1)
   d.tag:SetShadowOffset(1, -1)
   plate.btDeco = d
@@ -490,13 +503,17 @@ local function decorate(unit, retry)
   end
   d = d or build(plate)
   anchor(d, plate)
+  d.rank:Hide()
   if rival then
     d.tag:SetText("<" .. BT.Security.CleanText(guild, 40) .. ">")
     d.tag:SetTextColor(nameColor(plate))
     d.icon:SetShown(setRivalCrest(d, unit, guild))
   elseif ours(guild) then
-    d.tag:SetText("|cff" .. tagColor(guild) .. "<" .. guild .. ">|r")
+    -- the guild's name in the colour of the player's rank there, and its icon
+    local rankName, rankIndex, _, rankHex = P.GuildRank(unit)
+    d.tag:SetText("|cff" .. (rankHex or tagColor(guild)) .. "<" .. guild .. ">|r")
     d.icon:SetShown(setEmblem(d, unit, guild))
+    BT.UI.SetRankIcon(d.rank, rankName, rankIndex, guild)
   else
     -- any other guild: in the color the game gives that player's name, no crest
     local host = plate.UnitFrame or plate

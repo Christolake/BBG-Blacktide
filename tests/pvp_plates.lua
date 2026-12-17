@@ -126,6 +126,23 @@ bt.db.platePvPWho = "off"
 P.PreviewPvP(host, mock, nil)
 assert(not host.btPvP.badge.shown and not host.btPvP.rank.shown, "sample: off shows nothing")
 
+-- guild rank icons beside the guild's name (UI.RankKit picks the kit's icon)
+do
+  local oldGI, oldN = GetGuildInfo, GuildControlGetNumRanks
+  local asked
+  bt.UI = { RankHex = function(rank) return rank == "Warlord" and "c389ff" or nil end,
+    RankKit = function(rank, index, guild) asked = guild; return rank == "Warlord" and { id = "warlord" } or nil end }
+  bt.GuildName = function() return "Blacktide" end
+  local ranks = { u2 = { "Warlord", 2 }, ux = { "Custom", 3 } }
+  GetGuildInfo = function(unit) local r = ranks[unit]; return "Blacktide", r[1], r[2] end
+  local name, index, kit, hex = P.GuildRank("u2")
+  assert(name == "Warlord" and index == 2 and kit.id == "warlord" and asked == "Blacktide", "the rank's icon, by its name and guild")
+  assert(hex == "c389ff", "the rank's colour comes with it")
+  local _, _, none = P.GuildRank("ux")
+  assert(none == nil, "a rank with no icon: none")
+  GetGuildInfo, GuildControlGetNumRanks = oldGI, oldN
+end
+
 CreateFrame, C_NamePlate, UnitIsPlayer, UnitFactionGroup, UnitIsPVP = old.CF, old.NP, old.IP, old.FG, old.PVP
 UnitPVPRank, UnitExists, C_Timer, C_Texture = old.RK, old.UE, old.CT, old.CTX
 print("PvP badges on nameplates OK")

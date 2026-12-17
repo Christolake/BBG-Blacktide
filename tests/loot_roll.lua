@@ -241,6 +241,11 @@ test(LR.StartRolls(), "rolls start once everyone is classified")
 sv.round.state = "rolling"
 ok, why = LR.Cancel()
 test(not ok and why == "session_cancel" and LR.Round(), "a delegated round in progress stays in Spoils of War")
+-- the team passed: a guest (here Lead, not on the team) may still have it, without Dad KP
+fire("CHAT_MSG_SYSTEM", "Lead rolls 77 (1-100)")
+BT.RaidPointsSession.CloseRoll = function() sv.round = nil return true end
+test(LR.Close() and LR.Round().phase == "result" and LR.Round().winner.name == "Lead" and not LR.Round().session,
+  "the team passed: the guest's roll wins, outside Dad KP")
 BT.RaidPointsSession = realS
 
 for k, v in pairs(saved) do _G[k] = v[1] end

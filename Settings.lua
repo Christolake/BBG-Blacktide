@@ -329,7 +329,10 @@ function S.VersionLine()
   local v = get and get(ADDON, "Version")
   local d = get and get(ADDON, "X-Date")
   v = (type(v) == "string" and v ~= "") and v or "?"
-  if type(d) == "string" and d:match("^%d%d%d%d%-%d%d%-%d%d$") then
+  -- (the packager writes the day it built the release, as an ISO date and time;
+  -- a copy that wasn't packaged has no date and shows the version alone)
+  d = type(d) == "string" and d:match("^(%d%d%d%d%-%d%d%-%d%d)")
+  if d then
     return BT.Lf("credits_version_date", v, d) .. "  ·  " .. S.REPOSITORY
   end
   return BT.Lf("credits_version", v) .. "  ·  " .. S.REPOSITORY
@@ -1203,8 +1206,30 @@ function S.BuildAnnounce()
     end
     t:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   end
+  -- a view-only rank: what it can't do is grey
+  local render = annList.render
+  annList.render = function(row, it)
+    render(row, it)
+    if it.kind ~= "header" and it.kind ~= "dismiss" and BT.ObserverSelf and BT.ObserverSelf()
+      and not (it.kind == "howto" or (it.kind == "motd" and BT.GameCan("motd"))) then
+      row.cols[1]:SetTextColor(.5, .48, .52)
+    end
+  end
   local function pick(it)
-    if not it or not BT.IsOfficerSelf() then return end
+    if not it then return end
+    if not BT.IsOfficerSelf() then
+      -- a view-only rank: what the game lets it do, the rest says why
+      if not (BT.ObserverSelf and BT.ObserverSelf()) then return end
+      if it.kind == "howto" then printHowTo() return end
+      if it.kind == "motd" and BT.GameCan("motd") then
+        local text = BT.Clip(BT.Trim(annBox:GetText() or ""), 128)
+        if text == "" then annBox:SetText(BT.Alerts.CurrentMotd() or ""); BT.Print(L.qd_motd_help); return end
+        BT.Guild.RunCommands({ { cmd = "/gmotd " .. text } })
+        return
+      end
+      if it.kind ~= "header" then BT.Print(L.observer_no_rank) end
+      return
+    end
     if it.kind == "dismiss" then BT.Quarterdeck.DismissNotice("guild"); refreshAnnounce()
     elseif it.kind == "notice" then it.option.change(); refreshAnnounce(); refreshSettings()
     elseif it.kind == "preset" then confirmSend(it.text)

@@ -497,6 +497,7 @@ local FLEET_KINDS = {
 local GROUP_KINDS = {
   MLO = true, MLR = true, MLW = true,   -- master looter: roll open / roll now / result
   MLC = true,                           -- a member's Need / Greed / Pass
+  MLD = true,                           -- a member's Main Spec and Dad KP for a quick raid
 }
 -- per sender, per minute (received)
 local LIMITS = { lobby = 10, community = 300, fleet = 300, WHISPER = 200, GUILD = 600, GROUP = 120 }

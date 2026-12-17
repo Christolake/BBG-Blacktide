@@ -44,10 +44,11 @@ UI.BLOOD = "b3141a"
 
 -- Presentation only. Roster records, permission checks and rules keep the
 -- game's unformatted rank names and guild-specific indices.
+-- The colours are the rank kit's (Media/ranks), the same in both guilds.
 local rankColors = {
-  ["guild master"]="ffdf32", gm="ffdf32", warchief="ffdf32",
-  warlord="af83ff", ["blood guard"]="ff5138", ["stone guard"]="e6b79c",
-  ["iron lord"]="9bafc4", warsworn="89e7a1", ravager="44cbd4",
+  ["guild master"]="b9e6fa", gm="b9e6fa", warchief="f7d978",
+  warlord="c389ff", ["blood guard"]="d35154", ["stone guard"]="b98050",
+  ["iron lord"]="b8bec8", warsworn="58cc78", ravager="35c9f4",
 }
 local officerRanks = {
   blacktide = { "warchief", "warlord", "blood guard" },
@@ -56,7 +57,7 @@ local officerRanks = {
 function UI.RankColor(rank,index,guildKey)
   local key=(rank or ""):lower()
   if index==0 or key=="guild master" or key=="gm" then
-    return guildKey=="blacktide" and "66d6ef" or rankColors.gm,true
+    return rankColors.gm,true
   end
   local order=officerRanks[guildKey]
   if not rankColors[key] and order then key=order[index] end
@@ -64,7 +65,91 @@ function UI.RankColor(rank,index,guildKey)
 end
 
 -- Entry ranks get distinct labels but keep their normal message text in chat.
-local labelColors={ initiate="ced4df", grunt="ffff9f" }   -- grunt: the game's NPC speech colour
+local labelColors={ initiate="69a948", grunt="69a948" }
+
+-- ---------------------------------------------------------------------------
+--  Rank icons (Media/ranks: the Blacktide rank kit). Each icon is a few layers
+--  on one 16 px canvas, drawn back to front - the bars, then the rank's emblem -
+--  all in the rank's colour; Media/ranks/flat holds them already coloured, for
+--  chat text. By the rank's name: names are the same in both guilds, numbers
+--  are not. Presentation only: an icon never grants anything.
+-- ---------------------------------------------------------------------------
+local RANK_MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\ranks\\"
+local RANK_KIT = {
+  ["guild master"] = { id = "guild_master", bars = 1, emblem = "helmet_horned", hex = "b9e6fa" },
+  warchief = { id = "warchief", bars = 0, emblem = "helmet_horned", hex = "f7d978" },
+  warlord = { id = "warlord", bars = 1, emblem = "helmet_plain", hex = "c389ff" },
+  ["blood guard"] = { id = "blood_guard", bars = 0, emblem = "helmet_plain", hex = "d35154" },
+  ["stone guard"] = { id = "stone_guard", bars = 1, emblem = "fist", hex = "b98050" },
+  ["iron lord"] = { id = "iron_lord", bars = 0, emblem = "fist", hex = "b8bec8" },
+  warsworn = { id = "warsworn", bars = 0, emblem = "greataxe", hex = "58cc78" },
+  ravager = { id = "ravager", bars = 0, emblem = "shield", hex = "35c9f4" },
+  grunt = { id = "grunt", bars = 2, hex = "69a948" },
+  initiate = { id = "initiate", bars = 1, hex = "69a948" },
+}
+RANK_KIT.gm = RANK_KIT["guild master"]
+-- a rank's icon: { id, bars, emblem, hex }, or nil
+function UI.RankKit(rank, index, guild)
+  if type(rank) ~= "string" or rank == "" then return nil end
+  local k = RANK_KIT[index == 0 and "guild master" or rank:lower()]
+  -- my own guild: its last rank (the game says how many it has)
+  if not k and type(index) == "number" and (guild == nil or guild == BT.GuildName()) and GuildControlGetNumRanks then
+    local ok, count = pcall(GuildControlGetNumRanks)
+    if ok and type(count) == "number" and index == count - 1 then k = RANK_KIT.initiate end
+  end
+  return k
+end
+-- its layers' files, back to front
+function UI.RankLayers(rank, index, guild)
+  local k = UI.RankKit(rank, index, guild)
+  if not k then return nil end
+  local out, prefix = {}, k.emblem and "titled_bar_" or "regular_bar_"
+  for i = 1, k.bars do out[#out + 1] = prefix .. i end
+  if k.emblem then out[#out + 1] = k.emblem end
+  return out, k
+end
+-- a holder for one (12 px: the kit's canvas shown pixel for pixel)
+function UI.RankIconFrame(parent, size)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(size or 12, size or 12)
+  f.layers = {}
+  f:Hide()
+  return f
+end
+function UI.SetRankIcon(f, rank, index, guild)
+  local files, k = UI.RankLayers(rank, index, guild)
+  if not files then f:Hide(); return false end
+  local r, g, b = tonumber(k.hex:sub(1, 2), 16) / 255, tonumber(k.hex:sub(3, 4), 16) / 255, tonumber(k.hex:sub(5, 6), 16) / 255
+  for i, file in ipairs(files) do
+    local t = f.layers[i]
+    if not t then
+      t = f:CreateTexture(nil, "ARTWORK", nil, i - 1)
+      t:SetAllPoints(f)
+      f.layers[i] = t
+    end
+    t:SetTexture(RANK_MEDIA .. file)
+    t:SetTexCoord(0.125, 0.875, 0.125, 0.875)
+    t:SetVertexColor(r, g, b, 1)
+    t:Show()
+  end
+  for i = #files + 1, #f.layers do f.layers[i]:Hide() end
+  f:Show()
+  return true
+end
+-- the icon inside a line of text (already coloured), or ""
+function UI.RankInline(rank, index, guild, size)
+  local k = UI.RankKit(rank, index, guild)
+  if not k then return "" end
+  size = size or 12
+  return "|T" .. RANK_MEDIA .. "flat\\" .. k.id .. ":" .. size .. ":" .. size .. ":0:0:16:16:2:14:2:14|t"
+end
+
+-- the hex colour of a rank (as UI.RankLabel colours it), or nil
+function UI.RankHex(rank,index,guild)
+  if type(rank)~="string" or rank=="" then return nil end
+  local cfg=BT.GuildCfgByName and BT.GuildCfgByName(guild or BT.GuildName())
+  return labelColors[rank:lower()] or (UI.RankColor(rank,index,cfg and cfg.key))
+end
 function UI.RankLabel(rank,index,guild)
   if type(rank)~="string" or rank=="" then return "" end
   local cfg=BT.GuildCfgByName and BT.GuildCfgByName(guild or BT.GuildName())
@@ -704,7 +789,11 @@ function UI.Button(parent, w, h, key, onClick)
   b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
   b:SetScript("OnEnter", function(s) s:SetBackdropColor(unpack(C.btnHover)) end)
   b:SetScript("OnLeave", function(s) s:SetBackdropColor(unpack(s.bgColor)) end)
-  b:SetScript("OnClick", function(s, btn) if onClick then onClick(s, btn) end end)
+  b:SetScript("OnClick", function(s, btn)
+    -- a view-only rank (BT.ObserverSelf): an officer action says why, and does nothing
+    if s.officerAction and s.officerAction() then BT.Print(BT.L.observer_no_rank) return end
+    if onClick then onClick(s, btn) end
+  end)
   function b:SetLabel(t) self.label:SetText(t) end
   -- the controller button that does the same, shown in the button before its
   -- text (only with the Gamepad UI on): b:SetPadKey("PAD3") or {"PADDLEFT", "PADDRIGHT"}
@@ -776,7 +865,10 @@ end
 -- (tests: advance the fade without frames)
 function UI.WarFadeStep(dt) for btn in pairs(warMoving) do if warStep(btn, dt) then warMoving[btn] = nil end end end
 
-function UI.WarStyle(b)
+-- The SPECIAL BUTTON (the website's call-to-action look: pointed ends, spaced
+-- capitals, a crimson fade). Kept for a special occasion; no button uses it
+-- for now (it stood out too much against the rest of the interface).
+function UI.SpecialStyle(b)
   if not b or b.warStyled == true then return b end
   b.warStyled = true
   b:SetBackdrop(nil)
@@ -911,6 +1003,20 @@ do
     if InCombatLockdown() then return end
     for _, entry in ipairs(secureTargets) do syncSecure(entry) end
   end)
+end
+
+-- An officer action in War Council: greyed for a view-only rank, unless the
+-- game itself lets that rank do it (perm: "invite", "promote", "demote",
+-- "remove", "motd", "officernote"; nil = an addon-only officer action).
+function UI.OfficerAction(b, perm)
+  local function locked()
+    return BT.ObserverSelf and BT.ObserverSelf() and not (perm and BT.GameCan(perm)) or false
+  end
+  b.officerAction = locked
+  local function shade() b:SetAlpha(locked() and .4 or 1) end
+  b:HookScript("OnShow", shade)
+  shade()
+  return b
 end
 
 function UI.EditBox(parent, w, h)

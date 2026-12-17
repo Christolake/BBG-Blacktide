@@ -26,6 +26,8 @@ local ADDON, BT = ...
 --    MLR  id tied                 master looter: roll now (tied = names of a
 --                                 tie re-roll joined by ";", or "")
 --    MLC  id choice               member: need / greed / pass
+--    MLD  spec active             member: Main Spec and Dad KP activation for
+--                                 the raid (a quick raid; locked at their first roll)
 --    MLW  id winner choice roll   master looter: result ("" winner = cancelled)
 --  The game guarantees RAID / PARTY senders are in my group; the master looter
 --  kinds are also checked against the game's master looter.
@@ -208,6 +210,8 @@ end
 -- chat line for players without the addon (and a record for everyone)
 local function announce(text)
   if not BT.db or BT.db.lootRollAnnounce ~= true or not SendChatMessage then return end
+  local G = BT.RaidLedger
+  if G and G.Practicing and G.Practicing() then text = L.raid_practice_tag .. " " .. text end
   local ch = groupChannel()
   if ch then pcall(SendChatMessage, text, ch) end
 end
@@ -322,11 +326,12 @@ end
 local function validId(id) return type(id) == "string" and #id >= 2 and #id <= 12 and id:match("^%x+$") ~= nil end
 local function groupDist(dist) return dist == "RAID" or dist == "PARTY" end
 
-BT.Comms.On("MLO", function(sender, dist, gk, id, str)
+BT.Comms.On("MLO", function(sender, dist, gk, id, str, dkp)
   if not groupDist(dist) or not validId(id) or not isMasterLooter(sender) then return end
   local s, item = itemString(str)
   if not s or not BT.Security.Budget("mlo:" .. sender, 20, 60) then return end
-  offer = { id = id, ml = sender, mlName = displayName(unitOf(sender)), str = s, item = item, phase = "choose", opened = GetTime() }
+  dkp = (dkp == "1" or dkp == "2") and tonumber(dkp) or nil
+  offer = { id = id, ml = sender, mlName = displayName(unitOf(sender)), str = s, item = item, phase = "choose", opened = GetTime(), dkp = dkp }
   changed()
   if LR.ShowOffer then LR.ShowOffer() end
 end)
@@ -351,6 +356,39 @@ BT.Comms.On("MLW", function(sender, dist, gk, id, winner, choice, roll)
   o.roll = (roll and roll >= 1 and roll <= 100 and roll == math.floor(roll)) and roll or nil
   o.closed = GetTime()
   changed()
+end)
+
+-- my Main Spec and Dad KP for this raid (a quick raid; until my first roll)
+function LR.Declare(spec, active)
+  local o = offer
+  if not o or not o.dkp or (spec ~= "tank" and spec ~= "healer" and spec ~= "dps") then return false end
+  active = (o.dkp == 2 and active == true) or false
+  if o.ml == "player" then
+    local v, S = session()
+    local p = v and sessionPerson(v, "player")
+    if not p or not S.QuickDeclare(p.id, spec, active) then return false end
+  else
+    BT.Comms.Group("MLD", spec, active and "1" or "0")
+  end
+  LR.declared = { ml = o.ml, spec = spec, active = active, at = GetTime() }
+  changed()
+  return true
+end
+function LR.Declared()
+  local d, o = LR.declared, offer
+  if d and o and d.ml == o.ml and GetTime() - d.at < 12 * 3600 then return d end
+  return nil
+end
+BT.Comms.On("MLD", function(sender, dist, gk, spec, active)
+  if not groupDist(dist) or not LR.IAmMasterLooter() or not BT.Security.Budget("mld:" .. sender, 10, 60) then return end
+  local v, S = session()
+  if not v or not v.quick then return end
+  local unit = unitOf(sender)
+  local p = unit and sessionPerson(v, unit)
+  if p and S.QuickDeclare(p.id, spec, active == "1") then
+    BT.Print(BT.Lf("loot_roll_declared", p.name, L[spec] or spec, active == "1" and v.phase == 2 and L.loot_roll_dkp_on or L.loot_roll_dkp_off))
+    changed()
+  end
 end)
 
 BT.Comms.On("MLC", function(sender, dist, gk, id, choice)
@@ -394,8 +432,15 @@ function LR.Open(slot)
   if QS and QS.QuickStart and BT.RaidPoints and BT.RaidPoints.OfficerMode and BT.RaidPoints.OfficerMode()
     and BT.RaidLedger and BT.RaidLedger.CanEdit() then
     if not session() then
-      local ok, started, crew = pcall(QS.QuickStart)
-      if ok and started then BT.Print(BT.Lf("loot_roll_quick_started", tostring(crew))) end
+      local ok, started, crew, last = pcall(QS.QuickStart)
+      if ok and started then
+        BT.Print(BT.Lf("loot_roll_quick_started", tostring(crew)))
+        if BT.RaidLedger.Practicing and BT.RaidLedger.Practicing() then BT.Print(L.raid_practice_note) end
+      elseif ok and crew == "tonight" and not LR.toldTonight then
+        -- one Dad KP raid per team a night: the rest of tonight's loot is a plain roll
+        LR.toldTonight = true
+        BT.Print(BT.Lf("loot_roll_quick_tonight", date and date("%H:%M", last or 0) or "?"))
+      end
     elseif QS.Quick and QS.Quick() then pcall(QS.QuickRefresh) end
   end
   -- a Spoils of War round still open (rolling, tie, result not recorded):
@@ -425,8 +470,10 @@ function LR.Open(slot)
     if not (ok and opened) then round = nil return false, "session" end
     round.session = true
   end
-  offer = { id = id, ml = "player", mlName = displayName("player"), str = str, item = item, phase = "choose", opened = GetTime() }
-  BT.Comms.Group("MLO", id, str)
+  -- a quick raid tells the raiders its phase: they may declare spec and Dad KP
+  local dkp = v and v.quick and v.phase or nil
+  offer = { id = id, ml = "player", mlName = displayName("player"), str = str, item = item, phase = "choose", opened = GetTime(), dkp = dkp }
+  BT.Comms.Group("MLO", id, str, dkp and tostring(dkp) or "")
   announce(BT.Lf(round.session and "loot_roll_announce_session" or "loot_roll_announce", link))
   changed()
   if LR.ShowOffer then LR.ShowOffer() end
@@ -559,7 +606,11 @@ function LR.Close()
     local v = session()
     local sr = v and v.round
     if not sr and v then
-      -- All players explicitly passed. There is no award or delivery.
+      -- The team passed: guests (other teams, members on an alt) may still
+      -- have it, by Need / Greed and their roll, without Dad KP.
+      r.session = false
+      if LR.Close() then return true end
+      -- nobody else either: no award or delivery
       BT.Comms.Group("MLW", r.id, "", "", 0)
       round,offer=nil,nil
       changed()

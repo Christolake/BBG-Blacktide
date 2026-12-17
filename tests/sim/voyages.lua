@@ -110,5 +110,28 @@ check(#V.RaidEvents()==1,"Musters: conflicting duplicate occurrence withheld")
 event.guildRegionId=2
 check(#V.RaidEvents()==1,"Musters: foreign region excluded")
 GetGuildInfo,GetCurrentRegion,GetNormalizedRealmName=oldGuild,oldRegion,oldRealm
+-- answers given on the Guilds of WoW website / in Discord: read, shared, counted
+list[1].inviteMembers = { { name = "Ana", inviteStatus = 1 }, { name = "Bo", inviteStatus = 2 },
+  { name = "Cy", inviteStatus = 8 }, { name = "Dee", inviteStatus = 0 }, { name = "Me", inviteStatus = 2 } }
+officer, sent = true, {}
+V.ShareWeb()
+local ga
+for _, m in ipairs(sent) do if m[1] == "GA" then ga = m end end
+check(ga and ga[2] == "abcdefghijklmnone" and ga[3] == "[K1]" and ga[7]:find("Ana:1", 1, true) and ga[7]:find("Bo:3", 1, true)
+  and ga[7]:find("Cy:2", 1, true) and not ga[7]:find("Dee", 1, true), "web answers: my Guilds of WoW data, shared as yes / maybe / no")
+local musters = { id = "gabcdefghijklmn", rsvp = { Me = 1 } }
+local y, mb, no, web = V.Counts(musters)
+check(y == 2 and mb == 1 and no == 1 and web == 3, "web answers: counted for whoever didn't answer here (my own answer here wins)")
+sent = {}
+V.ShareWeb()
+check(#sent == 0, "web answers: nothing sent again while nothing changed")
+-- a guildmate receives them from an officer, never from just anyone
+BT.db.gowAnswers = nil
+handlers.GA("Spam", "GUILD", "x", "zz9", "[K9]", NOW, 1, 1, "Fake:1")
+check(not next(V.WebAnswers({ id = "gzz9" })), "web answers: not from a member who isn't an officer")
+handlers.GA("Boss", "GUILD", "x", "zz9", "[K9]", NOW, 1, 1, "Ana:1,Bo:2")
+local got = V.WebAnswers({ id = "x", cal = { title = "Boss night [K9]" } })
+check(got.ana == 1 and got.bo == 2, "web answers: from an officer, matched to the calendar event by its GoW key")
+
 GuildsOfWow, C_Calendar, C_AddOns, C_DateAndTime = nil, nil, nil, nil
 BT = nil

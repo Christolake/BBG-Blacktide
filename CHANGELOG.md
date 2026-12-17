@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- Spoils of War: no more Administration window. Its actions sit right under their section in the column: Add Raiders from Guilds of WoW under Dad KP, the raid planner under Teams, Export Raid under Raid History. (The window stays only for the GM-signed mode.)
+- Musters counts the answers given on the Guilds of WoW website or in Discord too ("Going 5 (3 from Guilds of WoW / Discord)"): an officer's or Stone Guard's Guilds of WoW addon reads them and shares only yes / maybe / no with the guild.
+- Spoils of War is no longer marked BETA (the Game Pit still is).
+- Buttons: the pointed red call-to-action buttons (Spoils of War, Administration, Game Pit) are ordinary buttons again, to match the rest of the interface.
+- Ranks have their own icons and new, more visible colours, the same in both guilds: in the roster beside the rank's name, and on nameplates beside our guilds' names (shown in the colour of the player's rank there).
+- Spoils of War, Teams: a team from Guilds of WoW shows its leaders as its description names them ("led by Tyjin Gravespeaker and Hux Blackhorn"): the leader and a second, only if they are members of that team and hold Iron Lord or a higher rank in the game. Display only.
+- Spoils of War, Teams: officers can set a team's leader and second (Set Leader..., under Teams), from the members of Iron Lord or a higher rank. It is shared with the guild, takes the place of Guilds of WoW's description, and gives that leader the Iron Lord's tools (Dad KP) for their own team only, while the game still shows them as Iron Lord or higher. The Iron Lord rank alone no longer gives those tools: a team's leader needs an officer's confirmation (officers keep every team). Clearing it goes back to the description.
+- Spoils of War, Teams: a leader Guilds of WoW names is "waiting for an officer" until one approves or rejects them (Set Leader... lists the requests; officers are told). An officer named there needs no approval. While waiting, the leader can run their team's raids: the Dad KP stays pending on their own addon, the raid is told so, and it is saved when an officer approves the leader (dropped if rejected).
+- Whisper Messenger: the author's rank icon right after their name.
+- Chat: naming a rank (@Warsworn, or just Warsworn written as the game writes it) shows its icon and colour. Only @ still calls that rank.
+- Company Intelligence for Stone Guards too (view only): their guild's activity by hour, as their own addon gathered it; only officers sync it from other clients.
+- Credits: the date next to the version is now the day the release was published (set automatically when it is packaged).
+- War Council for Stone Guards (view only): Blacktide's and The Tide Rises' Stone Guards see War Council, but the addon's officer actions are greyed and say "You don't have the rank needed to do this." What the game itself lets their rank do still works (rank changes, the message of the day...). Officer data shared only between officers (blacklist, bank log of the other guild, Company tools) stays with the officers, and nobody else's addon takes a Stone Guard's word as an officer's.
+
+- Spoils of War follows the guide in the quick raid (Master Loot): each raider declares their Main Spec and, in Phase II, whether to activate their Dad KP, from the roll window (locked at their first roll); whoever runs the raid sets it for a raider without Blacktide (Master Loot > More > Raiders). One Dad KP raid per team a night (a second start within 12 hours doesn't count the attendance twice). Guests and members on an alt roll after the team, without Dad KP, and a member on a confirmed alt earns the attendance on their main. Standby (Phase II): the raider asks with /bt standby and whoever runs the raid approves it. Team change: after a move, stay 4 raid weeks (an officer can make an exception).
+
+- Spoils of War practice: /bt spoils practice (or practice 2 for Phase II) runs the whole quick raid with the guildmates of your raid group on a made-up team, from Master Loot as usual; nothing is saved or sent to the guild's Dad KP (/bt spoils practice off ends it). Anyone can practice.
+
 ## 1.3.14-beta4
 
 - Bounty Board: no more witnesses (credit: CyberM00 for the officer confirmation). Up to 50g, the hunter's own addon confirms the kill from the killing blow it detected. Over 50g only an officer confirms it (never the hunter or their linked characters): open the bounty and press 'Confirm Kill...' (a new button), and the hunter is told to send the officer the screenshot taken at the kill. Every hunter is told where that screenshot was saved, to share it (in Discord, for example). If in doubt, an officer or the poster can still reopen a claimed bounty and ask for the screenshot. Kills an earlier version verified stay verified; while a guildmate still runs an older version, their addon may show a kill differently until they update.

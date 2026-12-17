@@ -1701,9 +1701,10 @@ do
     end
   end
   assert(table.concat(sides,",")=="TOPLEFT,TOPRIGHT,TOPLEFT")
-  assert(displayed():find("|cff123abc|Hplayer:Mine|h[RP]|h|r: |cffaf83ffsecond",1,true))
-  assert(displayed():find("|cffaf83ffsecond",1,true) and displayed():find("|cffff5138first",1,true))
-  assert(not displayed():find("|cffaf83ffthird",1,true))
+  -- the author's rank icon right after the name (Whisper Messenger only)
+  assert(displayed():find("|cff123abc|Hplayer:Mine|h[RP]|h|r |TInterface\\AddOns\\Blacktide\\Media\\ranks\\flat\\warlord:12:12:0:0:16:16:2:14:2:14|t: |cffc389ffsecond",1,true))
+  assert(displayed():find("|cffc389ffsecond",1,true) and displayed():find("|cffd35154first",1,true))
+  assert(not displayed():find("|cffc389ffthird",1,true))
   assert(slider:IsShown() and not jump:IsShown() and stamp.label.value=="wm_today")
   view:GetScript("OnMouseWheel")(view,4)
   assert(binding=="PAD4" and shortcut:GetScript("OnClick"))
@@ -1734,14 +1735,14 @@ do
     BT.Lf=function(_,...) return string.format("%s (%s) - main: %s (%s)",...) end
     BT.Short=function(n) return n end
     local text=BT.Handbook.ReviewText({name="Alt",current="Blood Guard",main="Main",expected="Warlord"})
-    assert(text=="Alt (|cffff5138Blood Guard|r) - main: Main (|cffaf83ffWarlord|r)")
+    assert(text=="Alt (|cffd35154Blood Guard|r) - main: Main (|cffc389ffWarlord|r)")
     BT.Handbook,BT.Lf,BT.Short=oldBook,oldLf,oldShort
   end
   BT.Fleet.ChatRank=function(_,name) return name,name=="GM" and 0 or nil end
   for _,sample in ipairs({
-    {"Blacktide","GM","66d6ef"}, {"The Tide Rises","GM","ffdf32"},
-    {"Blacktide","Warchief","ffdf32"}, {"Blacktide","Iron Lord","9bafc4"},
-    {"Blacktide","Warsworn","89e7a1"}, {"Blacktide","Stone Guard","e6b79c"},
+    {"Blacktide","GM","b9e6fa"}, {"The Tide Rises","GM","b9e6fa"},
+    {"Blacktide","Warchief","f7d978"}, {"Blacktide","Iron Lord","b8bec8"},
+    {"Blacktide","Warsworn","58cc78"}, {"Blacktide","Stone Guard","b98050"},
   }) do
     local body=sample[1]..sample[2]
     emit({author=sample[2],g=sample[1],text=body,scope=id,at=now})
@@ -1782,13 +1783,29 @@ do
     local m={name="Member",level=60,online=true,rank="Iron Lord",zone="Dustwallow Marsh"}
     roster.render(row,m)
     assert(row.cols[1]:GetText()=="Member" and row.cols[2]:GetText()==60)
-    assert(row.cols[3]:GetText()=="|cff9bafc4Iron Lord|r" and row.cols[4]:GetText()==m.zone)
+    assert(row.cols[3]:GetText()=="|cffb8bec8Iron Lord|r" and row.cols[4]:GetText()==m.zone)
+    assert(row.rankIcon:IsShown() and #row.rankIcon.layers==1, "the rank kit's icon: Iron Lord is one layer (the fist)")
     assert(row.rIcons[4].point[2]+16<row.cols[3].point[2])
     assert(row.cols[3].point[2]+row.cols[3]:GetWidth()<row.cols[4].point[2])
-    assert(BT.UI.RankLabel("Guild Master",0,"Blacktide")=="|cff66d6efGuild Master|r")
-    assert(BT.UI.RankLabel("Guild Master",0,"The Tide Rises")=="|cffffdf32Guild Master|r")
-    assert(BT.UI.RankLabel("Grunt")=="|cffffff9fGrunt|r" and BT.UI.RankLabel("Initiate")=="|cffced4dfInitiate|r")
-    assert(BT.UI.RankLabel("Ravager")=="|cff44cbd4Ravager|r")
+    assert(BT.UI.RankLabel("Guild Master",0,"Blacktide")=="|cffb9e6faGuild Master|r")
+    assert(BT.UI.RankLabel("Guild Master",0,"The Tide Rises")=="|cffb9e6faGuild Master|r")
+    assert(BT.UI.RankLabel("Grunt")=="|cff69a948Grunt|r" and BT.UI.RankLabel("Initiate")=="|cff69a948Initiate|r")
+    assert(BT.UI.RankLabel("Ravager")=="|cff35c9f4Ravager|r")
+    -- the kit's layers, back to front: the bars (titled with an emblem), then the emblem
+    local function layers(...) return table.concat(BT.UI.RankLayers(...) or {},",") end
+    assert(layers("Guild Master",0)=="titled_bar_1,helmet_horned" and layers("Whatever",0)=="titled_bar_1,helmet_horned")
+    assert(layers("Warchief",1)=="helmet_horned" and layers("Warlord",2)=="titled_bar_1,helmet_plain")
+    assert(layers("Blood Guard",3)=="helmet_plain" and layers("Stone Guard",4)=="titled_bar_1,fist")
+    assert(layers("Iron Lord",5)=="fist" and layers("Warsworn",6)=="greataxe" and layers("Ravager",7)=="shield")
+    assert(layers("Grunt",8)=="regular_bar_1,regular_bar_2" and layers("Initiate",9)=="regular_bar_1")
+    assert(BT.UI.RankKit("Custom",3,"Elsewhere")==nil and BT.UI.RankInline("Custom",3,"Elsewhere")=="")
+    assert(BT.UI.RankInline("Warsworn",6)=="|TInterface\\AddOns\\Blacktide\\Media\\ranks\\flat\\warsworn:12:12:0:0:16:16:2:14:2:14|t")
+    BT.UI.SetRankIcon(row.rankIcon,"Grunt",8)
+    assert(row.rankIcon.layers[1]:IsShown() and row.rankIcon.layers[2]:IsShown())
+    BT.UI.SetRankIcon(row.rankIcon,"Warsworn",6)
+    assert(row.rankIcon.layers[1]:IsShown() and not row.rankIcon.layers[2]:IsShown(), "textures are reused, extras hidden")
+    BT.UI.SetRankIcon(row.rankIcon,"Custom",3,"Elsewhere")
+    assert(not row.rankIcon:IsShown())
     m.rank=nil
     roster.render(row,m)
     assert(row.cols[3]:GetText()=="" and row.cols[4]:GetText()==m.zone)
@@ -2482,13 +2499,13 @@ do
 end
 print("Company chat strip: relay and bridge named in Settings and Whisper Messenger OK")
 
--- War Button: the website's call-to-action look on an ordinary button
+-- Special button (kept, unused): the website's call-to-action look on an ordinary button
 do
   local U = BT.UI
   assert(U.SpacedCaps("Answer the call") == "A N S W E R   T H E   C A L L", "spaced capitals")
   local clicks = 0
   local b = U.Button(make("Frame"), 400, 30, "raid_points_history", function() clicks = clicks + 1 end)
-  U.WarStyle(b)
+  U.SpecialStyle(b)
   assert(#b.warParts == 3, "three slices: point, middle, point")
   for _, t in ipairs(b.warParts) do assert(t.texture:find("war_button.tga", 1, true)) end
   assert(b.label:GetText() == U.SpacedCaps("raid_points_history"), "the label in spaced capitals")
@@ -2500,7 +2517,7 @@ do
   b:SetActive(true); b.scripts.OnLeave(b); U.WarFadeStep(1); assert(b.warLit == 1, "active stays crimson")
   b:SetLabel("Close session"); assert(b.label:GetText() == U.SpacedCaps("Close session") and rawget(b, "warKey") == nil)
   b:Click(); assert(clicks == 1, "still a working button")
-  local narrow = U.WarStyle(U.Button(make("Frame"), 120, 30, nil))
+  local narrow = U.SpecialStyle(U.Button(make("Frame"), 120, 30, nil))
   narrow:SetLabel("Copy signed list"); assert(narrow.label:GetText() == "COPY SIGNED LIST", "too long to space: plain capitals")
 end
-print("War Button style OK")
+print("Special button style OK")

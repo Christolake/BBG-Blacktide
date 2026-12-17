@@ -4,13 +4,14 @@ BT.Mentions=M
 
 -- Only index names available on this client. Never query every RP provider
 -- from a chat filter. First names and surnames share one ambiguity check.
-local index,expires,guild,own
+local index,expires,guild,own,ranks
 local function lower(s) return (strlower or string.lower)(s) end
 local function names()
   local now,g=GetTime(),BT.GuildName()
   if index and now<expires and g==guild then return index end
   local exact,short={},{}
   own={}
+  ranks={}
   local function add(map,key,m)
     key=lower(key)
     if map[key]==nil then map[key]=m
@@ -37,7 +38,7 @@ local function names()
     if type(rank)=="string" and rank~="" and not rank:find("[|%c]") then
       local r={rank=rank,rankIndex=rankIndex,guild=source}
       local key=lower(rank)
-      if exact[key]==nil then exact[key]=r end
+      if exact[key]==nil then exact[key]=r;ranks[#ranks+1]=r end
       local compact=key:gsub("%s+","")
       if exact[compact]==nil then exact[compact]=r end
     end
@@ -51,8 +52,18 @@ local function names()
     local members=BT.Fleet.MentionMembers(other)
     if members then for name,m in pairs(members) do member(name,m.class,m.rank,m.rankIndex,other) end end
   end
+  -- the longest rank names first ("Stone Guard" before a "Stone")
+  table.sort(ranks,function(a,b) return #a.rank>#b.rank end)
   index,expires,guild=setmetatable(exact,{__index=short}),now+5,g
   return index
+end
+-- a rank named without the @: only written as the game writes it ("Warsworn",
+-- "Stone Guard"), so a lower-case word like "initiate" stays plain text
+local function bareRank(text,i)
+  for _,r in ipairs(ranks) do
+    local stop=i+#r.rank-1
+    if text:sub(i,stop)==r.rank and BT.UI.RankKit(r.rank,r.rankIndex,r.guild) and not text:sub(stop+1,stop+1):match("[%w_\128-\255'%-]") then return r,stop end
+  end
 end
 function M.Invalidate() index=nil end
 BT.On("GUILD_ROSTER_UPDATE",M.Invalidate)
@@ -103,7 +114,13 @@ local function format(text,plain)
       local m,last
       local begin=bare and i or pos
       local at=begin
-      for _=1,5 do
+      local rankFirst
+      if bare and plain then
+        local edge=boundary or text:sub(i-2,i-1)=="|r" or text:sub(math.max(1,i-10),i-1):match("^|c%x%x%x%x%x%x%x%x$")
+        if edge then m,last=bareRank(text,i) end
+        if m then pos=last+1;rankFirst=true end
+      end
+      for _=1,rankFirst and 0 or 5 do
         local word=text:sub(at,at+80):match("^([%w_\128-\255']+)")
         if not word then break end
         local stop=at+#word-1
@@ -129,12 +146,16 @@ local function format(text,plain)
       end
       if m then
         out[#out+1]=text:sub(start,i-1)
-        if bare then
+        if bare and m.rank then
+          -- (no @: the icon and the rank's colour, but nobody is called)
+          out[#out+1]=BT.UI.RankInline(m.rank,m.rankIndex,m.guild).." "..BT.UI.RankLabel(m.rank,m.rankIndex,m.guild)
+        elseif bare then
           out[#out+1]="|cffffff00|Hplayer:"..m.name.."|h"..text:sub(i,last).."|h|r"
           personal=true
         elseif m.rank then
           local me=BT.roster[BT.me]
-          out[#out+1]="@"..BT.UI.RankLabel(m.rank,m.rankIndex,m.guild)
+          local icon=BT.UI.RankInline(m.rank,m.rankIndex,m.guild)
+          out[#out+1]=(icon~="" and icon.." " or "").."@"..BT.UI.RankLabel(m.rank,m.rankIndex,m.guild)
           if me and me.rank and lower(me.rank)==lower(m.rank) then personal=true end
         else
           out[#out+1]=link(m)

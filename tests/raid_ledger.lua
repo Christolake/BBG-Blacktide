@@ -23,7 +23,10 @@ local function new(name, rank)
     Raider = { rankIndex = 7, rank = "Warsworn" }, Sneak = { rankIndex = 7, rank = "Warsworn" } }
   BT.IsOfficerName = function(n) local r = BT.roster[n]; return r ~= nil and r.rankIndex <= 2 end
   BT.RealOfficerSelf = function() return BT.IsOfficerName(name) end
-  BT.RaidTeams = { IsIronLord = function() return rank == "iron" end }
+  -- Iron leads Raid Team Red (confirmed by an officer): the same on every client
+  BT.RaidTeams = { IsIronLord = function() return rank == "iron" end,
+    TeamsLedBy = function(n) return n == "Iron" and { ["raid team red"] = true } or nil end,
+    LeadsAny = function(n) return n == "Iron" end }
   local handlers = {}
   BT.Comms = { On = function(k, f) handlers[k] = f end,
     Broadcast = function(k, ...)
@@ -84,6 +87,7 @@ end
 
 -- a raider can't change Dad KP: their messages are ignored everywhere
 sneak.RaidLedger.CanEdit = function() return true end      -- (a modified addon)
+sneak.RaidLedger.InScope = function() return true end
 local fake = sneak.RaidPoints.Draft(2, raidLines("raid-fake"))
 sneak.RaidLedger.Commit(fake)
 test(sneak.RaidPoints.View().sequence == 3, "(the modified addon fools only itself)")
@@ -157,6 +161,60 @@ test(gm.RaidLedger.Adjust(rid, 60, "fix") and balanceOf(raider, "Raider") == 40,
 test(not gm.RaidLedger.Adjust(rid, 5, "made-up") and not gm.RaidLedger.Adjust(rid, 0, "bonus")
   and not gm.RaidLedger.Adjust("nobody", 5, "bonus"), "a made-up reason, zero or an unknown raider is refused")
 test(not raider.RaidLedger.Adjust(rid, 5, "bonus"), "a raider can't adjust")
+-- a leader acts only on their own team (Iron leads Raid Team Red, Gm is in Raid Team Ñandú)
+local gmBefore, gmId = balanceOf(gm, "Gm")
+local okOther, why = iron.RaidLedger.Adjust(gmId, 5, "bonus")
+test(not okOther and why == "team" and balanceOf(raider, "Raider") ~= nil, "a leader can't adjust another team's member")
+local seqBefore = gm.RaidPoints.View().sequence
+local okAdd = iron.RaidLedger.AddRaiders({ { name = "Stranger", team = "Raid Team Ñandú" } })
+test(not okAdd and gm.RaidPoints.View().sequence == seqBefore, "nor add raiders to another team")
+-- a modified addon that tries anyway: everyone else refuses it
+iron.RaidLedger.InScope = function() return true end
+iron.RaidLedger.Adjust(gmId, 5, "bonus")
+test(balanceOf(gm, "Gm") == gmBefore and balanceOf(raider, "Gm") == gmBefore and gm.RaidPoints.View().sequence == seqBefore,
+  "another team's change from a leader is refused everywhere")
+test(G.TeamsTouched("N|Iron|@1" .. NL .. "P|2", gm.RaidPoints.View()) == nil, "the phase is officers' only")
+
+-- a leader GoW names but no officer approved yet: their changes wait on their own client
+do
+  local asked = {}
+  local RT = raider.RaidTeams
+  RT.PotentialTeams = function(n) return n == "Raider" and { ["raid team red"] = "Raid Team Red" } or nil end
+  RT.RequestApproval = function(team, n) asked[#asked + 1] = { team, n } end
+  local seq0, bal0 = gm.RaidPoints.View().sequence, balanceOf(gm, "Raider")
+  test(raider.RaidLedger.PendingSelf() and raider.RaidLedger.CanEdit(), "pending leader: may work on their team")
+  local okP, why = raider.RaidLedger.Adjust(rid, -5, "penalty")
+  test(okP and why == "pending" and gm.RaidPoints.View().sequence == seq0 and balanceOf(gm, "Raider") == bal0,
+    "pending: the guild's journal is untouched")
+  test(balanceOf(raider, "Raider") == bal0 - 5 and raider.RaidPoints.View().sequence == seq0 + 1, "pending: the leader sees it on top")
+  test(#asked == 1 and asked[1][1] == "Raid Team Red" and asked[1][2] == 1, "the officers are asked, with what waits")
+  test(not raider.RaidLedger.Adjust(gmId, 5, "bonus"), "pending: still only their team")
+  test(raider.RaidLedger.Adjust(rid, -5, "penalty") and #raider.RaidLedger.Pending().deltas == 2, "a second change waits too")
+  -- approved: everyone takes the leader, and what waited goes in on top of the newest journal
+  for _, p in ipairs(peers) do
+    local T = p.RaidTeams
+    T.TeamsLedBy = function(n) return (n == "Iron" or n == "Raider") and { ["raid team red"] = true } or nil end
+    T.LeadsAny = function(n) return n == "Iron" or n == "Raider" end
+    T.oldIron, T.IsIronLord = T.IsIronLord, function() return T.LeadsAny(p.me) end
+  end
+  RT.PotentialTeams = function() return nil end
+  test(raider.RaidLedger.FlushPending() and not raider.RaidLedger.Pending(), "approved: saved")
+  test(gm.RaidPoints.View().sequence == seq0 + 2 and balanceOf(gm, "Raider") == bal0 - 10, "everyone sees the two changes")
+  -- rejected: dropped
+  RT.TeamsLedBy = function(n) return n == "Iron" and { ["raid team red"] = true } or nil end
+  RT.LeadsAny = function(n) return n == "Iron" end
+  RT.PotentialTeams = function(n) return n == "Raider" and { ["raid team red"] = "Raid Team Red" } or nil end
+  raider.RaidLedger.Adjust(rid, 5, "bonus")
+  test(raider.RaidLedger.Pending() and raider.RaidLedger.DropPending() and balanceOf(raider, "Raider") == bal0 - 10
+    and gm.RaidPoints.View().sequence == seq0 + 2, "rejected: what waited is dropped")
+  test(raider.RaidLedger.WarnRaid() and not raider.RaidLedger.WarnRaid(), "the raid is told once")
+  RT.PotentialTeams, RT.RequestApproval = nil, nil
+  for _, p in ipairs(peers) do
+    p.RaidTeams.TeamsLedBy = function(n) return n == "Iron" and { ["raid team red"] = true } or nil end
+    p.RaidTeams.LeadsAny = function(n) return n == "Iron" end
+    p.RaidTeams.IsIronLord = p.RaidTeams.oldIron or p.RaidTeams.IsIronLord
+  end
+end
 test(not R.Replay(G.Head(1) .. NL .. "M|a|t|A" .. NL .. "R|r|t" .. NL .. "J|a|+5|bonus|@" .. wall, "guild", 1), "no adjustment in the middle of a raid")
 
 -- the GM-signed mode leaves the officers' journal alone

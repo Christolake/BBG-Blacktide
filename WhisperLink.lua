@@ -83,18 +83,22 @@ local function lineText(e,body)
   local name = BT.Network.ChatAuthor and BT.Network.ChatAuthor(e.author,e.class,e.full,e.unverified,true,e.race,e.sex)
     or (e.author or "?")
   local tint, highlight, personal
+  local badge = ""
   if not e.unverified and type(BT.Mentions)=="table" then
     body,personal=BT.Mentions.Render(body,e.author)
   end
   if not e.unverified and BT.Fleet and BT.Fleet.ChatRank then
     local rank,index = BT.Fleet.ChatRank(e.g,e.author)
     tint,highlight = BT.UI.RankColor(rank,index,cfg and cfg.key)
+    -- the author's rank icon, right after the name (only here, in Whisper Messenger)
+    local icon = BT.UI.RankInline and BT.UI.RankInline(rank,index,e.g) or ""
+    if icon ~= "" then badge = " " .. icon end
   end
   if tint then
     body = "|cff"..tint..body:gsub("|r", "|r|cff"..tint).."|r"
   end
   local when = date and date("%H:%M", e.at or 0) or ""
-  return "|cff978f9a" .. when .. "|r |cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name ..
+  return "|cff978f9a" .. when .. "|r |cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name .. badge ..
     (e.via and BT.Network.RelayMarker(e.via) or "") ..
     (e.unverified and " |cffb89a62(?)|r" or "") .. ": " .. body, personal and "b89a62" or (highlight and tint)
 end

@@ -193,22 +193,42 @@ function V.MyState(e)
   return e and ((e.rsvp and e.rsvp[me()]) or (e.alsoRsvp and e.alsoRsvp[me()])) or 0
 end
 
+-- Who answered, one per player: an alt (a confirmed link) is its main for an
+-- event. Which answer counts: on the copy shown, then on another copy of the
+-- same event (V.List), then on the web / Discord; the main's own before an alt's.
+--   { [main lower] = { name = main, as = the alt it answered with or nil, state, web } }
+local function mainOf(name)
+  local Lk = BT.Links
+  if type(Lk) ~= "table" or type(Lk.MainOf) ~= "function" then return nil end
+  local ok, main, status = pcall(Lk.MainOf, name)
+  if ok and type(main) == "string" and status == "confirmed" then return BT.Short(main) end
+  return nil
+end
+local function titled(name)
+  return (tostring(name):gsub("(%a)([%w']*)", function(a, b) return a:upper() .. b end))
+end
+function V.Answers(e)
+  local out = {}
+  local function add(who, st, rank, web)
+    if not (st == 1 or st == 2 or st == 3) or type(who) ~= "string" or who == "" then return end
+    if web then who = titled(who) end
+    local main = mainOf(who)
+    local key = (main or who):lower()
+    local r = rank * 2 + (main and 1 or 0)         -- (the main's own first)
+    local cur = out[key]
+    if cur and cur.rank <= r then return end
+    out[key] = { name = main or who, as = main and who or nil, state = st, web = web or nil, rank = r }
+  end
+  for who, st in pairs(e and e.rsvp or {}) do add(who, st, 1) end
+  for who, st in pairs(e and e.alsoRsvp or {}) do add(who, st, 2) end
+  for who, st in pairs(e and V.WebAnswers and V.WebAnswers(e) or {}) do add(who, st, 3, true) end
+  return out
+end
 function V.Counts(e)
-  local c = { 0, 0, 0 }
-  local seen = {}
-  for who, st in pairs(e.rsvp or {}) do
-    if c[st] then c[st] = c[st] + 1 end
-    seen[tostring(who):lower()] = true
-  end
-  -- (and those who answered only on another copy of the same event: V.List)
-  for who, st in pairs(e.alsoRsvp or {}) do
-    if not seen[tostring(who):lower()] and c[st] then c[st] = c[st] + 1; seen[tostring(who):lower()] = true end
-  end
-  -- answers given on the Guilds of WoW website or in Discord (V.WebAnswers),
-  -- for whoever hasn't answered here: counted too, and how many of them
-  local web = 0
-  for who, st in pairs(V.WebAnswers and V.WebAnswers(e) or {}) do
-    if not seen[who] and c[st] then c[st] = c[st] + 1; web = web + 1 end
+  local c, web = { 0, 0, 0 }, 0
+  for _, a in pairs(V.Answers(e)) do
+    c[a.state] = c[a.state] + 1
+    if a.web then web = web + 1 end
   end
   return c[1], c[2], c[3], web
 end
@@ -1279,6 +1299,30 @@ function V.Build(parent)
   D.counts:SetPoint("TOPLEFT", D.desc, "BOTTOMLEFT", 0, -8)
   D.counts:SetWidth(360)
   D.counts:SetJustifyH("LEFT")
+  local who = CreateFrame("Frame", nil, box)
+  who:SetPoint("TOPLEFT", D.counts, "TOPLEFT", 0, 2)
+  who:SetPoint("BOTTOMRIGHT", D.counts, "BOTTOMRIGHT", 0, -2)
+  who:EnableMouse(true)
+  who:SetScript("OnEnter", function(s)
+    local e = current()
+    if not e or not GameTooltip then return end
+    GameTooltip:SetOwner(s, "ANCHOR_BOTTOMLEFT")
+    GameTooltip:SetText(L.voy_who_title, 1, .82, 0)
+    local groups = { {}, {}, {} }
+    for _, a in pairs(V.Answers(e)) do groups[a.state][#groups[a.state] + 1] = a end
+    for st, list in ipairs(groups) do
+      if #list > 0 then
+        table.sort(list, function(x, y) return x.name < y.name end)
+        GameTooltip:AddLine(STATE_HEX[st] .. L[STATE_KEYS[st] and ("voy_" .. STATE_KEYS[st]) or "voy_yes"] .. " (" .. #list .. ")|r")
+        for _, a in ipairs(list) do
+          GameTooltip:AddLine("  " .. (a.as and (a.as .. "*  |cff978f9a" .. BT.Lf("voy_alt_of", a.name) .. "|r") or a.name)
+            .. (a.web and "  |cff978f9a(web)|r" or ""), 1, 1, 1)
+        end
+      end
+    end
+    GameTooltip:Show()
+  end)
+  who:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
   D.counts:SetWordWrap(true)
 
   D.btns = {}

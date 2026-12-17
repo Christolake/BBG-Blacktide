@@ -164,6 +164,16 @@ do
   check(shown.id == "g999" and y == 1 and n == 1 and m == 0, "yule: Mem's answer from the other copy counts; Boss once, as on the shown copy")
   local saved = V.Get("g999")
   check(saved.rsvp.Mem == nil and saved.rsvp.Boss == 3, "yule: the saved copy is unchanged")
+  -- an alt is its main: Mem answers again with an alt (on the shown copy): still one player
+  local oldLinks = BT.Links
+  BT.roster.Alty = BT.roster.Alty or { rank = "Grunt", rankIndex = 8 }
+  BT.Links = { MainOf = function(n) if n == "Alty" then return "Mem", "confirmed" end end }
+  handlers.VR("Alty", "GUILD", "x", "g999", 2)
+  for _, e in ipairs(V.List()) do if e.title == "Yule Tidings" then shown = e end end
+  y, m, n = V.Counts(shown)
+  local mem = V.Answers(shown).mem
+  check(y == 0 and m == 1 and n == 1 and mem and mem.as == "Alty" and mem.state == 2, "yule: an alt counts as its main, once")
+  BT.Links = oldLinks
 end
 
 GuildsOfWow, C_Calendar, C_AddOns, C_DateAndTime = nil, nil, nil, nil

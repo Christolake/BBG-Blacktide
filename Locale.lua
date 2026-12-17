@@ -2135,6 +2135,7 @@ strings.en = {
   -- bounty banners
   alert_t_bounty_new = "NEW BOUNTY",
   alert_bounty_new = "%s is wanted, dead. Posted by %s.",
+  bounty_last_seen = "Last seen in %s.",
   alert_t_bounty_claimed = "BOUNTY CLAIMED",
   alert_bounty_claimed = "%s has slain %s!",
   alert_bounty_reward = "Reward: %s  -  paid by %s",
@@ -4426,6 +4427,7 @@ strings.es = {
 
   alert_t_bounty_new = "NUEVA RECOMPENSA",
   alert_bounty_new = "Se busca a %s, muerto. Publicada por %s.",
+  bounty_last_seen = "Visto por última vez en %s.",
   alert_t_bounty_claimed = "RECOMPENSA COBRADA",
   alert_bounty_claimed = "¡%s ha abatido a %s!",
   alert_bounty_reward = "Recompensa: %s  -  la paga %s",

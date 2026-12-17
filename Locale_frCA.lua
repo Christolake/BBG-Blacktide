@@ -2087,6 +2087,7 @@ BT.strings.fr = {
   -- bounty banners
   alert_t_bounty_new = "NOUVELLE PRIME",
   alert_bounty_new = "%s est recherché, mort. Publiée par %s.",
+  bounty_last_seen = "Vu pour la dernière fois à %s.",
   alert_t_bounty_claimed = "PRIME RÉCLAMÉE",
   alert_bounty_claimed = "%s a abattu %s!",
   alert_bounty_reward = "Récompense : %s  -  payée par %s",

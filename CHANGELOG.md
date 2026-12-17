@@ -28,6 +28,8 @@
 
 - Settings > Alerts: Alert sound channel. The alert and mention sounds can play on Master (default), Effects, Music, Ambience or Dialog, so each follows that volume slider in the game's sound options (a sample plays when you change it).
 
+- Chat channels: Blacktide's hidden channels no longer take /1 from General. They join after the game's own channels, and if one of them was already ahead (General on /5, for example), it is moved after them a few seconds after login, putting General back on /1.
+
 ## 1.3.14-beta4
 
 - Bounty Board: no more witnesses (credit: CyberM00 for the officer confirmation). Up to 50g, the hunter's own addon confirms the kill from the killing blow it detected. Over 50g only an officer confirms it (never the hunter or their linked characters): open the bounty and press 'Confirm Kill...' (a new button), and the hunter is told to send the officer the screenshot taken at the kill. Every hunter is told where that screenshot was saved, to share it (in Discord, for example). If in doubt, an officer or the poster can still reopen a claimed bounty and ask for the screenshot. Kills an earlier version verified stay verified; while a guildmate still runs an older version, their addon may show a kill differently until they update.

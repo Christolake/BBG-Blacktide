@@ -7,8 +7,8 @@
 - Spoils of War is no longer marked BETA (the Game Pit still is).
 - Buttons: the pointed red call-to-action buttons (Spoils of War, Administration, Game Pit) are ordinary buttons again, to match the rest of the interface.
 - Ranks have their own icons and new, more visible colours, the same in both guilds: in the roster beside the rank's name, and on nameplates beside our guilds' names (shown in the colour of the player's rank there).
-- Spoils of War, Teams: a team from Guilds of WoW shows its leaders as its description names them ("led by Tyjin Gravespeaker and Hux Blackhorn"): the leader and a second, only if they are members of that team and hold Iron Lord or a higher rank in the game. Display only.
-- Spoils of War, Teams: officers can set a team's leader and second (Set Leader..., under Teams), from the members of Iron Lord or a higher rank. It is shared with the guild, takes the place of Guilds of WoW's description, and gives that leader the Iron Lord's tools (Dad KP) for their own team only, while the game still shows them as Iron Lord or higher. The Iron Lord rank alone no longer gives those tools: a team's leader needs an officer's confirmation (officers keep every team). Clearing it goes back to the description.
+- Spoils of War, Teams: a team from Guilds of WoW shows its leaders as its description names them ("led by Tyjin Gravespeaker and Hux Blackhorn"): the Iron Lord and an Iron Hand, only if they are members of that team and hold Iron Lord or a higher rank in the game. Display only.
+- Spoils of War, Teams: officers can set a team's Iron Lord and Iron Hand (Set Leader..., under Teams), from the members of Iron Lord or a higher rank. It is shared with the guild, takes the place of Guilds of WoW's description, and gives that leader the Iron Lord's tools (Dad KP) for their own team only, while the game still shows them as Iron Lord or higher. The Iron Lord rank alone no longer gives those tools: a team's leader needs an officer's confirmation (officers keep every team). Clearing it goes back to the description.
 - Spoils of War, Teams: a leader Guilds of WoW names is "waiting for an officer" until one approves or rejects them (Set Leader... lists the requests; officers are told). An officer named there needs no approval. While waiting, the leader can run their team's raids: the Dad KP stays pending on their own addon, the raid is told so, and it is saved when an officer approves the leader (dropped if rejected).
 - Whisper Messenger: the author's rank icon right after their name.
 - Chat: naming a rank (@Warsworn, or just Warsworn written as the game writes it) shows its icon and colour. Only @ still calls that rank.
@@ -22,7 +22,7 @@
 
 - Roster: no more Filters menu. A Rank list joins the filters (each rank with its icon; Warchief includes the GM), and Player, Level and Rank sort the list (click the header; again to reverse). On a controller, Y sorts.
 
-- Spoils of War: the team card shows the Iron Lord and their second on their own lines, raid roles as icons (also in the list), how many members a team has before anyone has Dad KP (from Guilds of WoW), and, on your own team, since when you are a member; Ask to change is greyed for your first 4 raid weeks. No more Ask to join (teams are joined on Guilds of WoW). The list shows 13 rows.
+- Spoils of War: the team card shows the Iron Lord and their Iron Hand on their own lines, raid roles as icons (also in the list), how many members a team has before anyone has Dad KP (from Guilds of WoW), and, on your own team, since when you are a member; Ask to change is greyed for your first 4 raid weeks. No more Ask to join (teams are joined on Guilds of WoW). The list shows 13 rows.
 
 - Bounty Board: a new bounty's chat line shows the wanted player in their class colour, and the banner and the chat line say where they were last seen.
 
@@ -32,10 +32,12 @@
 
 - Spoils of War, Dad KP: the line above the list is a status in parts (Status: Phase 1 of 2 · Raids 3 of 8 · Changes 12 · Kept by Officers), with a tooltip explaining each one; the history button says where it goes (Change history / Balances); the demo raid button is gone from Dad KP (/bt spoils demo still opens it). Another team's note no longer gets cut off.
 
-- Spoils of War: Teams are cards (crest, name, Iron Lord, second, members, your team). A teammate in My team opens a menu: their wishlist (from Guilds of WoW or what they shared), their Dad KP history, an adjustment.
+- Spoils of War: Teams are cards (crest, name, Iron Lord, Iron Hand, members, your team). A teammate in My team opens a menu: their wishlist (from Guilds of WoW or what they shared), their Dad KP history, an adjustment.
 - Musters: a Guilds of WoW event passed on to the guild shows once however many ways it arrived (imports by different people, an officer's copy, the game calendar): the same name within an hour is one event; the calendar's copy reads without GoW's key ("Yule Tidings", not "Yule Tidings-GoW717650").
 
 - Workshop: Poisons (a rogue skill, not a profession) is no longer listed among the professions.
+
+- Musters: when an event arrived several ways, the copy kept is the one with the most answers (the Guilds of WoW one carries the web's), and answers given on the other copy still count. Long lines in an event's detail wrap inside the window.
 
 ## 1.3.14-beta4
 

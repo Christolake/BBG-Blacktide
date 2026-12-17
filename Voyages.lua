@@ -134,7 +134,23 @@ function V.List()
   -- people, an officer's copy titled "Name-GoW123456", the calendar): the same
   -- name, within an hour, shows once - the calendar's, else an officer's, else
   -- the oldest. GoW's key never shows in a name.
-  local function rank(e) return e.cal and 3 or (not e.unchecked and 2) or 1 end
+  -- the copy to keep: the calendar's, else an officer's; between equals the one
+  -- with more answers (the GoW import carries the web's), then GoW's own
+  local function answers(e)
+    local n = 0
+    for _ in pairs(e.rsvp or {}) do n = n + 1 end
+    local ok, web = pcall(V.WebAnswers, e)
+    for _ in pairs(ok and web or {}) do n = n + 1 end
+    return n
+  end
+  local function better(a, b)
+    local ra, rb = a.cal and 3 or (not a.unchecked and 2) or 1, b.cal and 3 or (not b.unchecked and 2) or 1
+    if ra ~= rb then return ra > rb end
+    local na, nb = answers(a), answers(b)
+    if na ~= nb then return na > nb end
+    local ga, gb = type(a.id) == "string" and a.id:sub(1, 1) == "g", type(b.id) == "string" and b.id:sub(1, 1) == "g"
+    return ga and not gb
+  end
   local kept, final = {}, {}
   for _, e in ipairs(out) do
     if type(e.title) == "string" and e.title:find("%-GoW%w+$") then e.title = e.title:gsub("%-GoW%w+$", "") end
@@ -146,9 +162,14 @@ function V.List()
     if not twin then
       kept[#kept + 1] = { key = key, e = e, at = #final + 1 }
       final[#final + 1] = e
-    elseif rank(e) > rank(kept[twin].e) then
-      final[kept[twin].at] = e
-      kept[twin].e = e
+    else
+      local k = kept[twin]
+      local win, lose = k.e, e
+      if better(e, k.e) then win, lose = e, k.e end
+      -- answers given on the other copy still count (whoever answered there)
+      win.rsvp = win.rsvp or {}
+      for who, st in pairs(lose.rsvp or {}) do if win.rsvp[who] == nil then win.rsvp[who] = st end end
+      final[k.at], k.e = win, win
     end
   end
   return final
@@ -1234,7 +1255,7 @@ function V.Build(parent)
   D.by = UI.Text(box, BT.Font("GameFontHighlightSmall"))
   D.by:SetPoint("TOPLEFT", icon, "BOTTOMLEFT", 0, -10)
   D.by:SetJustifyH("LEFT")
-  D.by:SetWidth(460)                       -- (a long line wraps inside the window)
+  D.by:SetWidth(360)                       -- (as wide as the description: wraps inside the window)
   D.by:SetWordWrap(true)
   D.desc = UI.Text(box, BT.Font("GameFontHighlight"))
   D.desc:SetPoint("TOPLEFT", D.by, "BOTTOMLEFT", 0, -8)
@@ -1245,7 +1266,7 @@ function V.Build(parent)
 
   D.counts = UI.Text(box, BT.Font("GameFontHighlight"))
   D.counts:SetPoint("TOPLEFT", D.desc, "BOTTOMLEFT", 0, -8)
-  D.counts:SetWidth(460)
+  D.counts:SetWidth(360)
   D.counts:SetJustifyH("LEFT")
   D.counts:SetWordWrap(true)
 

@@ -102,7 +102,9 @@ end
 
 function V.Get(id)
   local s = store()
-  return (s and s.events[id]) or (V.Cal and V.Cal.byId[id]) or nil
+  -- (the game calendar's own event first: a copy someone shared of a calendar
+  -- event carries the same id, but only my calendar has its real answers)
+  return (V.Cal and V.Cal.byId[id]) or (s and s.events[id]) or nil
 end
 
 -- upcoming (and just finished) voyages, soonest first
@@ -112,8 +114,9 @@ function V.List()
   if not s then return out end
   prune()
   local cal = V.Cal and V.Cal.list or {}
+  local calIds = V.Cal and V.Cal.byId or {}
   for _, e in pairs(s.events) do
-    local dup = false
+    local dup = calIds[e.id] ~= nil                    -- (my calendar has this very event)
     -- a Guilds of WoW event passed on to the guild (by an officer, or a member's
     -- not checked yet) that is now in the game calendar: the calendar's one only
     -- (GoW titles it "Name-GoW123456"; its time may differ by some minutes)
@@ -711,17 +714,24 @@ local function queueScan()
 end
 -- Reminders for whoever organizes events in Guilds of WoW (its event managers):
 --  * GoW events not in the game calendar yet: their answers stay in Blacktide
---    (a banner and a chat line, once a session).
+--    (a chat line, once a session).
 --  * the game calendar not opened this session while its GoW events have
 --    answers: GoW reads them (and sends them to the web and Discord) when the
---    calendar window is opened. Blacktide never opens it nor drives GoW.
+--    calendar window is opened: Musters' "Open the calendar" button does it
+--    (a real click, through a secure button). Blacktide never drives GoW.
 local remindedGow, remindedOpen, calendarSeen = false, false, false
-local function remind(text)
-  if BT.Alerts and BT.Alerts.Push then
-    BT.Alerts.Push({ title = L.voy_gow_remind_title, text = text, chat = text, kind = "help" })
-  else
-    BT.Print(text)
+-- the game's calendar, opened by a macro the player's own click runs (a secure
+-- button): loads the calendar if needed, then opens it - only opens (a mouse
+-- click may run it twice: on press and on release; a toggle would close it again)
+local CALENDAR_MACRO = "/run local L=(C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn if not CalendarFrame and L then pcall(L,\"Blizzard_Calendar\") end if not (CalendarFrame and CalendarFrame:IsShown()) then (Calendar_Toggle or ToggleCalendar)() end"
+local function remind(text) BT.Print(text) end        -- (a chat line: never a banner)
+function V.GowOrganizer()
+  if not V.HasGoW() then return false end
+  for i, g in ipairs(gowEvents() or {}) do
+    if i > 100 then break end
+    if type(g) == "table" and g.isEventManager == true then return true end
   end
+  return false
 end
 -- GoW events in my calendar that I manage, still to come, with answers here
 function V.GowAnswersWaiting()
@@ -1221,6 +1231,9 @@ local function refreshDetail()
   D.kind:SetText(kindName(e.kind) .. (from and ("  |cffddd6cc- " .. from .. "|r") or ""))
   D.by:SetText(e.by and BT.Lf("voy_by", BT.PlayerTag(e.by, { noLevel = true })) or "")
   if e.unchecked then D.by:SetText(BT.Lf("voy_unchecked_by", BT.PlayerTag(e.by or "?", { noLevel = true }))) end
+  -- a Guilds of WoW event: GoW doesn't say who created it, so nobody is named
+  -- (who imported it, or put it in the calendar, isn't its creator)
+  if e.src == "gow" and not e.unchecked then D.by:SetText("") end
   D.desc:SetText((e.desc and e.desc ~= "") and e.desc or L.voy_no_desc)
   local y, m, n, web = V.Counts(e)
   D.counts:SetText(STATE_HEX[1] .. L.voy_yes .. " " .. y .. "|r   " .. STATE_HEX[2] .. L.voy_maybe .. " " .. m .. "|r   " ..
@@ -1274,6 +1287,38 @@ function V.Build(parent)
   D.gow = UI.Button(frame, 190, 28, "voy_gow", function() V.ImportGoW(true) end)
   D.gow:SetPoint("RIGHT", D.new, "LEFT", -6, 0)
   D.gow:SetPadKey("PAD4")
+  -- Organizers: open the game calendar, so Guilds of WoW reads the new answers.
+  -- A real click on the game's own calendar button (/click GameTimeFrame) from a
+  -- secure button: no addon code opens a game window (no blocked actions).
+  if UI.SecureButton then
+    D.cal = UI.SecureButton(frame, 230, 28, "BlacktideMustersCalendar", function(b)
+      b:SetAttribute("type", "macro")
+      b:SetAttribute("macrotext", "")
+      -- (both: the game runs the macro once, on press or on release as its
+      -- "cast on key down" option says; one of them alone may never run)
+      b:RegisterForClicks("AnyUp", "AnyDown")
+      b:SetScript("PreClick", function(self)
+        if InCombatLockdown() then return end
+        self:SetAttribute("macrotext", CALENDAR_MACRO)
+      end)
+      b:HookScript("PostClick", function(self) if not InCombatLockdown() then self:SetAttribute("macrotext", "") end end)
+    end)
+    D.cal:SetLabel(L.voy_open_calendar)
+    D.cal:SetPoint("RIGHT", D.gow, "LEFT", -6, 0)
+    D.cal:SetPadKey("PADRSTICK")
+    D.cal:SetShown(V.GowOrganizer())
+    -- the controller: R3 clicks it (a secure binding while Musters is open)
+    local function bind(on)
+      local GP = BT.GamePad
+      local top = GP and GP.Top and GP.Top()
+      if not top then return end
+      top.secure = top.secure or {}
+      top.secure.MENU = on and D.cal:IsShown() and "BlacktideMustersCalendar" or nil
+      if GP.Reapply and not InCombatLockdown() then GP.Reapply() end
+    end
+    frame:HookScript("OnShow", function() D.cal:SetShown(V.GowOrganizer()); bind(true) end)
+    frame:HookScript("OnHide", function() bind(false) end)
+  end
 
   list = UI.VList(frame, {
     rows = 13, rowH = 28, width = 350,
@@ -1390,7 +1435,8 @@ function V.Build(parent)
   return frame
 end
 
--- gamepad: Up / Down choose a voyage, A answers (or edits / deletes), X creates, Y passes GoW's on
+-- gamepad: Up / Down choose a voyage, A answers (or edits / deletes), X creates, Y passes GoW's on,
+-- R3 opens the game calendar (organizers; a secure binding set while Musters is open)
 function V.OnAction(action)
   if action == "ACCEPT" then respondMenu()
   elseif action == "ALT" then if BT.IsOfficerSelf() then V.OpenForm() end

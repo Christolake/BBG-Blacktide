@@ -2172,6 +2172,18 @@ do
       SameCharacter=function(a,b) return a==b end}
     local rows=BT.RaidPoints.MemberWishlist("Ana")
     assert(#rows==2 and #BT.RaidPoints.MemberWishlist("Bo")==0,"a teammate's shared wishlist, each item once")
+    -- the raider card: who, the gear their Blacktide shared, their wishlist
+    local oldGear,oldRoster=BT.Gear,BT.roster
+    BT.Gear={SLOTS={1,2},SlotName=function(s) return "slot"..s end,Link=function(g) return "item:"..g.item end,
+      Of=function(n) return n=="Ana" and {at=1,slots={[1]={item=19019}}} or nil end,ItemLevel=function() return 60 end}
+    BT.roster={Ana={class="MAGE",level=60,rank="Grunt",rankIndex=8}}
+    assert(loadfile("RaiderCard.lua"))("BlacktideDev",BT)
+    BT.RaiderCard.Embed(CreateFrame("Frame"),0,700,490,nil)
+    assert(BT.RaiderCard.Show("Ana") and BT.RaiderCard.Shown(),"the raider card opens, in the window")
+    assert(BT.RaiderCard.Action("RIGHT") and BT.RaiderCard.Action("DOWN"),"the controller moves on the card")
+    BT.RaiderCard.Hide()
+    assert(not BT.RaiderCard.Shown(),"and closes")
+    BT.Gear,BT.roster=oldGear,oldRoster
     BT.GoWShare=oldShare
   end
   BT.RealOfficerSelf=function() return false end

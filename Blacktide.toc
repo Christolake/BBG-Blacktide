@@ -103,6 +103,7 @@ RaidTeams.lua
 RaidPointsSessionUI.lua
 RaidProgress.lua
 RaidPointsUI.lua
+RaiderCard.lua
 ModuleLabels.lua
 RaidPointsAdministration.lua
 LootRoll.lua

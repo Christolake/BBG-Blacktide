@@ -10,7 +10,8 @@ local ADDON, BT = ...
 --  random suffix of each slot - nothing else. Kept 30 days.
 --
 --  Wire (Comms.lua; guild and the Company's channel):
---    GRS at part total level slots     my gear: "slot.item.enchant.suffix,..." in parts
+--    GRS at part total level slots race sex   my gear: "slot.item.enchant.suffix,..." in parts
+--                                      (race and sex: the raider card's portrait)
 --    GRQ                               "send me yours" (login)
 -- ============================================================================
 local Gear = {}
@@ -124,13 +125,15 @@ function Gear.ShareMine(force)
   if key == lastSent and not force then return false end
   lastSent = key
   local at, level = now(), UnitLevel and UnitLevel("player") or 0
+  local race = UnitRace and select(2, UnitRace("player")) or nil
+  local sex = UnitSex and UnitSex("player") or nil
   local total = math.ceil(#list / PER_PART)
   for part = 1, total do
     local slice = {}
     for i = (part - 1) * PER_PART + 1, math.min(#list, part * PER_PART) do slice[#slice + 1] = list[i] end
-    shout("GRS", tostring(at), tostring(part), tostring(total), tostring(level), table.concat(slice, ","))
+    shout("GRS", tostring(at), tostring(part), tostring(total), tostring(level), table.concat(slice, ","), race or "", tostring(sex or 0))
   end
-  db()[(BT.me or "?"):lower()] = { name = BT.me, at = at, level = level, slots = slots }
+  db()[(BT.me or "?"):lower()] = { name = BT.me, at = at, level = level, slots = slots, race = race, sex = sex }
   return true
 end
 
@@ -159,7 +162,7 @@ local function fromCompany(sender, dist)
     and BT.IsSisterGuild and BT.IsSisterGuild(C.fromGuild) or false
 end
 local parts = {}
-BT.Comms.On("GRS", function(sender, dist, gk, at, part, total, level, data)
+BT.Comms.On("GRS", function(sender, dist, gk, at, part, total, level, data, race, sex)
   if not fromCompany(sender, dist) or not BT.Security.Budget("grs:" .. sender, 12, 300) then return end
   at, part, total, level = tonumber(at), tonumber(part), tonumber(total), tonumber(level)
   if not at or at > now() + 300 or not part or not total or total < 1 or total > 3 or part < 1 or part > total then return end
@@ -181,7 +184,10 @@ BT.Comms.On("GRS", function(sender, dist, gk, at, part, total, level, data)
   local key = (BT.Short and BT.Short(sender) or sender):lower()
   local old = db()[key]
   if old and (old.at or 0) >= at then return end
-  db()[key] = { name = BT.Short and BT.Short(sender) or sender, at = at, level = math.max(0, math.min(100, level or 0)), slots = slots }
+  race = type(race) == "string" and race:match("^%a+$") and #race <= 20 and race or nil
+  sex = tonumber(sex)
+  db()[key] = { name = BT.Short and BT.Short(sender) or sender, at = at, level = math.max(0, math.min(100, level or 0)), slots = slots,
+    race = race, sex = (sex == 2 or sex == 3) and sex or nil }
   if Gear.OnChange then pcall(Gear.OnChange) end
 end)
 BT.Comms.On("GRQ", function(sender, dist)

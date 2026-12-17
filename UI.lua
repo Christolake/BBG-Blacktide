@@ -109,9 +109,40 @@ function UI.RankLayers(rank, index, guild)
   return out, k
 end
 -- a holder for one (12 px: the kit's canvas shown pixel for pixel)
+-- The Dad KP donut: 60 beads around a ring, filled clockwise from the top.
+-- d:SetValue(value, cap, caption): the number in the middle, the caption under it.
+function UI.Donut(parent, size, bead)
+  size, bead = size or 72, bead or 7
+  local d = CreateFrame("Frame", nil, parent)
+  d:SetSize(size, size)
+  local ring, beads = size / 2 - bead / 2 - 1, {}
+  for i = 1, 60 do
+    local a = math.pi / 2 - (i - .5) / 60 * 2 * math.pi
+    local t = d:CreateTexture(nil, "ARTWORK")
+    t:SetSize(bead, bead)
+    t:SetPoint("CENTER", d, "CENTER", math.cos(a) * ring, math.sin(a) * ring)
+    beads[i] = t
+  end
+  d.value = UI.Text(d, BT.Font("GameFontHighlightLarge"))
+  d.value:SetPoint("CENTER", 0, 5)
+  d.caption = UI.Text(d, BT.Font("GameFontDisableSmall"))
+  d.caption:SetPoint("TOP", d.value, "BOTTOM", 0, -1)
+  function d:SetValue(value, cap, caption)
+    value = tonumber(value) or 0
+    local lit = cap and cap > 0 and math.floor(60 * math.min(1, math.max(0, value) / cap) + .5) or 0
+    for i, t in ipairs(beads) do
+      if i <= lit then t:SetColorTexture(.86, .62, .30, 1) else t:SetColorTexture(.22, .18, .16, 1) end
+    end
+    self.value:SetText(tostring(value))
+    self.caption:SetText(caption or (cap and ("/ " .. cap)) or "")
+  end
+  return d
+end
+
 function UI.RankIconFrame(parent, size)
   local f = CreateFrame("Frame", nil, parent)
   f:SetSize(size or 12, size or 12)
+  f.large = (size or 12) > 20                        -- (the 128 px art: Media/ranks/large)
   f.layers = {}
   f:Hide()
   return f
@@ -127,8 +158,13 @@ function UI.SetRankIcon(f, rank, index, guild)
       t:SetAllPoints(f)
       f.layers[i] = t
     end
-    t:SetTexture(RANK_MEDIA .. file)
-    t:SetTexCoord(0.125, 0.875, 0.125, 0.875)
+    if f.large then
+      t:SetTexture(RANK_MEDIA .. "large\\" .. file)
+      t:SetTexCoord(0, 1, 0, 1)
+    else
+      t:SetTexture(RANK_MEDIA .. file)
+      t:SetTexCoord(0.125, 0.875, 0.125, 0.875)
+    end
     t:SetVertexColor(r, g, b, 1)
     t:Show()
   end

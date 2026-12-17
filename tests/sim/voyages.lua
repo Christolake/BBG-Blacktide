@@ -174,6 +174,15 @@ do
   local mem = V.Answers(shown).mem
   check(y == 0 and m == 1 and n == 1 and mem and mem.as == "Alty" and mem.state == 2, "yule: an alt counts as its main, once")
   BT.Links = oldLinks
+  -- a saved copy of a calendar event (same id): my calendar's own event is the one shown
+  handlers.VE("Boss", "GUILD", "x", "c7e266f94", 0, T + 20000, 5, "bt", "Night Party", "")
+  local calEv = { id = "c7e266f94", t = T + 20000, title = "Night Party", rsvp = { Lakhae = 1 }, cal = { title = "Night Party" } }
+  local oldList2, oldById = V.Cal.list, V.Cal.byId
+  V.Cal.list, V.Cal.byId = { calEv }, { c7e266f94 = calEv }
+  local nightly = 0
+  for _, e in ipairs(V.List()) do if e.title == "Night Party" then nightly = nightly + 1 end end
+  check(nightly == 1 and V.Get("c7e266f94") == calEv, "calendar: my calendar's event, not a saved copy with its id")
+  V.Cal.list, V.Cal.byId = oldList2, oldById
 end
 
 GuildsOfWow, C_Calendar, C_AddOns, C_DateAndTime = nil, nil, nil, nil

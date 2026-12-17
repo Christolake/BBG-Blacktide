@@ -778,14 +778,14 @@ local function build(panel, content)
   for _,left in ipairs({384,470,562}) do profileTexture("BORDER",left,12,1,54,.82,.70,.54,.24) end
   local trim=profileTexture("BORDER",0,1,4,76,UI.ArtAccent())
   -- Dad KP donut: 60 beads around a ring, filled clockwise from the top
-  local SEGS,RING=60,31
+  local SEGS,RING=60,30                -- (the same ring as UI.Donut: 7 px beads)
   local donut=CreateFrame("Frame",nil,profile)
   donut:SetSize(72,72);donut:SetPoint("LEFT",10,0)
   local beads={}
   for i=1,SEGS do
     local a=math.pi/2-(i-.5)/SEGS*2*math.pi
     local t=donut:CreateTexture(nil,"ARTWORK")
-    t:SetSize(5,5);t:SetPoint("CENTER",donut,"CENTER",math.cos(a)*RING,math.sin(a)*RING)
+    t:SetSize(7,7);t:SetPoint("CENTER",donut,"CENTER",math.cos(a)*RING,math.sin(a)*RING)
     beads[i]=t
   end
   local balance=UI.Text(donut,BT.Font("GameFontHighlightLarge"))
@@ -1251,6 +1251,7 @@ local function build(panel, content)
     updateIndicator()
   end
   history=UI.Button(content,222,30,"raid_points_history",function()
+    if BT.RaiderCard and BT.RaiderCard.Shown() then BT.RaiderCard.Hide();refresh(true);return end
     if section==2 then
       state={crew=state.crew,week=not state.week,raid=state.raid}
     elseif section==3 and gearOf then gearOf=nil
@@ -1264,6 +1265,13 @@ local function build(panel, content)
     switch(section)
   end)
   history:SetPoint("TOPLEFT",x,-498)
+  if BT.RaiderCard and BT.RaiderCard.Embed then BT.RaiderCard.Embed(content,x,width,490,history) end
+  -- B on a card: back to the list
+  local onBack=panel.onBack
+  panel.onBack=function()
+    if BT.RaiderCard and BT.RaiderCard.Shown() then history:Click() return true end
+    return onBack and onBack() or false
+  end
   demo=UI.Button(content,222,30,"raid_demo_new",function()
     if section==2 then state={crew=P.NextCrew(state.crew),week=state.week,raid=state.raid}
     elseif section==3 then reports=not reports
@@ -1295,6 +1303,7 @@ local function build(panel, content)
   sessionButton:SetPoint("TOPLEFT",0,-390)
   -- the guild website's call-to-action look
   switch=function(id)
+    if BT.RaiderCard then BT.RaiderCard.Hide() end
     section=id
     selectedEntry=nil
     teamURL:ClearFocus()
@@ -1379,6 +1388,8 @@ local function build(panel, content)
     elseif section==1 and not historyMode and not wishes and item.main then
       local function history() filter=item.id;historyMode=true;R.memberHistory=true;switch(1) end
       local opts={{text=L.spoils_view_wishlist,onClick=function()
+        -- a teammate: their card (gear and wishlist); me: my own wishlist here
+        if not item.mine and BT.RaiderCard and BT.RaiderCard.Show(item.main) then return end
         R.wishOf=(not item.mine) and item.main or nil;wishes=true;rolls=false;historyMode=false;filter=nil;switch(1)
       end}}
       if item.id then
@@ -1402,6 +1413,12 @@ local function build(panel, content)
   end
   UI.OnRefresh(function() if panel:IsVisible() then switch(section) end end)
   panel.onAction=function(action)
+    -- a teammate's card: Up / Down / Right inside it; Y (the Back button) closes it
+    if BT.RaiderCard and BT.RaiderCard.Shown() then
+      if action=="LEFT" and R.Nav and R.Nav(action) then return end
+      if action=="ALT2" then history:Click() return end
+      if BT.RaiderCard.Action(action) then return end
+    end
     if R.Nav and R.Nav(action) then return end
     if section==3 and not gowDetail and R.TeamCardNav(action) then return end
     -- the three raid banners: up / down to choose, A to open

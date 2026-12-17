@@ -41,7 +41,12 @@
 
 - Musters counts players, not characters: an answer given with a confirmed alt counts as its main, once (the main's own answer first). Hovering the counts lists who answered; an alt shows with * and "alt of …".
 
-- Musters, for whoever organizes events in Guilds of WoW: a banner (and chat line) when some of your GoW events are not in the game calendar yet (answers given in Blacktide stay there: add them from GoW), and one when your GoW events have answers but the game calendar has not been opened this session (GoW reads the answers from it and sends them to the web and Discord). Once a session each.
+- Musters, for whoever organizes events in Guilds of WoW: a chat line when some of your GoW events are not in the game calendar yet (answers given in Blacktide stay there: add them from GoW), and one when your GoW events have answers but the game calendar has not been opened this session; once a session each. A new button, Open the calendar (update GoW) (R3 on a controller), opens the game calendar with a real click, so GoW reads the new answers and sends them to the web and Discord.
+
+- Musters: an event in your game calendar always shows as the calendar's (its answers, its organizer), never as a copy someone saved of it with the same id.
+
+- Spoils of War: a teammate's Wishlist opens their raider card in the same window (Back or B returns to the list). Across the top: portrait (their face when in your group or targeted, else their race, else their class), name, level and class, team, spec, the rank's large icon, item level, Dad KP as a donut, main and off roles, attunements. The portrait is their race in 3D wearing their gear when the client can draw it (X or a click shows the whole body, turned with the stick or a drag). The Dad KP donut is thicker everywhere. Below: the gear they wear (as their Blacktide shared it) and their wishlist, with item tooltips. The shared gear now carries race and sex for the portrait.
+- Musters: the Open the calendar button now opens it with the mouse too (a click ran it twice and closed it again).
 
 ## 1.3.14-beta4
 

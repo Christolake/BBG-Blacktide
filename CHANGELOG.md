@@ -22,6 +22,8 @@
 
 - Roster: no more Filters menu. A Rank list joins the filters (each rank with its icon; Warchief includes the GM), and Player, Level and Rank sort the list (click the header; again to reverse). On a controller, Y sorts.
 
+- Spoils of War: the team card shows the Iron Lord and their second on their own lines, raid roles as icons (also in the list), how many members a team has before anyone has Dad KP (from Guilds of WoW), and, on your own team, since when you are a member; Ask to change is greyed for your first 4 raid weeks. No more Ask to join (teams are joined on Guilds of WoW). The list shows 13 rows.
+
 ## 1.3.14-beta4
 
 - Bounty Board: no more witnesses (credit: CyberM00 for the officer confirmation). Up to 50g, the hunter's own addon confirms the kill from the killing blow it detected. Over 50g only an officer confirms it (never the hunter or their linked characters): open the bounty and press 'Confirm Kill...' (a new button), and the hunter is told to send the officer the screenshot taken at the kill. Every hunter is told where that screenshot was saved, to share it (in Discord, for example). If in doubt, an officer or the poster can still reopen a claimed bounty and ask for the screenshot. Kills an earlier version verified stay verified; while a guildmate still runs an older version, their addon may show a kill differently until they update.

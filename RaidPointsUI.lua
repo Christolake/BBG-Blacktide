@@ -595,7 +595,7 @@ local function build(panel, content)
   teamURL:SetPoint("TOPLEFT",x,-55)
   teamURL:SetScript("OnEditFocusGained",function(self) self:HighlightText() end)
   local teamNote=label(content,"rewards_webNote",x,94,width)
-  local list=UI.VList(content,{rows=9,rowH=26,width=width,
+  local list=UI.VList(content,{rows=13,rowH=26,width=width,
     cols={{x=8,w=258},{x=273,w=275},{x=550,w=126,justify="RIGHT"}}})
   list.frame:SetPoint("TOPLEFT",x,-145)
   list.render=function(row,m)
@@ -653,7 +653,7 @@ local function build(panel, content)
   profileTexture("BACKGROUND",0,0,width,78,unpack(UI.colors.field))
   profileTexture("BORDER",0,0,width,1,.61,.42,.24,.75)
   profileTexture("BORDER",0,77,width,1,.61,.42,.24,.75)
-  for _,left in ipairs({272,470,562}) do profileTexture("BORDER",left,12,1,54,.82,.70,.54,.24) end
+  for _,left in ipairs({384,470,562}) do profileTexture("BORDER",left,12,1,54,.82,.70,.54,.24) end
   local trim=profileTexture("BORDER",0,1,4,76,UI.ArtAccent())
   -- Dad KP donut: 60 beads around a ring, filled clockwise from the top
   local SEGS,RING=60,31
@@ -677,18 +677,21 @@ local function build(panel, content)
     end
   end
   -- who: name in class colour, team crest and name, Iron Lord
-  local player=label(profile,nil,94,9,172,"GameFontNormalLarge")
+  local player=label(profile,nil,94,6,284,"GameFontNormalLarge")
   player:SetWordWrap(false)
   local crest=Teams.Crest(profile,20)
-  crest:SetPoint("TOPLEFT",92,-31)
-  local teamName=label(profile,nil,116,34,150)
+  crest:SetPoint("TOPLEFT",92,-26)
+  local teamName=label(profile,nil,116,29,262)
   teamName:SetWordWrap(false)
-  local leader=label(profile,nil,94,56,172,"GameFontHighlightSmall")
+  -- the team's Iron Lord and their second, each on a line
+  local leader=label(profile,nil,94,47,284,"GameFontHighlightSmall")
   leader:SetWordWrap(false)
-  -- raid roles
-  local rolesHead=label(profile,"team_roles",282,9,182,"GameFontNormalSmall")
-  local mainRole=label(profile,nil,282,30,184,"GameFontHighlightSmall")
-  local offRole=label(profile,nil,282,52,184,"GameFontHighlightSmall")
+  local second=label(profile,nil,94,61,284,"GameFontHighlightSmall")
+  second:SetWordWrap(false)
+  -- raid roles: icons only
+  local rolesHead=label(profile,"team_roles",394,9,74,"GameFontNormalSmall")
+  local mainRole=label(profile,nil,394,30,74,"GameFontHighlightSmall")
+  local offRole=label(profile,nil,394,52,74,"GameFontHighlightSmall")
   for _,fs in ipairs({rolesHead,mainRole,offRole}) do fs:SetWordWrap(false) end
   -- earned / spent
   local amounts,captions={}, {}
@@ -704,9 +707,13 @@ local function build(panel, content)
     local example=BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing()
     if Teams.Request(b.team,changeTarget,example) then refresh(true) end
   end)
-  changeButton:SetPoint("TOPLEFT",570,-8)
-  local changeNote=label(profile,nil,570,38,126,"GameFontHighlightSmall")
-  changeNote:SetHeight(38);changeNote:SetJustifyV("TOP");changeNote:SetWordWrap(true)
+  changeButton:SetPoint("TOPLEFT",570,-33)
+  changeButton:SetHeight(24)
+  -- since when I'm a member (two lines: the date, how long)
+  local memberSince=label(profile,nil,570,4,width-576,"GameFontHighlightSmall")
+  memberSince:SetHeight(28);memberSince:SetJustifyV("TOP");memberSince:SetWordWrap(true)
+  local changeNote=label(profile,nil,570,60,width-576,"GameFontHighlightSmall")
+  changeNote:SetHeight(16);changeNote:SetJustifyV("TOP");changeNote:SetWordWrap(false)
   UI.OnRefresh(function() trim:SetColorTexture(UI.ArtAccent()) end)
   local verified=label(profile,nil,3,83,width-6,"GameFontHighlightSmall")
   verified:SetHeight(32);verified:SetJustifyV("TOP")
@@ -725,7 +732,9 @@ local function build(panel, content)
       balance:SetText(tostring(avg))
       capText:SetText(L.team_average.." / "..(cap or 40))
       player:SetText(Teams.Hex(team)..team.."|r")
-      teamName:SetText(BT.Lf("team_members",#members))
+      -- (Dad KP's list, or Guilds of WoW's team before anyone has points)
+      local gow=gowTeams()
+      teamName:SetText(BT.Lf("team_members",math.max(#members,gow[team] and #gow[team] or 0)))
     else
       fillDonut(mine and mine.balance or 0,cap)
       -- no points yet reads 0 of the cap, never a dash
@@ -735,26 +744,47 @@ local function build(panel, content)
       teamName:SetText(myTeam and (Teams.Hex(myTeam)..myTeam.."|r") or L.team_change_noTeam)
     end
     crest:SetTeam(team or myTeam,info and info.leader)
-    leader:SetText(Teams.LeaderText(info) or "")
+    leader:SetText(info and info.leader and (L.team_leader.."  "..BT.PlayerTag(info.leader,{noLevel=true})
+      ..(info.pending and ("  |cff978f9a"..L.team_leader_pending.."|r") or "")) or "")
+    second:SetText(info and info.second and (L.team_second.."  "..BT.PlayerTag(info.second,{noLevel=true})) or "")
     local main,off
     if mine then
       if mine.role1 then main,off=mine.role1,mine.role2 else main,off=Teams.Roles(mine.main,mine.class) end
     end
-    mainRole:SetText(L.team_role_main.."  "..Teams.RoleInline(main))
-    offRole:SetText(L.team_role_off.."  "..Teams.RoleInline(off))
+    local function icon(code) return code and ("|T"..BT.RoleTexture(code)..":16:16|t") or "—" end
+    mainRole:SetText(L.team_role_main.."  "..icon(main))
+    offRole:SetText(L.team_role_off.."  "..icon(off))
     amounts[1]:SetText(view and ("+"..earned) or "—")
     amounts[2]:SetText(view and ("−"..spent) or "—")
-    -- the request button: to this team when looking at another one
-    changeTarget=other and team or nil
+    -- my team: since when I'm a member, and the change request (greyed until
+    -- 4 raid weeks have passed); another team: joined on Guilds of WoW
+    changeTarget=nil
     changeButton.team=myTeam
-    changeButton:SetLabel(L[other and "team_change_here" or "team_change"])
+    changeButton:SetLabel(L.team_change)
     local example=BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing()
-    local ok,why=Teams.CanRequest(myTeam,changeTarget,example)
-    local pending=not example and Teams.Pending()
-    changeButton.disabled,changeButton.reason=not ok,why
-    changeButton:SetAlpha(ok and 1 or .45)
-    changeNote:SetText(pending and BT.Lf(pending.acked and "team_change_noted" or "team_change_waiting",
-      pending.target~="" and pending.target or L.team_change_any) or (why and L[why]) or L.team_change_rule)
+    if other or not myTeam then
+      changeButton:Hide()
+      memberSince:SetText("")
+      changeNote:SetText(other and L.team_join_gow or L.team_change_noTeam)
+    else
+      changeButton:Show()
+      local since=Teams.TeamSince and Teams.TeamSince(myTeam)
+      if since and since>0 then
+        local now=(GetServerTime and GetServerTime()) or time()
+        local days=math.max(0,math.floor((now-since)/86400))
+        local length=days>=7 and BT.Lf("team_weeks",math.floor(days/7)) or BT.Lf("team_days",days)
+        memberSince:SetText(BT.Lf("team_member_since",date("%d/%m/%y",since)).."\n"..length)
+      else
+        memberSince:SetText(L.team_member_old)
+      end
+      local ok,why=Teams.CanRequest(myTeam,nil,example)
+      local pending=not example and Teams.Pending()
+      changeButton.disabled,changeButton.reason=not ok,why
+      changeButton:SetAlpha(ok and 1 or .45)
+      changeNote:SetText(pending and BT.Lf(pending.acked and "team_change_noted" or "team_change_waiting",
+        pending.target~="" and pending.target or L.team_change_any)
+        or (why=="team_change_recent" and L.team_change_wait) or (why and L[why]) or "")
+    end
   end
   local extra=label(content,nil,x+6,112,width-10)
   extra:SetHeight(29);extra:SetJustifyV("TOP")
@@ -873,7 +903,7 @@ local function build(panel, content)
         local main,off
         if m then main,off=m.role1,m.role2 end
         if not main then main,off=Teams.Roles(name,class) end
-        local roles=main and ("|T"..BT.RoleTexture(main)..":16:16|t "..Teams.RoleLabel(main)
+        local roles=main and ("|T"..BT.RoleTexture(main)..":16:16|t"
           ..(off and ("  |T"..BT.RoleTexture(off)..":16:16|t") or "")) or "—"
         local D=BT.RaidPointsDemo
         local className=(D and D.ExampleTitle and D.ExampleTitle(name)) or (class and ((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class])
@@ -1077,7 +1107,7 @@ local function build(panel, content)
     end
     switch(section)
   end)
-  history:SetPoint("TOPLEFT",x,-394)
+  history:SetPoint("TOPLEFT",x,-498)
   demo=UI.Button(content,222,30,"raid_demo_new",function()
     if section==2 then state={crew=P.NextCrew(state.crew),week=state.week,raid=state.raid}
     elseif section==3 then reports=not reports

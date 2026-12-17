@@ -34,8 +34,15 @@ local DEFAULT_PROF_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
 -- Gathering professions: nothing to ask a crafter for, so they are never
 -- scanned, sent, accepted or shown (Mining's smelting included).
-local GATHERING = { [186] = true, [182] = true, [393] = true, [356] = true }   -- Mining, Herbalism, Skinning, Fishing
+-- Not listed in the Workshop: the gathering skills (Mining, Herbalism, Skinning,
+-- Fishing) and Poisons (a rogue's class skill, not a profession; 40)
+local GATHERING = { [186] = true, [182] = true, [393] = true, [356] = true, [40] = true }
 function P.IsGathering(pid) return GATHERING[tonumber(pid) or 0] == true end
+-- (Poisons by its name too, in case a client gives it another id)
+local POISONS = { poisons = true, venenos = true, poisoning = true }
+local function hidden(pid, d)
+  return GATHERING[pid] or (type(d) == "table" and type(d.name) == "string" and POISONS[d.name:lower()]) or false
+end
 
 -- ---------------------------------------------------------------------------
 --  Names / icons
@@ -192,7 +199,7 @@ local function scan()
   local ok, info = pcall(TS.GetBaseProfessionInfo)
   if not ok or type(info) ~= "table" then return end
   local pid = info.professionID
-  if not pid or pid == 0 or GATHERING[pid] then return end
+  if not pid or pid == 0 or hidden(pid, { name = info.professionName }) then return end
   local ok2, ids = pcall(TS.GetAllRecipeIDs)
   if not ok2 or type(ids) ~= "table" or #ids == 0 then return end
   local known = {}
@@ -428,7 +435,7 @@ function P.BuildIndex()
   for who, t in pairs(BT.db.prof) do
     if memberKnown(who) then
       for pid, d in pairs(t) do
-        if not GATHERING[pid] then
+        if not hidden(pid, d) then
         local p = profs[pid]
         if not p then
           p = { pid = pid, name = profName(pid, d.name), recipes = {} }
@@ -483,7 +490,7 @@ local function buildRows()
         if m and m.online then nOnline = nOnline + 1 end
       end
       for pid, d in pairs(t) do
-        if not GATHERING[pid] then
+        if not hidden(pid, d) then
           byProf[pid] = byProf[pid] or {}
           table.insert(byProf[pid], { who = who, d = d })
         end
@@ -1562,7 +1569,7 @@ function P.Build()
     for who, t in pairs(BT.db.prof) do
       if memberKnown(who) then
         for pid, d in pairs(t) do
-          if not GATHERING[pid] then
+          if not hidden(pid, d) then
             local name = profName(pid, d.name)
             local matches = view.search ~= "" and name:lower():find(view.search, 1, true) ~= nil
             if crafterMatches(who, d, matches, view.search) and (not view.favOnly or isFavoriteCrafter(who, d)) then

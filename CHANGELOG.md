@@ -35,6 +35,8 @@
 - Spoils of War: Teams are cards (crest, name, Iron Lord, second, members, your team). A teammate in My team opens a menu: their wishlist (from Guilds of WoW or what they shared), their Dad KP history, an adjustment.
 - Musters: a Guilds of WoW event passed on to the guild shows once however many ways it arrived (imports by different people, an officer's copy, the game calendar): the same name within an hour is one event; the calendar's copy reads without GoW's key ("Yule Tidings", not "Yule Tidings-GoW717650").
 
+- Workshop: Poisons (a rogue skill, not a profession) is no longer listed among the professions.
+
 ## 1.3.14-beta4
 
 - Bounty Board: no more witnesses (credit: CyberM00 for the officer confirmation). Up to 50g, the hunter's own addon confirms the kill from the killing blow it detected. Over 50g only an officer confirms it (never the hunter or their linked characters): open the bounty and press 'Confirm Kill...' (a new button), and the hunter is told to send the officer the screenshot taken at the kill. Every hunter is told where that screenshot was saved, to share it (in Discord, for example). If in doubt, an officer or the poster can still reopen a claimed bounty and ask for the screenshot. Kills an earlier version verified stay verified; while a guildmate still runs an older version, their addon may show a kill differently until they update.

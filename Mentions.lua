@@ -224,7 +224,7 @@ function M.Render(text,author,live)
     local now=GetTime()
     if now-last>=3 then
       last=now
-      pcall(PlaySound,SOUNDKIT and SOUNDKIT.TELL_MESSAGE or 3081)
+      pcall(PlaySound,SOUNDKIT and SOUNDKIT.TELL_MESSAGE or 3081,BT.AlertChannel and BT.AlertChannel() or "Master")
     end
   end
   if BT.db.mentionHighlight==false then return text,false,personal end

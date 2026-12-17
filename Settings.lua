@@ -196,6 +196,8 @@ local function buildOptions()
     toggle("alerts", "opt_alerts"),
     action("opt_preview_update", function() BT.Alerts.UpdateNotice("1.3.99",true) end),
     toggle("alertSound", "opt_alert_sound"),
+    cycle("alertChannel", "opt_alert_channel", BT.SOUND_CHANNELS, function(v) return L["sound_ch_" .. (v or "Master")] end,
+      function() BT.PlaySound("welcome") end),          -- (a sample, on the new channel)
     discord,
     quotes,
     toggle("alertSilent", "opt_alert_silent"),

@@ -71,9 +71,17 @@ local SOUNDS = {
 }
 
 local FOLLOW = { level_max = "level_fanfare" }   -- a second sound a moment later
+-- the game's sound channel the alerts play on (Settings): its own volume slider
+-- in the game's sound options; Master by default
+local CHANNELS = { Master = true, SFX = true, Music = true, Ambience = true, Dialog = true }
+BT.SOUND_CHANNELS = { "Master", "SFX", "Music", "Ambience", "Dialog" }
+function BT.AlertChannel()
+  local c = BT.db and BT.db.alertChannel
+  return CHANNELS[c] and c or "Master"
+end
 function BT.PlaySound(kind)
   for _, id in ipairs(SOUNDS[kind or "welcome"] or SOUNDS.welcome) do
-    local ok, willPlay = pcall(PlaySound, id, "Master")
+    local ok, willPlay = pcall(PlaySound, id, BT.AlertChannel())
     if ok and willPlay ~= false then break end
   end
   if FOLLOW[kind] and BT.After then BT.After(0.8, function() BT.PlaySound(FOLLOW[kind]) end) end

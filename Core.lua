@@ -69,6 +69,7 @@ BT.defaults = {
   emblemBubbleSize = 3,      -- same choices for speech bubbles (false in older saves: starts as the chat size)
   alerts = true,
   alertSound = true,
+  alertChannel = "Master",           -- the sound channel of the alerts (Settings)
   discordLabels = true,
   quoteHighlight = true,
   alertSilent = false,

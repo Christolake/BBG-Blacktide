@@ -1809,6 +1809,33 @@ do
     m.rank=nil
     roster.render(row,m)
     assert(row.cols[3]:GetText()=="" and row.cols[4]:GetText()==m.zone)
+    -- the rank filter (the Warchief includes the GM) and the sorting
+    local oldRoster=BT.roster
+    BT.roster={
+      Gm={name="Gm",level=60,online=true,rank="Guild Master",rankIndex=0,class="WARRIOR"},
+      Chief={name="Chief",level=55,online=true,rank="Warchief",rankIndex=1,class="MAGE"},
+      Ana={name="Ana",level=60,online=true,rank="Grunt",rankIndex=8,class="PRIEST"},
+      Zed={name="Zed",level=20,online=true,rank="Warsworn",rankIndex=6,class="ROGUE"},
+    }
+    local choices={}
+    for _,r in ipairs(BT.Players.RankChoices()) do choices[#choices+1]=r.rank end
+    assert(table.concat(choices,",")=="Warchief,Warsworn,Grunt","ranks highest first; the GM goes with the Warchief")
+    panel:Show()
+    local function order() local t={} for _,x in ipairs(roster.data) do t[#t+1]=x.name end return table.concat(t,",") end
+    BT.Players.Refresh()
+    assert(order()=="Ana,Gm,Chief,Zed","default: level, then name")
+    BT.Players.SortBy("name");BT.Players.Refresh()
+    assert(order()=="Ana,Chief,Gm,Zed","by name")
+    BT.Players.SortBy("name");BT.Players.Refresh()
+    assert(order()=="Zed,Gm,Chief,Ana","by name, reversed")
+    BT.Players.SortBy("name")
+    assert(BT.Players.Sort()==nil,"a third time: the default order")
+    BT.Players.SortBy("rank");BT.Players.Refresh()
+    assert(order()=="Gm,Chief,Zed,Ana","by rank, highest first")
+    BT.Players.SortBy("level");BT.Players.SortBy("level");BT.Players.Refresh()
+    assert(order()=="Zed,Chief,Ana,Gm","by level, lowest first")
+    BT.Players.SortBy("level")
+    BT.roster=oldRoster
     panel:Hide()
     BT.UI.VList,BT.db.roles,BT.SetRoleIcon,BT.GuildCfgByName=oldList,oldRoles,oldIcon,oldCfg
   end

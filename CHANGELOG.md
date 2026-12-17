@@ -20,6 +20,8 @@
 
 - Spoils of War practice: /bt spoils practice (or practice 2 for Phase II) runs the whole quick raid with the guildmates of your raid group on a made-up team, from Master Loot as usual; nothing is saved or sent to the guild's Dad KP (/bt spoils practice off ends it). Anyone can practice.
 
+- Roster: no more Filters menu. A Rank list joins the filters (each rank with its icon; Warchief includes the GM), and Player, Level and Rank sort the list (click the header; again to reverse). On a controller, Y sorts.
+
 ## 1.3.14-beta4
 
 - Bounty Board: no more witnesses (credit: CyberM00 for the officer confirmation). Up to 50g, the hunter's own addon confirms the kill from the killing blow it detected. Over 50g only an officer confirms it (never the hunter or their linked characters): open the bounty and press 'Confirm Kill...' (a new button), and the hunter is told to send the officer the screenshot taken at the kill. Every hunter is told where that screenshot was saved, to share it (in Discord, for example). If in doubt, an officer or the poster can still reopen a claimed bounty and ask for the screenshot. Kills an earlier version verified stay verified; while a guildmate still runs an older version, their addon may show a kill differently until they update.

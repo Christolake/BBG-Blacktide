@@ -709,16 +709,63 @@ local function queueScan()
   scanQueued = true
   BT.After(1, function() scanQueued = false; Cal.Scan() end)
 end
-local remindedGow = false
+-- Reminders for whoever organizes events in Guilds of WoW (its event managers):
+--  * GoW events not in the game calendar yet: their answers stay in Blacktide
+--    (a banner and a chat line, once a session).
+--  * the game calendar not opened this session while its GoW events have
+--    answers: GoW reads them (and sends them to the web and Discord) when the
+--    calendar window is opened. Blacktide never opens it nor drives GoW.
+local remindedGow, remindedOpen, calendarSeen = false, false, false
+local function remind(text)
+  if BT.Alerts and BT.Alerts.Push then
+    BT.Alerts.Push({ title = L.voy_gow_remind_title, text = text, chat = text, kind = "help" })
+  else
+    BT.Print(text)
+  end
+end
+-- GoW events in my calendar that I manage, still to come, with answers here
+function V.GowAnswersWaiting()
+  if not Cal.loaded or not V.HasGoW() then return 0 end
+  local ev = gowEvents()
+  if not ev then return 0 end
+  local n = 0
+  for _, c in ipairs(Cal.list or {}) do
+    for i, g in ipairs(ev) do
+      if i > 100 then break end
+      if type(g) == "table" and g.isEventManager == true and type(g.eventKey) == "string" and g.eventKey ~= ""
+        and c.t >= BT.Now() and c.cal.title:find(g.eventKey, 1, true) then
+        local y, m, no = V.Counts(c)
+        if y + m + no > 0 then n = n + 1 end
+        break
+      end
+    end
+  end
+  return n
+end
+BT.On("ADDON_LOADED", function(_, name)
+  if name == "Blizzard_Calendar" and CalendarFrame and CalendarFrame.HookScript then
+    CalendarFrame:HookScript("OnShow", function() calendarSeen = true end)
+  end
+end)
 BT.On("CALENDAR_UPDATE_EVENT_LIST", function()
   loadedOnce, Cal.loaded = true, true
   if remindedGow then return end
   BT.After(15, function()
-    if remindedGow or not BT.IsOfficerSelf() then return end
+    if remindedGow then return end
     local n = #V.GowMissing()
     if n > 0 then
       remindedGow = true
-      BT.Print(BT.Lf("voy_gowcal_remind", n))
+      remind(BT.Lf("voy_gowcal_remind", n))
+    end
+  end)
+end)
+BT.On("PLAYER_LOGIN", function()
+  BT.After(600, function()
+    if remindedOpen or calendarSeen or (CalendarFrame and CalendarFrame:IsShown()) then return end
+    local n = V.GowAnswersWaiting()
+    if n > 0 then
+      remindedOpen = true
+      remind(BT.Lf("voy_gow_open_calendar", n))
     end
   end)
 end)

@@ -41,6 +41,8 @@
 
 - Musters counts players, not characters: an answer given with a confirmed alt counts as its main, once (the main's own answer first). Hovering the counts lists who answered; an alt shows with * and "alt of …".
 
+- Musters, for whoever organizes events in Guilds of WoW: a banner (and chat line) when some of your GoW events are not in the game calendar yet (answers given in Blacktide stay there: add them from GoW), and one when your GoW events have answers but the game calendar has not been opened this session (GoW reads the answers from it and sends them to the web and Discord). Once a session each.
+
 ## 1.3.14-beta4
 
 - Bounty Board: no more witnesses (credit: CyberM00 for the officer confirmation). Up to 50g, the hunter's own addon confirms the kill from the killing blow it detected. Over 50g only an officer confirms it (never the hunter or their linked characters): open the bounty and press 'Confirm Kill...' (a new button), and the hunter is told to send the officer the screenshot taken at the kill. Every hunter is told where that screenshot was saved, to share it (in Discord, for example). If in doubt, an officer or the poster can still reopen a claimed bounty and ask for the screenshot. Kills an earlier version verified stay verified; while a guildmate still runs an older version, their addon may show a kill differently until they update.

@@ -154,6 +154,16 @@ do
     if e.title and e.title:find("Yule", 1, true) then seen = seen + 1; title = e.title; check(not e.unchecked, "yule: the officer's copy is kept") end
   end
   check(seen == 1 and title == "Yule Tidings", "yule: three ways in, one event, no GoW key in its name")
+  -- answers on either copy: one per character, the shown copy's first, nothing saved changed
+  handlers.VR("Mem", "GUILD", "x", "g717650", 1)
+  handlers.VR("Boss", "GUILD", "x", "g717650", 1)
+  handlers.VR("Boss", "GUILD", "x", "g999", 3)
+  local shown
+  for _, e in ipairs(V.List()) do if e.title == "Yule Tidings" then shown = e end end
+  local y, m, n = V.Counts(shown)
+  check(shown.id == "g999" and y == 1 and n == 1 and m == 0, "yule: Mem's answer from the other copy counts; Boss once, as on the shown copy")
+  local saved = V.Get("g999")
+  check(saved.rsvp.Mem == nil and saved.rsvp.Boss == 3, "yule: the saved copy is unchanged")
 end
 
 GuildsOfWow, C_Calendar, C_AddOns, C_DateAndTime = nil, nil, nil, nil

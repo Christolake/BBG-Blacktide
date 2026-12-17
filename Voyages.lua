@@ -152,6 +152,7 @@ function V.List()
     return ga and not gb
   end
   local kept, final = {}, {}
+  for _, e in ipairs(out) do e.alsoRsvp = nil end           -- (worked out again each time)
   for _, e in ipairs(out) do
     if type(e.title) == "string" and e.title:find("%-GoW%w+$") then e.title = e.title:gsub("%-GoW%w+$", "") end
     local key = type(e.title) == "string" and e.title:lower() or ""
@@ -166,9 +167,15 @@ function V.List()
       local k = kept[twin]
       local win, lose = k.e, e
       if better(e, k.e) then win, lose = e, k.e end
-      -- answers given on the other copy still count (whoever answered there)
-      win.rsvp = win.rsvp or {}
-      for who, st in pairs(lose.rsvp or {}) do if win.rsvp[who] == nil then win.rsvp[who] = st end end
+      -- answers given only on the other copy still count, on screen (nothing
+      -- saved is changed): one per character, an answer on the shown copy first
+      win.alsoRsvp = win.alsoRsvp or {}
+      for who, st in pairs(lose.rsvp or {}) do
+        if (win.rsvp or {})[who] == nil and win.alsoRsvp[who] == nil then win.alsoRsvp[who] = st end
+      end
+      for who, st in pairs(lose.alsoRsvp or {}) do
+        if (win.rsvp or {})[who] == nil and win.alsoRsvp[who] == nil then win.alsoRsvp[who] = st end
+      end
       final[k.at], k.e = win, win
     end
   end
@@ -183,7 +190,7 @@ end
 
 function V.MyState(e)
   if e and e.cal then return e.my or 0 end
-  return e and e.rsvp and e.rsvp[me()] or 0
+  return e and ((e.rsvp and e.rsvp[me()]) or (e.alsoRsvp and e.alsoRsvp[me()])) or 0
 end
 
 function V.Counts(e)
@@ -192,6 +199,10 @@ function V.Counts(e)
   for who, st in pairs(e.rsvp or {}) do
     if c[st] then c[st] = c[st] + 1 end
     seen[tostring(who):lower()] = true
+  end
+  -- (and those who answered only on another copy of the same event: V.List)
+  for who, st in pairs(e.alsoRsvp or {}) do
+    if not seen[tostring(who):lower()] and c[st] then c[st] = c[st] + 1; seen[tostring(who):lower()] = true end
   end
   -- answers given on the Guilds of WoW website or in Discord (V.WebAnswers),
   -- for whoever hasn't answered here: counted too, and how many of them

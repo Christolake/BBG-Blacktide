@@ -37,7 +37,7 @@
 
 - Workshop: Poisons (a rogue skill, not a profession) is no longer listed among the professions.
 
-- Musters: when an event arrived several ways, the copy kept is the one with the most answers (the Guilds of WoW one carries the web's), and answers given on the other copy still count. Long lines in an event's detail wrap inside the window.
+- Musters: when an event arrived several ways, the copy kept is the one with the most answers (the Guilds of WoW one carries the web's), and answers given only on the other copy still count, once per character (an answer on the shown copy comes first; nothing saved is changed). Long lines in an event's detail wrap inside the window.
 
 ## 1.3.14-beta4
 

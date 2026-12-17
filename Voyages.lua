@@ -1208,6 +1208,8 @@ function V.Build(parent)
   D.by = UI.Text(box, BT.Font("GameFontHighlightSmall"))
   D.by:SetPoint("TOPLEFT", icon, "BOTTOMLEFT", 0, -10)
   D.by:SetJustifyH("LEFT")
+  D.by:SetWidth(460)                       -- (a long line wraps inside the window)
+  D.by:SetWordWrap(true)
   D.desc = UI.Text(box, BT.Font("GameFontHighlight"))
   D.desc:SetPoint("TOPLEFT", D.by, "BOTTOMLEFT", 0, -8)
   D.desc:SetWidth(360)
@@ -1217,6 +1219,9 @@ function V.Build(parent)
 
   D.counts = UI.Text(box, BT.Font("GameFontHighlight"))
   D.counts:SetPoint("TOPLEFT", D.desc, "BOTTOMLEFT", 0, -8)
+  D.counts:SetWidth(460)
+  D.counts:SetJustifyH("LEFT")
+  D.counts:SetWordWrap(true)
 
   D.btns = {}
   for i, key in ipairs(STATE_KEYS) do

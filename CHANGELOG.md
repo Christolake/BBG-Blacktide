@@ -30,7 +30,7 @@
 
 - Chat channels: Blacktide's hidden channels no longer take /1 from General. They join after the game's own channels, and if one of them was already ahead (General on /5, for example), it is moved after them a few seconds after login, putting General back on /1.
 
-- Spoils of War, Dad KP: the line above the list reads "Dad KP book: Phase 1 of 2 · kept by the officers · N changes saved", with a tooltip explaining each part; the history button says where it goes (Change history / Balances); the demo raid button is gone from Dad KP (/bt spoils demo still opens it). Another team's note no longer gets cut off.
+- Spoils of War, Dad KP: the line above the list is a status in parts (Status: Phase 1 of 2 · Raids 3 of 8 · Changes 12 · Kept by Officers), with a tooltip explaining each one; the history button says where it goes (Change history / Balances); the demo raid button is gone from Dad KP (/bt spoils demo still opens it). Another team's note no longer gets cut off.
 
 ## 1.3.14-beta4
 

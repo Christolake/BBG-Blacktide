@@ -467,6 +467,22 @@ function R.AdjustMenu(item,history)
   UI.Menu(name,items)
 end
 
+-- The Dad KP book's status, part by part:
+--   Status:  Phase: 1 of 2  ·  Raids: 3 of 8  ·  Changes: 12  ·  Kept by: Officers
+function R.StatusLine(view,temporary)
+  local function part(key,value) return "|cffb89a62"..L[key].."|r  "..value end
+  local raids=0
+  for _ in pairs(view.raids or {}) do raids=raids+1 end
+  local kept=view.officers and L.status_officers or temporary and L.status_signed or L.status_saved
+  return table.concat({
+    "|cffb89a62"..L.status_label.."|r",
+    part("status_phase",BT.Lf("status_of",view.phase or 1,2)),
+    part("status_raids",view.phase==1 and BT.Lf("status_of",view.phaseOneRaids or 0,8) or tostring(raids)),
+    part("status_changes",tostring(view.sequence or 0)),
+    part("status_kept",kept),
+  },"   ·   ")
+end
+
 function R.AddRaiders()
   local G=BT.RaidLedger
   if BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing() then BT.Print(L.raid_adjust_example);return end
@@ -726,7 +742,7 @@ local function build(panel, content)
     if not GameTooltip then return end
     GameTooltip:SetOwner(s,"ANCHOR_BOTTOMLEFT")
     GameTooltip:SetText(L.raid_book_title,1,.82,0)
-    for _,key in ipairs({"raid_book_phase","raid_book_kept","raid_book_changes"}) do
+    for _,key in ipairs({"raid_book_phase","raid_book_raids","raid_book_changes","raid_book_kept"}) do
       GameTooltip:AddLine(L[key],1,1,1,true)
     end
     GameTooltip:Show()
@@ -1102,7 +1118,7 @@ local function build(panel, content)
       local view,temporary,example=currentView(officer)
       local key=(example and "example" or "")..tostring(viewTeam)..(view and tostring(view.sequence) or "inactive")..tostring(officer)..tostring(BT.GuildName and BT.GuildName())
       if not force and lastKey==key and not wishes and not (rolls and localRolls) then return end
-      verified:SetText(example and ("|cffd8423f"..L.raid_preview_note.."|r") or view and BT.Lf(view.officers and "raid_ledger_verified" or temporary and "raid_read_verified" or "raid_points_verified",view.phase,view.sequence)
+      verified:SetText(example and ("|cffd8423f"..L.raid_preview_note.."|r") or view and R.StatusLine(view,temporary)
         or (officer and L.raid_points_unverified or L.raid_read_note))
       history:SetLabel((historyMode or wishes or rolls) and L.raid_show_balances or L.raid_show_history)
       demo:SetLabel(L.raid_demo_new)

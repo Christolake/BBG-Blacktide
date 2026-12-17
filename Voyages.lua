@@ -130,7 +130,28 @@ function V.List()
     if a.t ~= b.t then return a.t < b.t end
     return a.id < b.id
   end)
-  return out
+  -- One event, however many ways it arrived (Guilds of WoW imports by different
+  -- people, an officer's copy titled "Name-GoW123456", the calendar): the same
+  -- name, within an hour, shows once - the calendar's, else an officer's, else
+  -- the oldest. GoW's key never shows in a name.
+  local function rank(e) return e.cal and 3 or (not e.unchecked and 2) or 1 end
+  local kept, final = {}, {}
+  for _, e in ipairs(out) do
+    if type(e.title) == "string" and e.title:find("%-GoW%w+$") then e.title = e.title:gsub("%-GoW%w+$", "") end
+    local key = type(e.title) == "string" and e.title:lower() or ""
+    local twin
+    for i, k in ipairs(kept) do
+      if key ~= "" and k.key == key and math.abs(k.e.t - e.t) <= 3600 then twin = i break end
+    end
+    if not twin then
+      kept[#kept + 1] = { key = key, e = e, at = #final + 1 }
+      final[#final + 1] = e
+    elseif rank(e) > rank(kept[twin].e) then
+      final[kept[twin].at] = e
+      kept[twin].e = e
+    end
+  end
+  return final
 end
 
 function V.UpcomingCount()

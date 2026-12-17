@@ -147,6 +147,13 @@ do
   V.Cal.list = { { id = "c1", t = T + 7200 + 600, title = "Yule Tidings", cal = { title = "Yule Tidings-GoW717650" } } }
   check(count() == 1, "yule: once in the calendar, listed only once")
   V.Cal.list = oldList
+  -- and an officer's own copy titled with GoW's key: still once, the officer's, named without the key
+  handlers.VE("Boss", "GUILD", "x", "g999", NOW + 20, T + 7200 + 60, 5, "gow", "Yule Tidings-GoW717650", "")
+  local seen, title = 0, nil
+  for _, e in ipairs(V.List()) do
+    if e.title and e.title:find("Yule", 1, true) then seen = seen + 1; title = e.title; check(not e.unchecked, "yule: the officer's copy is kept") end
+  end
+  check(seen == 1 and title == "Yule Tidings", "yule: three ways in, one event, no GoW key in its name")
 end
 
 GuildsOfWow, C_Calendar, C_AddOns, C_DateAndTime = nil, nil, nil, nil

@@ -33,7 +33,7 @@
 - Spoils of War, Dad KP: the line above the list is a status in parts (Status: Phase 1 of 2 · Raids 3 of 8 · Changes 12 · Kept by Officers), with a tooltip explaining each one; the history button says where it goes (Change history / Balances); the demo raid button is gone from Dad KP (/bt spoils demo still opens it). Another team's note no longer gets cut off.
 
 - Spoils of War: Teams are cards (crest, name, Iron Lord, second, members, your team). A teammate in My team opens a menu: their wishlist (from Guilds of WoW or what they shared), their Dad KP history, an adjustment.
-- Musters: a Guilds of WoW event passed on to the guild no longer shows twice once it is in the game calendar; the calendar's copy reads without GoW's key ("Yule Tidings", not "Yule Tidings-GoW717650").
+- Musters: a Guilds of WoW event passed on to the guild shows once however many ways it arrived (imports by different people, an officer's copy, the game calendar): the same name within an hour is one event; the calendar's copy reads without GoW's key ("Yule Tidings", not "Yule Tidings-GoW717650").
 
 ## 1.3.14-beta4
 

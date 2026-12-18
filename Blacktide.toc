@@ -90,6 +90,7 @@ BugReport.lua
 RaidPoints.lua
 RaidLedger.lua
 RaidExport.lua
+RaidLog.lua
 GoWBridge.lua
 GoWShare.lua
 Attunement.lua
@@ -108,5 +109,6 @@ ModuleLabels.lua
 RaidPointsAdministration.lua
 LootRoll.lua
 LootRollUI.lua
+DeclareUI.lua
 Main.lua
 WhisperLink.lua

@@ -71,6 +71,35 @@ check(reached==0,"workshop: first local scan ignores stale saved rank")
 pid=164;level=299;events.TRADE_SKILL_LIST_UPDATE()
 level=300;events.TRADE_SKILL_LIST_UPDATE();events.TRADE_SKILL_LIST_UPDATE()
 check(reached==1,"workshop: live local transition still detected once")
+do
+  local oldGet, oldInfo, broadcast = GetProfessions, GetProfessionInfo, BT.Comms.Broadcast
+  local second, snapshot = nil, nil
+  GetProfessions = function() return 1, 2 end
+  GetProfessionInfo = function(i)
+    return "Skill", nil, 1, 300, 0, 0, i == 1 and 171 or second
+  end
+  BT.Comms.Broadcast = function(k, id, rank, max, name, idx, ids)
+    if k == "P" and id == 0 then snapshot = ids end
+  end
+  events.PLAYER_LOGIN()
+  check(not snapshot and BT.db.prof.Me[164], "workshop: unresolved slot prevents cleanup")
+  second = 182
+  events.PLAYER_LOGIN()
+  check(snapshot == "171,182" and not BT.db.prof.Me[164] and BT.db.prof.Me[185],
+    "workshop: login drops abandoned primary and keeps cooking")
+  events.TRADE_SKILL_SHOW()
+  check(not BT.db.prof.Me[164], "workshop: cannot scan an unowned primary")
+  pid = 171
+  C_TradeSkillUI.IsTradeSkillLinked = function() return true end
+  events.TRADE_SKILL_SHOW()
+  check(not BT.db.prof.Me[171], "workshop: linked recipes are not mine")
+  handlers.P("Smith","GUILD","x",164,300,300,"Blacksmithing",1,"101")
+  handlers.P("Smith","GUILD","x",0,0,0,"primary1",1,"171,999")
+  check(BT.db.prof.Smith[164], "workshop: unknown slot cannot clear recipes")
+  handlers.P("Smith","WHISPER","x",0,0,0,"primary1",1,snapshot)
+  check(not P.BuildIndex()[164] and BT.db.prof.Smith[185], "workshop: refresh removes stale crafter")
+  GetProfessions, GetProfessionInfo, BT.Comms.Broadcast = oldGet, oldInfo, broadcast
+end
 C_TradeSkillUI=oldAPI
 BT.db.prof.Me=nil
 

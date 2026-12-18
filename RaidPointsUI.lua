@@ -1481,8 +1481,8 @@ local function build(panel, content)
       {group="admin",key="raid_crew_title",sub=true,go=function() if BT.RaidCrewPlanner then BT.RaidCrewPlanner.Open() end end,
         show=function() return section==3 and not gowDetail and BT.RealOfficerSelf() and BT.RaidCrewPlanner~=nil or false end},
       {group="admin",key="spoils_raid_history",go=function() clear();sidebar[2]:Click() end,on=function() return section==2 end},
-      {group="admin",key="raid_export_title",sub=true,go=function() if BT.RaidExport then BT.RaidExport.Menu() end end,
-        show=function() return section==2 and BT.RaidExport~=nil end},
+      {group="admin",key="raid_log_title",sub=true,go=function() BT.RaidLog.Menu() end,
+        show=function() return section==2 and BT.RaidLog~=nil end},
     }
     local heads={}
     for _,g in ipairs({"mine","session","admin"}) do

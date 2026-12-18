@@ -1059,15 +1059,9 @@ function A.Test()
   A.Push(welcomeAlert(BT.L.sample_motd))
 end
 
--- The greeting comes once a day per character: logging back in after a
--- disconnect (or a /reload) the same day shows only a guild message that
--- changed since. The day turns at 6 in the morning, local time: a late
--- night session still counts as the evening it started in.
--- BT.db.welcomeSeen[character] = { day = "YYYY-MM-DD", motd = text }
-local DAY_STARTS = 6 * 3600
-local function today()
-  return (date or os.date)("%Y-%m-%d", (time or os.time)() - DAY_STARTS)
-end
+-- Per character, measured from the last full greeting. Older day-only
+-- entries acquire a timestamp on the first login after updating.
+local WELCOME_INTERVAL = 6 * 3600
 local function welcomeSeen()
   if type(BT.db.welcomeSeen) ~= "table" then BT.db.welcomeSeen = {} end
   return BT.db.welcomeSeen
@@ -1085,16 +1079,17 @@ local function tryWelcome(final)
   local motd = A.CurrentMotd()
   if not motd and not final then return end   -- give the MOTD a moment to arrive
   welcomed = true
-  local seen, day = welcomeSeen(), today()
+  local seen, now = welcomeSeen(), (time or os.time)()
   local last = seen[me()]
-  if type(last) == "table" and last.day == day then
+  if type(last) == "table" and type(last.at) == "number"
+    and now >= last.at and now - last.at < WELCOME_INTERVAL then
     if motd and motd ~= last.motd then
       last.motd = motd
       A.Push(motdBanner(motd))
     end
     return
   end
-  seen[me()] = { day = day, motd = motd }
+  seen[me()] = { at = now, motd = motd }
   if not motd then waitingGuild = BT.GuildName() end
   A.Push(welcomeAlert(motd))
 end

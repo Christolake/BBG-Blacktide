@@ -802,6 +802,15 @@ SlashCmdList["BLACKTIDE"] = function(input)
   cmd = (cmd or ""):lower()
   if cmd == "" then
     M.Toggle()
+  elseif cmd == "declare" then
+    -- who runs the raid's Dad KP: the board (like a ready check); a raider: my window
+    local S = BT.RaidPointsSession
+    -- (the master looter who may run it: starts the raid's Dad KP if it hasn't yet)
+    -- a raider asked by a master looter: my window; else try to start it here, saying why not
+    if S and S.Quick and S.Quick() and BT.DeclareUI then BT.DeclareUI.Board()
+    elseif BT.LootRoll and BT.LootRoll.RequestDeclaration and BT.LootRoll.RequestDeclaration(true) then
+    elseif BT.DeclareUI and BT.DeclareUI.OpenMine() then
+    elseif BT.LootRoll and BT.LootRoll.StartRaid and BT.LootRoll.StartRaid(true) and BT.DeclareUI then BT.DeclareUI.Board() end
   elseif cmd == "standby" then
     if BT.RaidPointsSession and BT.RaidPointsSession.AskStandby then BT.RaidPointsSession.AskStandby() end
   elseif cmd == "truco" or cmd == "games" or cmd == "pit" then
@@ -909,9 +918,10 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif rest:lower():match("^band") then BT.RaidPoints.Band(rest:match("^%S+%s*(.*)$"))
     elseif rest:lower()=="crew" or rest:lower()=="planner" then BT.RaidCrewPlanner.Open()
     elseif rest:lower()=="export" then BT.RaidExport.Menu()
-    elseif rest:lower():match("^practice") then
+    elseif rest:lower()=="why" then BT.RaidPointsSession.Debug()
+    elseif rest:lower():match("^pra") then          -- (practice; a typo like "practie" too)
       -- /bt spoils practice [2 | off]: a quick raid that saves and sends nothing
-      local arg=rest:lower():match("^practice%s*(%S*)")
+      local arg=rest:lower():match("^%a+%s*(%S*)")
       if arg=="off" then BT.RaidLedger.StopPractice() else BT.RaidLedger.StartPractice(arg=="2" and 2 or 1) end
     elseif rest:lower()=="admin" then
       if BT.RaidPointsAdministration.Allowed() then M.OpenTab("spoils");BT.RaidPointsAdministration.Open() end

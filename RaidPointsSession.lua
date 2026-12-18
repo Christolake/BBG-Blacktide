@@ -39,6 +39,14 @@ local function current()
   if session.quick then session.sequence=view.sequence end
   return session
 end
+-- What the game gives as a unit's realm: on WoW: Forever, UnitName gives the
+-- first name and the surname there. A "realm" that the
+-- full name ends with is a surname: my own realm.
+local function unitRealm(full,r,realm)
+  if type(r)~="string" or r=="" then return realm end
+  if type(full)=="string" and #full>#r and full:sub(-(#r+1))==" "..r then return realm end
+  return r
+end
 local function nameKey(name,realm,localRealm)
   if not text(name,60) or not text(realm,80) or realm:lower()~=localRealm:lower() then return nil end
   -- The journal uses full two-part character names, never RP display names.
@@ -46,25 +54,44 @@ local function nameKey(name,realm,localRealm)
   if r and r:lower()~=realm:lower() then return nil end
   return (n or name):lower()
 end
+-- the group's units: the raid; a party only while practicing (a dungeon)
+local function practicing() return BT.RaidLedger and BT.RaidLedger.Practicing and BT.RaidLedger.Practicing() or false end
+local function units()
+  if call(IsInRaid)==true then
+    local n=call(GetNumGroupMembers)
+    if not int(n,40) then return nil end
+    local out={}
+    for i=1,n do out[i]="raid"..i end
+    return out
+  end
+  if practicing() and call(IsInGroup)==true then
+    local out={"player"}
+    for i=1,4 do if call(UnitExists,"party"..i) then out[#out+1]="party"..i end end
+    return out
+  end
+  return nil
+end
 local function group(realm,guild,loose)
-  if call(IsInRaid)~=true then return nil end
-  local n=call(GetNumGroupMembers)
-  if not int(n,40) then return nil end
+  local list=units()
+  if not list then return nil end
   local out={}
-  for i=1,n do
-    local unit="raid"..i
-    local guest=call(GetGuildInfo,unit)~=guild
+  for i,unit in ipairs(list) do
+    local gname=call(GetGuildInfo,unit)
+    -- (a quick raid: the Company's other guild counts as known, for its alts and
+    -- for raiders the raid's runner adds to the team; anyone else is a guest)
+    local sister=loose and gname~=guild and type(gname)=="string" and BT.IsSisterGuild and BT.IsSisterGuild(gname) or false
+    local guest=gname~=guild and not sister
     if guest and not loose then return nil end
     if not guest then
       local guid=call(UnitGUID,unit)
       local _,r=call(UnitName,unit)
       local name=call(BT.UnitFullName,unit)
-      local k=text(guid,100) and text(name,60) and nameKey(name,r and r~="" and r or realm,realm)
+      local k=text(guid,100) and text(name,60) and nameKey(name,unitRealm(name,r,realm),realm)
       if not k then
         if not loose then return nil end
       else
         if out[k] then return nil end
-        out[k]={guid=guid,name=name,index=i,online=call(UnitIsConnected,unit)==true}
+        out[k]={guid=guid,name=name,index=i,online=call(UnitIsConnected,unit)==true,sister=sister or nil,guild=gname}
       end
     end
   end
@@ -79,7 +106,7 @@ local function master(s)
     local method,_,raidIndex=call(GetLootMethod)
     unit=method=="master" and int(raidIndex,40) and "raid"..raidIndex or nil
   end
-  if type(unit)~="string" or not unit:match("^raid%d+$") then return false end
+  if type(unit)~="string" or not (unit:match("^raid%d+$") or (practicing() and (unit=="player" or unit:match("^party%d$")))) then return false end
   local guid=call(UnitGUID,"player")
   return guid~=nil and guid==call(UnitGUID,unit)
 end
@@ -177,6 +204,14 @@ local function realmName()
   if not text(r,80) then r=(call(GetRealmName) or ""):gsub("[%s%-]","") end
   return r~="" and r or "-"
 end
+-- A private per-player copy keeps the practice item out of GoW and real raids.
+local function quickWishes(source)
+  if not practicing() then return source or {} end
+  local out = {}
+  for id, value in pairs(source or {}) do out[id] = value end
+  out[2589] = true -- Linen Cloth
+  return out
+end
 local function gowWishes(s)
   local ok,w=pcall(wishes,s)
   return ok and w or nil
@@ -217,6 +252,33 @@ function S.RecentQuick(token)
   end
   return last
 end
+-- /bt spoils why: what the raid's session sees (the group and the Dad KP's names)
+function S.Debug()
+  local P=BT.Print
+  local m=BT.LootRoll and BT.LootRoll.lastMLD
+  if m then P(("last declaration: from=%s unit=%s person=%s (%ds ago)"):format(tostring(m.sender),tostring(m.unit),tostring(m.person),math.floor(GetTime()-m.at))) end
+  local a=BT.LootRoll and BT.LootRoll.lastMLA
+  if a then P(("last window message: from=%s state=%s master=%s (%ds ago)"):format(tostring(a.sender),tostring(a.state),tostring(a.ml),math.floor(GetTime()-a.at))) end
+  local guild,realm=BT.GuildName(),realmName()
+  P(("raid=%s group=%s practice=%s guild=%s realm=%s master=%s"):format(tostring(call(IsInRaid)),tostring(call(IsInGroup)),
+    tostring(practicing()),tostring(guild),tostring(realm),tostring(master())))
+  local list=units()
+  if not list then P("units: none") return end
+  for _,unit in ipairs(list) do
+    local gname=call(GetGuildInfo,unit)
+    local nm,r=call(UnitName,unit)
+    local full=call(BT.UnitFullName,unit)
+    local key=full and nameKey(full,unitRealm(full,r,realm),realm)
+    P(("  %s: name=%s realm=%s full=%s guild=%s key=%s"):format(unit,tostring(nm),tostring(r),tostring(full),tostring(gname),tostring(key)))
+  end
+  local view=authority()
+  if not view then P("view: none (no authority)") return end
+  for i,m in ipairs(view.members) do
+    if i>10 then break end
+    P(("  member %s: %s team=%s key=%s"):format(m.id,m.main,tostring(m.crew),tostring(nameKey(m.main,realm,realm))))
+  end
+end
+
 function S.QuickStart()
   if current() then return false,"active" end
   if not R.OfficerMode() then return false,"authority" end
@@ -236,6 +298,8 @@ function S.QuickStart()
     end
   end
   if not crew then return false,"group" end
+  local ledger=BT.RaidLedger
+  if not ledger or not ledger.CanRunTeam or not ledger.CanRunTeam(crew) then return false,"team",crew end
   -- (a second start the same night would count the attendance twice)
   local token
   for _,m in ipairs(view.members) do if m.crew==crew then token=m.crewToken or crew;break end end
@@ -256,7 +320,7 @@ function S.QuickStart()
       if k then
         local p=g[k]
         s.people[m.id]={id=m.id,name=m.main,nameKey=k,balance=m.balance,initialBalance=m.balance,
-          guid=p and p.online and p.guid or nil,active=false,spec=roleSpec(m.main),wishlist=w[k] or {},
+          guid=p and p.online and p.guid or nil,active=false,spec=roleSpec(m.main),rosterSpec=roleSpec(m.main),wishlist=quickWishes(w[k]),
           attendance=p and p.online and "present" or nil}
       end
     end
@@ -270,6 +334,7 @@ function S.QuickStart()
   end
   session=s
   -- a leader still waiting for an officer: the raid is told its Dad KP stays pending
+  if BT.RaidLog then pcall(BT.RaidLog.Start,s) end
   if BT.RaidLedger and BT.RaidLedger.WarnRaid then pcall(BT.RaidLedger.WarnRaid) end
   return true,crew
 end
@@ -282,6 +347,9 @@ function S.QuickRefresh()
   local w
   for _,p in pairs(s.people) do
     local m=g[p.nameKey]
+    -- Keep earned attendance, but don't require a disconnected player to
+    -- answer the next item. Never change participants during a round.
+    if not m or not m.online then p.guid=nil end
     if m and m.online and (not p.guid or p.guid~=m.guid) then
       w=w or gowWishes(s) or {}
       p.guid,p.attendance=m.guid,"present"
@@ -298,20 +366,77 @@ end
 -- A quick raid: each raider's Main Spec and Dad KP activation (the guide: decided
 -- before the raid). From their own addon, or set by who runs the raid for one
 -- without it. Locked once they take part in a roll.
-function S.QuickDeclare(id,spec,active)
+-- Once a raider has declared, it stands (the guide). The raid's runner
+-- (force) may still change it: noted for the raid's summary and said in raid chat.
+function S.QuickDeclare(id,spec,active,force)
   local s=current();local p=s and s.people[id]
-  if not p or not s.quick or s.stage~="running" or p.locked
+  if not p or not s.quick or s.stage~="running"
     or (spec~="tank" and spec~="healer" and spec~="dps") or type(active)~="boolean" then return false end
-  p.spec,p.active,p.declared=spec,(s.phase==2 and active) or false,true
+  if (p.declared or p.locked) and not force then return false end
+  active=(s.phase==2 and active) or false
+  if force and p.declared and (p.spec~=spec or (p.active or false)~=active) then
+    s.changes=s.changes or {}
+    s.changes[#s.changes+1]={name=p.name,from=p.spec,fromActive=p.active or false,to=spec,toActive=active,by=BT.me,at=BT.Now()}
+    BT.db.raidNotes=type(BT.db.raidNotes)=="table" and BT.db.raidNotes or {}
+    BT.db.raidNotes[s.id]=s.changes
+  end
+  p.spec,p.active,p.declared=spec,active,true
   return true
 end
+function S.QuickChanges() local s=current();return s and s.changes or {} end
+function S.QuickId() local s=current();return s and s.id end
+-- The Company's other guild in the raid with no character of mine here (not
+-- an alt of one, not in the Dad KP): the raid's runner decides, once each,
+-- whether they join the team with their own Dad KP. { { name, guild } }
+function S.QuickUnknown()
+  local s=current()
+  if not s or not s.quick then return {} end
+  local g=group(s.realm,s.guild,true)
+  if not g then return {} end
+  local known={}
+  for _,p in pairs(s.people) do known[p.nameKey]=true; if p.altKey then known[p.altKey]=true end end
+  for _,altKey in pairs(altsInGroup(g,s.realm)) do known[altKey]=true end
+  local out={}
+  for k,m in pairs(g) do
+    if m.sister and not known[k] and not (s.declined and s.declined[k]) then out[#out+1]={name=m.name,guild=m.guild,key=k} end
+  end
+  table.sort(out,function(a,b) return a.name<b.name end)
+  return out
+end
+function S.QuickDecline(key)
+  local s=current()
+  if not s or type(key)~="string" then return false end
+  s.declined=s.declined or {}
+  s.declined[key]=true
+  return true
+end
+-- a raider just added to the team's Dad KP: present from now on, this raid
+function S.QuickAdopt(name)
+  local s=current()
+  if not s or not s.quick or type(name)~="string" then return false end
+  local view=authority()
+  local g=group(s.realm,s.guild,true)
+  local k=nameKey(name,s.realm,s.realm)
+  for _,m in ipairs(view and view.members or {}) do
+    if k and nameKey(m.main,s.realm,s.realm)==k and not s.people[m.id] then
+      local p=g and g[k]
+      s.people[m.id]={id=m.id,name=m.main,nameKey=k,balance=m.balance,initialBalance=m.balance,
+        guid=p and p.online and p.guid or nil,active=false,spec=roleSpec(m.main),rosterSpec=roleSpec(m.main),wishlist=quickWishes(),
+        attendance=p and p.online and "present" or nil}
+      s.sequence=view.sequence
+      return true,m.id
+    end
+  end
+  return false
+end
+
 function S.QuickPeople()
   local s=current()
   if not s or not s.quick then return nil end
   local out={}
   for _,p in pairs(s.people) do out[#out+1]=p end
   table.sort(out,function(a,b) return a.name<b.name end)
-  return out,s.phase
+  return out,s.phase,s.crew
 end
 
 -- Standby (Phase II): a raider asks from their addon (/bt standby: whoever runs
@@ -403,6 +528,7 @@ function S.Start(approved)
   if present==0 then return false,"group" end
   for _,p in pairs(s.people) do p.wishlist=w[p.nameKey] end
   s.stage="running"
+  if BT.RaidLog then pcall(BT.RaidLog.Start,s) end
   if BT.RaidLedger and BT.RaidLedger.WarnRaid then pcall(BT.RaidLedger.WarnRaid) end
   return true
 end
@@ -572,8 +698,24 @@ function S.CloseRoll()
   s.audit[#s.audit+1]=record
   r.winners,r.score,r.contested=winners,score,contested
   r.state=#winners==1 and "result" or "tie"
+  if BT.RaidLog then pcall(BT.RaidLog.Scores,s,record,candidates,winners) end
   -- Presentation only; a cosmetic failure must never affect adjudication.
   if BT.DiceRolls then pcall(BT.DiceRolls.ShowResults,candidates,s.people) end
+  return true
+end
+-- Reopen only an undelivered, untied result. Keep every native roll.
+-- CloseRoll rebuilds the provisional evidence from those same rolls.
+function S.ReviewChoice(id,tier,item)
+  local s=current()
+  local r=s and s.round
+  local last=s and s.audit[#s.audit]
+  if not r or r.state~="result" or r.restricted or r.item~=item or not master(s)
+    or not last or last.drop~=r.id or last.delivered or not groupMatches(s)
+    or not r.rolls[id] or (r.tiers[id]~="main" and r.tiers[id]~="off")
+    or (tier~="main" and tier~="off") then return false end
+  table.remove(s.audit)
+  r.tiers[id],r.state=tier,"rolling"
+  r.winners,r.score=nil,nil
   return true
 end
 function S.Reroll()
@@ -621,6 +763,7 @@ function S.ConfirmDelivery(confirmed)
   s.audit[#s.audit].delivered=true
   s.audit[#s.audit].debit=debit
   s.audit[#s.audit].remaining=p.balance
+  if BT.RaidLog then pcall(BT.RaidLog.Delivery,s,r,p,debit) end
   s.round=nil
   return true
 end
@@ -657,6 +800,21 @@ function S.Draft()
   local raw,err=R.Draft(s.sequence,lines)
   if raw then s.stage="closed";s.draft=raw end
   return raw,err
+end
+-- A quick save is one operation. A rejected write must leave the
+-- attendance and receipts available for a retry with a fresh draft.
+function S.SaveQuick()
+  local s=current()
+  if not s or not s.quick or s.stage~="running" or s.round or not master(s) then return false,"state" end
+  local draft,why=S.Draft()
+  if not draft then return false,why end
+  local ok,saved,reason=pcall(BT.RaidLedger.Commit,draft)
+  if not ok or not saved then
+    s.stage,s.draft="running",nil
+    return false,ok and reason or "session"
+  end
+  if session==s then session=nil end
+  return true,reason
 end
 function S.Review()
   local s=current()
@@ -704,7 +862,7 @@ function S.View()
     for _,id in ipairs(r.winners or {}) do v.round.winners[#v.round.winners+1]=s.people[id].name end
   end
   for id,p in pairs(s.people) do
-    v.people[#v.people+1]={id=id,name=p.name,balance=p.balance,active=p.active,spent=p.balance==0,
+    v.people[#v.people+1]={id=id,name=p.name,guid=p.guid,balance=p.balance,active=p.active,spent=p.balance==0,
       delivered=p.delivered,present=p.guid~=nil,spec=p.spec,attendance=p.attendance,tier=r and (not r.restricted or r.restricted[id]) and r.tiers[id],
       roll=r and r.rolls[id],wish=r and p.wishlist and p.wishlist[r.item] or false,
       locked=p.locked,declared=p.declared,alt=p.altKey}

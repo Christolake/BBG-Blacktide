@@ -1,5 +1,6 @@
 -- UI branch smoke test: execute the real UI, Roleplay and Professions Lua with
 -- mock WoW frames. This checks callbacks and displayed data, not game rendering.
+date = date or os.date  -- WoW global used by the raider card
 local noop=function() end
 local frames={}
 local methods={}
@@ -2183,6 +2184,114 @@ do
     assert(BT.RaiderCard.Action("RIGHT") and BT.RaiderCard.Action("DOWN"),"the controller moves on the card")
     BT.RaiderCard.Hide()
     assert(not BT.RaiderCard.Shown(),"and closes")
+    -- the raid declaration window: the roster's role marked, the switch, confirm
+    local oldLR=BT.LootRoll
+    local declared
+    BT.LootRoll={Declare=function(spec,active) declared={spec,active};return true end}
+    assert(loadfile("DeclareUI.lua"))("BlacktideDev",BT)
+    BT.DeclareUI.Ask({ml="Lead",phase=2,crew="Raid Team Argenthum",spec="healer",state="ask",active=false})
+    local dw=BT.DeclareUI.Window()
+    assert(dw and dw:IsShown(),"the declaration window opens")
+    local oldTime,oldFocus,oldUIActive=GetTime,BT.GamePad.HasFocus,BT.GamePad.UIActive
+    local clock=10
+    GetTime=function() return clock end
+    BT.GamePad.HasFocus=function() return true end
+    BT.GamePad.UIActive=function() return true end
+    local hold=dw.hold.scripts.OnClick
+    local tick=dw.switch.scripts.OnUpdate
+    hold(nil,nil,true)
+    clock=10.75; tick()
+    assert(dw.knob.point[4]==141 and dw.ring[32].alpha==1 and dw.ring[33].alpha<1 and dw.spark.point[5]==12 * -1,"half hold follows X")
+    hold(nil,nil,false)
+    clock=11; tick()
+    assert(dw.knob.point[4]==0,"early release returns to off")
+    hold(nil,nil,true)
+    clock=12.5; tick()
+    assert(dw.knob.point[4]==282 and not dw.spark:IsShown() and dw.knobText:GetText()==BT.L.no,"wait for release")
+    hold(nil,nil,false)
+    assert(dw.knobText:GetText()==BT.L.yes and not declared,"release selects on without submitting")
+    hold(nil,nil,true);hold(nil,nil,false)
+    clock=13; tick()
+    GetTime,BT.GamePad.HasFocus,BT.GamePad.UIActive=oldTime,oldFocus,oldUIActive
+    dw.ctx.onAction("ACCEPT")
+    assert(declared and declared[1]=="healer" and declared[2]==false,"the roster's role, Dad KP off unless switched on")
+    BT.DeclareUI.Ask({ml="Lead",phase=2,crew="Raid Team Argenthum",spec="healer",state="ok",active=false})
+    local oldSession, tag = BT.RaidPointsSession, BT.PlayerTag
+    BT.PlayerTag=function(name) return name end
+    BT.RaidPointsSession={QuickPeople=function() return {},2,"Red" end,
+      QuickUnknown=function() return {{name="Guest",guild="Other"}} end}
+    BT.DeclareUI.Board()
+    local board
+    for _,frame in ipairs(frames) do if rawget(frame,"pendingCount") then board=frame end end
+    assert(board and board.pendingCount==1 and board.alert:IsShown(),"pending approval stands out")
+    BT.RaidPointsSession.QuickUnknown=function() return {} end
+    BT.DeclareUI.RefreshBoard()
+    assert(board.pendingCount==0 and not board.alert:IsShown(),"resolved approval clears alert")
+    BT.DeclareUI.HideBoard()
+    BT.RaidPointsSession,BT.PlayerTag=oldSession,tag
+    local oldUI, after = BT.LootRollUI, BT.After
+    local offer = {id="a",phase="choose",str="item:18205",item=18205,mlName="Lead"}
+    local delayed, view
+    local lr = {OnChange=noop, IAmMasterLooter=function() return true end,
+      ItemLink=function() return "[Test]" end, Offer=function() return offer end,
+      View=function() return view end, LootItems=function() return {} end,
+      Choose=function(c) offer.mine=c; return true end}
+    BT.LootRoll=lr
+    assert(loadfile("LootRollUI.lua"))("BlacktideDev",BT)
+    lr.ShowMaster()
+    local ml, popup
+    for _, frame in ipairs(frames) do if rawget(frame,"headers") and rawget(frame,"step") then ml=frame end end
+    assert(ml and ml:GetWidth()==420 and ml:GetHeight()==146 and not ml.headers[1]:IsShown(),"idle master hides the standings")
+    view={phase="choose",id="a",item=18205,link="[Test]",crew="Red",pending=1,session=true,rows={{key="ana",name="Ana",waiting=true}}}
+    BT.LootRollUI.RefreshMaster()
+    assert(ml:GetWidth()==580 and ml:GetHeight()==258 and ml.headers[1]:IsShown(),"two-row results fit without empty rows")
+    assert(ml.headers[3]:GetWidth()>=72 and ml.headers[4]:GetWidth()>=76 and ml.headers[5]:GetWidth()>=84,
+      "room for a 100 roll, Dad KP and a 160 total with dice")
+    for i=2,7 do view.rows[i]={key="row"..i,name="Raider",roll=99,points=40,total=139} end
+    BT.LootRollUI.RefreshMaster()
+    assert(ml:GetHeight()==354 and ml.step.point[3]==-250,"six visible rows and space for controls")
+    for i=7,2,-1 do view.rows[i]=nil end
+    BT.LootRollUI.RefreshMaster()
+    lr.ShowOffer()
+    for _, frame in ipairs(frames) do if rawget(frame,"need") and rawget(frame,"roll") then popup=frame end end
+    assert(popup and popup:GetHeight()==176 and not popup.declare:IsShown(),"compact offer")
+    BT.After=function(_,fn) delayed=fn end
+    popup.ctx.onAction("ACCEPT")
+    offer.phase,offer.mayRoll="roll",true
+    lr.ShowOffer()
+    delayed()
+    assert(popup:IsShown() and popup.roll:IsShown(),"the old choice timer cannot hide a new roll")
+    lr.Roll=function() offer.rolled=true; return true end
+    popup.ctx.onAction("ACCEPT")
+    offer={id="b",phase="choose",str="item:2589",item=2589,mlName="Lead"}
+    lr.ShowOffer()
+    delayed()
+    assert(popup:IsShown() and popup.need:IsShown() and not popup.roll:IsShown(),"the first roll timer cannot hide the second item")
+    popup:Hide()
+    local menu, oldMenu, sent = nil, BT.UI.Menu, 0
+    BT.UI.Menu=function(_,items) menu=items end
+    view.phase,view.winner,view.practice="result",{name="Ana",key="ana"},true
+    view.rows[1]={name="Ana",key="ana",manual=true,choice="need",tier="main",roll=87}
+    lr.Round=function() return view end
+    lr.Give=function(r) assert(r==view); sent=sent+1; return true end
+    lr.LootItems=function() return {} end
+    ml.ctx.onAction("ALT2")
+    menu[2].onClick()
+    local confirm=menu[1].onClick
+    menu[3].onClick()
+    menu[1].onClick()
+    assert(sent==0 and menu[1].text==BT.L.loot_roll_need,"review before giving")
+    view.winner={name="Bo",key="bo"}
+    confirm()
+    assert(sent==0,"stale confirmation cannot give to a changed winner")
+    ml.ctx.onAction("ALT2")
+    menu[2].onClick()
+    menu[1].onClick()
+    assert(sent==1,"real practice delivery requires explicit confirmation")
+    BT.UI.Menu=oldMenu
+    ml:Hide()
+    BT.LootRollUI,BT.After=oldUI,after
+    BT.LootRoll=oldLR
     BT.Gear,BT.roster=oldGear,oldRoster
     BT.GoWShare=oldShare
   end

@@ -115,6 +115,9 @@ function T.Info(name,leader)
   elseif type(leader)=="table" then leaders=leader
   elseif type(leader)=="string" then leaders={leader}
   end
+  -- a practice raid's team: whoever started the practice leads it
+  local G=BT.RaidLedger
+  if not leaders and G and G.PracticeTeam and G.PracticeTeam()==name and BT.me then leaders={BT.me};confirmed=true end
   local set=not leaders and T.SetBy(name)
   if set then
     -- an officer's choice (Set Leader...): the leader and the second it names

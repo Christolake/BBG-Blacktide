@@ -96,15 +96,33 @@ local function die(n)
 end
 W.Die = die
 local function currentOffer() if demo then return demoOffer() end return LR.Offer() end
+local offerWin
+-- (my answer is in: the roll window steps aside; "Roll now" brings it back)
+local function stepAside(delay)
+  local o = LR.Offer()
+  if not o then return end
+  local phase, opened = o.phase, o.opened
+  BT.After(delay, function()
+    if not demo and LR.Offer() == o and o.phase == phase and o.opened == opened and offerWin then offerWin:Hide() end
+  end)
+end
 local function choose(choice)
-  if not demo then return act(LR.Choose, choice) end
+  if not demo then
+    local ok = act(LR.Choose, choice)
+    if ok then stepAside(0.6) end
+    return ok
+  end
   local o = demo.offer
   if demo.phase == "choose" or (demo.phase == "roll" and choice == "pass" and not o.rolled) then o.mine = choice end
   if W.RefreshOffer then W.RefreshOffer() end
   if W.RefreshMaster then W.RefreshMaster() end
 end
 local function roll()
-  if not demo then return act(LR.Roll) end
+  if not demo then
+    local ok = act(LR.Roll)
+    if ok then stepAside(2.5) end
+    return ok
+  end
   local o = demo.offer
   if demo.phase == "roll" and o.mine and o.mine ~= "pass" and not o.rolled then o.rolled = math.random(1, 100) end
   W.RefreshOffer(); W.RefreshMaster()
@@ -116,27 +134,43 @@ local function demoStep()
   W.RefreshOffer(); W.RefreshMaster()
 end
 
+function W.ItemIcon(item, link)
+  local id = tonumber(item) or (type(link) == "string" and tonumber(link:match("item:(%d+)")))
+  local tex
+  if id and C_Item and C_Item.GetItemIconByID then tex = select(2, pcall(C_Item.GetItemIconByID, id)) end
+  if not tex and id and GetItemIcon then tex = select(2, pcall(GetItemIcon, id)) end
+  if not tex and id and GetItemInfoInstant then local ok, _, _, _, _, icon = pcall(GetItemInfoInstant, id); tex = ok and icon or nil end
+  if not tex and (link or id) and GetItemInfo then local ok, _, _, _, _, _, _, _, _, _, icon = pcall(GetItemInfo, link or id); tex = ok and icon or nil end
+  return tex
+end
 local function itemText(str, item, link)
-  link = link or (str and LR.ItemLink(str))
+  link = link or (str and LR.ItemLink(str)) or (item and LR.ItemLink("item:" .. item))
+  if not link and item then
+    local name
+    if C_Item and C_Item.GetItemNameByID then local ok, n = pcall(C_Item.GetItemNameByID, item); name = ok and n or nil end
+    if not name and GetItemInfo then local ok, n = pcall(GetItemInfo, item); name = ok and n or nil end
+    if type(name) == "string" and name ~= "" then return "[" .. name .. "]" end
+  end
   return link or BT.Lf("loot_roll_item", item or 0)
 end
 
 -- ---------------------------------------------------------------------------
 --  The roll window (every member)
 -- ---------------------------------------------------------------------------
-local offerWin
+local master
 local function buildOffer()
-  local f = UI.Window(ADDON .. "LootRollOffer", 470, 236, "loot_roll_title")
+  local f = UI.Window(ADDON .. "LootRollOffer", 380, 176, "loot_roll_title")
   local c = f.content
   f.icon = c:CreateTexture(nil, "ARTWORK")
   f.icon:SetSize(36, 36)
   f.icon:SetPoint("TOPLEFT", 0, 0)
   f.itemBtn = CreateFrame("Button", nil, c)
-  f.itemBtn:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 8, 0)
-  f.itemBtn:SetSize(310, 20)
+  f.itemBtn:SetPoint("TOPLEFT", f.icon, "TOPLEFT", 0, 0)
+  f.itemBtn:SetSize(340, 36)
   f.item = UI.Text(f.itemBtn, BT.Font("GameFontNormal"))
-  f.item:SetPoint("LEFT")
-  f.item:SetWidth(310)
+  f.item:SetPoint("TOPLEFT", 44, 0)
+  f.item:SetWidth(290)
+  f.item:SetWordWrap(false)
   f.item:SetJustifyH("LEFT")
   f.itemBtn:SetScript("OnEnter", function(s)
     local o = currentOffer()
@@ -150,27 +184,27 @@ local function buildOffer()
   f.from = UI.Text(c, BT.Font("GameFontHighlightSmall"))
   f.from:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 8, -22)
   f.status = UI.Text(c, BT.Font("GameFontHighlight"))
-  f.status:SetPoint("TOPLEFT", 0, -50)
-  f.status:SetWidth(430)
+  f.status:SetPoint("TOPLEFT", 0, -40)
+  f.status:SetWidth(340)
+  f.status:SetHeight(32)
   f.status:SetJustifyH("LEFT")
 
-  f.need = UI.Button(c, 142, 28, "loot_roll_need", function() choose("need") end)
-  f.need:SetPoint("TOPLEFT", 0, -104)
-  f.greed = UI.Button(c, 142, 28, "loot_roll_greed", function() choose("greed") end)
+  f.need = UI.Button(c, 108, 28, "loot_roll_need", function() choose("need") end)
+  f.need:SetPoint("TOPLEFT", 0, -74)
+  f.greed = UI.Button(c, 108, 28, "loot_roll_greed", function() choose("greed") end)
   f.greed:SetPoint("LEFT", f.need, "RIGHT", 6, 0)
-  f.pass = UI.Button(c, 142, 28, "loot_roll_pass", function() choose("pass") end)
+  f.pass = UI.Button(c, 108, 28, "loot_roll_pass", function() choose("pass") end)
   f.pass:SetPoint("LEFT", f.greed, "RIGHT", 6, 0)
-  f.roll = UI.Button(c, 240, 32, "loot_roll_roll", function() roll() end)
-  f.roll:SetPoint("TOPLEFT", 0, -104)
+  f.roll = UI.Button(c, 224, 28, "loot_roll_roll", function() roll() end)
+  f.roll:SetPoint("TOPLEFT", 0, -74)
   -- a quick raid with Dad KP: my Main Spec and Dad KP for the raid
-  f.declare = UI.Button(c, 438, 26, nil, function() W.DeclareMenu() end)
-  f.declare:SetPoint("TOPLEFT", 0, -142)
+  f.declare = UI.Button(c, 340, 26, nil, function() if not (BT.DeclareUI and BT.DeclareUI.OpenMine()) then W.DeclareMenu() end end)
+  f.declare:SetPoint("TOPLEFT", 0, -106)
   f.declare:Hide()
 
   f.ctx.onAction = function(action)
     local o = currentOffer()
     if action == "BACK" then f:Hide()
-    elseif action == "UP" and o and o.dkp then W.DeclareMenu()
     elseif o and o.phase == "choose" then
       if action == "ACCEPT" then choose("need")
       elseif action == "ALT" then choose("greed")
@@ -182,7 +216,7 @@ local function buildOffer()
   end
   f.hintFn = function()
     local o = currentOffer()
-    return L.loot_roll_hint .. ((o and o.dkp) and ("   " .. L.loot_roll_declare_hint) or "")
+    return L.loot_roll_hint
   end
 
   local elapsed = 0
@@ -198,7 +232,7 @@ function W.RefreshOffer()
   if not f or not f:IsShown() then return end
   if not o then f:Hide() return end
   f.item:SetText(itemText(o.str, o.item, o.link))
-  f.icon:SetTexture((GetItemIcon and GetItemIcon(o.item)) or o.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+  f.icon:SetTexture(W.ItemIcon(o.item, o.str) or o.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
   f.from:SetText(BT.Lf("loot_roll_from", o.mlName or "?"))
   local choose, rolling = o.phase == "choose", o.phase == "roll"
   f.need:SetShown(choose)
@@ -211,7 +245,9 @@ function W.RefreshOffer()
   end
   f.roll:SetShown(rolling and o.mayRoll and not o.rolled)
   local d = LR.Declared and LR.Declared()
-  f.declare:SetShown(o.dkp ~= nil and o.phase ~= "done")
+  local ask = o.dkp ~= nil and choose and not d
+  f.declare:SetShown(ask)
+  f:SetHeight(ask and 204 or 176)
   if o.dkp then
     f.declare:SetLabel(d and BT.Lf("loot_roll_declare_set", L[d.spec] or d.spec, d.active and L.loot_roll_dkp_on or L.loot_roll_dkp_off)
       or L.loot_roll_declare)
@@ -242,10 +278,10 @@ end
 
 -- Main Spec, then (Phase II) whether to add my whole Dad KP to my contested wishlist rolls
 function W.DeclareMenu()
-  local o = currentOffer()
-  if not o or not o.dkp then return end
+  local ml, phase = LR.DkpRaid()
+  if not ml then BT.Print(L.loot_roll_no_dkp_raid) return end
   local function pick(spec)
-    if o.dkp ~= 2 then
+    if phase ~= 2 then
       if LR.Declare(spec, false) then BT.Print(BT.Lf("loot_roll_declare_sent", L[spec])) end
       return
     end
@@ -265,9 +301,18 @@ end
 -- raider without Blacktide, after asking them; standby approved here)
 local function raidersMenu()
   local S = BT.RaidPointsSession
-  local people, phase = S and S.QuickPeople and S.QuickPeople()
+  local people, phase
+  if S and S.QuickPeople then people, phase = S.QuickPeople() end      -- ("a and f()" would keep only the first value)
   if not people then return end
   local items = {}
+  for _, u in ipairs(S.QuickUnknown and S.QuickUnknown() or {}) do
+    items[#items + 1] = { text = "|cffb89a62" .. BT.Lf("loot_roll_unknown_item", u.name, u.guild or "?") .. "|r", onClick = function()
+      UI.Menu(BT.Lf("loot_roll_unknown_q", u.name, u.guild or "?"), {
+        { text = L.loot_roll_unknown_yes, onClick = function() LR.Adopt(u.name) end },
+        { text = L.loot_roll_unknown_no, onClick = function() S.QuickDecline(u.key) end },
+        { text = L.cancel } })
+    end }
+  end
   for _, p in ipairs(people) do
     local state = (L[p.spec] or p.spec) .. (phase == 2 and ("  ·  " .. (p.active and L.loot_roll_dkp_on or L.loot_roll_dkp_off)) or "")
     if p.altKey then state = state .. "  ·  " .. L.loot_roll_on_alt end
@@ -277,12 +322,13 @@ local function raidersMenu()
     if p.locked then state = state .. "  ·  " .. L.loot_roll_locked end
     items[#items + 1] = { text = p.name .. "   " .. state, onClick = function()
       local opts = {}
-      if not p.locked and p.guid then
+      if p.guid then
         for _, spec in ipairs({ "tank", "healer", "dps" }) do
           opts[#opts + 1] = { text = L[spec] .. (phase == 2 and ("  ·  " .. L.loot_roll_dkp_on) or ""), onClick = function()
-            act(S.QuickDeclare, p.id, spec, phase == 2) end }
+            if BT.DeclareUI then BT.DeclareUI.Change(p, spec, phase == 2) else act(S.QuickDeclare, p.id, spec, phase == 2, true) end end }
           if phase == 2 then
-            opts[#opts + 1] = { text = L[spec] .. "  ·  " .. L.loot_roll_dkp_off, onClick = function() act(S.QuickDeclare, p.id, spec, false) end }
+            opts[#opts + 1] = { text = L[spec] .. "  ·  " .. L.loot_roll_dkp_off, onClick = function()
+              if BT.DeclareUI then BT.DeclareUI.Change(p, spec, false) else act(S.QuickDeclare, p.id, spec, false, true) end end }
           end
         end
       end
@@ -301,7 +347,23 @@ W.RaidersMenu = raidersMenu
 
 function LR.ShowOffer()
   if not BT.db or BT.db.lootRollWindow == false then return end
+  -- (passed, or not to roll this time: nothing to do here)
+  local o = LR.Offer()
+  if o and o.phase == "roll" and (o.mine == "pass" or not o.mayRoll or o.rolled) then
+    if offerWin then offerWin:Hide() end
+    return
+  end
   offerWin = offerWin or buildOffer()
+  -- beside the master loot window when both are open (never on top of it)
+  offerWin:ClearAllPoints()
+  if master and master:IsShown() then
+    local right = master:GetRight()
+    if right and right + 392 > UIParent:GetWidth() then
+      offerWin:SetPoint("TOPRIGHT", master, "TOPLEFT", -12, 0)
+    else
+      offerWin:SetPoint("TOPLEFT", master, "TOPRIGHT", 12, 0)
+    end
+  else offerWin:SetPoint("CENTER", 0, 120) end
   offerWin:Show()
   W.RefreshOffer()
 end
@@ -310,16 +372,56 @@ LR.OnChange(function() W.RefreshOffer() end)
 -- ---------------------------------------------------------------------------
 --  The master loot window (the master looter)
 -- ---------------------------------------------------------------------------
-local master, list
+local list
+local function openItem(slot, link)
+  local ok, why, detail = LR.Open(slot, false, link)
+  if ok and BT.DeclareUI and BT.DeclareUI.HideBoard then BT.DeclareUI.HideBoard() end
+  if not ok and why == "plain" then
+    UI.Menu(BT.Lf("loot_roll_plain_q", detail), {
+      { text = L.yes, onClick = function() act(LR.Open, slot, true, detail) end },
+      { text = L.no },
+    })
+  elseif not ok then refused(why, detail) end
+end
 local function lootMenu()
+  -- (not Master Loot: the game hands the items out itself; say so)
+  if LR.MasterLooterUnit and not LR.MasterLooterUnit() then BT.Print(L.start_why_lootmethod) return end
+  if LR.IAmMasterLooter and not LR.IAmMasterLooter() then BT.Print(L.declare_need_ml) return end
   local items = {}
   for _, it in ipairs(LR.LootItems()) do
-    local slot = it.slot
-    items[#items + 1] = { text = it.link, onClick = function() act(LR.Open, slot) end }
+    local slot, link = it.slot, it.link
+    items[#items + 1] = { text = it.link, onClick = function() openItem(slot, link) end }
   end
   if #items == 0 then BT.Print(L.loot_roll_none) return end
   items[#items + 1] = { text = L.cancel }
   UI.Menu(L.loot_roll_items, items)
+end
+
+local function confirmDelivery(v)
+  local r = LR.Round()
+  if not r or r.id ~= v.id or r.phase ~= "result" then return end
+  local w = r.winner
+  local question = v.practice and "loot_roll_real_q" or "raid_sheet_give_q"
+  local items = {}
+  for _, e in ipairs(v.rows) do
+    if e.manual and e.roll and not r.restricted and (not r.session or e.tier == "main" or e.tier == "off") then
+      items[#items+1] = { text = e.name .. "  -  " .. L["loot_roll_" .. e.choice], onClick = function()
+        if LR.Round() == r and r.winner == w and r.phase == "result" then list.onActivate(e) end
+      end }
+    end
+  end
+  local canReview = #items > 0
+  items[#items+1] = { text = L.cancel }
+  local function review() UI.Menu(L.loot_roll_review, items) end
+  UI.Menu(BT.Lf(question, v.link, w.name), {
+    { text = L.yes, onClick = function()
+      if LR.Round() == r and r.winner == w and r.phase == "result" then
+        act(LR.Give, v.practice and r or nil)
+      end
+    end },
+    { text = L.cancel },
+    canReview and { text = L.loot_roll_review, onClick = review } or nil,
+  })
 end
 
 -- the one button: always the next step of the roll
@@ -341,13 +443,11 @@ local function nextStep()
   elseif v.phase == "tie" then
     if not act(LR.Reroll) and v.sessionTie then BT.Print(L.loot_roll_session_tie) end
   elseif v.phase == "result" and v.winner then
-    local id,key=v.id,v.winner.key
-    UI.Menu(BT.Lf("raid_sheet_give_q",v.link,v.winner.name),{
-      {text=L.yes,onClick=function()
-        local now=LR.Round()
-        if now and now.id==id and now.winner and now.winner.key==key then act(LR.Give) end
-      end},{text=L.no}})
-
+    if v.practice then
+      if act(LR.Give) and v.session then act(LR.RecordDelivery) end
+      return
+    end
+    confirmDelivery(v)
   end
 end
 
@@ -356,6 +456,7 @@ local function stepLabel(v)
   if v.phase == "choose" then return L.loot_roll_start end
   if v.phase == "roll" then return L.loot_roll_pick end
   if v.phase == "tie" then return L.loot_roll_reroll end
+  if v.phase == "result" and v.practice then return L.loot_roll_simulate end
   if v.phase == "result" then return BT.Lf("loot_roll_give", v.winner and v.winner.name or "?") end
   if v.session and not v.recorded then return L.loot_roll_record end
   return L.loot_roll_items
@@ -365,14 +466,20 @@ local function moreMenu()
   if demo then return end
   local v = LR.View()
   local items = { { text = L.loot_roll_items, onClick = lootMenu } }
-  if v and v.phase == "result" then
+  if v and v.phase == "result" and v.practice then
+    items[#items + 1] = { text = L.loot_roll_real, onClick = function() confirmDelivery(v) end }
+  end
+  if v and v.phase == "result" and not v.practice then
     items[#items + 1] = { text = L.loot_roll_announce_only, onClick = function() act(LR.AnnounceWinner) end }
   end
   if LR.QuickRunning and LR.QuickRunning() then
     items[#items + 1] = { text = L.loot_roll_raiders, onClick = raidersMenu }
     items[#items + 1] = { text = L.loot_roll_end_raid, onClick = function()
       UI.Menu(L.loot_roll_end_raid_q, { { text = L.yes, onClick = function()
-        if act(LR.EndRaid) then
+        local ok, why = LR.EndRaid()
+        if not ok then refused(why) return end
+        if why == "practice" then BT.Print(L.raid_practice_note) return end
+        if why ~= "pending" then
           BT.Print(L.raid_ledger_saved)
           -- the raid's summary, ready to copy for Discord
           local X = BT.RaidExport
@@ -391,65 +498,125 @@ local function moreMenu()
   UI.Menu(L.loot_roll_master_title, items)
 end
 
+-- the loot window's items, as icons: click one to roll it
+local MAX_ICONS = 8
+local function lootIcons(f)
+  local icons = {}
+  for i = 1, MAX_ICONS do
+    local b = CreateFrame("Button", nil, f.content)
+    b:SetSize(34, 34)
+    b:SetPoint("TOPLEFT", (i - 1) * 40, 0)
+    b.tex = b:CreateTexture(nil, "ARTWORK")
+    b.tex:SetAllPoints()
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetScript("OnEnter", function(s)
+      if s.slot and GameTooltip then
+        GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+        if not pcall(GameTooltip.SetLootItem, GameTooltip, s.slot) then pcall(GameTooltip.SetHyperlink, GameTooltip, s.link) end
+        GameTooltip:Show()
+      end
+    end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    b:SetScript("OnClick", function(s) if s.slot then openItem(s.slot, s.link) end end)
+    b:Hide()
+    icons[i] = b
+  end
+  return icons
+end
+
+local PICKER_WIDTH, RESULTS_WIDTH, ROW_HEIGHT = 420, 580, 24
 local function buildMaster()
-  local f = UI.Window(ADDON .. "LootRollMaster", 620, 480, "loot_roll_master_title")
+  -- compact, at the left of the screen (out of the way of the fight)
+  local f = UI.Window(ADDON .. "LootRollMaster", PICKER_WIDTH, 146, "loot_roll_master_title")
+  f:ClearAllPoints()
+  f:SetPoint("LEFT", UIParent, "LEFT", 40, 40)
   local c = f.content
+  f.icons = lootIcons(f)
+  -- the item being rolled
+  f.icon = c:CreateTexture(nil, "ARTWORK")
+  f.icon:SetSize(34, 34)
+  f.icon:SetPoint("TOPLEFT", 0, 0)
   f.status = UI.Text(c, BT.Font("GameFontHighlight"))
-  f.status:SetPoint("TOPLEFT", 0, 0)
-  f.status:SetWidth(580)
+  f.status:SetPoint("TOPLEFT", 42, -2)
+  f.status:SetWidth(338)
+  f.status:SetHeight(34)
   f.status:SetJustifyH("LEFT")
   f.mode = UI.Text(c, BT.Font("GameFontHighlightSmall"))
-  f.mode:SetPoint("TOPLEFT", 0, -38)
-  f.mode:SetWidth(580)
+  f.mode:SetPoint("TOPLEFT", 0, -40)
+  f.mode:SetWidth(380)
+  f.mode:SetHeight(28)
   f.mode:SetJustifyH("LEFT")
-  local cols = { { x = 8, w = 168 }, { x = 180, w = 146 }, { x = 330, w = 62 }, { x = 396, w = 52 }, { x = 452, w = 64 }, { x = 520, w = 60 } }
-  for i, key in ipairs({ "col_player", "loot_roll_col_choice", "loot_roll_col_roll", "loot_roll_col_points", "loot_roll_col_total", "loot_roll_col_state" }) do
+  -- Leave 12 px for the scrollbar. Both dice include a 16 px icon and up to three digits.
+  local cols = {
+    { x = 4, w = 146 }, { x = 156, w = 118 },
+    { x = 280, w = 72, justify = "CENTER" },
+    { x = 358, w = 76, justify = "CENTER" },
+    { x = 440, w = 84, justify = "CENTER" },
+  }
+  f.headers = {}
+  for i, key in ipairs({ "col_player", "loot_roll_col_choice", "loot_roll_col_roll", "loot_roll_col_points", "loot_roll_col_total" }) do
     local h = UI.Text(c, BT.Font("GameFontNormalSmall"), key)
-    h:SetPoint("TOPLEFT", cols[i].x, -76)
+    f.headers[i] = h
+    h:SetPoint("TOPLEFT", cols[i].x, -74)
     h:SetWidth(cols[i].w)
-    h:SetJustifyH("LEFT")
+    h:SetJustifyH(cols[i].justify or "LEFT")
   end
-  list = UI.VList(c, { rows = 10, rowH = 22, width = 580, cols = cols })
+  list = UI.VList(c, { rows = 6, rowH = ROW_HEIGHT, width = RESULTS_WIDTH - 40, cols = cols })
   list.frame:SetPoint("TOPLEFT", 0, -94)
   list.render = function(row, e)
     -- (the example's raiders in their colours; a real raider as the game names them)
     local shown = demo and BT.PlayerTag and BT.PlayerTag(e.name, { noLevel = true }) or e.name
     row.cols[1]:SetText(e.lead and ("|cff6fae8f" .. e.name .. "|r") or shown)
     local choice = e.choice and L["loot_roll_" .. e.choice] or "-"
-    if e.manual then choice = choice .. " " .. L.loot_roll_manual end
+    if e.tier then choice = L["raid_session_" .. e.tier] end
+    if e.waiting and not e.tier then choice = e.wish and L.raid_session_wish .. " ?" or "..." end
+    if e.manual then choice = choice .. (list.session and " *" or " " .. L.loot_roll_manual) end
     if e.unsettled then choice = choice .. " *" end
     row.cols[2]:SetText(choice)
     row.cols[3]:SetText(e.roll and die(e.roll) or "")
-    row.cols[4]:SetText(e.points and tostring(e.points) or "")
+    row.cols[4]:SetText(e.points and e.points > 0 and (list.session and "+" or "") .. e.points or "")
     row.cols[5]:SetText(e.roll and die(W.Total(e, list.session)) or "")
-    row.cols[6]:SetText(e.lead and ("|cff6fae8f" .. L.loot_roll_leader .. "|r") or "")
   end
   -- a plain /roll (no answer in Blacktide) counts as Greed: the master
   -- looter can make it Need when that player asks in raid chat
   local function rowMenu(e)
-    if not e or not e.manual then return end
-    UI.Menu(e.name, {
-      { text = L.loot_roll_need, onClick = function() act(LR.SetChoice, e.key, "need") end },
-      { text = L.loot_roll_greed, onClick = function() act(LR.SetChoice, e.key, "greed") end },
-      { text = L.cancel },
-    })
+    if demo or not e then return end
+    local r = LR.Round()
+    if not r then return end
+    local review = r.phase == "result" and e.manual and e.roll and not r.restricted
+      and (not r.session or e.tier == "main" or e.tier == "off")
+    local classify = r.session and r.phase == "choose"
+    local latePass = r.session and r.phase == "roll" and e.waiting and not r.restricted
+    if not review and not classify and not latePass and (r.session or not e.manual or r.phase ~= "roll") then return end
+    local opts = {}
+    local choices = classify and { "need", "greed", "pass" } or { "need", "greed" }
+    if classify and e.wish then choices = { "need", "pass" } end
+    if latePass then choices = { "pass" } end
+    for _, choice in ipairs(choices) do
+      opts[#opts + 1] = { text = L["loot_roll_" .. choice], onClick = function()
+        act(LR.SetChoice, e.key, choice, r.id)
+      end }
+    end
+    opts[#opts + 1] = { text = L.cancel }
+    UI.Menu(review and (L.loot_roll_review .. " - " .. e.name) or e.name, opts)
   end
   list.onActivate = rowMenu
   list.onClick = rowMenu
-  f.step = UI.Button(c, 300, 30, nil, nextStep)
-  f.step:SetPoint("TOPLEFT", 0, -340)
-  local more = UI.Button(c, 120, 30, "loot_roll_more", moreMenu)
-  more:SetPoint("LEFT", f.step, "RIGHT", 8, 0)
-  local note = UI.Text(c, BT.Font("GameFontHighlightSmall"), "loot_roll_master_note")
+  f.step = UI.Button(c, 254, 28, nil, nextStep)
+  f.step:SetPoint("TOPLEFT", 0, -218)
+  local more = UI.Button(c, 120, 28, "loot_roll_more", moreMenu)
+  more:SetPoint("LEFT", f.step, "RIGHT", 6, 0)
+  -- (the long note only for the example; the window grows for it)
+  local note = UI.Text(c, BT.Font("GameFontHighlightSmall"))
   f.note = note
-  note:SetPoint("TOPLEFT", 0, -378)
-  note:SetWidth(580)
+  note:SetPoint("TOPLEFT", f.step, "BOTTOMLEFT", 0, -8)
+  note:SetWidth(RESULTS_WIDTH - 40)
   note:SetJustifyH("LEFT")
   f.ctx.onAction = function(action)
     if action == "BACK" then f:Hide()
     elseif action == "ALT" then nextStep()
     elseif action == "ALT2" then moreMenu()
-    else list:HandleAction(action) end
+    elseif list.frame:IsShown() then list:HandleAction(action) end
   end
   f.hintFn = function() return L.loot_roll_master_hint end
   local elapsed = 0
@@ -466,27 +633,87 @@ function W.RefreshMaster()
   if not f or not f:IsShown() then return end
   local v = currentView()
   f.step:SetLabel(demo and v.phase == "given" and L.loot_roll_example_again or stepLabel(v))
-  if not v then
-    f.status:SetText(LR.IAmMasterLooter() and L.loot_roll_master_idle or L.loot_roll_err_master)
+  -- the example's note makes the window taller; a real roll stays compact
+  f.note:SetText(v and v.example and L.loot_roll_example_note or "")
+  -- no roll going (or the last one finished): the loot window's items, as icons
+  local idle = not v or ((v.phase == "given" or v.phase == "done") and not (v.session and not v.recorded) and not v.example)
+  local items = idle and not demo and LR.IAmMasterLooter() and LR.LootItems() or {}
+  for i, b in ipairs(f.icons) do
+    local it = items[i]
+    if it then
+      local tex = (GetLootSlotInfo and select(1, GetLootSlotInfo(it.slot))) or W.ItemIcon(nil, it.link)
+      b.tex:SetTexture(tex or "Interface\\Icons\\INV_Misc_QuestionMark")
+      b.slot, b.link = it.slot, it.link
+      b:Show()
+    else
+      b.slot, b.link = nil, nil
+      b:Hide()
+    end
+  end
+  local showIcons = #items > 0
+  local compact = idle
+  local width = compact and PICKER_WIDTH or RESULTS_WIDTH
+  local rows = compact and 0 or math.min(list.nRows, math.max(2, #v.rows))
+  local buttons = compact and (showIcons and 72 or 42) or 106 + rows * ROW_HEIGHT
+  f:SetSize(width, buttons + 104 + (v and v.example and 68 or 0))
+  f.status:SetWidth(width - (compact and 40 or 82))
+  f.mode:SetWidth(width - 40)
+  list.frame:SetHeight(rows * ROW_HEIGHT)
+  f.step:SetWidth(width - 166)
+  f.step:ClearAllPoints()
+  f.step:SetPoint("TOPLEFT", 0, -buttons)
+  for _, h in ipairs(f.headers) do h:SetShown(not compact) end
+  list.frame:SetShown(not compact)
+  f.icon:SetShown(not compact)
+  f.status:ClearAllPoints()
+  f.status:SetPoint("TOPLEFT", compact and 0 or 42, showIcons and -40 or -2)
+  if compact then
+    f.status:SetText(showIcons and L.loot_roll_pick_icon or (LR.IAmMasterLooter() and L.loot_roll_master_idle or L.loot_roll_err_master))
     f.mode:SetText("")
     if lastKey then list:SetData({}, true); lastKey = nil end
     return
   end
   list.session = v.session
-  f.status:SetText(itemText(nil, v.item, v.link) .. "  -  " .. (L["loot_roll_phase_" .. v.phase] or v.phase))
-  f.mode:SetText(v.example and ("|cffd8423f" .. L.loot_roll_example .. "|r  " .. L["loot_roll_ex_" .. v.phase])
-    or v.session and L.loot_roll_mode_session or L.loot_roll_mode_plain)
-  f.note:SetText(v.example and L.loot_roll_example_note or L.loot_roll_master_note)
+  f.icon:SetTexture(W.ItemIcon(v.item, v.link) or "Interface\\Icons\\INV_Misc_QuestionMark")
+  do
+    f.status:SetText(itemText(nil, v.item, v.link) .. "  -  " .. (L["loot_roll_phase_" .. v.phase] or v.phase))
+    local mode = v.session and L.loot_roll_mode_session or L.loot_roll_mode_plain
+    if v.crew then
+      mode = v.pending > 0 and BT.Lf("loot_roll_waiting", v.crew, v.pending) or v.crew
+    end
+    if v.practice then mode = L.raid_practice_tag .. "  " .. mode end
+    if v.example then mode = "|cffd8423f" .. L.loot_roll_example .. "|r  " .. L["loot_roll_ex_" .. v.phase] end
+    f.mode:SetText(mode)
+  end
   local parts = { v.id, v.phase }
   for _, e in ipairs(v.rows) do
-    parts[#parts + 1] = table.concat({ e.key, e.choice or "", tostring(e.roll or ""), tostring(e.points or ""), e.lead and "1" or "" }, ":")
+    parts[#parts + 1] = table.concat({ e.key, e.tier or "", e.manual and "m" or "", e.choice or "", e.unsettled and "*" or "", tostring(e.total or ""), tostring(e.roll or ""), tostring(e.points or ""), e.lead and "1" or "" }, ":")
   end
   local key = table.concat(parts, "|")
   if key ~= lastKey then list:SetData(v.rows, true); lastKey = key end
 end
 
-function LR.ShowMaster()
+function LR.HideLootPicker()
+  if not master or demo then return end
+  local r = LR.Round()
+  if not r or r.phase == "choose" or r.recorded or ((r.phase == "given" or r.phase == "done") and not r.session) then
+    master:Hide()
+    if offerWin then offerWin:Hide() end
+  end
+end
+function LR.ShowMaster(fromLoot)
   master = master or buildMaster()
+  -- Position independently of protected loot controls and replacement UIs.
+  if fromLoot and not master:IsShown() and LootFrame and LootFrame:IsShown() and LootFrame.GetRight then
+    local x, y = LootFrame:GetRight(), LootFrame:GetTop()
+    if x and y then
+      local scale = LootFrame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+      local left = x * scale + 8
+      if left + RESULTS_WIDTH > UIParent:GetWidth() then left = LootFrame:GetLeft() * scale - RESULTS_WIDTH - 8 end
+      master:ClearAllPoints()
+      master:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", math.max(0, left), y * scale)
+    end
+  end
   if demo then demo = nil; if offerWin then offerWin:Hide() end end
   master:Show()
   W.RefreshMaster()

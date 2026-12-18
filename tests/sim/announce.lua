@@ -96,9 +96,9 @@ do
     check(not client.Alerts.CurrentMotd(),"empty MOTD clears editor")
   end
   check(calls==0,"welcome never calls the protected MOTD getter")
-  -- once a day per character: a reconnect the same day stays quiet unless the guild message changed
+  -- Only full greetings restart the six-hour interval.
   do
-    local db,bulletin={}, "Rally here"
+    local db,bulletin={welcomeSeen={Demo={day="2026-12-14"}}}, "Rally here"
     local function at(day,hour,min) return os.time({year=2026,month=12,day=day,hour=hour,min=min or 0}) end
     local now=at(14,22)
     local oldDate,oldTime=date,time
@@ -121,19 +121,23 @@ do
       return alerts
     end
     local a=login()
-    check(#a==1 and a[1].kind=="welcome" and not a[1].bannerOnly,"first login of the day: greeting")
+    check(#a==1 and a[1].kind=="welcome" and not a[1].bannerOnly,"first login upgrades daily greeting")
     now=at(15,3)
-    check(#login()==0,"reconnect after midnight, before 6 am: still the same day")
+    check(#login()==0,"midnight does not reset the greeting")
     bulletin="New plan"
-    now=at(15,5,59)
+    now=at(15,4)-1
     a=login()
-    check(#a==1 and a[1].bannerOnly and a[1].text=="New plan","same day, new guild message: only the message")
+    check(#a==1 and a[1].bannerOnly and a[1].text=="New plan","one second early: only the new guild message")
     check(#login()==0,"... and only once")
-    now=at(15,6,1)
+    now=at(15,4)
     a=login()
-    check(#a==1 and not a[1].bannerOnly,"after 6 am: greeting again")
-    now=at(15,23)
-    check(#login()==0,"... once until the next 6 am")
+    check(#a==1 and not a[1].bannerOnly,"exactly six hours: greeting again")
+    now=at(15,6)
+    check(#login()==0,"old 6 am reset does not repeat the greeting")
+    for _,hour in ipairs({10,16,22}) do
+      now=at(15,hour)
+      check(#login()==1 and #login()==0,"one greeting at hour "..hour)
+    end
     date,time=oldDate,oldTime
   end
   C_Club,C_ChatInfo=oldClub,oldChatInfo

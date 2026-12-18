@@ -736,6 +736,11 @@ local function hideChannel()
   for _, name in ipairs(ourChannels()) do
     if GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then
       if main and inWindow(main, name) ~= true and ChatFrame_AddChannel then pcall(ChatFrame_AddChannel, main, name) end
+      -- (still not there: the game's own call underneath, by the window's number)
+      if main and inWindow(main, name) ~= true and AddChatWindowChannel and main.GetID then
+        pcall(AddChatWindowChannel, main:GetID(), name)
+        if type(main.channelList) == "table" and inWindow(main, name) ~= true then table.insert(main.channelList, name) end
+      end
       -- Never remove the last working chat assignment while the main window
       -- has not yet confirmed its subscription.
       if inWindow(main,name)==true then
@@ -797,8 +802,8 @@ function N.ChannelsAfterWorld()
 end
 BT.On("PLAYER_LOGIN", function()
   loginAt = GetTime()
-  BT.After(25, N.ChannelsAfterWorld)
-  BT.After(90, N.ChannelsAfterWorld)
+  -- (N.ChannelsAfterWorld is not run by itself: on Forever moving channels may
+  -- leave ours out of the chat window, and then it hears nothing)
 end)
 
 -- Joining a channel: once, then waiting longer after each try that didn't

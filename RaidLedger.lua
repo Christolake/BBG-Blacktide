@@ -76,14 +76,26 @@ local function refresh()
   if BT.RaidPoints and BT.RaidPoints.RefreshOpen then pcall(BT.RaidPoints.RefreshOpen) end
 end
 function G.Practicing() return practice ~= nil end
+-- the practice's own team, with whoever started it as its Iron Lord (RaidTeams.Info)
+G.PRACTICE_TEAM = "Raid Team Argenthum"
+function G.PracticeTeam() return practice and G.PRACTICE_TEAM or nil end
 function G.PracticePhase() return practice and practice.phase or nil end
 local function groupNames()
   local out, seen = {}, {}
   local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
   local guild = BT.GuildName and BT.GuildName()
-  for i = 1, math.min(n, 40) do
-    local unit = "raid" .. i
-    local name = UnitName and UnitName(unit)
+  -- a raid, or a party (practice works in a dungeon too)
+  local list = {}
+  if IsInRaid and IsInRaid() then
+    for i = 1, math.min(n, 40) do list[i] = "raid" .. i end
+  else
+    list[1] = "player"
+    for i = 1, 4 do if UnitExists and UnitExists("party" .. i) then list[#list + 1] = "party" .. i end end
+  end
+  for _, unit in ipairs(list) do
+    -- (the full name, as the raid's session names them: on Forever the game's
+    -- short name may be a title and a first name)
+    local name = (BT.UnitFullName and BT.UnitFullName(unit)) or (UnitName and UnitName(unit))
     local g = GetGuildInfo and GetGuildInfo(unit)
     if type(name) == "string" and name ~= "" and not (issecretvalue and issecretvalue(name)) and g == guild
       and not name:find("[|%c]") and not seen[name:lower()] then
@@ -95,12 +107,18 @@ local function groupNames()
   return out
 end
 function G.StartPractice(phase)
-  if not (IsInRaid and IsInRaid()) then BT.Print(BT.L.raid_practice_raid) return false end
+  local S = BT.RaidPointsSession
+  local r = BT.LootRoll and BT.LootRoll.Round and BT.LootRoll.Round()
+  if (not practice and S and S.View and S.View()) or (r and r.phase ~= "done" and r.phase ~= "given") then
+    BT.Print(BT.L.loot_roll_err_busy)
+    return false
+  end
+  if not ((IsInRaid and IsInRaid()) or (IsInGroup and IsInGroup())) then BT.Print(BT.L.raid_practice_raid) return false end
   local names = groupNames()
   if #names == 0 then BT.Print(BT.L.raid_practice_raid) return false end
   phase = phase == 2 and 2 or 1
   local t = now()
-  local lines = { "N|" .. G.Me() .. "|@" .. t, "T|practice|Practice" }
+  local lines = { "N|" .. G.Me() .. "|@" .. t, "T|practice|" .. G.PRACTICE_TEAM }
   if phase == 2 then lines[#lines + 1] = "P|2" end
   for i, name in ipairs(names) do lines[#lines + 1] = "M|p" .. i .. "|practice|" .. name end
   if phase == 2 then
@@ -112,12 +130,15 @@ function G.StartPractice(phase)
   if BT.RaidPointsSession and BT.RaidPointsSession.Abort then BT.RaidPointsSession.Abort() end
   practice = { phase = phase, raw = raw, state = st }
   BT.Print(BT.Lf("raid_practice_on", phase, #names))
+  -- (the practice raid starts right away when I'm the master looter)
+  if BT.After and BT.LootRoll and BT.LootRoll.StartRaid then BT.After(1, function() if practice then BT.LootRoll.StartRaid(true) end end) end
   refresh()
   return true
 end
 function G.StopPractice(silent)
   if not practice then return false end
   practice = nil
+  if BT.LootRoll and BT.LootRoll.ClearPractice then BT.LootRoll.ClearPractice() end
   if BT.RaidPointsSession and BT.RaidPointsSession.Abort then BT.RaidPointsSession.Abort() end
   if not silent then BT.Print(BT.L.raid_practice_off) end
   refresh()
@@ -166,6 +187,7 @@ local function wireHash()
 end
 local function changed()
   if BT.RaidPoints and BT.RaidPoints.RefreshOpen then pcall(BT.RaidPoints.RefreshOpen) end
+  if BT.RaidLog then pcall(BT.RaidLog.Saved) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -245,6 +267,17 @@ function G.InScope(name, text, state)
     if not mine[t] then return false end
   end
   return true
+end
+-- Match the journal's authority before opening a quick raid.
+function G.CanRunTeam(team)
+  if practice then return team == G.PRACTICE_TEAM end
+  if BT.RealOfficerSelf() then return true end
+  local T = BT.RaidTeams
+  local mine = T and T.TeamsLedBy and T.TeamsLedBy(G.Me())
+  local key = team:lower()
+  if mine then return mine[key] == true end
+  local pending, teams = G.Pending(), potential()
+  return teams and teams[key] and (not pending or not pending.team or pending.team:lower() == key) or false
 end
 function G.CanEdit()
   if practice then return true end
@@ -413,7 +446,7 @@ function G.AddRaiders(list)
   for token, display in pairs(state.crewNames or {}) do crews[display] = token; byName[token] = display end
   local lines, n = {}, 0
   local T = BT.RaidTeams
-  local mine = not BT.RealOfficerSelf() and (T and T.TeamsLedBy and T.TeamsLedBy(BT.me) or potential() or {}) or nil
+  local mine = not BT.RealOfficerSelf() and not practice and (T and T.TeamsLedBy and T.TeamsLedBy(BT.me) or potential() or {}) or nil
   for _, r in ipairs(list or {}) do
     local main, team = r.name, r.team
     if mine and not (type(team) == "string" and mine[team:lower()]) then main = nil end
@@ -431,6 +464,9 @@ function G.AddRaiders(list)
       repeat n = n + 1; id = prefix .. n until not ids[id]
       ids[id], known[main:lower()] = true, true
       lines[#lines + 1] = "M|" .. id .. "|" .. crew .. "|" .. main
+      if practice and practice.phase == 2 then
+        lines[#lines + 1] = "J|" .. id .. "|+20|bonus|@" .. BT.Now()
+      end
     end
   end
   if #lines == 0 then return false, "none" end

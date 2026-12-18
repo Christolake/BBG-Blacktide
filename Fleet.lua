@@ -296,8 +296,23 @@ local function receiveChannel(sender,dist,rev,name,pw)
     end
   end
 end
-BT.Comms.On("FK", function(sender,dist,gk,rev,name,pw)
-  if not bst() then receiveChannel(sender,dist,rev,name,pw) end
+BT.Comms.On("FK", function(sender,dist,gk,rev,name,pw,left)
+  if bst() then return end
+  -- (from the other ship's officer: who left, so I never pass them the new one)
+  if dist == "WHISPER" and type(left) == "string" and BT.RealOfficerSelf() then
+    local g = BT.Officers.CompanyOfficerGuild(sender)
+    local d = data()
+    if g and BT.IsSisterGuild(g) and d then
+      d.leavers = d.leavers or {}
+      local n = 0
+      for who in left:gmatch("[^,]+") do
+        n = n + 1
+        if n > 20 then break end
+        if #who <= 60 then d.leavers[who:lower()] = BT.Now() end
+      end
+    end
+  end
+  receiveChannel(sender,dist,rev,name,pw)
 end)
 
 -- Policy-bound direct discovery: only a currently authorized remote officer
@@ -417,6 +432,84 @@ local function sisterRoster(g)
 end
 
 
+-- ---------------------------------------------------------------------------
+--  No officer of my guild online for a new channel: the other ship's officers
+--  pass it to a member who asks, when their copy of my guild's roster is recent
+--  (7 days) and has me, and I'm not who left (whose leaving made the new one).
+--    FKM  rev tag           a member to the other ship's signed officers (whisper)
+--    FKR  rev name pw       that officer's answer (whisper, only to who asked)
+-- ---------------------------------------------------------------------------
+local MEMBER_ROSTER_MAX = 7 * 86400
+local LEAVER_KEEP = 30 * 86400
+function F.LeaversText()
+  local d = data()
+  local out, now = {}, BT.Now()
+  for who, at in pairs(d and d.leavers or {}) do
+    if now - (tonumber(at) or 0) > LEAVER_KEEP then d.leavers[who] = nil
+    elseif #out < 20 then out[#out + 1] = who end
+  end
+  return table.concat(out, ",")
+end
+local memberAsked = {}
+local quietUntil = {}
+-- (an officer offline: the game's "no player named" line is not shown for these asks)
+if ChatFrame_AddMessageEventFilter then
+  pcall(ChatFrame_AddMessageEventFilter, "CHAT_MSG_SYSTEM", function(_, _, msg)
+    if type(msg) ~= "string" or not ERR_CHAT_PLAYER_NOT_FOUND_S or (issecretvalue and issecretvalue(msg)) then return false end
+    local pattern = "^" .. ERR_CHAT_PLAYER_NOT_FOUND_S:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)") .. "$"
+    local who = msg:match(pattern)
+    return who ~= nil and (quietUntil[who:lower()] or 0) > GetTime()
+  end)
+end
+function F.AskOtherShip()
+  if bst() or BT.RealOfficerSelf() or not BT.HasSisterGuild() or not BT.InGuild() then return 0 end
+  if not Sec.Allow("fleet_member_ask", "me", 240) then return 0 end
+  local d = data()
+  local n = 0
+  for _, g in ipairs(BT.Crew and BT.Crew.SisterGuilds and BT.Crew.SisterGuilds() or {}) do
+    for _, name in ipairs(BT.Officers and BT.Officers.NamesOf and BT.Officers.NamesOf(g) or {}) do
+      if n >= 8 then break end
+      local target = BT.WhisperTarget(name)
+      memberAsked[BT.Short(name):lower()] = GetTime()
+      quietUntil[target:lower()] = GetTime() + 15
+      quietUntil[BT.Short(name):lower()] = GetTime() + 15
+      BT.Comms.Whisper(target, "FKM", (d and d.rev) or 0, (d and d.name) and tag(d.name) or 0)
+      n = n + 1
+    end
+  end
+  return n
+end
+BT.Comms.On("FKM", function(sender, dist, gk, rev)
+  if bst() or dist ~= "WHISPER" or not BT.RealOfficerSelf() or not BT.HasSisterGuild() then return end
+  local d = data()
+  if not d or not d.name or d.due then return end
+  if not Sec.Budget("fleet_fkm:" .. sender, 3, 600) then return end
+  local who = BT.Short(sender)
+  -- a member of the other ship by my recent copy of its roster, and not who left
+  if d.leavers and d.leavers[who:lower()] then return end
+  local member = false
+  for _, g in ipairs(BT.Crew and BT.Crew.SisterGuilds and BT.Crew.SisterGuilds() or {}) do
+    local r = sisterRoster(g)
+    if r and BT.Now() - (r.t or 0) <= MEMBER_ROSTER_MAX and r.members and (r.members[who] or r.members[sender]) then member = true end
+  end
+  if not member then return end
+  if (tonumber(rev) or 0) >= (d.rev or 0) then return end            -- (they have it already)
+  BT.Comms.Whisper(BT.WhisperTarget(sender), "FKR", d.rev, d.name, d.pw)
+end)
+BT.Comms.On("FKR", function(sender, dist, gk, rev, name, pw)
+  if bst() or dist ~= "WHISPER" or BT.RealOfficerSelf() then return end
+  local asked = memberAsked[BT.Short(sender):lower()]
+  if not asked or GetTime() - asked > 120 then return end            -- (only an answer I asked for)
+  local g = BT.Officers.CompanyOfficerGuild(sender)
+  if not g or not BT.IsSisterGuild(g) then return end
+  local r = accept(rev, name, pw)
+  if not r then return end
+  memberAsked = {}
+  store(name, pw, r, sender)
+  F.Updated()
+  BT.Print(L.fleet_back)
+end)
+
 function F.MentionMembers(g)
   if not BT.IsSisterGuild(g) then return end
   local r=sisterRoster(g)
@@ -517,7 +610,9 @@ function F.Rotator()
 end
 
 -- the other ship's signed officers that its roster shows online
-local function sisterOfficersOnline()
+local sisterOfficersOnline
+function F.SisterOfficersOnline() return sisterOfficersOnline and sisterOfficersOnline() or {} end
+function sisterOfficersOnline()
   local out = {}
   for _, g in ipairs(BT.Crew and BT.Crew.SisterGuilds() or {}) do
     local r = sisterRoster(g)
@@ -547,7 +642,7 @@ function F.Rotate()
       local k = BT.WhisperTarget(n)
       if not sent[k:lower()] then
         sent[k:lower()] = true
-        if bst() then F.Probe(n) else BT.Comms.Paced(k, 1, "FK", nd.rev, nd.name, nd.pw) end
+        if bst() then F.Probe(n) else BT.Comms.Paced(k, 1, "FK", nd.rev, nd.name, nd.pw, F.LeaversText()) end
       end
     end
   end
@@ -685,6 +780,8 @@ function F.CheckCrew()
   if seen then
     for name,role in pairs(seen) do
       if not now[name] and F.HeldChannel(name) then
+        d.leavers = d.leavers or {}
+        d.leavers[BT.Short(name):lower()] = BT.Now()
         local event=voluntary[name]
         voluntary[name]=nil
         if bst() and role=="member" and event and event.guild==g and GetTime()-event.at<=30 then
@@ -775,11 +872,13 @@ function F.Ask(manual)
   BT.After(30, function()
     if guildEpoch ~= epoch or BT.GuildName() ~= guild or askedAt ~= asked or fkSeen >= asked or BT.RealOfficerSelf() then return end
     waiting = true                                          -- (ask again when an officer comes online)
+    if F.AskOtherShip then F.AskOtherShip() end              -- (and the other ship's officers meanwhile)
     if not retrying then                                    -- (and every 5 minutes or so meanwhile)
       retrying = true
       local function again()
         if not waiting then retrying = false return end
         F.Ask()
+        if F.AskOtherShip then F.AskOtherShip() end
         BT.After(300 + math.random() * 60, again)
       end
       BT.After(300 + math.random() * 60, again)

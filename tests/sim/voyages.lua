@@ -110,5 +110,80 @@ check(#V.RaidEvents()==1,"Musters: conflicting duplicate occurrence withheld")
 event.guildRegionId=2
 check(#V.RaidEvents()==1,"Musters: foreign region excluded")
 GetGuildInfo,GetCurrentRegion,GetNormalizedRealmName=oldGuild,oldRegion,oldRealm
+-- answers given on the Guilds of WoW website / in Discord: read, shared, counted
+list[1].inviteMembers = { { name = "Ana", inviteStatus = 1 }, { name = "Bo", inviteStatus = 2 },
+  { name = "Cy", inviteStatus = 8 }, { name = "Dee", inviteStatus = 0 }, { name = "Me", inviteStatus = 2 } }
+officer, sent = true, {}
+V.ShareWeb()
+local ga
+for _, m in ipairs(sent) do if m[1] == "GA" then ga = m end end
+check(ga and ga[2] == "abcdefghijklmnone" and ga[3] == "[K1]" and ga[7]:find("Ana:1", 1, true) and ga[7]:find("Bo:3", 1, true)
+  and ga[7]:find("Cy:2", 1, true) and not ga[7]:find("Dee", 1, true), "web answers: my Guilds of WoW data, shared as yes / maybe / no")
+local musters = { id = "gabcdefghijklmn", rsvp = { Me = 1 } }
+local y, mb, no, web = V.Counts(musters)
+check(y == 2 and mb == 1 and no == 1 and web == 3, "web answers: counted for whoever didn't answer here (my own answer here wins)")
+sent = {}
+V.ShareWeb()
+check(#sent == 0, "web answers: nothing sent again while nothing changed")
+-- a guildmate receives them from an officer, never from just anyone
+BT.db.gowAnswers = nil
+handlers.GA("Spam", "GUILD", "x", "zz9", "[K9]", NOW, 1, 1, "Fake:1")
+check(not next(V.WebAnswers({ id = "gzz9" })), "web answers: not from a member who isn't an officer")
+handlers.GA("Boss", "GUILD", "x", "zz9", "[K9]", NOW, 1, 1, "Ana:1,Bo:2")
+local got = V.WebAnswers({ id = "x", cal = { title = "Boss night [K9]" } })
+check(got.ana == 1 and got.bo == 2, "web answers: from an officer, matched to the calendar event by its GoW key")
+
+-- a GoW event passed on to the guild, now also in the game calendar (GoW titles it
+-- "Name-GoW<key>", some minutes apart): listed once, the calendar's
+do
+  handlers.VU("Mem", "GUILD", "x", "g717650", NOW, T + 7200, 5, "Yule Tidings", "")
+  local function count()
+    local n = 0
+    for _, e in ipairs(V.List()) do if e.title == "Yule Tidings" then n = n + 1 end end
+    return n
+  end
+  check(count() == 1, "yule: the passed-on event, before the calendar has it")
+  local oldList = V.Cal.list
+  V.Cal.list = { { id = "c1", t = T + 7200 + 600, title = "Yule Tidings", cal = { title = "Yule Tidings-GoW717650" } } }
+  check(count() == 1, "yule: once in the calendar, listed only once")
+  V.Cal.list = oldList
+  -- and an officer's own copy titled with GoW's key: still once, the officer's, named without the key
+  handlers.VE("Boss", "GUILD", "x", "g999", NOW + 20, T + 7200 + 60, 5, "gow", "Yule Tidings-GoW717650", "")
+  local seen, title = 0, nil
+  for _, e in ipairs(V.List()) do
+    if e.title and e.title:find("Yule", 1, true) then seen = seen + 1; title = e.title; check(not e.unchecked, "yule: the officer's copy is kept") end
+  end
+  check(seen == 1 and title == "Yule Tidings", "yule: three ways in, one event, no GoW key in its name")
+  -- answers on either copy: one per character, the shown copy's first, nothing saved changed
+  handlers.VR("Mem", "GUILD", "x", "g717650", 1)
+  handlers.VR("Boss", "GUILD", "x", "g717650", 1)
+  handlers.VR("Boss", "GUILD", "x", "g999", 3)
+  local shown
+  for _, e in ipairs(V.List()) do if e.title == "Yule Tidings" then shown = e end end
+  local y, m, n = V.Counts(shown)
+  check(shown.id == "g999" and y == 1 and n == 1 and m == 0, "yule: Mem's answer from the other copy counts; Boss once, as on the shown copy")
+  local saved = V.Get("g999")
+  check(saved.rsvp.Mem == nil and saved.rsvp.Boss == 3, "yule: the saved copy is unchanged")
+  -- an alt is its main: Mem answers again with an alt (on the shown copy): still one player
+  local oldLinks = BT.Links
+  BT.roster.Alty = BT.roster.Alty or { rank = "Grunt", rankIndex = 8 }
+  BT.Links = { MainOf = function(n) if n == "Alty" then return "Mem", "confirmed" end end }
+  handlers.VR("Alty", "GUILD", "x", "g999", 2)
+  for _, e in ipairs(V.List()) do if e.title == "Yule Tidings" then shown = e end end
+  y, m, n = V.Counts(shown)
+  local mem = V.Answers(shown).mem
+  check(y == 0 and m == 1 and n == 1 and mem and mem.as == "Alty" and mem.state == 2, "yule: an alt counts as its main, once")
+  BT.Links = oldLinks
+  -- a saved copy of a calendar event (same id): my calendar's own event is the one shown
+  handlers.VE("Boss", "GUILD", "x", "c7e266f94", 0, T + 20000, 5, "bt", "Night Party", "")
+  local calEv = { id = "c7e266f94", t = T + 20000, title = "Night Party", rsvp = { Lakhae = 1 }, cal = { title = "Night Party" } }
+  local oldList2, oldById = V.Cal.list, V.Cal.byId
+  V.Cal.list, V.Cal.byId = { calEv }, { c7e266f94 = calEv }
+  local nightly = 0
+  for _, e in ipairs(V.List()) do if e.title == "Night Party" then nightly = nightly + 1 end end
+  check(nightly == 1 and V.Get("c7e266f94") == calEv, "calendar: my calendar's event, not a saved copy with its id")
+  V.Cal.list, V.Cal.byId = oldList2, oldById
+end
+
 GuildsOfWow, C_Calendar, C_AddOns, C_DateAndTime = nil, nil, nil, nil
 BT = nil

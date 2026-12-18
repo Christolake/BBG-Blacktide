@@ -103,6 +103,13 @@ BT.Comms.On("RLQ",function(sender,dist,gk,identity,...)
   end)
 end)
 
+-- an officer of either guild online keeps the Company chat going (the other
+-- guild's: its signed officers its fresh shared roster shows online)
+local function sisterOfficer()
+  local F = BT.Fleet
+  local ok, list = pcall(function() return F and F.SisterOfficersOnline and F.SisterOfficersOnline() or {} end)
+  return ok and type(list) == "table" and #list > 0
+end
 local function observeRoster()
   local name = guild()
   if not name then return end
@@ -117,10 +124,16 @@ local function observeRoster()
       break
     end
   end
+  if sisterOfficer() then
+    officerAt = now
+    local p = policy()
+    if p then p.lastOfficer = now end
+  end
 end
 
 local function officerOnline(name, now)
   if BT.RealOfficerSelf() then return true end
+  if sisterOfficer() then return true end
   if rosterGuild ~= BT.Identity(name) or not rosterAt or now - rosterAt > ROSTER_FRESH then return false end
   for character, row in pairs(BT.roster) do
     if row.online and BT.IsOfficerName(character) then return true end

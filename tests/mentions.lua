@@ -59,9 +59,10 @@ assert(not highlight and hit and sounds==4)
 b.db.mentionHighlight=true
 b.roster[me].rank="Blood Guard"
 b.roster["Sol One"].rank="Iron Lord"
-b.UI={RankLabel=function(r) return "["..r.."]" end}
+b.UI={RankLabel=function(r) return "["..r.."]" end,RankInline=function(r) return "<"..r..">" end,
+  RankKit=function(r) return (r=="Blood Guard" or r=="Iron Lord") and {} or nil end}
 events.GUILD_ROSTER_UPDATE()
-assert(render("@Blood Guard!"):find("@[Blood Guard]!",1,true))
+assert(render("@Blood Guard!"):find("<Blood Guard> @[Blood Guard]!",1,true))
 assert(select(3,render("@bloodguard")))
 assert(not select(3,render("@Iron Lord")))
 assert(not select(3,render("@Blood Guards")))
@@ -100,11 +101,14 @@ updates(notice,5);assert(not notice.visible)
 for _,s in ipairs({"DEMO!","¿Demo?","Demo Light","Nova Bright","grats nova."}) do
   assert(select(3,render(s,"Other")),s)
 end
-for _,s in ipairs({"Demo123","MyDemo","demo-realm","Demo@example.com","demo.com","Light","Blood Guard",
+for _,s in ipairs({"Demo123","MyDemo","demo-realm","Demo@example.com","demo.com","Light","blood guard","Blood Guards","Iron Lords",
     "Other Demo123","|Hitem:1|h[Demo]|h","|Tart Demo|t","|Aart Demo|a","|KDemo|k","@@Demo"}) do
   assert(render(s,"Other",true)==s,s)
 end
 assert(render("Grats Demo",me,true)=="Grats Demo")
+-- a rank named without the @, as the game writes it: its icon and colour, nobody called
+local ranked,_,called=render("Ask a Blood Guard, or Iron Lord.","Other",true)
+assert(ranked=="Ask a <Blood Guard> [Blood Guard], or <Iron Lord> [Iron Lord]." and not called,ranked)
 assert(not notice.visible and sounds==before+1)
 sister["Demo Two"]={}
 b.Mentions.Invalidate()

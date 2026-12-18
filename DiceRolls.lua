@@ -196,7 +196,7 @@ local function update(_,dt)
     if not r.landed then
       r.landed=true
       ink(r.total)
-      if r.total~=r.base then sub:SetText(r.base.." + "..(r.total-r.base)) end
+      if r.total~=r.base then sub:SetText(r.base.." + "..(r.total-r.base).." Dad KP") end
     end
     local f=math.exp(-settle*5)
     flash:SetAlpha(f);flash:SetSize(120+260*f,120+260*f)
@@ -283,11 +283,16 @@ BT.On("CHAT_MSG_SYSTEM",function(_,msg)
   if not name then return end
   local self=mine(name)
   if not ((self and BT.db.diceAnimate) or (not self and BT.db.diceOthers)) then return end
+  local LR = BT.LootRoll
+  if self and high == 100 and LR and LR.WaitForScore and LR.WaitForScore(n) then return end
   local now=GetTime and GetTime() or 0
   if not self and now-lastAnimation<2 then return end
   lastAnimation=now
   pcall(animate,n,n,high,not self)
 end)
+function D.PersonalScore(base, bonus)
+  if BT.db and BT.db.diceAnimate then return D.Preview(base, base + bonus) end
+end
 function D.ShowResults(candidates,people)
   if not BT.db then return end
   for _,c in ipairs(candidates) do
@@ -298,7 +303,9 @@ function D.ShowResults(candidates,people)
       if BT.db.diceBonus and DEFAULT_CHAT_FRAME then
         DEFAULT_CHAT_FRAME:AddMessage("[Spoils of War / "..BT.L.dice_provisional.."] "..p.name..": "..c.roll.." + "..bonus.." DKP = "..D.Format(total,BT.db.diceIcons,BT.db.diceColor))
       end
-      if BT.db.diceAnimate and mine(p.name) then pcall(animate,c.roll,total) end
+      local LR = BT.LootRoll
+      local managed = LR and LR.Round and LR.Round()
+      if BT.db.diceAnimate and mine(p.name) and not (managed and managed.scores) then pcall(animate,c.roll,total) end
     end
   end
 end

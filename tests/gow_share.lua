@@ -118,8 +118,12 @@ test(not S.ShareTeams(true) and #sent == 0, "a member who leads nothing shares n
 B.RaidTeams = { IsIronLord = function() return true end }
 test(S.ShareTeams(true) and sent[1][1] == "GTH", "an Iron Lord's GoW teams go out too")
 B.RaidTeams = nil
--- and the guild takes them from an Iron Lord of the roster
+-- and the guild takes them from a team's leader an officer confirmed (never the rank alone)
 B.roster.Ironlord = { rank = "Iron Lord" }
+handlers.GTH("Ironlord", "GUILD", "k", tostring(clock + 5), "1")
+handlers.GTT("Ironlord", "GUILD", "k", tostring(clock + 5), "10", "Rank Only", "Kor-Forever")
+test(not (S.Teams() and S.Teams()[1] and S.Teams()[1].name == "Rank Only"), "the Iron Lord rank alone: not taken")
+B.RaidTeams = { LeadsAny = function(n) return n == "Ironlord" end }
 handlers.GTH("Ironlord", "GUILD", "k", tostring(clock + 10), "1")
 handlers.GTT("Ironlord", "GUILD", "k", tostring(clock + 10), "11", "Raid Team Black", "Kor-Forever")
 local fromLord = S.Teams()
@@ -127,6 +131,7 @@ test(fromLord and fromLord[1] and fromLord[1].name == "Raid Team Black", "teams 
 handlers.GTH("Member", "GUILD", "k", tostring(clock + 20), "1")
 handlers.GTT("Member", "GUILD", "k", tostring(clock + 20), "12", "Fake Team", "Kor-Forever")
 test(S.Teams()[1].name == "Raid Team Black", "but never from a plain member")
+B.RaidTeams = nil
 B.roster.Ironlord = nil
 
 -- Musters: new GoW events published by themselves

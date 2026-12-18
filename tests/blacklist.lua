@@ -20,6 +20,7 @@ local B = {
   PlayerTag = function(n) return n end,
   IsMe = function(n) return n == "Me" end,
   GuildName = function() return "Blacktide" end,
+  GuildCfgByName = function(g) return (g == "Blacktide" or g == "The Tide Rises") and {} or nil end,
   WhisperTarget = function(n) return n end,
   HasSisterGuild = function() return true end,
   After = function(_, f) f() end,
@@ -56,6 +57,8 @@ local log = {
 test(BL.Scan(log) == 2, "two quick exits found")
 local spy = BL.Get("spy")
 test(spy and spy.k == "q" and spy.l - spy.j == 3 * H and spy.g == "Blacktide", "quick exit with its times and guild")
+test(not BL.Merge({ n = "Geralak", g = "Artissanus Gherrae", k = "q", j = 1, l = 2 }), "a quick exit of a guild outside the Company: never kept")
+test(not BL.Merge({ n = "?", g = "The Tide Rises", k = "q", j = 1, l = 2 }), "a quick exit with no name: never kept")
 test(BL.Get("Again").inv == "Ofi", "who invited them")
 test(not BL.Get("Slow") and not BL.Get("Kicked"), "long stays and removals are not quick exits")
 test(#paced == 4 and paced[1][2] == "BLE", "shared by whisper with my officers online and the other guild's")

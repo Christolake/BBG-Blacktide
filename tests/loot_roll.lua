@@ -84,6 +84,16 @@ test(LR.ItemString("item:123:0") == "item:123:0", "bare item string")
 test(not LR.ItemString("spell:123") and not LR.ItemString("item:abc") and not LR.ItemString("item:0"), "non-items refused")
 
 -- only the game's master looter opens a roll
+do
+  local threshold, info = GetLootThreshold, GetItemInfo
+  GetLootThreshold = function() return 3 end
+  for quality=2,4 do
+    GetItemInfo = function() return "Test item", link, quality end
+    test(#LR.LootItems() == (quality >= 3 and 1 or 0), "rare master loot threshold, quality " .. quality)
+  end
+  GetLootThreshold, GetItemInfo = threshold, info
+end
+
 mlIndex = 2
 test(not LR.Open(1), "not the master looter: refused")
 mlIndex = 1
@@ -157,12 +167,52 @@ test(not LR.Give(), "no hand-out when the loot window is closed")
 test(LR.AnnounceWinner() and r.phase == "done", "the winner can still be announced")
 lootOpen = true
 
+local timers = {}
+BT.After = function(delay, fn) timers[#timers+1]=fn end
+test(LR.Open(1), "open for retry")
+local retryId = LR.Round().id
+timers[1]()
+test(last("MLO")[1]=="~"..retryId, "master sends the offer again")
+test(LR.StartRolls(), "start for retry")
+timers[2]()
+test(last("MLR")[1]=="~"..retryId, "master sends the roll prompt again")
+LR.Cancel()
+local sentCount=#sent
+timers[1](); timers[2]()
+test(#sent==sentCount, "no retries after cancel")
+BT.After = function() end
+
+-- A new corpse must not inherit an unstarted choice, even for identical loot.
+local oldSource, corpse = GetLootSourceInfo, "first"
+GetLootSourceInfo=function() return corpse,1 end
+BT.After=function(delay,fn) if delay==0.3 then fn() end end
+assert(LR.Open(1))
+fire("LOOT_CLOSED")
+test(not LR.StartRolls(), "cannot start the old selection while closed")
+fire("LOOT_OPENED")
+test(LR.Round() and LR.Round().phase=="choose","same corpse keeps its offer")
+fire("LOOT_CLOSED")
+corpse="second"
+fire("LOOT_OPENED")
+test(not LR.Round() and last("MLW")[2]=="","new corpse clears the previous choice")
+assert(LR.Open(1) and LR.StartRolls())
+fire("LOOT_CLOSED")
+corpse="third"
+fire("LOOT_OPENED")
+test(LR.Round().phase=="roll","preserve rolling on a corpse change")
+fire("CHAT_MSG_SYSTEM","Ann rolls 44 (1-100)")
+test(LR.Close() and not LR.Give(),"same link on another corpse cannot be awarded")
+LR.Cancel()
+BT.After=function() end
+GetLootSourceInfo=oldSource
+
 -- nobody can force a pick before anyone rolled
 test(LR.Open(1) and LR.StartRolls() and not LR.Close(), "no winner without a roll")
 test(LR.Cancel() and last("MLW")[2] == "" and not LR.Round(), "cancel tells the group")
 
 -- member side: Ann is the master looter, I am a member
 mlIndex = 2
+test(LR.RequestDeclaration(true) and last("MLH"),"member can request the declaration without reload")
 comm.MLO("Bob", "RAID", "-", "abc123", "item:19019")       -- not the master looter
 test(not LR.Offer() or LR.Offer().phase == "done", "offer only from the game's master looter")
 comm.MLO("Ann", "PARTY", "-", "abc123", "spell:1")         -- not an item
@@ -192,6 +242,41 @@ comm.MLW("Bob", "RAID", "-", "abc123", "Bob", "need", 99)  -- not the master loo
 test(o.phase == "roll", "only the master looter announces the result")
 comm.MLW("Ann", "RAID", "-", "abc123", "Ann|Tfake|t", "need", 250)
 test(o.phase == "done" and o.winner == "AnnTfaket" and o.roll == nil, "result cleaned: no escapes, no impossible roll")
+
+-- The next item can arrive before the previous popup's timer expires.
+local shown = 0
+LR.ShowOffer = function() shown = shown + 1 end
+comm.MLO("Ann","RAID","-","~abc124","item:2589","2")
+local second = LR.Offer()
+test(second ~= o and second.item == 2589 and second.phase == "choose" and not second.rolled and shown == 1,
+  "a lost second offer is recovered by its retry")
+test(LR.Choose("need"), "choose on the second item")
+comm.MLO("Ann","RAID","-","abc124","item:2589","2")
+comm.MLO("Ann","RAID","-","~abc123","item:19019")
+comm.MLW("Ann","RAID","-","abc123","Ann","need",55)
+test(LR.Offer()==second and second.mine=="need" and shown==1, "late messages preserve the new choice")
+comm.MLR("Ann","RAID","-","~abc124","")
+test(shown==2 and LR.Roll() and rolledByMe==2, "the second roll opens even if its first prompt was lost")
+comm.MLR("Ann","RAID","-","abc124","")
+test(not LR.Roll() and shown==2, "duplicate roll prompt never grants a second roll")
+comm.MLW("Ann","RAID","-","abc124","Lead","need",88)
+comm.MLR("Ann","RAID","-","~abc124","")
+test(second.phase=="done" and shown==2, "closed rounds stay closed")
+LR.ShowOffer = nil
+local scores = {}
+BT.DiceRolls={PersonalScore=function(a,b) scores[#scores+1]=a+b end}
+comm.MLO("Ann","RAID","-","abc125","item:2589","2")
+LR.declared={ml="Ann",active=true,at=GetTime()}
+assert(LR.Choose("need"))
+comm.MLR("Ann","RAID","-","abc125","","1")
+test(LR.WaitForScore(62),"hold own native d100 for the master score")
+comm.MLT("Bob","RAID","-","abc125","Player-Lead","62","30")
+comm.MLT("Ann","RAID","-","abc125","Player-Lead","61","20")
+test(#scores==0,"wrong sender and mismatched roll cannot animate")
+comm.MLT("Ann","RAID","-","abc125","Player-Lead","62","20")
+comm.MLT("Ann","RAID","-","abc125","Player-Lead","62","20")
+test(#scores==1 and scores[1]==82,"one personal animation for roll plus bonus")
+BT.DiceRolls=nil
 
 -- the master looter on newer clients: C_PartyInfo.GetLootMethod (a number)
 GetLootMethod = nil
@@ -241,6 +326,11 @@ test(LR.StartRolls(), "rolls start once everyone is classified")
 sv.round.state = "rolling"
 ok, why = LR.Cancel()
 test(not ok and why == "session_cancel" and LR.Round(), "a delegated round in progress stays in Spoils of War")
+-- the team passed: a guest (here Lead, not on the team) may still have it, without Dad KP
+fire("CHAT_MSG_SYSTEM", "Lead rolls 77 (1-100)")
+BT.RaidPointsSession.CloseRoll = function() sv.round = nil return true end
+test(LR.Close() and LR.Round().phase == "result" and LR.Round().winner.name == "Lead" and not LR.Round().session,
+  "the team passed: the guest's roll wins, outside Dad KP")
 BT.RaidPointsSession = realS
 
 for k, v in pairs(saved) do _G[k] = v[1] end

@@ -464,14 +464,26 @@ function B.MarkAllRead()
   if next(unreadDb()) then BT.db.bountyUnread = {}; noticesChanged() end
 end
 
+-- where the wanted player was last seen: the bounty's sightings, else what this client saw
+function B.LastSeen(b)
+  if type(b.seen) == "string" and b.seen ~= "" then return b.seen end
+  local s = BT.db and BT.db.seen and BT.db.seen[b.target]
+  return s and type(s.zone) == "string" and s.zone ~= "" and s.zone or nil
+end
+
 local function bannerNew(b)
   notice(b, "new")
   if BT.Network and BT.Network.SayBounty then BT.Network.SayBounty(b, "new") end
+  -- the wanted player in their class colour, and where they were last seen
+  local where = B.LastSeen(b)
+  local seenLine = where and BT.Lf("bounty_last_seen", where) or nil
   BT.Alerts.Push({
     title = L.alert_t_bounty_new,
     text = BT.Lf("alert_bounty_new", B.Tag(b), b.by or "?") .. "\n" ..
-           BT.Lf("alert_bounty_reward", B.Money(b.reward), B.PayerText(b)),
-    chat = BT.Lf("alert_bounty_new", B.Display(b), b.by or "?"),
+           BT.Lf("alert_bounty_reward", B.Money(b.reward), B.PayerText(b)) ..
+           (seenLine and ("\n" .. seenLine) or ""),
+    chat = BT.Lf("alert_bounty_new", BT.PlayerTag(b.target, { class = b.class, display = B.Display(b), noLevel = true }), b.by or "?") ..
+           (seenLine and (" " .. seenLine) or ""),
     icon = B.BANNER_NEW,
     sound = "bounty_new",
     -- another guild's bounty: chat line unless my officers show their banners

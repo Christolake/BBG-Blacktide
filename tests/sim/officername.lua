@@ -52,3 +52,18 @@ local oldFaction=UnitFactionGroup
 UnitFactionGroup=function() return "Alliance" end
 check(not BT.InGuild() and not BT.HasSisterGuild() and not BT.RealOfficerSelf(), "same-named guild of wrong faction denied")
 UnitFactionGroup=oldFaction
+
+-- view-only ranks (Config observerRanks): War Council to look at, officer rights never
+BT.Config.guilds.blacktide.observerRanks = { "Stone Guard" }
+GetGuildInfo = function() return "Blacktide", "Stone Guard", 4 end
+check(BT.ObserverSelf() and BT.CanSeeWarCouncil() and not BT.IsOfficerSelf() and not BT.RealOfficerSelf(), "Stone Guard: sees War Council, is not an officer")
+GetGuildInfo = function() return "Blacktide", "stone guard", 4 end
+check(BT.ObserverSelf(), "the rank name matches whatever its case")
+GetGuildInfo = function() return "Blacktide", "Grunt", 7 end
+check(not BT.ObserverSelf() and not BT.CanSeeWarCouncil(), "other members see nothing new")
+GetGuildInfo = function() return "Blacktide", "Blood Guard", 3 end
+check(not BT.ObserverSelf() and BT.CanSeeWarCouncil(), "an officer is an officer, not an observer")
+-- what the game lets the rank do
+CanGuildInvite, CanEditMOTD = function() return true end, nil
+check(BT.GameCan("invite") and not BT.GameCan("motd") and not BT.GameCan("bogus"), "the game's own permissions, nothing else")
+CanGuildInvite = nil

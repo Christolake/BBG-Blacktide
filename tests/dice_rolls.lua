@@ -31,8 +31,10 @@ function frame:CreateTexture(_,layer,_,level)
   end
   return tex
 end
+local sub=widget()
+function sub:SetText(t) self.value=t end
 local fonts=0
-function frame:CreateFontString() fonts=fonts+1;return fonts==1 and label or widget() end
+function frame:CreateFontString() fonts=fonts+1;return fonts==1 and label or sub end
 function frame:SetScript(_,f) self.tick=f end
 function frame:Show() self.visible=true end
 function frame:Hide() self.visible=false end
@@ -83,4 +85,11 @@ for _,total in ipairs({160,110,160,130,60}) do
   frame:tick(1.2)
   assert(not frame.visible)
 end
+BT.db.diceAnimate=true
+BT.LootRoll={WaitForScore=function(n) return n==62 end}
+roll("Demo One-Home tira 62 (1-100)")
+assert(not frame.visible,"no preliminary die for a pending score")
+D.PersonalScore(62,20)
+frame:tick(.9)
+assert(label.value=="82" and sub.value=="62 + 20 Dad KP","score on the die and breakdown below")
 print("Dice presentation tests passed")

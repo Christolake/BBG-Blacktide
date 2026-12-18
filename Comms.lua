@@ -101,6 +101,13 @@ local function officerPeer(target)
 end
 local function guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
+  if kind=="RLG" then
+    local team=msg:match("^RLG%^[^^]*%^([^^]+)%^")
+    local guild=BT.GuildName()
+    return function()
+      return dist=="WHISPER" and guild==BT.GuildName() and BT.RaidLog and BT.RaidLog.CanSend(team,target)
+    end
+  end
   if kind=="LDF" then
     local domain=BT.Trust.Domain()
     local version=BT.Trust.Status().version
@@ -450,6 +457,7 @@ local COMMUNITY_KINDS = {
 -- addon messages accepted by whisper (one-to-one answers); everything else
 -- must come on the guild channel or one of the two channels above
 local WHISPER_KINDS = {
+  RLG = true, -- read-only raid log for team leaders
   LDF = true, -- private draft delivery, never a publication
   FIA = true,                  -- aggregate activity history (FleetIntelligence.lua)
   Q = true, G = true,          -- gear request / answer
@@ -495,8 +503,13 @@ local FLEET_KINDS = {
 -- (LootRoll.lua). The game guarantees the sender is in my group; the master
 -- looter's kinds are checked against the game's master looter there.
 local GROUP_KINDS = {
+  MLT = true,                           -- personal die display only
   MLO = true, MLR = true, MLW = true,   -- master looter: roll open / roll now / result
   MLC = true,                           -- a member's Need / Greed / Pass
+  MLD = true,                           -- a member's Main Spec and Dad KP for a quick raid
+  MLQ = true,                           -- master looter: the raid's Dad KP started (declare now)
+  MLH = true,                           -- member requests their own declaration status
+  MLA = true,                           -- master looter: a raider's declaration window (ask / what stands)
 }
 -- per sender, per minute (received)
 local LIMITS = { lobby = 10, community = 300, fleet = 300, WHISPER = 200, GUILD = 600, GROUP = 120 }

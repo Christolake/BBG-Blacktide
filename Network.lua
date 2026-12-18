@@ -736,6 +736,11 @@ local function hideChannel()
   for _, name in ipairs(ourChannels()) do
     if GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then
       if main and inWindow(main, name) ~= true and ChatFrame_AddChannel then pcall(ChatFrame_AddChannel, main, name) end
+      -- (still not there: the game's own call underneath, by the window's number)
+      if main and inWindow(main, name) ~= true and AddChatWindowChannel and main.GetID then
+        pcall(AddChatWindowChannel, main:GetID(), name)
+        if type(main.channelList) == "table" and inWindow(main, name) ~= true then table.insert(main.channelList, name) end
+      end
       -- Never remove the last working chat assignment while the main window
       -- has not yet confirmed its subscription.
       if inWindow(main,name)==true then
@@ -749,12 +754,73 @@ local function hideChannel()
 end
 N.HideChannels = hideChannel                  -- (Fleet.lua)
 
+-- The game numbers chat channels in the order they are joined: a hidden
+-- channel of ours joined before General would take /1 and push General to /5.
+-- So ours wait until the game's own channels are in (or a minute after login,
+-- for someone who left them all), and ours are moved after theirs if needed.
+local loginAt
+local function channelList()
+  local out = {}
+  if not GetChannelList then return out end
+  local raw = { pcall(GetChannelList) }
+  if not raw[1] then return out end
+  for i = 2, #raw, 3 do
+    local id, name = raw[i], raw[i + 1]
+    if type(id) == "number" and type(name) == "string" and not (issecretvalue and (issecretvalue(id) or issecretvalue(name))) then
+      out[#out + 1] = { id = id, name = name }
+    end
+  end
+  table.sort(out, function(a, b) return a.id < b.id end)
+  return out
+end
+local function isOurs(name)
+  for _, n in ipairs(ourChannels()) do if n:lower() == name:lower() then return true end end
+  return false
+end
+function N.WorldChannelsReady()
+  if not GetChannelList then return true end         -- (can't tell: never hold a join back)
+  for _, c in ipairs(channelList()) do if not isOurs(c.name) then return true end end
+  return loginAt ~= nil and GetTime() - loginAt > 60
+end
+-- ours after the game's own (the chat settings' drag and drop, done once)
+function N.ChannelsAfterWorld()
+  local swap = C_ChatInfo and C_ChatInfo.SwapChatChannelsByChannelIndex
+  if not swap then return false end
+  local moved = false
+  for _ = 1, 10 do
+    local list, first, later = channelList(), nil, nil
+    for _, c in ipairs(list) do
+      if isOurs(c.name) then first = first or c
+      elseif first then later = c; break end
+    end
+    if not (first and later) then break end
+    if not pcall(swap, first.id, later.id) then break end
+    moved = true
+  end
+  if moved and hideChannel then BT.After(1, hideChannel) end
+  return moved
+end
+BT.On("PLAYER_LOGIN", function()
+  loginAt = GetTime()
+  -- (N.ChannelsAfterWorld is not run by itself: on Forever moving channels may
+  -- leave ours out of the chat window, and then it hears nothing)
+end)
+
 -- Joining a channel: once, then waiting longer after each try that didn't
 -- take (30 s, 1, 2, 4... 10 minutes) - never a burst. (Fleet.lua too)
 local joinTry = {}
+local joinLater = {}
 function N.TryJoin(name, pw)
   if not JoinTemporaryChannel or type(name) ~= "string" or name == "" then return false end
   if GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then joinTry[name:lower()] = nil return false end
+  -- (not before the game's own channels: try again in a few seconds)
+  if not N.WorldChannelsReady() then
+    if not joinLater[name:lower()] then
+      joinLater[name:lower()] = true
+      BT.After(5, function() joinLater[name:lower()] = nil; N.TryJoin(name, pw) end)
+    end
+    return false
+  end
   local k, now = name:lower(), GetTime()
   local t = joinTry[k]
   if t and now < t.next then return false end

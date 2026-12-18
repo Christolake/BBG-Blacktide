@@ -34,8 +34,15 @@ local DEFAULT_PROF_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
 -- Gathering professions: nothing to ask a crafter for, so they are never
 -- scanned, sent, accepted or shown (Mining's smelting included).
-local GATHERING = { [186] = true, [182] = true, [393] = true, [356] = true }   -- Mining, Herbalism, Skinning, Fishing
+-- Not listed in the Workshop: the gathering skills (Mining, Herbalism, Skinning,
+-- Fishing) and Poisons (a rogue's class skill, not a profession; 40)
+local GATHERING = { [186] = true, [182] = true, [393] = true, [356] = true, [40] = true }
 function P.IsGathering(pid) return GATHERING[tonumber(pid) or 0] == true end
+-- (Poisons by its name too, in case a client gives it another id)
+local POISONS = { poisons = true, venenos = true, poisoning = true }
+local function hidden(pid, d)
+  return GATHERING[pid] or (type(d) == "table" and type(d.name) == "string" and POISONS[d.name:lower()]) or false
+end
 
 -- ---------------------------------------------------------------------------
 --  Names / icons
@@ -148,12 +155,54 @@ function cacheRecipe(rid)
   BT.db.recipes[rid] = { out = sch.outputItemID or 0, r = table.concat(r, ",") }
 end
 
+-- Only reconcile known primary skill lines. Secondary skills and custom
+-- professions cannot be inferred from the two primary slots.
+local primary = { [164]=true, [165]=true, [171]=true, [182]=true, [186]=true,
+  [197]=true, [202]=true, [333]=true, [393]=true, [755]=true, [773]=true }
+local sessionRanks = {}
+local function primarySlots()
+  if not (GetProfessions and GetProfessionInfo) then return end
+  local ok, first, second = pcall(GetProfessions)
+  if not ok or (not first and not second) then return end
+  local slots = {}
+  for i=1,2 do
+    local slot = select(i, first, second)
+    if slot then
+      local read, _, _, _, _, _, _, id = pcall(GetProfessionInfo, slot)
+      if not read or not primary[id] then return end
+      slots[#slots+1] = id
+    end
+  end
+  if slots[1] == slots[2] then return end
+  return slots
+end
+
+local function reconcile(who, a, b)
+  local saved = BT.db.prof[who]
+  if not saved then return end
+  local changed = false
+  for id in pairs(saved) do
+    if primary[id] and id ~= a and id ~= b then
+      saved[id] = nil
+      if who == BT.me then sessionRanks[id] = nil end
+      changed = true
+    end
+  end
+  if changed then P.Refresh() end
+end
+
 local function sendMine(target)
-  local mine = BT.db.prof[BT.me]
-  if not mine then return end
   local function send(...)
     if target then BT.Comms.Whisper(target, ...) else BT.Comms.Broadcast(...) end
   end
+  local slots = primarySlots()
+  if slots then
+    reconcile(BT.me, slots[1], slots[2])
+    -- Older clients reject pid zero. Send even without any cached recipes.
+    send("P", 0, 0, 0, "primary1", 1, table.concat(slots, ","))
+  end
+  local mine = BT.db.prof[BT.me]
+  if not mine then return end
   for pid, d in pairs(mine) do
     if GATHERING[pid] then mine[pid] = nil else
     local chunk, len, idx = {}, 0, 1
@@ -182,17 +231,24 @@ local function sendNote(target)
 end
 
 -- Saved ranks can predate this login. Only compare scans from this session.
-local sessionRanks={}
 local function scan()
   local TS = C_TradeSkillUI
   if not (TS and TS.GetBaseProfessionInfo and TS.GetAllRecipeIDs and TS.GetRecipeInfo) then
     P.apiMissing = true
     return
   end
+  for _, key in ipairs({"IsTradeSkillLinked", "IsTradeSkillGuild", "IsTradeSkillNPCCrafting"}) do
+    if TS[key] then
+      local read, foreign = pcall(TS[key])
+      if not read or foreign then return end
+    end
+  end
   local ok, info = pcall(TS.GetBaseProfessionInfo)
   if not ok or type(info) ~= "table" then return end
   local pid = info.professionID
-  if not pid or pid == 0 or GATHERING[pid] then return end
+  if not pid or pid == 0 or hidden(pid, { name = info.professionName }) then return end
+  local slots = primarySlots()
+  if slots and primary[pid] and pid ~= slots[1] and pid ~= slots[2] then return end
   local ok2, ids = pcall(TS.GetAllRecipeIDs)
   if not ok2 or type(ids) ~= "table" or #ids == 0 then return end
   local known = {}
@@ -280,6 +336,15 @@ BT.Comms.On("P", function(sender, dist, gk, pid, rank, max, name, idx, ids)
   owners()[sender] = from
   pid, idx = tonumber(pid), tonumber(idx)
   if not pid or not idx or not ids then return end
+  if pid == 0 and name == "primary1" and idx == 1 then
+    if sender == BT.me or type(ids) ~= "string" then return end
+    local a, b = ids:match("^(%d%d%d),(%d%d%d)$")
+    a, b = tonumber(a or ids:match("^(%d%d%d)$")), tonumber(b)
+    if primary[a] and (not b or (primary[b] and b ~= a)) then
+      reconcile(sender, a, b)
+    end
+    return
+  end
   -- sane values only (a modified addon could send anything)
   if pid < 1 or pid > 100000 or idx < 1 or idx > 60 then return end
   if GATHERING[pid] then return end                           -- (an older version sending a gathering one)
@@ -428,7 +493,7 @@ function P.BuildIndex()
   for who, t in pairs(BT.db.prof) do
     if memberKnown(who) then
       for pid, d in pairs(t) do
-        if not GATHERING[pid] then
+        if not hidden(pid, d) then
         local p = profs[pid]
         if not p then
           p = { pid = pid, name = profName(pid, d.name), recipes = {} }
@@ -483,7 +548,7 @@ local function buildRows()
         if m and m.online then nOnline = nOnline + 1 end
       end
       for pid, d in pairs(t) do
-        if not GATHERING[pid] then
+        if not hidden(pid, d) then
           byProf[pid] = byProf[pid] or {}
           table.insert(byProf[pid], { who = who, d = d })
         end
@@ -1562,7 +1627,7 @@ function P.Build()
     for who, t in pairs(BT.db.prof) do
       if memberKnown(who) then
         for pid, d in pairs(t) do
-          if not GATHERING[pid] then
+          if not hidden(pid, d) then
             local name = profName(pid, d.name)
             local matches = view.search ~= "" and name:lower():find(view.search, 1, true) ~= nil
             if crafterMatches(who, d, matches, view.search) and (not view.favOnly or isFavoriteCrafter(who, d)) then

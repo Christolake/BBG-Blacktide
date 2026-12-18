@@ -142,6 +142,45 @@ function G.LiveMembers(id)
   return result,wl,found.name
 end
 
+-- A team's leaders, as its Guilds of WoW description names them ("... led by
+-- Tyjin Gravespeaker and Hux Blackhorn."): GoW has no leader field, only that
+-- text. Only names of that team's members count (the full name, or a first name
+-- no other member shares), at most two: the leader, then the second.
+-- Display only: never any authority (that is Config.spoilsTeams' leader).
+function G.LeadersFromText(text, members)
+  local d = plain(text, 2000)
+  if not d or type(members) ~= "table" then return nil end
+  local full, first = {}, {}
+  for _, m in ipairs(members) do
+    local n = type(m) == "table" and plain(m.name, 60) or plain(m, 60)
+    if n then
+      full[n:lower()] = n
+      local f = n:match("^(%S+)"):lower()
+      first[f] = first[f] == nil and n or false
+    end
+  end
+  local _, stop = d:lower():find("lea?d by ")
+  local rest = stop and d:sub(stop + 1):match("^[^%.;:%(%)!%?\n]+")
+  if not rest then return nil end
+  rest = (" " .. rest .. " "):gsub(" and ", ","):gsub(" y ", ","):gsub(" et ", ","):gsub(" e ", ","):gsub("&", ",")
+  local out, seen = {}, {}
+  for part in rest:gmatch("[^,]+") do
+    local key = part:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+    local n = full[key] or first[key] or nil
+    if n and not seen[n] and #out < 2 then seen[n] = true; out[#out + 1] = n end
+  end
+  return #out > 0 and out or nil
+end
+-- the leaders of the team of that name, from this client's own GoW (or nil)
+function G.Leaders(name)
+  if type(name) ~= "string" then return nil end
+  for _, t in ipairs(rosterTeams() or {}) do
+    if type(t) == "table" and plain(t.name or t.title, 120) == name then
+      return G.LeadersFromText(t.description, t.members)
+    end
+  end
+end
+
 -- This client's own GoW first; when it holds nothing, what the Company shared
 -- (GoWShare.lua: wishlists from each member, teams from an officer).
 local function shared() return BT.GoWShare end

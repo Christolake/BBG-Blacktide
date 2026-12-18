@@ -787,12 +787,12 @@ function K.BuildCrew(parent)
   -- bottom: rank for the selection, queue, apply
   -- (bigger buttons; the controller reaches them going Down past the last
   -- row of the list: Left / Right choose, A presses, Up goes back)
-  crew.rankBtn = UI.Button(f, 154, 40, nil, pickTarget)
+  crew.rankBtn = UI.OfficerAction(UI.Button(f, 154, 40, nil, pickTarget), "promote")
   crew.rankBtn:SetPoint("BOTTOMLEFT", 0, 28)
-  crew.queueBtn = UI.Button(f, 180, 40, nil, queueSelected)
+  crew.queueBtn = UI.OfficerAction(UI.Button(f, 180, 40, nil, queueSelected), "promote")
   crew.queueBtn:SetPoint("LEFT", crew.rankBtn, "RIGHT", 6, 0)
   crew.queueBtn:SetPadKey("PAD4")                        -- Y: queue the selected members
-  crew.planBtn = UI.Button(f, 192, 40, nil, function() BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end)
+  crew.planBtn = UI.OfficerAction(UI.Button(f, 192, 40, nil, function() BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end))
   crew.planBtn:SetPoint("LEFT", crew.queueBtn, "RIGHT", 6, 0)
   crew.apply = makeApply(f, 180, 40, "BlacktideRankApply")
   crew.apply:SetPoint("LEFT", crew.planBtn, "RIGHT", 12, 0)
@@ -902,7 +902,7 @@ function K.OpenQueue()
     qApply:SetPoint("BOTTOMLEFT", 0, 4)
     qApply:SetActive(true)
     qApply:SetPadKey("PAD3")
-    local clr = UI.Button(c, 180, 30, "rk_clear_queue", clearAll)
+    local clr = UI.OfficerAction(UI.Button(c, 180, 30, "rk_clear_queue", clearAll))
     clr:SetPoint("BOTTOMLEFT", 210, 4)                    -- (only the visual button is anchored inside this window)
     clr:SetPadKey("PAD4")
     qwin.ctx.secure = { ALT = "BlacktideRankApplyQ" }   -- X: apply the next change
@@ -1215,13 +1215,13 @@ local function buildForm()
       form[def.edit] = e
       r.activate = function() e:SetFocus() end
     elseif def.save then
-      local b = UI.Button(r, 150, 26, "rk_save", saveForm)
+      local b = UI.OfficerAction(UI.Button(r, 150, 26, "rk_save", saveForm))
       b:SetPoint("LEFT", 214, 0)
       local cancel = UI.Button(r, 100, 26, "cancel", function() form:Hide() end)
       cancel:SetPoint("LEFT", b, "RIGHT", 8, 0)
       r.activate = saveForm
     else
-      local b = UI.Button(r, 280, 24, nil, function(_, btn) def.step(btn == "RightButton" and -1 or 1); updateForm() end)
+      local b = UI.OfficerAction(UI.Button(r, 280, 24, nil, function(_, btn) def.step(btn == "RightButton" and -1 or 1); updateForm() end))
       b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
       b:SetPoint("LEFT", 214, 0)
       b:EnableMouseWheel(true)

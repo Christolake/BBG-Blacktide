@@ -35,7 +35,17 @@ local function clean(v, n)
   if v == nil or (issecretvalue and issecretvalue(v)) then return "" end
   return BT.Clip((tostring(v):gsub("[%c|%^]", " ")), n or 40)
 end
-local function keyOf(name) return type(name) == "string" and name ~= "" and name:lower() or nil end
+local function keyOf(name)
+  -- (a name the game's log gave as "?" or "Unknown" is no one)
+  if type(name) ~= "string" or #name < 2 or name:find("^%?") or name == UNKNOWNOBJECT then return nil end
+  return name:lower()
+end
+-- the Company's guilds only (Blacktide, The Tide Rises): never a guild of an
+-- officer's other characters
+local function companyGuild(g)
+  return type(g) == "string" and g ~= "" and BT.GuildCfgByName ~= nil and BT.GuildCfgByName(g) ~= nil
+end
+B.CompanyGuild = companyGuild
 
 function B.Entries()
   BT.db.blacklist = BT.db.blacklist or {}
@@ -49,6 +59,7 @@ function B.Get(name) local k = keyOf(name); return k and B.Entries()[k] end
 function B.Merge(e)
   local k = keyOf(e.n)
   if not k or not (e.k == "q" or e.k == "b" or e.k == "x") then return false end
+  if e.k == "q" and not companyGuild(e.g) then return false end      -- (a quick exit of another guild)
   local all = B.Entries()
   local old = all[k]
   if old then
@@ -157,7 +168,7 @@ end)
 local seenClass = {}          -- class / level of who was in the roster this session
 function B.Scan(events, guild)
   guild = guild or BT.GuildName()
-  if not guild or type(events) ~= "table" or not BT.RealOfficerSelf() then return 0 end
+  if not guild or type(events) ~= "table" or not BT.RealOfficerSelf() or not companyGuild(guild) then return 0 end
   -- oldest first: pair each departure with the latest arrival before it
   local list = {}
   for _, e in ipairs(events) do list[#list + 1] = e end
@@ -270,7 +281,9 @@ end
 local function rows()
   local out = {}
   for _, e in pairs(B.Entries()) do
-    if showCleared or e.k ~= "x" then out[#out + 1] = e end
+    -- (kept from before: a quick exit of a guild outside the Company, or no name)
+    local stray = not keyOf(e.n) or (e.k == "q" and not companyGuild(e.g))
+    if not stray and (showCleared or e.k ~= "x") then out[#out + 1] = e end
   end
   table.sort(out, function(a, b)
     if (a.k == "b") ~= (b.k == "b") then return a.k == "b" end
@@ -296,19 +309,19 @@ local function build()
   win = UI.Window("BlacktideBlacklistFrame", 760, 520, "bl_title", { plaqueW = 300 })
   win.hintFn = function() return L.bl_hint end
   local c = win.content
-  nameBox = UI.EditBox(c, 200, 26)
+  nameBox = UI.EditBox(c, 190, 26)
   nameBox:SetPoint("TOPLEFT", 0, 0)
   UI.Placeholder(nameBox, "bl_name")
-  reasonBox = UI.EditBox(c, 300, 26)
+  reasonBox = UI.EditBox(c, 244, 26)
   reasonBox:SetPoint("LEFT", nameBox, "RIGHT", 8, 0)
   reasonBox:SetMaxLetters(120)
   UI.Placeholder(reasonBox, "bl_reason")
-  local add = UI.Button(c, 120, 26, "bl_add", function()
+  local add = UI.Button(c, 136, 26, "bl_add", function()
     if B.Mark(nameBox:GetText(), reasonBox:GetText()) then nameBox:SetText(""); reasonBox:SetText(""); B.Refresh() end
   end)
   add:SetPoint("LEFT", reasonBox, "RIGHT", 8, 0)
   add:SetPadKey("PAD3")
-  local toggle = UI.Button(c, 110, 26, "bl_show_cleared", function()
+  local toggle = UI.Button(c, 136, 26, "bl_show_cleared", function()
     showCleared = not showCleared; B.Refresh()
   end)
   toggle:SetPoint("TOPRIGHT", 0, 0)

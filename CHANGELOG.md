@@ -1,5 +1,77 @@
 # Changelog
 
+## Unreleased
+
+## 1.3.14-beta5
+
+- The login greeting can appear every six hours per character. A new guild message can still appear sooner.
+- The Workshop checks known primary profession slots during synchronization and skips linked profession windows when the client identifies them.
+- Spoils of War adds a live raid log for eligible team leaders. Review rolls, winners and confirmed Dad KP spending, then export the raid to Discord or CSV from the log.
+
+- Phase II declarations use hold and release on X. The raid leader sees a highlighted row and a count for pending approvals.
+- Practice puts Linen Cloth on every wishlist. Newly approved Phase II practice raiders start with 20 pretend points. Personal dice show the contested wishlist total with the roll and bonus underneath.
+
+- Spoils of War checks team permissions before a quick raid starts and keeps the raid open if saving fails. The declaration board shows the team and how many raiders answered.
+- Master Loot opens beside the game's loot window when available. Select a raider to record a choice from chat before rolling. Unanswered choices stay pending. The standings show the priority and Dad KP bonus used for the roll.
+- Practice simulates delivery by default. More > Deliver Real Item requires confirmation and keeps Dad KP in practice. Before delivery, review manual Need and Greed choices without rerolling. Rolling without Dad KP in a raid asks for confirmation.
+
+- Spoils of War: no more Administration window. Its actions sit right under their section in the column: Add Raiders from Guilds of WoW under Dad KP, the raid planner under Teams, Export Raid under Raid History. (The window stays only for the GM-signed mode.)
+- Musters counts the answers given on the Guilds of WoW website or in Discord too ("Going 5 (3 from Guilds of WoW / Discord)"): an officer's or Stone Guard's Guilds of WoW addon reads them and shares only yes / maybe / no with the guild.
+- Spoils of War is no longer marked BETA (the Game Pit still is).
+- Buttons: the pointed red call-to-action buttons (Spoils of War, Administration, Game Pit) are ordinary buttons again, to match the rest of the interface.
+- Ranks have their own icons and new, more visible colours, the same in both guilds: in the roster beside the rank's name, and on nameplates beside our guilds' names (shown in the colour of the player's rank there).
+- Spoils of War, Teams: a team from Guilds of WoW shows its leaders as its description names them ("led by Tyjin Gravespeaker and Hux Blackhorn"): the Iron Lord and an Iron Hand, only if they are members of that team and hold Iron Lord or a higher rank in the game. Display only.
+- Spoils of War, Teams: officers can set a team's Iron Lord and Iron Hand (Set Leader..., under Teams), from the members of Iron Lord or a higher rank. It is shared with the guild, takes the place of Guilds of WoW's description, and gives that leader the Iron Lord's tools (Dad KP) for their own team only, while the game still shows them as Iron Lord or higher. The Iron Lord rank alone no longer gives those tools: a team's leader needs an officer's confirmation (officers keep every team). Clearing it goes back to the description.
+- Spoils of War, Teams: a leader Guilds of WoW names is "waiting for an officer" until one approves or rejects them (Set Leader... lists the requests; officers are told). An officer named there needs no approval. While waiting, the leader can run their team's raids: the Dad KP stays pending on their own addon, the raid is told so, and it is saved when an officer approves the leader (dropped if rejected).
+- Whisper Messenger: the author's rank icon right after their name.
+- Chat: naming a rank (@Warsworn, or just Warsworn written as the game writes it) shows its icon and colour. Only @ still calls that rank.
+- Company Intelligence for Stone Guards too (view only): their guild's activity by hour, as their own addon gathered it; only officers sync it from other clients.
+- Credits: the date next to the version is now the day the release was published (set automatically when it is packaged).
+- War Council for Stone Guards (view only): Blacktide's and The Tide Rises' Stone Guards see War Council, but the addon's officer actions are greyed and say "You don't have the rank needed to do this." What the game itself lets their rank do still works (rank changes, the message of the day...). Officer data shared only between officers (blacklist, bank log of the other guild, Company tools) stays with the officers, and nobody else's addon takes a Stone Guard's word as an officer's.
+
+- Spoils of War follows the guide in the quick raid (Master Loot): each raider declares their Main Spec and, in Phase II, whether to activate their Dad KP, from the roll window (locked at their first roll); whoever runs the raid sets it for a raider without Blacktide (Master Loot > More > Raiders). One Dad KP raid per team a night (a second start within 12 hours doesn't count the attendance twice). Guests and members on an alt roll after the team, without Dad KP, and a member on a confirmed alt earns the attendance on their main. Standby (Phase II): the raider asks with /bt standby and whoever runs the raid approves it. Team change: after a move, stay 4 raid weeks (an officer can make an exception).
+
+- Spoils of War practice: /bt spoils practice (or practice 2 for Phase II) runs the whole quick raid with the guildmates of your raid group on a made-up team, from Master Loot as usual; nothing is saved or sent to the guild's Dad KP (/bt spoils practice off ends it). Anyone can practice, in a raid or in a party (a dungeon: it starts on entering one, like a raid does for real).
+
+- Roster: no more Filters menu. A Rank list joins the filters (each rank with its icon; Warchief includes the GM), and Player, Level and Rank sort the list (click the header; again to reverse). On a controller, Y sorts.
+
+- Spoils of War: the team card shows the Iron Lord and their Iron Hand on their own lines, raid roles as icons (also in the list), how many members a team has before anyone has Dad KP (from Guilds of WoW), and, on your own team, since when you are a member; Ask to change is greyed for your first 4 raid weeks. No more Ask to join (teams are joined on Guilds of WoW). The list shows 13 rows.
+
+- Bounty Board: a new bounty's chat line shows the wanted player in their class colour, and the banner and the chat line say where they were last seen.
+
+- Settings > Alerts: Alert sound channel. The alert and mention sounds can play on Master (default), Effects, Music, Ambience or Dialog, so each follows that volume slider in the game's sound options (a sample plays when you change it).
+
+- Chat channels: Blacktide's hidden channels no longer take /1 from General. They join after the game's own channels. The Company channel is put back in the main chat window when it isn't there (it hears nothing otherwise).
+
+- Spoils of War, Dad KP: the line above the list is a status in parts (Status: Phase 1 of 2 · Raids 3 of 8 · Changes 12 · Kept by Officers), with a tooltip explaining each one; the history button says where it goes (Change history / Balances); the demo raid button is gone from Dad KP (/bt spoils demo still opens it). Another team's note no longer gets cut off.
+
+- Spoils of War: Teams are cards (crest, name, Iron Lord, Iron Hand, members, your team). A teammate in My team opens a menu: their wishlist (from Guilds of WoW or what they shared), their Dad KP history, an adjustment.
+- Musters: a Guilds of WoW event passed on to the guild shows once however many ways it arrived (imports by different people, an officer's copy, the game calendar): the same name within an hour is one event; the calendar's copy reads without GoW's key ("Yule Tidings", not "Yule Tidings-GoW717650").
+
+- Workshop: Poisons (a rogue skill, not a profession) is no longer listed among the professions.
+
+- Musters: when an event arrived several ways, the copy kept is the one with the most answers (the Guilds of WoW one carries the web's), and answers given only on the other copy still count, once per character (an answer on the shown copy comes first; nothing saved is changed). Long lines in an event's detail wrap inside the window.
+
+- Musters counts players, not characters: an answer given with a confirmed alt counts as its main, once (the main's own answer first). Hovering the counts lists who answered; an alt shows with * and "alt of …".
+
+- Musters, for whoever organizes events in Guilds of WoW: a chat line when some of your GoW events are not in the game calendar yet (answers given in Blacktide stay there: add them from GoW), and one when your GoW events have answers but the game calendar has not been opened this session; once a session each. A new button, Open the calendar (update GoW) (R3 on a controller), opens the game calendar with a real click, so GoW reads the new answers and sends them to the web and Discord.
+
+- Musters: an event in your game calendar always shows as the calendar's (its answers, its organizer), never as a copy someone saved of it with the same id.
+
+- Spoils of War: a teammate's Wishlist opens their raider card in the same window (Back or B returns to the list). Across the top: portrait (their face when in your group or targeted, else their race, else their class), name, level and class, team, spec, the rank's large icon, item level, Dad KP as a donut, main and off roles, attunements. The portrait is their race in 3D wearing their gear when the client can draw it (X or a click shows the whole body, turned with the stick or a drag). The Dad KP donut is thicker everywhere. Below: the gear they wear (as their Blacktide shared it) and their wishlist, with item tooltips. The shared gear now carries race and sex for the portrait.
+- Musters: the Open the calendar button now opens it with the mouse too (a click ran it twice and closed it again).
+
+- Dad KP raid: starts on entering a raid instance as its master looter (or with the first item, as before). The raiders are told to declare their Main Spec and Dad KP (/bt declare, or the roll window). The Company's other guild counts too: a confirmed alt earns attendance on its main; anyone else without a character in this guild is listed for the raid's runner (Master Loot > More > Raiders) to add to the team with their own Dad KP, announced in raid chat, or leave as a guest. Practice raids use the team Raid Team Argenthum, led by whoever started the practice.
+
+- Dad KP raid declaration: when the raid's Dad KP starts, each raider of the team here gets a window: their role comes marked from the roster (confirm it or pick another) and, in Phase II, Dad KP is switched on by dragging the switch all the way to Yes (a controller: X fills it). Once confirmed it stands. A fight hides the window until it ends. /bt declare: for whoever runs the raid, a board like a ready check (each raider's role, a warning when it isn't the roster's, Dad KP yes / no / waiting; ask again; set or change one, noted in the raid's summary and said in raid chat); for a raider, their own window.
+
+- Blacklist: only the Company's guilds. A quick exit from another guild an officer's other character belongs to is never kept (and old ones no longer show), nor one the guild log gave without a name. The top row's buttons have room for their labels.
+- Company chat: an officer of either guild online keeps it going (before, only an officer of your own guild did).
+
+- Members can reconnect to Company chat after a channel change with help from an authorized officer of the linked guild.
+
+- Dad KP and Master Loot now recognize guildmates when WoW Forever returns a surname in the realm field. Use `/bt spoils why` to check team detection.
+
 ## 1.3.14-beta4
 
 - Bounty Board: no more witnesses (credit: CyberM00 for the officer confirmation). Up to 50g, the hunter's own addon confirms the kill from the killing blow it detected. Over 50g only an officer confirms it (never the hunter or their linked characters): open the bounty and press 'Confirm Kill...' (a new button), and the hunter is told to send the officer the screenshot taken at the kill. Every hunter is told where that screenshot was saved, to share it (in Discord, for example). If in doubt, an officer or the poster can still reopen a claimed bounty and ask for the screenshot. Kills an earlier version verified stay verified; while a guildmate still runs an older version, their addon may show a kill differently until they update.

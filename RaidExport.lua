@@ -68,14 +68,14 @@ function X.Summary(raid, view)
       if h.kind == "present" or h.kind == "standby" then
         s.attendance[#s.attendance + 1] = { name = names[h.member] or h.member, kind = h.kind, delta = h.delta, balance = h.balance }
       elseif h.kind == "loot" then
-        s.loot[#s.loot + 1] = { name = names[h.member] or h.member, item = h.item, delta = h.delta, balance = h.balance, at = h.at }
+        s.loot[#s.loot + 1] = { name = names[h.member] or h.member, item = h.item, delta = h.delta, balance = h.balance, at = h.at, award = h.award }
       end
     end
   end
   for _, r in ipairs(view.rolls or {}) do
     if r.raid == raid then
       s.rolls[#s.rolls + 1] = { name = names[r.member] or r.member, item = r.item, roll = r.roll, bonus = r.bonus or 0,
-        priority = r.priority, result = r.result, tiebreak = r.tiebreak, at = r.at }
+        priority = r.priority, result = r.result, tiebreak = r.tiebreak, at = r.at, award = r.award }
     end
   end
   table.sort(s.attendance, function(a, b) return a.name:lower() < b.name:lower() end)
@@ -128,8 +128,12 @@ function X.Discord(s)
     present[#present + 1] = a.name .. (a.kind == "standby" and " (standby)" or "")
     gain = gain or a.delta
   end
-  out[#out + 1] = ("%s (%d): %s"):format(L.raid_export_attendance, #present, table.concat(present, ", "))
-    .. (gain and ("  (+%d Dad KP)"):format(gain) or "")
+  if s.provisional then
+    out[#out+1] = L.raid_log_live
+  else
+    out[#out + 1] = ("%s (%d): %s"):format(L.raid_export_attendance, #present, table.concat(present, ", "))
+      .. (gain and ("  (+%d Dad KP)"):format(gain) or "")
+  end
   if s.bosses and #s.bosses > 0 then
     local parts = {}
     for _, b in ipairs(s.bosses) do
@@ -149,7 +153,7 @@ function X.Discord(s)
     out[#out + 1] = L.raid_export_rolls .. ":"
     local byItem, order = {}, {}
     for _, r in ipairs(s.rolls) do
-      local key = tostring(r.item) .. (r.tiebreak and "+" or "")
+      local key = tostring(r.award or r.item) .. (r.tiebreak and "+" or "")
       if not byItem[key] then byItem[key] = {}; order[#order + 1] = key end
       local t = byItem[key]
       t[#t + 1] = r
@@ -163,6 +167,15 @@ function X.Discord(s)
           r.result == "win" and (" (" .. L.raid_export_won .. ")") or "", r.priority and TIER[r.priority] and (" [" .. TIER[r.priority] .. "]") or "")
       end
       out[#out + 1] = ("- %s%s: %s"):format(itemName(byItem[key][1].item), key:sub(-1) == "+" and " (tie)" or "", table.concat(parts, ", "))
+    end
+  end
+  -- changes the raid's runner made to declarations (kept on that client)
+  local notes = BT.db and type(BT.db.raidNotes) == "table" and BT.db.raidNotes[s.id]
+  if type(notes) == "table" and #notes > 0 then
+    out[#out + 1] = L.raid_export_changes .. ":"
+    for _, c in ipairs(notes) do
+      out[#out + 1] = ("- " .. L.raid_export_change_line):format(c.by or "?", c.name or "?", L[c.from] or c.from or "?", L[c.to] or c.to or "?",
+        c.fromActive and L.loot_roll_dkp_on or L.loot_roll_dkp_off, c.toActive and L.loot_roll_dkp_on or L.loot_roll_dkp_off)
     end
   end
   if s.by then out[#out + 1] = ("_%s %s_"):format(L.raid_export_by, s.by) end
@@ -183,6 +196,7 @@ function X.CSV(s)
     rows[#rows + 1] = table.concat(t, ",")
   end
   local when = stamp(s.at, "%Y-%m-%d %H:%M")
+  if s.provisional then add(s.id,when,s.team,"provisional","","","","","","","","","","") end
   for _, b in ipairs(s.bosses or {}) do
     add(s.id, stamp(b.at, "%Y-%m-%d %H:%M"), s.team, "boss", "", b.name, "", "", "", "", "", "kill", clock(b.seconds), b.wipes)
   end
@@ -226,13 +240,14 @@ end
 --  The window: the raid's text, Discord or CSV, selected to copy
 -- ---------------------------------------------------------------------------
 local win
-function X.Open(raid)
-  local s = raid == "example" and X.ExampleSummary() or X.Summary(raid)
+function X.Open(raid,live)
+  local s = live or (raid == "example" and X.ExampleSummary() or X.Summary(raid))
   if not s then BT.Print(L.raid_export_none); return end
   local UI = BT.UI
   if not win then
     win = UI.Window(ADDON .. "RaidExport", 700, 420, "raid_export_title")
     local note = UI.Text(win.content, BT.Font("GameFontHighlightSmall"), "raid_export_note")
+    win.note = note
     note:SetPoint("TOPLEFT", 0, -4); note:SetWidth(660); note:SetJustifyH("LEFT")
     local entry, area = UI.ScrollEditBox(win.content, 660, 270)
     area:SetPoint("TOPLEFT", 0, -36)
@@ -257,6 +272,7 @@ function X.Open(raid)
     win:HookScript("OnHide", function() entry:SetText(""); entry:ClearFocus() end)
   end
   win.summary = s
+  win.note:SetText(live and L.raid_log_live or L.raid_export_note)
   if win.title and win.title.SetText then
     win.title:SetText(s.example and (L.raid_export_title .. " - " .. L.loot_roll_example) or L.raid_export_title)
   end

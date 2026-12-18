@@ -418,7 +418,7 @@ function R.Draft(sequence,lines)
   if R.OfficerMode() then
     -- the officers' journal: the change starts with who made it
     local G=BT.RaidLedger
-    local state=G and G.State()
+    local state=G and (G.WorkState or G.State)()
     if not state or state.sequence~=sequence then return nil,"stale" end
     local all={"N|"..G.Me().."|@"..BT.Now()}
     for _,l in ipairs(lines) do all[#all+1]=l end

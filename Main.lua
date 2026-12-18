@@ -18,7 +18,7 @@ local layoutTabs, updatePadTabs
 
 -- War Council (officers) is first: hidden from everyone else, who
 -- start on the next tab. Keep stable indices for commands and controller navigation.
-local function notOfficer() return not BT.IsOfficerSelf() end
+local function notOfficer() return not (BT.CanSeeWarCouncil and BT.CanSeeWarCouncil() or BT.IsOfficerSelf()) end   -- (officers, and view-only ranks)
 -- Tab icons: our own set (Media/tabs).
 local TAB_DEFS = {
   { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\warCouncil", locked = notOfficer },
@@ -466,7 +466,6 @@ local function build()
     else
       b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, click)
     end
-    if d.key == "spoils" then UI.BetaBadge(b, "TOPRIGHT", -2, 8, 10) end   -- (still in beta)
     tabs[i] = { button = b, panel = panel }
     b:SetAlert(tabAlerts[d.key] or 0)
   end
@@ -803,6 +802,17 @@ SlashCmdList["BLACKTIDE"] = function(input)
   cmd = (cmd or ""):lower()
   if cmd == "" then
     M.Toggle()
+  elseif cmd == "declare" then
+    -- who runs the raid's Dad KP: the board (like a ready check); a raider: my window
+    local S = BT.RaidPointsSession
+    -- (the master looter who may run it: starts the raid's Dad KP if it hasn't yet)
+    -- a raider asked by a master looter: my window; else try to start it here, saying why not
+    if S and S.Quick and S.Quick() and BT.DeclareUI then BT.DeclareUI.Board()
+    elseif BT.LootRoll and BT.LootRoll.RequestDeclaration and BT.LootRoll.RequestDeclaration(true) then
+    elseif BT.DeclareUI and BT.DeclareUI.OpenMine() then
+    elseif BT.LootRoll and BT.LootRoll.StartRaid and BT.LootRoll.StartRaid(true) and BT.DeclareUI then BT.DeclareUI.Board() end
+  elseif cmd == "standby" then
+    if BT.RaidPointsSession and BT.RaidPointsSession.AskStandby then BT.RaidPointsSession.AskStandby() end
   elseif cmd == "truco" or cmd == "games" or cmd == "pit" then
     BT.GamePit.OpenWindow()                     -- (Truco is hidden for now)
   elseif cmd == "screenshot" then
@@ -908,6 +918,11 @@ SlashCmdList["BLACKTIDE"] = function(input)
     elseif rest:lower():match("^band") then BT.RaidPoints.Band(rest:match("^%S+%s*(.*)$"))
     elseif rest:lower()=="crew" or rest:lower()=="planner" then BT.RaidCrewPlanner.Open()
     elseif rest:lower()=="export" then BT.RaidExport.Menu()
+    elseif rest:lower()=="why" then BT.RaidPointsSession.Debug()
+    elseif rest:lower():match("^pra") then          -- (practice; a typo like "practie" too)
+      -- /bt spoils practice [2 | off]: a quick raid that saves and sends nothing
+      local arg=rest:lower():match("^%a+%s*(%S*)")
+      if arg=="off" then BT.RaidLedger.StopPractice() else BT.RaidLedger.StartPractice(arg=="2" and 2 or 1) end
     elseif rest:lower()=="admin" then
       if BT.RaidPointsAdministration.Allowed() then M.OpenTab("spoils");BT.RaidPointsAdministration.Open() end
     else M.OpenTab("spoils") end

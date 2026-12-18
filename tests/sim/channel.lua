@@ -258,4 +258,37 @@ check(#askedKinds==0, "community: stale login request is cancelled on guild chan
 jobs[2]()
 check(#askedKinds==2 and askedKinds[1]=="CQ" and askedKinds[2]=="KQ", "community: new guild membership requests configuration and credentials")
 BT.GuildName, IsInGuild, BT.After, BT.Comms.Broadcast=prevGuild, prevIn, prevAfter, prevBroadcast
+-- our hidden channels never take /1 from the game's own: they wait for them,
+-- and are moved after them (the chat settings' drag and drop)
+do
+  local list = { { 1, "BBGlobby" }, { 2, "General - Elwynn Forest" }, { 3, "Trade - City" } }
+  local oldList, oldCI = GetChannelList, C_ChatInfo
+  GetChannelList = function()
+    local out = {}
+    for _, c in ipairs(list) do out[#out + 1] = c[1]; out[#out + 1] = c[2]; out[#out + 1] = false end
+    return unpack(out)
+  end
+  local N = BT.Network
+  local oldOurs = N.ChannelName
+  C_ChatInfo = { SwapChatChannelsByChannelIndex = function(a, b)
+    local x, y
+    for _, c in ipairs(list) do if c[1] == a then x = c elseif c[1] == b then y = c end end
+    x[1], y[1] = b, a
+  end }
+  if N.ChannelsAfterWorld then
+    local lobby = (BT.Config.community or {}).lobby
+    if lobby then
+      list[1][2] = lobby
+      check(N.ChannelsAfterWorld(), "channels: ours moved after the game's own")
+      table.sort(list, function(a, b) return a[1] < b[1] end)
+      check(list[3][2] == lobby and list[1][2]:find("General", 1, true), "channels: General back to /1")
+      check(N.WorldChannelsReady(), "channels: the game's own are in")
+      list = { { 1, lobby } }
+      check(not N.WorldChannelsReady(), "channels: only ours: wait for the game's own")
+    end
+  end
+  GetChannelList, C_ChatInfo = oldList, oldCI
+end
+
 BT = nil
+

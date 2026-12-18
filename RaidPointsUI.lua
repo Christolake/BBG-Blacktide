@@ -62,6 +62,112 @@ local function wishRow(id, item)
     balance = label, item = id }
 end
 
+-- A teammate's wishlist: from my own Guilds of WoW (the guild's wishlists it
+-- exported: tags, bosses), else what that member shared (GoWShare: the items).
+function R.MemberWishlist(name)
+  local rows, seen = {}, {}
+  local same = BT.GoWShare and BT.GoWShare.SameCharacter
+  local function isThem(n)
+    if not same then return plain(n):lower() == name:lower() end
+    local ok, r = pcall(same, plain(n), name)
+    return ok and r == true
+  end
+  local function include(item)
+    local id = tonumber(item.itemId)
+    if not id or id <= 0 or id > 99999999 or id % 1 ~= 0 or item.isObtained or seen[id] then return end
+    seen[id] = true
+    rows[#rows + 1] = wishRow(id, item)
+  end
+  local gow = rawget(_G, "GuildsOfWow")
+  local data = gow and gow.Wishlists and gow.Wishlists.state and gow.Wishlists.state.guildWishlistData
+  if type(data) == "table" and data.guild == BT.GuildName() then
+    for _, entry in ipairs(data.wishlists or {}) do
+      if type(entry) == "table" and isThem(entry.name) then
+        for _, item in ipairs(entry.wishlist or {}) do if type(item) == "table" then include(item) end end
+      end
+    end
+  end
+  if #rows == 0 then
+    local items = BT.GoWShare and BT.GoWShare.Wishes(name)
+    for _, id in ipairs(items or {}) do include({ itemId = id }) end
+  end
+  return rows
+end
+
+-- ---------------------------------------------------------------------------
+--  Teams as cards: two columns, up to six (more: the list). Each card: crest,
+--  name in the team's colour, Iron Lord, second, members, and "your team".
+-- ---------------------------------------------------------------------------
+R.cards, R.cardSel = {}, 1
+function R.HideTeamCards()
+  for _, c in ipairs(R.cards) do c:Hide() end
+  R.cardsShown = 0
+end
+function R.ShowTeamCards(host, rows, onClick)
+  local Teams = BT.RaidTeams
+  local W, H, GAP = math.floor((host.width - 12) / 2), 98, 10
+  R.HideTeamCards()
+  for i, r in ipairs(rows) do
+    if i > 6 then break end
+    local c = R.cards[i]
+    if not c then
+      c = CreateFrame("Button", nil, host.content)
+      c:SetSize(W, H)
+      local bg = c:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(unpack(UI.colors.field))
+      c.edge = c:CreateTexture(nil, "BORDER"); c.edge:SetPoint("TOPLEFT"); c.edge:SetPoint("BOTTOMLEFT"); c.edge:SetWidth(5)
+      local line = c:CreateTexture(nil, "BORDER"); line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT"); line:SetHeight(1)
+      line:SetColorTexture(.61, .42, .24, .6)
+      c.crest = Teams.Crest(c, 48); c.crest:SetPoint("LEFT", 14, 0)
+      local function text(font, top)
+        local fs = UI.Text(c, BT.Font(font))
+        fs:SetPoint("TOPLEFT", 74, -top); fs:SetWidth(W - 82); fs:SetJustifyH("LEFT"); fs:SetWordWrap(false)
+        return fs
+      end
+      c.name = text("GameFontNormalLarge", 10)
+      c.l1 = text("GameFontHighlightSmall", 38)
+      c.l2 = text("GameFontHighlightSmall", 54)
+      c.l3 = text("GameFontHighlightSmall", 74)
+      UI.AddFocus(c, 2)
+      c:SetScript("OnEnter", function(s) s:SetFocused(true) end)
+      c:SetScript("OnLeave", function(s) s:SetFocused(R.padCards and R.cardSel == s.index) end)
+      R.cards[i] = c
+    end
+    c.index = i
+    local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+    c:ClearAllPoints()
+    c:SetPoint("TOPLEFT", host.content, "TOPLEFT", host.x + col * (W + 12), -(145 + row * (H + GAP)))
+    local info = Teams.Info(r.team, r.leaders) or {}
+    local color = info.outline or info.color or { .7, .2, .2 }
+    c.edge:SetColorTexture(color[1], color[2], color[3], 1)
+    c.crest:SetTeam(r.team, info.leader)
+    c.name:SetText(Teams.Hex(r.team) .. r.team .. "|r")
+    c.l1:SetText(info.leader and (L.team_leader .. "  " .. BT.PlayerTag(info.leader, { noLevel = true })
+      .. (info.pending and ("  |cff978f9a" .. L.team_leader_pending .. "|r") or "")) or ("|cff978f9a" .. L.team_noLeader .. "|r"))
+    c.l2:SetText(info.second and (L.team_second .. "  " .. BT.PlayerTag(info.second, { noLevel = true })) or "")
+    c.l3:SetText(r.balance .. (r.mine and ("   ·   |cff6fae8f" .. L.team_yours .. "|r") or ""))
+    c:SetScript("OnClick", function() R.cardSel = i; onClick(r) end)
+    c:SetFocused(R.padCards and R.cardSel == i)
+    c:Show()
+    R.cardsShown = i
+  end
+  if R.cardSel > R.cardsShown then R.cardSel = math.max(1, R.cardsShown) end
+end
+-- the controller on the cards: up / down / right move, A opens
+function R.TeamCardNav(action)
+  local n = R.cardsShown or 0
+  if n == 0 then return false end
+  if action == "UP" or action == "DOWN" or action == "RIGHT" then
+    R.padCards = true
+    R.cardSel = (R.cardSel - 1 + (action == "UP" and -1 or 1)) % n + 1
+    for i = 1, n do R.cards[i]:SetFocused(i == R.cardSel) end
+    return true
+  elseif action == "ACCEPT" and R.padCards then
+    R.cards[R.cardSel]:Click()
+    return true
+  end
+  return false
+end
+
 local function personalWishlist()
   local gow=rawget(_G,"GuildsOfWow")
   local w=gow and gow.Wishlists
@@ -453,8 +559,8 @@ function R.AdjustMenu(item,history)
           UI.Menu(BT.Lf("raid_adjust_q",amount,name,why),{
             {text=L.yes,onClick=function()
               if BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing() then BT.Print(L.raid_adjust_example);return end
-              local ok=BT.RaidLedger.Adjust(item.id,n,code)
-              BT.Print(ok and BT.Lf("raid_adjust_done",amount,name,why) or L.raid_ledger_failed)
+              local ok,err=BT.RaidLedger.Adjust(item.id,n,code)
+              BT.Print(ok and BT.Lf("raid_adjust_done",amount,name,why) or (err=="team" and L.raid_ledger_not_team) or L.raid_ledger_failed)
             end},
             {text=L.no}})
         end}
@@ -465,6 +571,33 @@ function R.AdjustMenu(item,history)
   end
   items[#items+1]={text=L.cancel}
   UI.Menu(name,items)
+end
+
+-- The Dad KP book's status, part by part:
+--   Status:  Phase: 1 of 2  ·  Raids: 3 of 8  ·  Changes: 12  ·  Kept by: Officers
+function R.StatusLine(view,temporary)
+  local function part(key,value) return "|cffb89a62"..L[key].."|r  "..value end
+  local raids=0
+  for _ in pairs(view.raids or {}) do raids=raids+1 end
+  local kept=view.officers and L.status_officers or temporary and L.status_signed or L.status_saved
+  return table.concat({
+    "|cffb89a62"..L.status_label.."|r",
+    part("status_phase",BT.Lf("status_of",view.phase or 1,2)),
+    part("status_raids",view.phase==1 and BT.Lf("status_of",view.phaseOneRaids or 0,8) or tostring(raids)),
+    part("status_changes",tostring(view.sequence or 0)),
+    part("status_kept",kept),
+  },"   ·   ")
+end
+
+function R.AddRaiders()
+  local G=BT.RaidLedger
+  if BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing() then BT.Print(L.raid_adjust_example);return end
+  if not G or not G.CanEdit() then BT.Print(L.raid_error_authority);return end
+  local ok,n=G.AddRaiders(G.TeamRaiders())
+  if ok then BT.Print(BT.Lf("raid_ledger_added",n))
+  elseif n=="none" then BT.Print(L.raid_ledger_none)
+  else BT.Print(L.raid_ledger_failed) end
+  if R.RefreshOpen then R.RefreshOpen() end
 end
 
 local function build(panel, content)
@@ -501,9 +634,11 @@ local function build(panel, content)
     if BT.RaidPointsAdministration then BT.RaidPointsAdministration.Open() end
   end)
   adminButton:SetPoint("TOPLEFT",flat and 0 or 48,-8)
-  UI.WarStyle(adminButton)
+  -- (only the GM-signed mode needs that window: its list to paste and copy;
+  -- otherwise each action sits under its own section in the column)
   local function adminAccess()
     local ok=BT.RaidPointsAdministration and BT.RaidPointsAdministration.Allowed() or false
+    if R.OfficerMode and R.OfficerMode() then ok=false end
     adminButton:SetShown(ok);title:SetShown(not ok)
   end
   adminAccess()
@@ -582,7 +717,7 @@ local function build(panel, content)
   teamURL:SetPoint("TOPLEFT",x,-55)
   teamURL:SetScript("OnEditFocusGained",function(self) self:HighlightText() end)
   local teamNote=label(content,"rewards_webNote",x,94,width)
-  local list=UI.VList(content,{rows=9,rowH=26,width=width,
+  local list=UI.VList(content,{rows=13,rowH=26,width=width,
     cols={{x=8,w=258},{x=273,w=275},{x=550,w=126,justify="RIGHT"}}})
   list.frame:SetPoint("TOPLEFT",x,-145)
   list.render=function(row,m)
@@ -640,17 +775,17 @@ local function build(panel, content)
   profileTexture("BACKGROUND",0,0,width,78,unpack(UI.colors.field))
   profileTexture("BORDER",0,0,width,1,.61,.42,.24,.75)
   profileTexture("BORDER",0,77,width,1,.61,.42,.24,.75)
-  for _,left in ipairs({272,470,562}) do profileTexture("BORDER",left,12,1,54,.82,.70,.54,.24) end
+  for _,left in ipairs({384,470,562}) do profileTexture("BORDER",left,12,1,54,.82,.70,.54,.24) end
   local trim=profileTexture("BORDER",0,1,4,76,UI.ArtAccent())
   -- Dad KP donut: 60 beads around a ring, filled clockwise from the top
-  local SEGS,RING=60,31
+  local SEGS,RING=60,30                -- (the same ring as UI.Donut: 7 px beads)
   local donut=CreateFrame("Frame",nil,profile)
   donut:SetSize(72,72);donut:SetPoint("LEFT",10,0)
   local beads={}
   for i=1,SEGS do
     local a=math.pi/2-(i-.5)/SEGS*2*math.pi
     local t=donut:CreateTexture(nil,"ARTWORK")
-    t:SetSize(5,5);t:SetPoint("CENTER",donut,"CENTER",math.cos(a)*RING,math.sin(a)*RING)
+    t:SetSize(7,7);t:SetPoint("CENTER",donut,"CENTER",math.cos(a)*RING,math.sin(a)*RING)
     beads[i]=t
   end
   local balance=UI.Text(donut,BT.Font("GameFontHighlightLarge"))
@@ -664,18 +799,21 @@ local function build(panel, content)
     end
   end
   -- who: name in class colour, team crest and name, Iron Lord
-  local player=label(profile,nil,94,9,172,"GameFontNormalLarge")
+  local player=label(profile,nil,94,6,284,"GameFontNormalLarge")
   player:SetWordWrap(false)
   local crest=Teams.Crest(profile,20)
-  crest:SetPoint("TOPLEFT",92,-31)
-  local teamName=label(profile,nil,116,34,150)
+  crest:SetPoint("TOPLEFT",92,-26)
+  local teamName=label(profile,nil,116,29,262)
   teamName:SetWordWrap(false)
-  local leader=label(profile,nil,94,56,172,"GameFontHighlightSmall")
+  -- the team's Iron Lord and their second, each on a line
+  local leader=label(profile,nil,94,47,284,"GameFontHighlightSmall")
   leader:SetWordWrap(false)
-  -- raid roles
-  local rolesHead=label(profile,"team_roles",282,9,182,"GameFontNormalSmall")
-  local mainRole=label(profile,nil,282,30,184,"GameFontHighlightSmall")
-  local offRole=label(profile,nil,282,52,184,"GameFontHighlightSmall")
+  local second=label(profile,nil,94,61,284,"GameFontHighlightSmall")
+  second:SetWordWrap(false)
+  -- raid roles: icons only
+  local rolesHead=label(profile,"team_roles",394,9,74,"GameFontNormalSmall")
+  local mainRole=label(profile,nil,394,30,74,"GameFontHighlightSmall")
+  local offRole=label(profile,nil,394,52,74,"GameFontHighlightSmall")
   for _,fs in ipairs({rolesHead,mainRole,offRole}) do fs:SetWordWrap(false) end
   -- earned / spent
   local amounts,captions={}, {}
@@ -691,12 +829,31 @@ local function build(panel, content)
     local example=BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing()
     if Teams.Request(b.team,changeTarget,example) then refresh(true) end
   end)
-  changeButton:SetPoint("TOPLEFT",570,-8)
-  local changeNote=label(profile,nil,570,38,126,"GameFontHighlightSmall")
-  changeNote:SetHeight(38);changeNote:SetJustifyV("TOP");changeNote:SetWordWrap(true)
+  changeButton:SetPoint("TOPLEFT",570,-33)
+  changeButton:SetHeight(24)
+  -- since when I'm a member (two lines: the date, how long)
+  local memberSince=label(profile,nil,570,4,width-576,"GameFontHighlightSmall")
+  memberSince:SetHeight(28);memberSince:SetJustifyV("TOP");memberSince:SetWordWrap(true)
+  local changeNote=label(profile,nil,570,60,width-576,"GameFontHighlightSmall")
+  changeNote:SetHeight(16);changeNote:SetJustifyV("TOP");changeNote:SetWordWrap(false)
   UI.OnRefresh(function() trim:SetColorTexture(UI.ArtAccent()) end)
   local verified=label(profile,nil,3,83,width-6,"GameFontHighlightSmall")
   verified:SetHeight(32);verified:SetJustifyV("TOP")
+  -- what each part of that line means (the Dad KP book: phase, who keeps it, changes saved)
+  local verifiedTip=CreateFrame("Frame",nil,profile)
+  verifiedTip:SetPoint("TOPLEFT",verified,"TOPLEFT",0,0)
+  verifiedTip:SetSize(width-6,16)
+  verifiedTip:EnableMouse(true)
+  verifiedTip:SetScript("OnEnter",function(s)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(s,"ANCHOR_BOTTOMLEFT")
+    GameTooltip:SetText(L.raid_book_title,1,.82,0)
+    for _,key in ipairs({"raid_book_phase","raid_book_raids","raid_book_changes","raid_book_kept"}) do
+      GameTooltip:AddLine(L[key],1,1,1,true)
+    end
+    GameTooltip:Show()
+  end)
+  verifiedTip:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
   local cap
   local function updateProfile(view,mine,earned,spent,team,members)
     cap=view and (view.phase==1 and 40 or 60)
@@ -712,7 +869,9 @@ local function build(panel, content)
       balance:SetText(tostring(avg))
       capText:SetText(L.team_average.." / "..(cap or 40))
       player:SetText(Teams.Hex(team)..team.."|r")
-      teamName:SetText(BT.Lf("team_members",#members))
+      -- (Dad KP's list, or Guilds of WoW's team before anyone has points)
+      local gow=gowTeams()
+      teamName:SetText(BT.Lf("team_members",math.max(#members,gow[team] and #gow[team] or 0)))
     else
       fillDonut(mine and mine.balance or 0,cap)
       -- no points yet reads 0 of the cap, never a dash
@@ -722,26 +881,49 @@ local function build(panel, content)
       teamName:SetText(myTeam and (Teams.Hex(myTeam)..myTeam.."|r") or L.team_change_noTeam)
     end
     crest:SetTeam(team or myTeam,info and info.leader)
-    leader:SetText(info and info.leader and (L.team_leader.."  "..BT.PlayerTag(info.leader,{noLevel=true})) or "")
+    leader:SetText(info and info.leader and (L.team_leader.."  "..BT.PlayerTag(info.leader,{noLevel=true})
+      ..(info.pending and ("  |cff978f9a"..L.team_leader_pending.."|r") or "")) or "")
+    second:SetText(info and info.second and (L.team_second.."  "..BT.PlayerTag(info.second,{noLevel=true})) or "")
     local main,off
     if mine then
       if mine.role1 then main,off=mine.role1,mine.role2 else main,off=Teams.Roles(mine.main,mine.class) end
     end
-    mainRole:SetText(L.team_role_main.."  "..Teams.RoleInline(main))
-    offRole:SetText(L.team_role_off.."  "..Teams.RoleInline(off))
+    local function icon(code) return code and ("|T"..BT.RoleTexture(code)..":16:16|t") or "—" end
+    mainRole:SetText(L.team_role_main.."  "..icon(main))
+    offRole:SetText(L.team_role_off.."  "..icon(off))
     amounts[1]:SetText(view and ("+"..earned) or "—")
     amounts[2]:SetText(view and ("−"..spent) or "—")
-    -- the request button: to this team when looking at another one
-    changeTarget=other and team or nil
+    -- my team: since when I'm a member, and the change request (greyed until
+    -- 4 raid weeks have passed); another team: joined on Guilds of WoW
+    changeTarget=nil
     changeButton.team=myTeam
-    changeButton:SetLabel(L[other and "team_change_here" or "team_change"])
+    changeButton:SetLabel(L.team_change)
     local example=BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing()
-    local ok,why=Teams.CanRequest(myTeam,changeTarget,example)
-    local pending=not example and Teams.Pending()
-    changeButton.disabled,changeButton.reason=not ok,why
-    changeButton:SetAlpha(ok and 1 or .45)
-    changeNote:SetText(pending and BT.Lf(pending.acked and "team_change_noted" or "team_change_waiting",
-      pending.target~="" and pending.target or L.team_change_any) or (why and L[why]) or L.team_change_rule)
+    if other or not myTeam then
+      changeButton:Hide()
+      memberSince:SetText(other and L.team_join_gow or L.team_change_noTeam)
+      memberSince:SetHeight(64)
+      changeNote:SetText("")
+    else
+      changeButton:Show()
+      memberSince:SetHeight(28)
+      local since=Teams.TeamSince and Teams.TeamSince(myTeam)
+      if since and since>0 then
+        local now=(GetServerTime and GetServerTime()) or time()
+        local days=math.max(0,math.floor((now-since)/86400))
+        local length=days>=7 and BT.Lf("team_weeks",math.floor(days/7)) or BT.Lf("team_days",days)
+        memberSince:SetText(BT.Lf("team_member_since",date("%d/%m/%y",since)).."\n"..length)
+      else
+        memberSince:SetText(L.team_member_old)
+      end
+      local ok,why=Teams.CanRequest(myTeam,nil,example)
+      local pending=not example and Teams.Pending()
+      changeButton.disabled,changeButton.reason=not ok,why
+      changeButton:SetAlpha(ok and 1 or .45)
+      changeNote:SetText(pending and BT.Lf(pending.acked and "team_change_noted" or "team_change_waiting",
+        pending.target~="" and pending.target or L.team_change_any)
+        or (why=="team_change_recent" and L.team_change_wait) or (why and L[why]) or "")
+    end
   end
   local extra=label(content,nil,x+6,112,width-10)
   extra:SetHeight(29);extra:SetJustifyV("TOP")
@@ -834,7 +1016,14 @@ local function build(panel, content)
       return rows
     end
     if wishes then
-      local ok,items=pcall(personalWishlist)
+      local ok,items
+      if R.wishOf then
+        ok,items=pcall(R.MemberWishlist,R.wishOf)
+        extra:SetText(BT.Lf("spoils_wishlist_of",BT.PlayerTag(R.wishOf,{noLevel=true})))
+        if not ok or #items==0 then extra:SetText(BT.Lf("spoils_wishlist_none",BT.PlayerTag(R.wishOf,{noLevel=true})));return {} end
+      else
+        ok,items=pcall(personalWishlist)
+      end
       if not ok or #items==0 then extra:SetText(L.rewards_missing);return {} end
       columns(L.rewards_wl_item,L.rewards_wl_slot,L.rewards_wl_tag,L.rewards_wl_boss,L.rewards_wl_raid)
       return items
@@ -860,7 +1049,7 @@ local function build(panel, content)
         local main,off
         if m then main,off=m.role1,m.role2 end
         if not main then main,off=Teams.Roles(name,class) end
-        local roles=main and ("|T"..BT.RoleTexture(main)..":16:16|t "..Teams.RoleLabel(main)
+        local roles=main and ("|T"..BT.RoleTexture(main)..":16:16|t"
           ..(off and ("  |T"..BT.RoleTexture(off)..":16:16|t") or "")) or "—"
         local D=BT.RaidPointsDemo
         local className=(D and D.ExampleTitle and D.ExampleTitle(name)) or (class and ((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class])
@@ -943,8 +1132,8 @@ local function build(panel, content)
     local rows={}
     for _,name in ipairs(order) do
       local info=Teams.Info(name,leaders[name])
-      rows[#rows+1]={main="        "..Teams.Hex(name)..name.."|r",crestTeam=name,team=name,mine=name==mine,
-        crew=info.leader and (L.team_leader.."  "..BT.PlayerTag(info.leader,{noLevel=true})) or L.team_noLeader,
+      rows[#rows+1]={main="        "..Teams.Hex(name)..name.."|r",crestTeam=name,team=name,mine=name==mine,leaders=leaders[name],
+        crew=Teams.LeaderText(info) or L.team_noLeader,
         balance=counts[name]>0 and BT.Lf("team_members",counts[name]) or "—"}
     end
     return rows,mine
@@ -958,6 +1147,7 @@ local function build(panel, content)
     hero:SetShown(raids and raidDetail)
     for _,c in ipairs(cards) do c:SetShown(raids and not raidDetail) end
     list.frame:SetShown(not raids or raidDetail)
+    if not (teams and not gowDetail) then R.HideTeamCards() end
     profile:SetShown(points);status:SetShown(not points)
     if not points then
       extra:Hide()
@@ -978,8 +1168,15 @@ local function build(panel, content)
         ..(BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing() and ("\n|cffd8423f"..L.raid_preview_note.."|r") or ""))
       history:Show();history:SetLabel("Guilds of WoW")
       demo:Hide();planner:Hide()
-      list:SetData(rows,true)
+      if #rows>0 and #rows<=6 then
+        list.frame:Hide()
+        R.ShowTeamCards({content=content,x=x,width=width},rows,list.onClick)
+      else
+        R.HideTeamCards()
+        list:SetData(rows,true)
+      end
     elseif teams then
+      R.HideTeamCards()
       observeTeams()
       local ok,rows,heading,n,id,description,selectedTeam=pcall(teamsView,teamIndex,reports)
       if not ok then rows,heading,n,id={},L.rewards_teamMissing,0,nil end
@@ -1042,10 +1239,11 @@ local function build(panel, content)
       local view,temporary,example=currentView(officer)
       local key=(example and "example" or "")..tostring(viewTeam)..(view and tostring(view.sequence) or "inactive")..tostring(officer)..tostring(BT.GuildName and BT.GuildName())
       if not force and lastKey==key and not wishes and not (rolls and localRolls) then return end
-      verified:SetText(example and ("|cffd8423f"..L.raid_preview_note.."|r") or view and BT.Lf(view.officers and "raid_ledger_verified" or temporary and "raid_read_verified" or "raid_points_verified",view.phase,view.sequence)
+      verified:SetText(example and ("|cffd8423f"..L.raid_preview_note.."|r") or view and R.StatusLine(view,temporary)
         or (officer and L.raid_points_unverified or L.raid_read_note))
-      history:SetLabel(L.raid_points_history)
+      history:SetLabel((historyMode or wishes or rolls) and L.raid_show_balances or L.raid_show_history)
       demo:SetLabel(L.raid_demo_new)
+      demo:SetShown(rolls and true or false)          -- (the demo raid: /bt spoils demo)
       planner:SetLabel(L.raid_crew_title)
       lastKey=key
       list:SetData(ledger(view),true)
@@ -1053,6 +1251,7 @@ local function build(panel, content)
     updateIndicator()
   end
   history=UI.Button(content,222,30,"raid_points_history",function()
+    if BT.RaiderCard and BT.RaiderCard.Shown() then BT.RaiderCard.Hide();refresh(true);return end
     if section==2 then
       state={crew=state.crew,week=not state.week,raid=state.raid}
     elseif section==3 and gearOf then gearOf=nil
@@ -1061,10 +1260,18 @@ local function build(panel, content)
     else
       historyMode=not wishes and not rolls and not historyMode
       filter,wishes,selectedEntry,rolls=nil,false,nil,false
+      R.wishOf=nil
     end
     switch(section)
   end)
-  history:SetPoint("TOPLEFT",x,-394)
+  history:SetPoint("TOPLEFT",x,-498)
+  if BT.RaiderCard and BT.RaiderCard.Embed then BT.RaiderCard.Embed(content,x,width,490,history) end
+  -- B on a card: back to the list
+  local onBack=panel.onBack
+  panel.onBack=function()
+    if BT.RaiderCard and BT.RaiderCard.Shown() then history:Click() return true end
+    return onBack and onBack() or false
+  end
   demo=UI.Button(content,222,30,"raid_demo_new",function()
     if section==2 then state={crew=P.NextCrew(state.crew),week=state.week,raid=state.raid}
     elseif section==3 then reports=not reports
@@ -1095,8 +1302,8 @@ local function build(panel, content)
   end)
   sessionButton:SetPoint("TOPLEFT",0,-390)
   -- the guild website's call-to-action look
-  for _,b in ipairs({history,demo,planner,sessionButton}) do UI.WarStyle(b) end
   switch=function(id)
+    if BT.RaiderCard then BT.RaiderCard.Hide() end
     section=id
     selectedEntry=nil
     teamURL:ClearFocus()
@@ -1122,6 +1329,7 @@ local function build(panel, content)
     sidebar[id]=b
   end
   wishlist=UI.Button(content,194,32,"rewards_wishlist",function()
+    R.wishOf=nil
     wishes=true;rolls=false;historyMode=false;filter=nil;switch(1)
   end)
   wishlist:SetPoint("TOPLEFT",0,-181)
@@ -1177,6 +1385,19 @@ local function build(panel, content)
       refresh(true)
       if item.item then showItem(item) end
     elseif item.item then showItem(item)
+    elseif section==1 and not historyMode and not wishes and item.main then
+      local function history() filter=item.id;historyMode=true;R.memberHistory=true;switch(1) end
+      local opts={{text=L.spoils_view_wishlist,onClick=function()
+        -- a teammate: their card (gear and wishlist); me: my own wishlist here
+        if not item.mine and BT.RaiderCard and BT.RaiderCard.Show(item.main) then return end
+        R.wishOf=(not item.mine) and item.main or nil;wishes=true;rolls=false;historyMode=false;filter=nil;switch(1)
+      end}}
+      if item.id then
+        opts[#opts+1]={text=L.spoils_view_history,onClick=history}
+        if R.CanAdjust() then opts[#opts+1]={text=L.spoils_adjust,onClick=function() R.AdjustMenu(item,history) end} end
+      end
+      opts[#opts+1]={text=L.cancel}
+      UI.Menu(BT.PlayerTag(item.main,{noLevel=true}),opts)
     elseif section==1 and item.id then
       local function history() filter=item.id;historyMode=true;R.memberHistory=true;switch(1) end
       if not historyMode and R.CanAdjust() then R.AdjustMenu(item,history) else history() end
@@ -1192,7 +1413,14 @@ local function build(panel, content)
   end
   UI.OnRefresh(function() if panel:IsVisible() then switch(section) end end)
   panel.onAction=function(action)
+    -- a teammate's card: Up / Down / Right inside it; Y (the Back button) closes it
+    if BT.RaiderCard and BT.RaiderCard.Shown() then
+      if action=="LEFT" and R.Nav and R.Nav(action) then return end
+      if action=="ALT2" then history:Click() return end
+      if BT.RaiderCard.Action(action) then return end
+    end
     if R.Nav and R.Nav(action) then return end
+    if section==3 and not gowDetail and R.TeamCardNav(action) then return end
     -- the three raid banners: up / down to choose, A to open
     if section==2 and not raidDetail and (action=="UP" or action=="DOWN" or action=="ACCEPT") then
       if action=="ACCEPT" then cards[cardSel]:Click()
@@ -1242,8 +1470,19 @@ local function build(panel, content)
         show=function() return BT.RealOfficerSelf() or (BT.RaidLedger and BT.RaidLedger.CanEdit()) or false end},
       {group="admin",key="spoils_dkp",go=function() clear();sidebar[1]:Click() end,
         on=function() return section==1 and not (wishes or rolls or R.raidWishes) and (not historyMode or R.memberHistory) end},
+      {group="admin",key="raid_ledger_add",sub=true,go=function() R.AddRaiders() end,
+        show=function()
+          return section==1 and not (wishes or rolls or R.raidWishes) and (not historyMode or R.memberHistory)
+            and R.OfficerMode and R.OfficerMode() and BT.RaidLedger and BT.RaidLedger.CanEdit() or false
+        end},
       {group="admin",key="rewards_teams",go=function() clear();sidebar[3]:Click() end,on=function() return section==3 and not gowDetail end},
+      {group="admin",key="team_set_leader",sub=true,go=function() if BT.RaidTeams then BT.RaidTeams.LeaderMenu() end end,
+        show=function() return section==3 and not gowDetail and BT.RealOfficerSelf() and BT.RaidTeams~=nil or false end},
+      {group="admin",key="raid_crew_title",sub=true,go=function() if BT.RaidCrewPlanner then BT.RaidCrewPlanner.Open() end end,
+        show=function() return section==3 and not gowDetail and BT.RealOfficerSelf() and BT.RaidCrewPlanner~=nil or false end},
       {group="admin",key="spoils_raid_history",go=function() clear();sidebar[2]:Click() end,on=function() return section==2 end},
+      {group="admin",key="raid_log_title",sub=true,go=function() BT.RaidLog.Menu() end,
+        show=function() return section==2 and BT.RaidLog~=nil end},
     }
     local heads={}
     for _,g in ipairs({"mine","session","admin"}) do
@@ -1252,7 +1491,7 @@ local function build(panel, content)
       heads[g]=h
     end
     for _,d in ipairs(defs) do
-      d.button=UI.Button(content,194,26,d.key,function() R.navAt=nil;d.go();R.NavLayout() end)
+      d.button=UI.Button(content,d.sub and 180 or 194,26,d.key,function() R.navAt=nil;d.go();R.NavLayout() end)
     end
     -- which entries this player has, in order (the controller walks these)
     R.NavVisible=function()
@@ -1272,7 +1511,7 @@ local function build(panel, content)
           heads[d.group]:ClearAllPoints();heads[d.group]:SetPoint("TOPLEFT",4,-y);heads[d.group]:Show()
           y=y+17;lastGroup=d.group
         end
-        d.button:ClearAllPoints();d.button:SetPoint("TOPLEFT",0,-y);d.button:Show()
+        d.button:ClearAllPoints();d.button:SetPoint("TOPLEFT",d.sub and 14 or 0,-y);d.button:Show()   -- (a section's action: indented under it)
         d.button:SetActive(d.on and d.on() or false)
         y=y+29
       end

@@ -207,14 +207,14 @@ local function officerOf(sender, dist)
   local g = fromCompany(sender, dist)
   if not g then return nil end
   if dist == "GUILD" then
-    -- an officer, or an Iron Lord (the guild rank, or a team's leader in Config)
-    local r = BT.roster and (BT.roster[sender] or BT.roster[BT.Short and BT.Short(sender) or sender])
-    local rank = r and type(r.rank) == "string" and r.rank:lower()
+    -- an officer, or a team's leader (in Config, or confirmed by an officer)
     local leader = false
     for _, t in ipairs(BT.Config and BT.Config.spoilsTeams or {}) do
       if t.leader and S.SameCharacter(t.leader, sender) then leader = true end
     end
-    return (BT.IsOfficerName(sender) or rank == "iron lord" or leader) and g or nil
+    -- a team's leader an officer confirmed (while their rank allows it)
+    if BT.RaidTeams and BT.RaidTeams.LeadsAny and BT.RaidTeams.LeadsAny(sender) then leader = true end
+    return (BT.IsOfficerName(sender) or leader) and g or nil
   end
   return BT.Officers and BT.Officers.CompanyOfficerGuild and BT.Officers.CompanyOfficerGuild(sender) and g or nil
 end

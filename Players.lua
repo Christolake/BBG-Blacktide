@@ -1,7 +1,8 @@
 local ADDON, BT = ...
 
 -- ============================================================================
---  Players: guild roster with role / class / level filters, member actions
+--  Players: guild roster with role / class / level / rank filters, sorting,
+--  member actions
 --  and a remote gear viewer (needs the other player to run the addon too).
 -- ============================================================================
 local UI = BT.UI
@@ -23,11 +24,15 @@ local LEVEL_PRESETS = {
   { nil, nil, "all" }, { 60, 60, "60" }, { 50, 60, "50+" }, { 40, 60, "40+" }, { 30, 60, "30+" }, { 1, 29, "1-29" },
 }
 
-local F = { roles = {}, classes = {}, online = true, search = "", lmin = nil, lmax = nil, preset = 1 }
+local F = { roles = {}, classes = {}, online = true, search = "", lmin = nil, lmax = nil, preset = 1, rank = nil }
+-- the order: nil = online first, then level, then name; or by name / level /
+-- rank (online still first), reversed with rev
+local SORT = { key = nil, rev = false }
 
 local panel, list, countText
 local myChecks, roleToggles, classToggles = {}, {}, {}
-local onlineCheck, minBox, maxBox, searchBox
+local onlineCheck, minBox, maxBox, searchBox, rankBtn
+local sortArrows = {}
 
 local function roleLabel(code) return L[ROLE_KEY[code]] end
 
@@ -72,8 +77,15 @@ end)
 -- ---------------------------------------------------------------------------
 --  Data
 -- ---------------------------------------------------------------------------
+local function rankMatch(m)
+  if not F.rank then return true end
+  local r = type(m.rank) == "string" and m.rank:lower() or ""
+  return r == F.rank or (F.rank == "warchief" and m.rankIndex == 0)
+end
+
 local function passes(m)
   if F.online and not m.online then return false end
+  if not rankMatch(m) then return false end
   if next(F.classes) and not F.classes[m.class] then return false end
   if m.level < (F.lmin or 0) or m.level > (F.lmax or 999) then return false end
   if next(F.roles) then
@@ -96,12 +108,47 @@ local function buildData()
   for _, m in pairs(BT.roster) do
     if passes(m) then out[#out + 1] = m end
   end
+  local key, rev = SORT.key, SORT.rev
+  local function rankOf(m) return type(m.rankIndex) == "number" and m.rankIndex or 99 end
   table.sort(out, function(a, b)
     if a.online ~= b.online then return a.online end
-    if a.level ~= b.level then return a.level > b.level end
+    if key then
+      -- the natural order (name A-Z, level high-low, rank high-low), or reversed
+      local x, y
+      if key == "name" then x, y = a.name:lower(), b.name:lower()
+      elseif key == "level" then x, y = b.level, a.level
+      else x, y = rankOf(a), rankOf(b) end
+      if x ~= y then
+        if rev then return x > y end
+        return x < y
+      end
+    elseif a.level ~= b.level then return a.level > b.level end
     return a.name < b.name
   end)
   return out
+end
+
+-- the ranks of my guild, highest first; the GM goes with the Warchief (one choice)
+local function rankChoices()
+  local seen, out, warchief = {}, {}, false
+  for _, m in pairs(BT.roster) do
+    if type(m.rank) == "string" and m.rank ~= "" and type(m.rankIndex) == "number" then
+      local k = m.rank:lower()
+      if not seen[k] then seen[k] = true; out[#out + 1] = { rank = m.rank, index = m.rankIndex } end
+      if k == "warchief" then warchief = true end
+    end
+  end
+  if warchief then
+    for i = #out, 1, -1 do if out[i].index == 0 then table.remove(out, i) end end
+  end
+  table.sort(out, function(a, b) return a.index < b.index end)
+  return out
+end
+P.RankChoices = rankChoices
+
+local function rankButtonText()
+  if not F.rank then return L.rank_any end
+  return UI.RankInline(F.rankName, F.rankIndex) .. " " .. UI.RankLabel(F.rankName, F.rankIndex)
 end
 
 local function syncWidgets()
@@ -111,6 +158,11 @@ local function syncWidgets()
     roleToggles[code]:SetOn(F.roles[code])
   end
   for _, class in ipairs(CLASS_ORDER) do classToggles[class]:SetOn(F.classes[class]) end
+  if rankBtn then rankBtn:SetLabel(rankButtonText()) end
+  for key, arrow in pairs(sortArrows) do
+    arrow:SetShown(SORT.key == key)
+    if SORT.rev then arrow:SetTexCoord(0, 0.5625, 1, 0) else arrow:SetTexCoord(0, 0.5625, 0, 1) end
+  end
   onlineCheck:SetChecked(F.online)
   minBox:SetText(F.lmin and tostring(F.lmin) or "")
   maxBox:SetText(F.lmax and tostring(F.lmax) or "")
@@ -136,7 +188,7 @@ BT.On("GUILD_ROSTER_UPDATE", function() P.Refresh() end)
 UI.OnRefresh(function() P.Refresh() end)
 
 local function clearFilters()
-  F.roles, F.classes = {}, {}
+  F.roles, F.classes, F.rank, F.rankName, F.rankIndex = {}, {}, nil, nil, nil
   F.online, F.search, F.lmin, F.lmax, F.preset = true, "", nil, nil, 1
   if searchBox then searchBox:SetText("") end
   syncWidgets()
@@ -185,54 +237,48 @@ function P.OpenMenu(name)
   UI.Menu(BT.FullName(name), items)
 end
 
--- Filters menu (the gamepad way to reach every filter)
-local function mark(on) return on and "[x] " or "[  ] " end
+-- the rank filter: one rank at a time, with its icon (the Warchief includes the GM)
+local function setRank(r)
+  if r then F.rank, F.rankName, F.rankIndex = r.rank:lower(), r.rank, r.index
+  else F.rank, F.rankName, F.rankIndex = nil, nil, nil end
+  syncWidgets()
+  P.Refresh()
+end
+local function openRankMenu()
+  local items = { { text = L.rank_all, onClick = function() setRank(nil) end } }
+  for _, r in ipairs(rankChoices()) do
+    local text = UI.RankInline(r.rank, r.index) .. "  " .. UI.RankLabel(r.rank, r.index)
+    if r.rank:lower() == "warchief" then text = text .. L.rank_with_gm end
+    items[#items + 1] = { text = text, onClick = function() setRank(r) end }
+  end
+  items[#items + 1] = { text = L.cancel }
+  UI.Menu(L.col_rank, items)
+end
 
-local function openFilterMenu()
-  local items = {}
-  items[#items + 1] = {
-    keepOpen = true,
-    getText = function() return mark(F.online) .. L.online_only end,
-    onClick = function() F.online = not F.online; syncWidgets(); P.Refresh() end,
-  }
-  for _, code in ipairs(ROLE_CODES) do
-    items[#items + 1] = {
-      keepOpen = true,
-      getText = function() return mark(F.roles[code]) .. L.role_label .. " " .. roleLabel(code) end,
-      onClick = function() F.roles[code] = (not F.roles[code]) or nil; syncWidgets(); P.Refresh() end,
-    }
-  end
-  for _, class in ipairs(CLASS_ORDER) do
-    items[#items + 1] = {
-      keepOpen = true,
-      getText = function() return mark(F.classes[class]) .. L.class_label .. " " .. className(class) end,
-      onClick = function() F.classes[class] = (not F.classes[class]) or nil; syncWidgets(); P.Refresh() end,
-    }
-  end
-  items[#items + 1] = {
-    keepOpen = true,
-    getText = function()
-      local p = LEVEL_PRESETS[F.preset]
-      return L.level_label .. " " .. (p[3] == "all" and L.all or p[3])
-    end,
-    onClick = function()
-      F.preset = (F.preset % #LEVEL_PRESETS) + 1
-      local p = LEVEL_PRESETS[F.preset]
-      F.lmin, F.lmax = p[1], p[2]
-      syncWidgets()
-      P.Refresh()
-    end,
-  }
-  for _, code in ipairs(ROLE_CODES) do
-    items[#items + 1] = {
-      keepOpen = true,
-      getText = function() return mark(myRoles():find(code, 1, true)) .. L.my_role_label .. " " .. roleLabel(code) end,
-      onClick = function() toggleMyRole(code); P.Refresh() end,
-    }
-  end
-  items[#items + 1] = { text = L.clear, onClick = clearFilters }
-  items[#items + 1] = { text = L.back }
-  UI.Menu(L.menu_filters, items)
+-- the order: a column header (again: reversed; a third time: back to the default)
+local function saveSort()
+  if BT.db then BT.db.rosterSort = SORT.key and { key = SORT.key, rev = SORT.rev } or nil end
+end
+local function sortBy(key)
+  if SORT.key ~= key then SORT.key, SORT.rev = key, false
+  elseif not SORT.rev then SORT.rev = true
+  else SORT.key, SORT.rev = nil, false end
+  saveSort()
+  syncWidgets()
+  P.Refresh()
+end
+P.SortBy = sortBy
+P.Sort = function() return SORT.key, SORT.rev end
+-- the controller's way (Y): the same orders in a menu
+local function openSortMenu()
+  local function set(key, rev) return function() SORT.key, SORT.rev = key, rev; saveSort(); syncWidgets(); P.Refresh() end end
+  UI.Menu(L.sort_title, {
+    { text = L.sort_default, onClick = set(nil, false) },
+    { text = L.sort_name, onClick = set("name", false) }, { text = L.sort_name_rev, onClick = set("name", true) },
+    { text = L.sort_level, onClick = set("level", false) }, { text = L.sort_level_rev, onClick = set("level", true) },
+    { text = L.sort_rank, onClick = set("rank", false) }, { text = L.sort_rank_rev, onClick = set("rank", true) },
+    { text = L.cancel },
+  })
 end
 
 -- ---------------------------------------------------------------------------
@@ -268,7 +314,7 @@ function P.Build()
   label(panel, "search_label", 0, -42)
   searchBox = UI.EditBox(panel, 190, 24)
   searchBox:SetPoint("TOPLEFT", 64, -38)
-  UI.Placeholder(searchBox, "search_players_ph", openFilterMenu)
+  UI.Placeholder(searchBox, "search_players_ph")
   searchBox:SetScript("OnTextChanged", function(s)
     F.search = (s:GetText() or ""):lower()
     P.Refresh()
@@ -335,28 +381,59 @@ function P.Build()
     t:SetPoint("TOPLEFT", 244 + (i - 1) * 30, -73)
     classToggles[class] = t
   end
-  local clear = UI.Button(panel, 90, 24, "clear", clearFilters)
+  -- the rank: a list (there are many), each with its icon
+  rankBtn = UI.Button(panel, 128, 24, nil, openRankMenu)
+  rankBtn:SetPoint("TOPLEFT", 518, -73)
+  rankBtn:SetLabel(rankButtonText())
+  local clear = UI.Button(panel, 80, 24, "clear", clearFilters)
   clear:SetPoint("TOPRIGHT", 0, -73)
-  -- the filter row, in order, for the controller (role icons, class icons, Clear)
+  -- the filter row, in order, for the controller (role icons, class icons, rank, Clear)
   local filterBtns = {}
   for _, code in ipairs(ROLE_CODES) do if roleToggles[code] then filterBtns[#filterBtns + 1] = roleToggles[code] end end
   for _, class in ipairs(CLASS_ORDER) do if classToggles[class] then filterBtns[#filterBtns + 1] = classToggles[class] end end
+  filterBtns[#filterBtns + 1] = rankBtn
   filterBtns[#filterBtns + 1] = clear
   for _, b in ipairs(filterBtns) do UI.AddFocus(b, 2) end
 
   -- headers
   local heads = { { "col_player", 46 }, { "col_level", 226 }, { "col_role", 290 },
     { "col_rank", 372 }, { "col_zone", 516 } }
+  -- Player, Level and Rank sort the list (click; again reverses it)
+  local SORTABLE = { col_player = { "name", 150 }, col_level = { "level", 58 }, col_rank = { "rank", 120 } }
+  local saved = BT.db and BT.db.rosterSort
+  if type(saved) == "table" and (saved.key == "name" or saved.key == "level" or saved.key == "rank") then
+    SORT.key, SORT.rev = saved.key, saved.rev == true
+  end
   for _, h in ipairs(heads) do
     local fs = UI.Text(panel, BT.Font("GameFontNormalSmall"), h[1])
     fs:SetPoint("TOPLEFT", h[2], -108)
     fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+    local sortable = SORTABLE[h[1]]
+    if sortable then
+      local b = CreateFrame("Button", nil, panel)
+      b:SetPoint("TOPLEFT", fs, "TOPLEFT", -2, 3)
+      b:SetSize(sortable[2], 18)
+      b:SetScript("OnClick", function() sortBy(sortable[1]) end)
+      b:SetScript("OnEnter", function(s)
+        fs:SetTextColor(1, 1, 1)
+        GameTooltip:SetOwner(s, "ANCHOR_TOP")
+        GameTooltip:SetText(L.sort_click, 1, 1, 1, 1, true)
+        GameTooltip:Show()
+      end)
+      b:SetScript("OnLeave", function() fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3]); GameTooltip:Hide() end)
+      local arrow = panel:CreateTexture(nil, "OVERLAY")
+      arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
+      arrow:SetSize(9, 8)
+      arrow:SetPoint("LEFT", fs, "RIGHT", 3, 0)
+      arrow:Hide()
+      sortArrows[sortable[1]] = arrow
+    end
   end
 
   list = UI.VList(panel, {
     rows = 13, rowH = 24, width = 730,
     cols = { { x = 46, w = 176 }, { x = 224, w = 44, justify = "CENTER" },
-      { x = 372, w = 136 }, { x = 516, w = 194 } },
+      { x = 392, w = 120 }, { x = 516, w = 194 } },
     buildRow = function(r)
       r.dot = r:CreateTexture(nil, "ARTWORK")
       r.dot:SetSize(8, 8)
@@ -364,6 +441,8 @@ function P.Build()
       r.cIcon = r:CreateTexture(nil, "ARTWORK")
       r.cIcon:SetSize(18, 18)
       r.cIcon:SetPoint("LEFT", 22, 0)
+      r.rankIcon = UI.RankIconFrame(r, 12)               -- the rank's icon, before its name
+      r.rankIcon:SetPoint("LEFT", 374, 0)
       r.rIcons = {}
       for i = 1, 4 do
         local t = r:CreateTexture(nil, "ARTWORK")
@@ -380,6 +459,8 @@ function P.Build()
     row.cols[1]:SetText(BT.FullName(m.name,BT.ClassHex(m.class)))
     row.cols[2]:SetText(m.level)
     row.cols[3]:SetText(UI.RankLabel(m.rank,m.rankIndex))
+    UI.SetRankIcon(row.rankIcon, m.rank, m.rankIndex)
+    row.rankIcon:SetAlpha(m.online and 1 or 0.45)
     row.cols[4]:SetText(m.zone or "")
     local roles = BT.db.roles[m.name] or ""
     local n = 0
@@ -412,7 +493,7 @@ function P.Build()
   list.onLeave = function() GameTooltip:Hide() end
   list.onClick = function(m) P.OpenMenu(m.name) end
   list.onAlt = function(m) whisper(m.name) end
-  list.onAlt2 = function() openFilterMenu() end
+  list.onAlt2 = function() openSortMenu() end
 
   countText = UI.Text(panel, BT.Font("GameFontHighlightSmall"))
   countText:SetPoint("BOTTOMLEFT", 0, 22)
@@ -454,7 +535,7 @@ function P.Build()
       elseif action == "DOWN" then
         setZone("search")
       elseif action == "ALT2" then
-        openFilterMenu()
+        openSortMenu()
       end
       return
     end
@@ -481,7 +562,7 @@ function P.Build()
       elseif action == "DOWN" then
         setZone("filters")
       elseif action == "ALT2" then
-        openFilterMenu()
+        openSortMenu()
       end
       return
     end
@@ -498,7 +579,7 @@ function P.Build()
       elseif action == "DOWN" then
         setZone("list")
       elseif action == "ALT2" then
-        openFilterMenu()
+        openSortMenu()
       end
       return
     end

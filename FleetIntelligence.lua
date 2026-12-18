@@ -38,7 +38,9 @@ local function prune(d)
   for s in pairs(d) do if not int(s, first, last) or type(s) ~= "number" then d[s] = nil end end
 end
 
-function I.CanView() return own() ~= nil and BT.RealOfficerSelf() end
+-- officers, and view-only ranks (BT.ObserverSelf): it is only counts of who was
+-- online; a view-only rank sees what its own client gathered and was told
+function I.CanView() return own() ~= nil and (BT.RealOfficerSelf() or (BT.ObserverSelf and BT.ObserverSelf()) or false) end
 
 local function save(g, slot, count, trust)
   local d = db(g, true)
@@ -171,7 +173,7 @@ end)
 
 function I.RequestHistory(historyDays)
   historyDays = int(historyDays,1,DAYS) or DAYS
-  if not I.CanView() then return end
+  if not I.CanView() or not BT.RealOfficerSelf() then return end   -- (asking other clients: officers)
   local now = BT.Now()
   if historyDays == DAYS then
     if lastRequest and now-lastRequest < 300 then return end
@@ -354,7 +356,7 @@ local function build(parent)
   end)
   periodBtn:SetPoint("LEFT",scopeBtn,"RIGHT",8,0)
   periodBtn:SetPadKey("PAD3")
-  local sync=UI.Button(f,130,26,"fi_sync",function() I.RequestHistory(); f:Refresh() end)
+  local sync=UI.OfficerAction(UI.Button(f,130,26,"fi_sync",function() I.RequestHistory(); f:Refresh() end))
   sync:SetPoint("LEFT",periodBtn,"RIGHT",8,0)
   sync:SetPadKey("PAD4")
   local stats=label(8,-43,BT.Font("GameFontNormal"))

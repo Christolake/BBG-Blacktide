@@ -1,5 +1,6 @@
 -- UI branch smoke test: execute the real UI, Roleplay and Professions Lua with
 -- mock WoW frames. This checks callbacks and displayed data, not game rendering.
+date = date or os.date  -- WoW global used by the raider card
 local noop=function() end
 local frames={}
 local methods={}
@@ -1701,9 +1702,10 @@ do
     end
   end
   assert(table.concat(sides,",")=="TOPLEFT,TOPRIGHT,TOPLEFT")
-  assert(displayed():find("|cff123abc|Hplayer:Mine|h[RP]|h|r: |cffaf83ffsecond",1,true))
-  assert(displayed():find("|cffaf83ffsecond",1,true) and displayed():find("|cffff5138first",1,true))
-  assert(not displayed():find("|cffaf83ffthird",1,true))
+  -- the author's rank icon right after the name (Whisper Messenger only)
+  assert(displayed():find("|cff123abc|Hplayer:Mine|h[RP]|h|r |TInterface\\AddOns\\Blacktide\\Media\\ranks\\flat\\warlord:12:12:0:0:16:16:2:14:2:14|t: |cffc389ffsecond",1,true))
+  assert(displayed():find("|cffc389ffsecond",1,true) and displayed():find("|cffd35154first",1,true))
+  assert(not displayed():find("|cffc389ffthird",1,true))
   assert(slider:IsShown() and not jump:IsShown() and stamp.label.value=="wm_today")
   view:GetScript("OnMouseWheel")(view,4)
   assert(binding=="PAD4" and shortcut:GetScript("OnClick"))
@@ -1734,14 +1736,14 @@ do
     BT.Lf=function(_,...) return string.format("%s (%s) - main: %s (%s)",...) end
     BT.Short=function(n) return n end
     local text=BT.Handbook.ReviewText({name="Alt",current="Blood Guard",main="Main",expected="Warlord"})
-    assert(text=="Alt (|cffff5138Blood Guard|r) - main: Main (|cffaf83ffWarlord|r)")
+    assert(text=="Alt (|cffd35154Blood Guard|r) - main: Main (|cffc389ffWarlord|r)")
     BT.Handbook,BT.Lf,BT.Short=oldBook,oldLf,oldShort
   end
   BT.Fleet.ChatRank=function(_,name) return name,name=="GM" and 0 or nil end
   for _,sample in ipairs({
-    {"Blacktide","GM","66d6ef"}, {"The Tide Rises","GM","ffdf32"},
-    {"Blacktide","Warchief","ffdf32"}, {"Blacktide","Iron Lord","9bafc4"},
-    {"Blacktide","Warsworn","89e7a1"}, {"Blacktide","Stone Guard","e6b79c"},
+    {"Blacktide","GM","b9e6fa"}, {"The Tide Rises","GM","b9e6fa"},
+    {"Blacktide","Warchief","f7d978"}, {"Blacktide","Iron Lord","b8bec8"},
+    {"Blacktide","Warsworn","58cc78"}, {"Blacktide","Stone Guard","b98050"},
   }) do
     local body=sample[1]..sample[2]
     emit({author=sample[2],g=sample[1],text=body,scope=id,at=now})
@@ -1782,16 +1784,59 @@ do
     local m={name="Member",level=60,online=true,rank="Iron Lord",zone="Dustwallow Marsh"}
     roster.render(row,m)
     assert(row.cols[1]:GetText()=="Member" and row.cols[2]:GetText()==60)
-    assert(row.cols[3]:GetText()=="|cff9bafc4Iron Lord|r" and row.cols[4]:GetText()==m.zone)
+    assert(row.cols[3]:GetText()=="|cffb8bec8Iron Lord|r" and row.cols[4]:GetText()==m.zone)
+    assert(row.rankIcon:IsShown() and #row.rankIcon.layers==1, "the rank kit's icon: Iron Lord is one layer (the fist)")
     assert(row.rIcons[4].point[2]+16<row.cols[3].point[2])
     assert(row.cols[3].point[2]+row.cols[3]:GetWidth()<row.cols[4].point[2])
-    assert(BT.UI.RankLabel("Guild Master",0,"Blacktide")=="|cff66d6efGuild Master|r")
-    assert(BT.UI.RankLabel("Guild Master",0,"The Tide Rises")=="|cffffdf32Guild Master|r")
-    assert(BT.UI.RankLabel("Grunt")=="|cffffff9fGrunt|r" and BT.UI.RankLabel("Initiate")=="|cffced4dfInitiate|r")
-    assert(BT.UI.RankLabel("Ravager")=="|cff44cbd4Ravager|r")
+    assert(BT.UI.RankLabel("Guild Master",0,"Blacktide")=="|cffb9e6faGuild Master|r")
+    assert(BT.UI.RankLabel("Guild Master",0,"The Tide Rises")=="|cffb9e6faGuild Master|r")
+    assert(BT.UI.RankLabel("Grunt")=="|cff69a948Grunt|r" and BT.UI.RankLabel("Initiate")=="|cff69a948Initiate|r")
+    assert(BT.UI.RankLabel("Ravager")=="|cff35c9f4Ravager|r")
+    -- the kit's layers, back to front: the bars (titled with an emblem), then the emblem
+    local function layers(...) return table.concat(BT.UI.RankLayers(...) or {},",") end
+    assert(layers("Guild Master",0)=="titled_bar_1,helmet_horned" and layers("Whatever",0)=="titled_bar_1,helmet_horned")
+    assert(layers("Warchief",1)=="helmet_horned" and layers("Warlord",2)=="titled_bar_1,helmet_plain")
+    assert(layers("Blood Guard",3)=="helmet_plain" and layers("Stone Guard",4)=="titled_bar_1,fist")
+    assert(layers("Iron Lord",5)=="fist" and layers("Warsworn",6)=="greataxe" and layers("Ravager",7)=="shield")
+    assert(layers("Grunt",8)=="regular_bar_1,regular_bar_2" and layers("Initiate",9)=="regular_bar_1")
+    assert(BT.UI.RankKit("Custom",3,"Elsewhere")==nil and BT.UI.RankInline("Custom",3,"Elsewhere")=="")
+    assert(BT.UI.RankInline("Warsworn",6)=="|TInterface\\AddOns\\Blacktide\\Media\\ranks\\flat\\warsworn:12:12:0:0:16:16:2:14:2:14|t")
+    BT.UI.SetRankIcon(row.rankIcon,"Grunt",8)
+    assert(row.rankIcon.layers[1]:IsShown() and row.rankIcon.layers[2]:IsShown())
+    BT.UI.SetRankIcon(row.rankIcon,"Warsworn",6)
+    assert(row.rankIcon.layers[1]:IsShown() and not row.rankIcon.layers[2]:IsShown(), "textures are reused, extras hidden")
+    BT.UI.SetRankIcon(row.rankIcon,"Custom",3,"Elsewhere")
+    assert(not row.rankIcon:IsShown())
     m.rank=nil
     roster.render(row,m)
     assert(row.cols[3]:GetText()=="" and row.cols[4]:GetText()==m.zone)
+    -- the rank filter (the Warchief includes the GM) and the sorting
+    local oldRoster=BT.roster
+    BT.roster={
+      Gm={name="Gm",level=60,online=true,rank="Guild Master",rankIndex=0,class="WARRIOR"},
+      Chief={name="Chief",level=55,online=true,rank="Warchief",rankIndex=1,class="MAGE"},
+      Ana={name="Ana",level=60,online=true,rank="Grunt",rankIndex=8,class="PRIEST"},
+      Zed={name="Zed",level=20,online=true,rank="Warsworn",rankIndex=6,class="ROGUE"},
+    }
+    local choices={}
+    for _,r in ipairs(BT.Players.RankChoices()) do choices[#choices+1]=r.rank end
+    assert(table.concat(choices,",")=="Warchief,Warsworn,Grunt","ranks highest first; the GM goes with the Warchief")
+    panel:Show()
+    local function order() local t={} for _,x in ipairs(roster.data) do t[#t+1]=x.name end return table.concat(t,",") end
+    BT.Players.Refresh()
+    assert(order()=="Ana,Gm,Chief,Zed","default: level, then name")
+    BT.Players.SortBy("name");BT.Players.Refresh()
+    assert(order()=="Ana,Chief,Gm,Zed","by name")
+    BT.Players.SortBy("name");BT.Players.Refresh()
+    assert(order()=="Zed,Gm,Chief,Ana","by name, reversed")
+    BT.Players.SortBy("name")
+    assert(BT.Players.Sort()==nil,"a third time: the default order")
+    BT.Players.SortBy("rank");BT.Players.Refresh()
+    assert(order()=="Gm,Chief,Zed,Ana","by rank, highest first")
+    BT.Players.SortBy("level");BT.Players.SortBy("level");BT.Players.Refresh()
+    assert(order()=="Zed,Chief,Ana,Gm","by level, lowest first")
+    BT.Players.SortBy("level")
+    BT.roster=oldRoster
     panel:Hide()
     BT.UI.VList,BT.db.roles,BT.SetRoleIcon,BT.GuildCfgByName=oldList,oldRoles,oldIcon,oldCfg
   end
@@ -2121,6 +2166,135 @@ do
     BT.RoleTexture=BT.RoleTexture or function(code) return "roles\\"..code end
   end
   assert(loadfile("RaidPointsUI.lua"))("BlacktideDev",BT)
+  do
+    -- a teammate's wishlist: what they shared (no Guilds of WoW here)
+    local oldShare=BT.GoWShare
+    BT.GoWShare={Wishes=function(n) return n=="Ana" and {19019,19019,18205} or nil end,
+      SameCharacter=function(a,b) return a==b end}
+    local rows=BT.RaidPoints.MemberWishlist("Ana")
+    assert(#rows==2 and #BT.RaidPoints.MemberWishlist("Bo")==0,"a teammate's shared wishlist, each item once")
+    -- the raider card: who, the gear their Blacktide shared, their wishlist
+    local oldGear,oldRoster=BT.Gear,BT.roster
+    BT.Gear={SLOTS={1,2},SlotName=function(s) return "slot"..s end,Link=function(g) return "item:"..g.item end,
+      Of=function(n) return n=="Ana" and {at=1,slots={[1]={item=19019}}} or nil end,ItemLevel=function() return 60 end}
+    BT.roster={Ana={class="MAGE",level=60,rank="Grunt",rankIndex=8}}
+    assert(loadfile("RaiderCard.lua"))("BlacktideDev",BT)
+    BT.RaiderCard.Embed(CreateFrame("Frame"),0,700,490,nil)
+    assert(BT.RaiderCard.Show("Ana") and BT.RaiderCard.Shown(),"the raider card opens, in the window")
+    assert(BT.RaiderCard.Action("RIGHT") and BT.RaiderCard.Action("DOWN"),"the controller moves on the card")
+    BT.RaiderCard.Hide()
+    assert(not BT.RaiderCard.Shown(),"and closes")
+    -- the raid declaration window: the roster's role marked, the switch, confirm
+    local oldLR=BT.LootRoll
+    local declared
+    BT.LootRoll={Declare=function(spec,active) declared={spec,active};return true end}
+    assert(loadfile("DeclareUI.lua"))("BlacktideDev",BT)
+    BT.DeclareUI.Ask({ml="Lead",phase=2,crew="Raid Team Argenthum",spec="healer",state="ask",active=false})
+    local dw=BT.DeclareUI.Window()
+    assert(dw and dw:IsShown(),"the declaration window opens")
+    local oldTime,oldFocus,oldUIActive=GetTime,BT.GamePad.HasFocus,BT.GamePad.UIActive
+    local clock=10
+    GetTime=function() return clock end
+    BT.GamePad.HasFocus=function() return true end
+    BT.GamePad.UIActive=function() return true end
+    local hold=dw.hold.scripts.OnClick
+    local tick=dw.switch.scripts.OnUpdate
+    hold(nil,nil,true)
+    clock=10.75; tick()
+    assert(dw.knob.point[4]==141 and dw.ring[32].alpha==1 and dw.ring[33].alpha<1 and dw.spark.point[5]==12 * -1,"half hold follows X")
+    hold(nil,nil,false)
+    clock=11; tick()
+    assert(dw.knob.point[4]==0,"early release returns to off")
+    hold(nil,nil,true)
+    clock=12.5; tick()
+    assert(dw.knob.point[4]==282 and not dw.spark:IsShown() and dw.knobText:GetText()==BT.L.no,"wait for release")
+    hold(nil,nil,false)
+    assert(dw.knobText:GetText()==BT.L.yes and not declared,"release selects on without submitting")
+    hold(nil,nil,true);hold(nil,nil,false)
+    clock=13; tick()
+    GetTime,BT.GamePad.HasFocus,BT.GamePad.UIActive=oldTime,oldFocus,oldUIActive
+    dw.ctx.onAction("ACCEPT")
+    assert(declared and declared[1]=="healer" and declared[2]==false,"the roster's role, Dad KP off unless switched on")
+    BT.DeclareUI.Ask({ml="Lead",phase=2,crew="Raid Team Argenthum",spec="healer",state="ok",active=false})
+    local oldSession, tag = BT.RaidPointsSession, BT.PlayerTag
+    BT.PlayerTag=function(name) return name end
+    BT.RaidPointsSession={QuickPeople=function() return {},2,"Red" end,
+      QuickUnknown=function() return {{name="Guest",guild="Other"}} end}
+    BT.DeclareUI.Board()
+    local board
+    for _,frame in ipairs(frames) do if rawget(frame,"pendingCount") then board=frame end end
+    assert(board and board.pendingCount==1 and board.alert:IsShown(),"pending approval stands out")
+    BT.RaidPointsSession.QuickUnknown=function() return {} end
+    BT.DeclareUI.RefreshBoard()
+    assert(board.pendingCount==0 and not board.alert:IsShown(),"resolved approval clears alert")
+    BT.DeclareUI.HideBoard()
+    BT.RaidPointsSession,BT.PlayerTag=oldSession,tag
+    local oldUI, after = BT.LootRollUI, BT.After
+    local offer = {id="a",phase="choose",str="item:18205",item=18205,mlName="Lead"}
+    local delayed, view
+    local lr = {OnChange=noop, IAmMasterLooter=function() return true end,
+      ItemLink=function() return "[Test]" end, Offer=function() return offer end,
+      View=function() return view end, LootItems=function() return {} end,
+      Choose=function(c) offer.mine=c; return true end}
+    BT.LootRoll=lr
+    assert(loadfile("LootRollUI.lua"))("BlacktideDev",BT)
+    lr.ShowMaster()
+    local ml, popup
+    for _, frame in ipairs(frames) do if rawget(frame,"headers") and rawget(frame,"step") then ml=frame end end
+    assert(ml and ml:GetWidth()==420 and ml:GetHeight()==146 and not ml.headers[1]:IsShown(),"idle master hides the standings")
+    view={phase="choose",id="a",item=18205,link="[Test]",crew="Red",pending=1,session=true,rows={{key="ana",name="Ana",waiting=true}}}
+    BT.LootRollUI.RefreshMaster()
+    assert(ml:GetWidth()==580 and ml:GetHeight()==258 and ml.headers[1]:IsShown(),"two-row results fit without empty rows")
+    assert(ml.headers[3]:GetWidth()>=72 and ml.headers[4]:GetWidth()>=76 and ml.headers[5]:GetWidth()>=84,
+      "room for a 100 roll, Dad KP and a 160 total with dice")
+    for i=2,7 do view.rows[i]={key="row"..i,name="Raider",roll=99,points=40,total=139} end
+    BT.LootRollUI.RefreshMaster()
+    assert(ml:GetHeight()==354 and ml.step.point[3]==-250,"six visible rows and space for controls")
+    for i=7,2,-1 do view.rows[i]=nil end
+    BT.LootRollUI.RefreshMaster()
+    lr.ShowOffer()
+    for _, frame in ipairs(frames) do if rawget(frame,"need") and rawget(frame,"roll") then popup=frame end end
+    assert(popup and popup:GetHeight()==176 and not popup.declare:IsShown(),"compact offer")
+    BT.After=function(_,fn) delayed=fn end
+    popup.ctx.onAction("ACCEPT")
+    offer.phase,offer.mayRoll="roll",true
+    lr.ShowOffer()
+    delayed()
+    assert(popup:IsShown() and popup.roll:IsShown(),"the old choice timer cannot hide a new roll")
+    lr.Roll=function() offer.rolled=true; return true end
+    popup.ctx.onAction("ACCEPT")
+    offer={id="b",phase="choose",str="item:2589",item=2589,mlName="Lead"}
+    lr.ShowOffer()
+    delayed()
+    assert(popup:IsShown() and popup.need:IsShown() and not popup.roll:IsShown(),"the first roll timer cannot hide the second item")
+    popup:Hide()
+    local menu, oldMenu, sent = nil, BT.UI.Menu, 0
+    BT.UI.Menu=function(_,items) menu=items end
+    view.phase,view.winner,view.practice="result",{name="Ana",key="ana"},true
+    view.rows[1]={name="Ana",key="ana",manual=true,choice="need",tier="main",roll=87}
+    lr.Round=function() return view end
+    lr.Give=function(r) assert(r==view); sent=sent+1; return true end
+    lr.LootItems=function() return {} end
+    ml.ctx.onAction("ALT2")
+    menu[2].onClick()
+    local confirm=menu[1].onClick
+    menu[3].onClick()
+    menu[1].onClick()
+    assert(sent==0 and menu[1].text==BT.L.loot_roll_need,"review before giving")
+    view.winner={name="Bo",key="bo"}
+    confirm()
+    assert(sent==0,"stale confirmation cannot give to a changed winner")
+    ml.ctx.onAction("ALT2")
+    menu[2].onClick()
+    menu[1].onClick()
+    assert(sent==1,"real practice delivery requires explicit confirmation")
+    BT.UI.Menu=oldMenu
+    ml:Hide()
+    BT.LootRollUI,BT.After=oldUI,after
+    BT.LootRoll=oldLR
+    BT.Gear,BT.roster=oldGear,oldRoster
+    BT.GoWShare=oldShare
+  end
   BT.RealOfficerSelf=function() return false end
   BT.RaidPoints.MemberView=function() return view end
   BT.RaidPoints.Open()
@@ -2255,9 +2429,12 @@ do
     BT.GoWBridge={Teams=function() return {{id="999",name="Fixture"}} end,
       Members=function() return {{name="Test"}} end}
     BT.RaidPoints.ShowSection(3)
-    local listed=false
-    for _,row in ipairs(list.data) do listed=listed or (row.team=="Fixture" and row.crestTeam=="Fixture") end
-    assert(listed,"Teams lists the guild's teams with their crest")
+    -- the teams as cards (a few), each with its crest and name
+    local R=BT.RaidPoints
+    local card
+    for i=1,R.cardsShown do if R.cards[i].name:GetText():find("Fixture",1,true) then card=R.cards[i] end end
+    assert(card and card:IsShown(),"Teams shows the guild's teams as cards")
+    assert(R.TeamCardNav("DOWN") and R.cards[R.cardSel].focusFrame:IsShown(),"the controller moves on the cards")
     window.ctx.onAction("ALT2")
     assert(#list.data==1 and list.data[1].main=="Test","GoW team roster")
     window.ctx.onAction("ALT")
@@ -2482,13 +2659,13 @@ do
 end
 print("Company chat strip: relay and bridge named in Settings and Whisper Messenger OK")
 
--- War Button: the website's call-to-action look on an ordinary button
+-- Special button (kept, unused): the website's call-to-action look on an ordinary button
 do
   local U = BT.UI
   assert(U.SpacedCaps("Answer the call") == "A N S W E R   T H E   C A L L", "spaced capitals")
   local clicks = 0
   local b = U.Button(make("Frame"), 400, 30, "raid_points_history", function() clicks = clicks + 1 end)
-  U.WarStyle(b)
+  U.SpecialStyle(b)
   assert(#b.warParts == 3, "three slices: point, middle, point")
   for _, t in ipairs(b.warParts) do assert(t.texture:find("war_button.tga", 1, true)) end
   assert(b.label:GetText() == U.SpacedCaps("raid_points_history"), "the label in spaced capitals")
@@ -2500,7 +2677,7 @@ do
   b:SetActive(true); b.scripts.OnLeave(b); U.WarFadeStep(1); assert(b.warLit == 1, "active stays crimson")
   b:SetLabel("Close session"); assert(b.label:GetText() == U.SpacedCaps("Close session") and rawget(b, "warKey") == nil)
   b:Click(); assert(clicks == 1, "still a working button")
-  local narrow = U.WarStyle(U.Button(make("Frame"), 120, 30, nil))
+  local narrow = U.SpecialStyle(U.Button(make("Frame"), 120, 30, nil))
   narrow:SetLabel("Copy signed list"); assert(narrow.label:GetText() == "COPY SIGNED LIST", "too long to space: plain capitals")
 end
-print("War Button style OK")
+print("Special button style OK")

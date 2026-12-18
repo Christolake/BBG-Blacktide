@@ -52,8 +52,128 @@ function G.State()
   cache = { raw = s.raw, state = state }
   return state
 end
+-- ---------------------------------------------------------------------------
+--  A leader waiting for an officer (RaidTeams.PotentialTeams): their changes
+--  wait on their own client, apart from the guild's journal (nobody else sees
+--  them), until an officer approves the leader (then they go in, on top of the
+--  newest journal) or rejects them (then they are dropped).
+--    BT.db.raidLedger[guild].pending = { team, deltas = { change, ... }, at, review }
+-- ---------------------------------------------------------------------------
+local function potential()
+  local T = BT.RaidTeams
+  return T and T.PotentialTeams and T.PotentialTeams(G.Me()) or nil
+end
+-- ---------------------------------------------------------------------------
+--  Practice (/bt spoils practice [2 | off]): the whole quick raid - spec and
+--  Dad KP declarations, rolls with bonus and debits, guests, standby, the
+--  summary - on a made-up journal of the guildmates in my raid group, all on
+--  one team "Practice". Nothing is ever saved to the guild's Dad KP nor sent:
+--  it is all dropped when practice ends (or at logout). Anyone may practice.
+--  Phase II: every raider starts with some Dad KP (40, 30, 20, 10...).
+-- ---------------------------------------------------------------------------
+local practice
+local function refresh()
+  if BT.RaidPoints and BT.RaidPoints.RefreshOpen then pcall(BT.RaidPoints.RefreshOpen) end
+end
+function G.Practicing() return practice ~= nil end
+-- the practice's own team, with whoever started it as its Iron Lord (RaidTeams.Info)
+G.PRACTICE_TEAM = "Raid Team Argenthum"
+function G.PracticeTeam() return practice and G.PRACTICE_TEAM or nil end
+function G.PracticePhase() return practice and practice.phase or nil end
+local function groupNames()
+  local out, seen = {}, {}
+  local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+  local guild = BT.GuildName and BT.GuildName()
+  -- a raid, or a party (practice works in a dungeon too)
+  local list = {}
+  if IsInRaid and IsInRaid() then
+    for i = 1, math.min(n, 40) do list[i] = "raid" .. i end
+  else
+    list[1] = "player"
+    for i = 1, 4 do if UnitExists and UnitExists("party" .. i) then list[#list + 1] = "party" .. i end end
+  end
+  for _, unit in ipairs(list) do
+    -- (the full name, as the raid's session names them: on Forever the game's
+    -- short name may be a title and a first name)
+    local name = (BT.UnitFullName and BT.UnitFullName(unit)) or (UnitName and UnitName(unit))
+    local g = GetGuildInfo and GetGuildInfo(unit)
+    if type(name) == "string" and name ~= "" and not (issecretvalue and issecretvalue(name)) and g == guild
+      and not name:find("[|%c]") and not seen[name:lower()] then
+      seen[name:lower()] = true
+      out[#out + 1] = name
+    end
+  end
+  table.sort(out)
+  return out
+end
+function G.StartPractice(phase)
+  local S = BT.RaidPointsSession
+  local r = BT.LootRoll and BT.LootRoll.Round and BT.LootRoll.Round()
+  if (not practice and S and S.View and S.View()) or (r and r.phase ~= "done" and r.phase ~= "given") then
+    BT.Print(BT.L.loot_roll_err_busy)
+    return false
+  end
+  if not ((IsInRaid and IsInRaid()) or (IsInGroup and IsInGroup())) then BT.Print(BT.L.raid_practice_raid) return false end
+  local names = groupNames()
+  if #names == 0 then BT.Print(BT.L.raid_practice_raid) return false end
+  phase = phase == 2 and 2 or 1
+  local t = now()
+  local lines = { "N|" .. G.Me() .. "|@" .. t, "T|practice|" .. G.PRACTICE_TEAM }
+  if phase == 2 then lines[#lines + 1] = "P|2" end
+  for i, name in ipairs(names) do lines[#lines + 1] = "M|p" .. i .. "|practice|" .. name end
+  if phase == 2 then
+    for i in ipairs(names) do lines[#lines + 1] = "J|p" .. i .. "|+" .. (40 - ((i - 1) % 4) * 10) .. "|bonus|@" .. t end
+  end
+  local raw = G.Head(1) .. "\n" .. table.concat(lines, "\n")
+  local st = R.Replay(raw, G.DOMAIN, G.EPOCH)
+  if not st then BT.Print(BT.L.raid_practice_failed) return false end
+  if BT.RaidPointsSession and BT.RaidPointsSession.Abort then BT.RaidPointsSession.Abort() end
+  practice = { phase = phase, raw = raw, state = st }
+  BT.Print(BT.Lf("raid_practice_on", phase, #names))
+  -- (the practice raid starts right away when I'm the master looter)
+  if BT.After and BT.LootRoll and BT.LootRoll.StartRaid then BT.After(1, function() if practice then BT.LootRoll.StartRaid(true) end end) end
+  refresh()
+  return true
+end
+function G.StopPractice(silent)
+  if not practice then return false end
+  practice = nil
+  if BT.LootRoll and BT.LootRoll.ClearPractice then BT.LootRoll.ClearPractice() end
+  if BT.RaidPointsSession and BT.RaidPointsSession.Abort then BT.RaidPointsSession.Abort() end
+  if not silent then BT.Print(BT.L.raid_practice_off) end
+  refresh()
+  return true
+end
+
+function G.PendingSelf()
+  if practice then return false end
+  if BT.RealOfficerSelf() then return false end
+  local T = BT.RaidTeams
+  if T and T.LeadsAny and T.LeadsAny(G.Me()) then return false end
+  return potential() ~= nil
+end
+function G.Pending()
+  local s = store()
+  local p = s and s.pending
+  return type(p) == "table" and type(p.deltas) == "table" and #p.deltas > 0 and p or nil
+end
+-- the journal as I work on it: the guild's, plus my changes still waiting
+local work
+function G.WorkState()
+  if practice then return practice.state end
+  local real = G.State()
+  local p = G.Pending()
+  if not real or not p or p.review or not G.PendingSelf() then return real end
+  local raw = G.Head(real.sequence + #p.deltas) .. "\n" .. (real.body ~= "" and real.body .. "\n" or "") .. table.concat(p.deltas, "\n")
+  if work and work.raw == raw then return work.state end
+  local st = R.Replay(raw, G.DOMAIN, G.EPOCH)
+  if not st then p.review = true; return real end     -- (no longer fits the newest journal)
+  work = { raw = raw, state = st }
+  return st
+end
+
 function G.View()
-  local state = G.State()
+  local state = G.WorkState()
   if not state then return nil, "invalid" end
   return R.Snapshot(state)
 end
@@ -67,11 +187,15 @@ local function wireHash()
 end
 local function changed()
   if BT.RaidPoints and BT.RaidPoints.RefreshOpen then pcall(BT.RaidPoints.RefreshOpen) end
+  if BT.RaidLog then pcall(BT.RaidLog.Saved) end
 end
 
 -- ---------------------------------------------------------------------------
 --  Who may change Dad KP: an officer or Iron Lord of my guild, by the roster
 -- ---------------------------------------------------------------------------
+local function isOfficer(name)
+  return type(name) == "string" and (BT.IsOfficerName(name) or (BT.Short and BT.IsOfficerName(BT.Short(name)))) or false
+end
 local function rosterOf(name)
   local r = BT.roster
   if type(r) ~= "table" or type(name) ~= "string" then return nil end
@@ -81,17 +205,138 @@ function G.Authorized(name)
   if not BT.InGuild or not BT.InGuild() then return false end
   local r = rosterOf(name)
   if not r then return false end
-  if BT.IsOfficerName(name) or (BT.Short and BT.IsOfficerName(BT.Short(name))) then return true end
-  if type(r.rank) == "string" and r.rank:lower() == "iron lord" then return true end
-  for _, t in ipairs(BT.Config and BT.Config.spoilsTeams or {}) do
-    if t.leader and same(t.leader, name) then return true end
-  end
+  if isOfficer(name) then return true end
+  -- a team's leader (the settings', or one an officer confirmed while their
+  -- rank allows it): only for their own team (G.InScope)
+  local T = BT.RaidTeams
+  if T and T.LeadsAny and T.LeadsAny(name) then return true end
   return false
 end
+
+-- ---------------------------------------------------------------------------
+--  A leader's reach: their own team only. Which teams a change touches, by the
+--  crew of each line (members, team names, raids, attendance, loot, adjustments);
+--  nil when it reaches beyond teams (the phase, the rules) or can't be told.
+-- ---------------------------------------------------------------------------
+local function teamsTouched(text, state)
+  local crews, global, raid = {}, false, false
+  local function member(id)
+    local m = id and state.members[id]
+    if m then crews[m.crew] = true else global = true end
+  end
+  for line in text:gmatch("[^\n]+") do
+    line = line:gsub("|@%d+$", "")
+    local k = line:sub(1, 2)
+    if k == "M|" then
+      local _, c = line:match("^M|([^|]+)|([^|]+)|")
+      if c then crews[c] = true else global = true end
+    elseif k == "T|" then
+      local c = line:match("^T|([^|]+)|")
+      if c then crews[c] = true else global = true end
+    elseif k == "R|" then
+      local _, c = line:match("^R|([^|]+)|([^|]+)$")
+      if c then crews[c] = true; raid = true else global = true end
+    elseif k == "J|" or k == "A|" or k == "W|" or k == "L|" then
+      member(line:match("^.|([^|]+)|"))
+    elseif k == "N|" then
+      -- (the author: no reach of its own)
+    elseif (line == "E" or k == "Z|") and raid then
+      -- (inside the raid this change opened)
+    else
+      global = true                      -- the phase, the rules, or an open raid of before
+    end
+  end
+  if global then return nil end
+  local teams = {}
+  for c in pairs(crews) do
+    local name = state.crewNames and state.crewNames[c]
+    if type(name) ~= "string" then return nil end
+    teams[name:lower()] = true
+  end
+  return teams
+end
+G.TeamsTouched = teamsTouched
+-- may this character make this change? officers: anything; a leader: only their teams
+function G.InScope(name, text, state)
+  if isOfficer(name) then return true end
+  local T = BT.RaidTeams
+  local mine = T and T.TeamsLedBy and T.TeamsLedBy(name)
+  local teams = mine and type(text) == "string" and state and teamsTouched(text, state)
+  if not teams then return false end
+  for t in pairs(teams) do
+    if not mine[t] then return false end
+  end
+  return true
+end
+-- Match the journal's authority before opening a quick raid.
+function G.CanRunTeam(team)
+  if practice then return team == G.PRACTICE_TEAM end
+  if BT.RealOfficerSelf() then return true end
+  local T = BT.RaidTeams
+  local mine = T and T.TeamsLedBy and T.TeamsLedBy(G.Me())
+  local key = team:lower()
+  if mine then return mine[key] == true end
+  local pending, teams = G.Pending(), potential()
+  return teams and teams[key] and (not pending or not pending.team or pending.team:lower() == key) or false
+end
 function G.CanEdit()
+  if practice then return true end
   if not R.OfficerMode() then return false end
   local T = BT.RaidTeams
-  return BT.RealOfficerSelf() or (T and T.IsIronLord and T.IsIronLord()) or false
+  return BT.RealOfficerSelf() or (T and T.IsIronLord and T.IsIronLord()) or G.PendingSelf() or false
+end
+
+-- approved: what waited goes into the guild's journal, change by change, on
+-- top of the newest one (the parser checks each); what doesn't fit stays for review
+function G.FlushPending()
+  local s, p = store(), G.Pending()
+  if not s or not p then return false end
+  local T = BT.RaidTeams
+  local led = T and T.TeamsLedBy and T.TeamsLedBy(G.Me())
+  if not (BT.RealOfficerSelf() or (led and p.team and led[p.team:lower()])) then return false end
+  local deltas = p.deltas
+  s.pending, work = nil, nil
+  for i, d in ipairs(deltas) do
+    local lines = {}
+    for line in d:gmatch("[^\n]+") do lines[#lines + 1] = line end
+    table.remove(lines, 1)                       -- (its author line: the new change gets its own)
+    local state = G.State()
+    local raw = state and #lines > 0 and R.Draft(state.sequence, lines)
+    if not raw or not G.Commit(raw) then
+      local rest = {}
+      for j = i, #deltas do rest[#rest + 1] = deltas[j] end
+      s.pending = { team = p.team, deltas = rest, at = p.at, review = true }
+      if BT.Print and BT.L then BT.Print(BT.Lf("raid_pending_review", p.team or "?")) end
+      changed()
+      return false
+    end
+  end
+  if BT.Print and BT.L then BT.Print(BT.Lf("raid_pending_saved", #deltas, p.team or "?")) end
+  changed()
+  return true
+end
+-- rejected (or given up): what waited is dropped
+function G.DropPending()
+  local s, p = store(), G.Pending()
+  if not s or not p then return false end
+  s.pending, work = nil, nil
+  if BT.Print and BT.L then BT.Print(BT.Lf("raid_pending_dropped", p.team or "?")) end
+  changed()
+  return true
+end
+-- a raid led by a leader still waiting: the raid is told, once per raid night
+local warnedAt
+function G.WarnRaid()
+  if not G.PendingSelf() then return false end
+  if warnedAt and now() - warnedAt < 6 * 3600 then return false end
+  warnedAt = now()
+  local team
+  for _, t in pairs(potential() or {}) do team = t end
+  local text = BT.Lf("raid_pending_warn", G.Me(), team or "?")
+  if BT.Print then BT.Print(text) end
+  local ch = (IsInRaid and IsInRaid()) and "RAID" or ((IsInGroup and IsInGroup()) and "PARTY" or nil)
+  if ch and SendChatMessage then pcall(SendChatMessage, text, ch) end
+  return true
 end
 
 -- ---------------------------------------------------------------------------
@@ -137,7 +382,16 @@ end
 -- raiders added) that extends the journal by one revision.
 function G.Commit(raw)
   if not G.CanEdit() then return false, "authority" end
-  local state = G.State()
+  -- practice: on the made-up journal only, never saved nor sent
+  if practice then
+    local st = type(raw) == "string" and #raw <= MAX_RAW and R.Replay(raw, G.DOMAIN, G.EPOCH)
+    if not st or st.sequence ~= practice.state.sequence + 1 then return false, "stale" end
+    practice.raw, practice.state = raw, st
+    changed()
+    return true, "practice"
+  end
+  local pendingMode = G.PendingSelf()
+  local state = pendingMode and G.WorkState() or G.State()
   local s = store()
   if not state or not s then return false, "invalid" end
   local new = type(raw) == "string" and #raw <= MAX_RAW and R.Replay(raw, G.DOMAIN, G.EPOCH)
@@ -146,6 +400,27 @@ function G.Commit(raw)
   if old ~= "" and new.body:sub(1, #old + 1) ~= old .. "\n" then return false, "stale" end
   local delta = old == "" and new.body or new.body:sub(#old + 2)
   if not delta:match("^N|") then return false, "invalid" end
+  if pendingMode then
+    -- (only on the team GoW says I lead; one team waits at a time)
+    local mine, teams = potential(), teamsTouched(delta, new)
+    if not mine or not teams then return false, "team" end
+    local team
+    for t in pairs(teams) do
+      if not mine[t] then return false, "team" end
+      team = mine[t]
+    end
+    local p = G.Pending()
+    if p and p.team and team and p.team:lower() ~= team:lower() then return false, "team" end
+    s.pending = p or { deltas = {}, at = now() }
+    s.pending.team = s.pending.team or team
+    s.pending.deltas[#s.pending.deltas + 1] = delta
+    work = nil
+    if BT.Print and BT.L then BT.Print(BT.Lf("raid_pending_kept", s.pending.team or "?")) end
+    if BT.RaidTeams and BT.RaidTeams.RequestApproval then BT.RaidTeams.RequestApproval(s.pending.team, #s.pending.deltas) end
+    changed()
+    return true, "pending"
+  end
+  if not BT.RealOfficerSelf() and not G.InScope(BT.me, delta, new) then return false, "team" end
   local base = wireHash()
   s.raw, cache = raw, nil
   send("DKA", new.sequence, base, delta)
@@ -163,14 +438,18 @@ local function crewToken(name, used)
 end
 function G.AddRaiders(list)
   if not G.CanEdit() then return false, "authority" end
-  local state = G.State()
+  local state = G.WorkState()
+  local prefix = G.PendingSelf() and ("p" .. now() .. "-") or ("m" .. (state and state.sequence + 1 or 0) .. "-")
   if not state then return false, "invalid" end
   local known, ids, crews, byName = {}, {}, {}, {}
   for id, m in pairs(state.members) do known[m.main:lower()] = true; ids[id] = true end
   for token, display in pairs(state.crewNames or {}) do crews[display] = token; byName[token] = display end
   local lines, n = {}, 0
+  local T = BT.RaidTeams
+  local mine = not BT.RealOfficerSelf() and not practice and (T and T.TeamsLedBy and T.TeamsLedBy(BT.me) or potential() or {}) or nil
   for _, r in ipairs(list or {}) do
     local main, team = r.name, r.team
+    if mine and not (type(team) == "string" and mine[team:lower()]) then main = nil end
     if type(main) == "string" and type(team) == "string" and not known[main:lower()]
       and #main <= 60 and not main:find("[|%c]") and #team <= 60 and not team:find("[|%c]") then
       local crew = crews[team]
@@ -182,9 +461,12 @@ function G.AddRaiders(list)
         lines[#lines + 1] = "T|" .. crew .. "|" .. team
       end
       local id
-      repeat n = n + 1; id = "m" .. (state.sequence + 1) .. "-" .. n until not ids[id]
+      repeat n = n + 1; id = prefix .. n until not ids[id]
       ids[id], known[main:lower()] = true, true
       lines[#lines + 1] = "M|" .. id .. "|" .. crew .. "|" .. main
+      if practice and practice.phase == 2 then
+        lines[#lines + 1] = "J|" .. id .. "|+20|bonus|@" .. BT.Now()
+      end
     end
   end
   if #lines == 0 then return false, "none" end
@@ -196,7 +478,7 @@ end
 -- A manual adjustment: amount (+/-, up to 60) and a reason code (RaidPoints.AdjustReasons).
 function G.Adjust(id, amount, code)
   if not G.CanEdit() then return false, "authority" end
-  local state = G.State()
+  local state = G.WorkState()
   if not state or not state.members[id] or type(amount) ~= "number" or amount == 0 then return false, "invalid" end
   local raw, err = R.Draft(state.sequence, { "J|" .. id .. "|" .. ("%+d"):format(amount) .. "|" .. tostring(code) .. "|@" .. BT.Now() })
   if not raw then return false, err end
@@ -283,7 +565,9 @@ BT.Comms.On("DKA", function(sender, dist, gk, ...)
   local by = text:match("^N|([^\n|]+)|@%d+")
   if not by or not same(by, sender) or text:find("\nN|", 1, true) then return end
   local raw = G.Head(seq) .. "\n" .. (state.body ~= "" and state.body .. "\n" or "") .. text
-  if #raw > MAX_RAW or not R.Replay(raw, G.DOMAIN, G.EPOCH) then return end
+  if #raw > MAX_RAW then return end
+  local new = R.Replay(raw, G.DOMAIN, G.EPOCH)
+  if not new or not G.InScope(sender, text, new) then return end
   s.raw, cache = raw, nil
   changed()
 end)
@@ -330,6 +614,10 @@ BT.Comms.On("DKF", function(sender, dist, gk, ...)
   local new = R.Replay(raw, G.DOMAIN, G.EPOCH)
   if not new or new.sequence ~= n then return end
   if state and n <= state.sequence then return end
+  if not isOfficer(sender) then
+    local added = (state and state.body ~= "") and new.body:sub(#state.body + 2) or new.body
+    if not G.InScope(sender, added, new) then return end
+  end
   if state and state.body ~= "" and new.body:sub(1, #state.body + 1) ~= state.body .. "\n" then
     -- a different history: keep mine and say so once
     if s.conflict ~= n then

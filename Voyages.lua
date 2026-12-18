@@ -102,7 +102,9 @@ end
 
 function V.Get(id)
   local s = store()
-  return (s and s.events[id]) or (V.Cal and V.Cal.byId[id]) or nil
+  -- (the game calendar's own event first: a copy someone shared of a calendar
+  -- event carries the same id, but only my calendar has its real answers)
+  return (V.Cal and V.Cal.byId[id]) or (s and s.events[id]) or nil
 end
 
 -- upcoming (and just finished) voyages, soonest first
@@ -112,11 +114,16 @@ function V.List()
   if not s then return out end
   prune()
   local cal = V.Cal and V.Cal.list or {}
+  local calIds = V.Cal and V.Cal.byId or {}
   for _, e in pairs(s.events) do
-    local dup = false
-    if e.src == "gow" then
+    local dup = calIds[e.id] ~= nil                    -- (my calendar has this very event)
+    -- a Guilds of WoW event passed on to the guild (by an officer, or a member's
+    -- not checked yet) that is now in the game calendar: the calendar's one only
+    -- (GoW titles it "Name-GoW123456"; its time may differ by some minutes)
+    if e.src == "gow" or (type(e.id) == "string" and e.id:sub(1, 1) == "g") then
       for _, c in ipairs(cal) do
-        if math.abs(c.t - e.t) <= 120 and c.cal.title:find(e.title, 1, true) then dup = true break end
+        if math.abs(c.t - e.t) <= 3600 and type(e.title) == "string" and e.title ~= ""
+          and (c.cal.title:find(e.title, 1, true) or c.title == e.title) then dup = true break end
       end
     end
     if not dup then out[#out + 1] = e end
@@ -126,7 +133,56 @@ function V.List()
     if a.t ~= b.t then return a.t < b.t end
     return a.id < b.id
   end)
-  return out
+  -- One event, however many ways it arrived (Guilds of WoW imports by different
+  -- people, an officer's copy titled "Name-GoW123456", the calendar): the same
+  -- name, within an hour, shows once - the calendar's, else an officer's, else
+  -- the oldest. GoW's key never shows in a name.
+  -- the copy to keep: the calendar's, else an officer's; between equals the one
+  -- with more answers (the GoW import carries the web's), then GoW's own
+  local function answers(e)
+    local n = 0
+    for _ in pairs(e.rsvp or {}) do n = n + 1 end
+    local ok, web = pcall(V.WebAnswers, e)
+    for _ in pairs(ok and web or {}) do n = n + 1 end
+    return n
+  end
+  local function better(a, b)
+    local ra, rb = a.cal and 3 or (not a.unchecked and 2) or 1, b.cal and 3 or (not b.unchecked and 2) or 1
+    if ra ~= rb then return ra > rb end
+    local na, nb = answers(a), answers(b)
+    if na ~= nb then return na > nb end
+    local ga, gb = type(a.id) == "string" and a.id:sub(1, 1) == "g", type(b.id) == "string" and b.id:sub(1, 1) == "g"
+    return ga and not gb
+  end
+  local kept, final = {}, {}
+  for _, e in ipairs(out) do e.alsoRsvp = nil end           -- (worked out again each time)
+  for _, e in ipairs(out) do
+    if type(e.title) == "string" and e.title:find("%-GoW%w+$") then e.title = e.title:gsub("%-GoW%w+$", "") end
+    local key = type(e.title) == "string" and e.title:lower() or ""
+    local twin
+    for i, k in ipairs(kept) do
+      if key ~= "" and k.key == key and math.abs(k.e.t - e.t) <= 3600 then twin = i break end
+    end
+    if not twin then
+      kept[#kept + 1] = { key = key, e = e, at = #final + 1 }
+      final[#final + 1] = e
+    else
+      local k = kept[twin]
+      local win, lose = k.e, e
+      if better(e, k.e) then win, lose = e, k.e end
+      -- answers given only on the other copy still count, on screen (nothing
+      -- saved is changed): one per character, an answer on the shown copy first
+      win.alsoRsvp = win.alsoRsvp or {}
+      for who, st in pairs(lose.rsvp or {}) do
+        if (win.rsvp or {})[who] == nil and win.alsoRsvp[who] == nil then win.alsoRsvp[who] = st end
+      end
+      for who, st in pairs(lose.alsoRsvp or {}) do
+        if (win.rsvp or {})[who] == nil and win.alsoRsvp[who] == nil then win.alsoRsvp[who] = st end
+      end
+      final[k.at], k.e = win, win
+    end
+  end
+  return final
 end
 
 function V.UpcomingCount()
@@ -137,15 +193,47 @@ end
 
 function V.MyState(e)
   if e and e.cal then return e.my or 0 end
-  return e and e.rsvp and e.rsvp[me()] or 0
+  return e and ((e.rsvp and e.rsvp[me()]) or (e.alsoRsvp and e.alsoRsvp[me()])) or 0
 end
 
-function V.Counts(e)
-  local c = { 0, 0, 0 }
-  for _, st in pairs(e.rsvp or {}) do
-    if c[st] then c[st] = c[st] + 1 end
+-- Who answered, one per player: an alt (a confirmed link) is its main for an
+-- event. Which answer counts: on the copy shown, then on another copy of the
+-- same event (V.List), then on the web / Discord; the main's own before an alt's.
+--   { [main lower] = { name = main, as = the alt it answered with or nil, state, web } }
+local function mainOf(name)
+  local Lk = BT.Links
+  if type(Lk) ~= "table" or type(Lk.MainOf) ~= "function" then return nil end
+  local ok, main, status = pcall(Lk.MainOf, name)
+  if ok and type(main) == "string" and status == "confirmed" then return BT.Short(main) end
+  return nil
+end
+local function titled(name)
+  return (tostring(name):gsub("(%a)([%w']*)", function(a, b) return a:upper() .. b end))
+end
+function V.Answers(e)
+  local out = {}
+  local function add(who, st, rank, web)
+    if not (st == 1 or st == 2 or st == 3) or type(who) ~= "string" or who == "" then return end
+    if web then who = titled(who) end
+    local main = mainOf(who)
+    local key = (main or who):lower()
+    local r = rank * 2 + (main and 1 or 0)         -- (the main's own first)
+    local cur = out[key]
+    if cur and cur.rank <= r then return end
+    out[key] = { name = main or who, as = main and who or nil, state = st, web = web or nil, rank = r }
   end
-  return c[1], c[2], c[3]
+  for who, st in pairs(e and e.rsvp or {}) do add(who, st, 1) end
+  for who, st in pairs(e and e.alsoRsvp or {}) do add(who, st, 2) end
+  for who, st in pairs(e and V.WebAnswers and V.WebAnswers(e) or {}) do add(who, st, 3, true) end
+  return out
+end
+function V.Counts(e)
+  local c, web = { 0, 0, 0 }, 0
+  for _, a in pairs(V.Answers(e)) do
+    c[a.state] = c[a.state] + 1
+    if a.web then web = web + 1 end
+  end
+  return c[1], c[2], c[3], web
 end
 
 -- a voyage accepted from the wire / the form: nil when it is not valid
@@ -594,7 +682,8 @@ function Cal.Scan()
               local ev = {
                 id = id, t = t, kind = kindOf(e.eventType),
                 src = gow and "gow" or "cal",
-                title = BT.SafeName(gow and readable(gow.title) and gow.title or e.title, 60),
+                -- (without GoW's key: "Yule Tidings-GoW717650" reads "Yule Tidings")
+                title = BT.SafeName(gow and readable(gow.title) and gow.title or (e.title:gsub("%-GoW%w+$", "")), 60),
                 desc = (gow and readable(gow.description) and BT.SafeName(gow.description, 300)) or (old and old.desc) or "",
                 by = readable(e.invitedBy) and BT.Short(e.invitedBy) or nil,
                 rsvp = old and old.rsvp or {},
@@ -623,16 +712,70 @@ local function queueScan()
   scanQueued = true
   BT.After(1, function() scanQueued = false; Cal.Scan() end)
 end
-local remindedGow = false
+-- Reminders for whoever organizes events in Guilds of WoW (its event managers):
+--  * GoW events not in the game calendar yet: their answers stay in Blacktide
+--    (a chat line, once a session).
+--  * the game calendar not opened this session while its GoW events have
+--    answers: GoW reads them (and sends them to the web and Discord) when the
+--    calendar window is opened: Musters' "Open the calendar" button does it
+--    (a real click, through a secure button). Blacktide never drives GoW.
+local remindedGow, remindedOpen, calendarSeen = false, false, false
+-- the game's calendar, opened by a macro the player's own click runs (a secure
+-- button): loads the calendar if needed, then opens it - only opens (a mouse
+-- click may run it twice: on press and on release; a toggle would close it again)
+local CALENDAR_MACRO = "/run local L=(C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn if not CalendarFrame and L then pcall(L,\"Blizzard_Calendar\") end if not (CalendarFrame and CalendarFrame:IsShown()) then (Calendar_Toggle or ToggleCalendar)() end"
+local function remind(text) BT.Print(text) end        -- (a chat line: never a banner)
+function V.GowOrganizer()
+  if not V.HasGoW() then return false end
+  for i, g in ipairs(gowEvents() or {}) do
+    if i > 100 then break end
+    if type(g) == "table" and g.isEventManager == true then return true end
+  end
+  return false
+end
+-- GoW events in my calendar that I manage, still to come, with answers here
+function V.GowAnswersWaiting()
+  if not Cal.loaded or not V.HasGoW() then return 0 end
+  local ev = gowEvents()
+  if not ev then return 0 end
+  local n = 0
+  for _, c in ipairs(Cal.list or {}) do
+    for i, g in ipairs(ev) do
+      if i > 100 then break end
+      if type(g) == "table" and g.isEventManager == true and type(g.eventKey) == "string" and g.eventKey ~= ""
+        and c.t >= BT.Now() and c.cal.title:find(g.eventKey, 1, true) then
+        local y, m, no = V.Counts(c)
+        if y + m + no > 0 then n = n + 1 end
+        break
+      end
+    end
+  end
+  return n
+end
+BT.On("ADDON_LOADED", function(_, name)
+  if name == "Blizzard_Calendar" and CalendarFrame and CalendarFrame.HookScript then
+    CalendarFrame:HookScript("OnShow", function() calendarSeen = true end)
+  end
+end)
 BT.On("CALENDAR_UPDATE_EVENT_LIST", function()
   loadedOnce, Cal.loaded = true, true
   if remindedGow then return end
   BT.After(15, function()
-    if remindedGow or not BT.IsOfficerSelf() then return end
+    if remindedGow then return end
     local n = #V.GowMissing()
     if n > 0 then
       remindedGow = true
-      BT.Print(BT.Lf("voy_gowcal_remind", n))
+      remind(BT.Lf("voy_gowcal_remind", n))
+    end
+  end)
+end)
+BT.On("PLAYER_LOGIN", function()
+  BT.After(600, function()
+    if remindedOpen or calendarSeen or (CalendarFrame and CalendarFrame:IsShown()) then return end
+    local n = V.GowAnswersWaiting()
+    if n > 0 then
+      remindedOpen = true
+      remind(BT.Lf("voy_gow_open_calendar", n))
     end
   end)
 end)
@@ -873,6 +1016,127 @@ function V.ImportGoW(verbose, confirmed)
   return n
 end
 
+-- ---------------------------------------------------------------------------
+--  Answers given on the Guilds of WoW website / in Discord. Whoever's Guilds of
+--  WoW addon has them (its upcoming events carry each member's answer) reads
+--  them - read only, nothing of GoW's is written - and an officer or a
+--  view-only rank shares a short list with the guild, so Musters counts them
+--  for everybody. Only the answers (yes / maybe / no) travel, never more.
+--    GA  key gowKey at part total "Name:1,Name:3,..."
+-- ---------------------------------------------------------------------------
+local function webStore()
+  local g = BT.GuildName()
+  if not BT.db or not g then return nil end
+  BT.db.gowAnswers = type(BT.db.gowAnswers) == "table" and BT.db.gowAnswers or {}
+  BT.db.gowAnswers[g] = type(BT.db.gowAnswers[g]) == "table" and BT.db.gowAnswers[g] or {}
+  return BT.db.gowAnswers[g]
+end
+local function webKey(g) return (tostring(g.id or ""):gsub("[^%w]", "")):sub(1, 40) end
+-- the answers in my own Guilds of WoW data, per event: key -> { k = eventKey, a = { name = state } }
+local function readWeb()
+  local out = {}
+  local guild = BT.GuildName()
+  for i, g in ipairs(gowEvents() or {}) do
+    if i > 200 then break end
+    if type(g) == "table" and g.guild == guild and type(g.inviteMembers) == "table" and webKey(g) ~= "" then
+      local a, n = {}, 0
+      for _, m in ipairs(g.inviteMembers) do
+        local name = type(m) == "table" and readable(m.name) and m.name
+        local st = name and fromStatus(tonumber(m.inviteStatus))
+        if st and st > 0 and n < 300 then a[BT.Short(name)] = st; n = n + 1 end
+      end
+      out[webKey(g)] = { k = readable(g.eventKey) and g.eventKey or "", a = a, n = n }
+    end
+  end
+  return out
+end
+-- a Musters event's web answers: name (lower case) -> state
+function V.WebAnswers(e)
+  local s = webStore()
+  if not s or not e then return {} end
+  local entry
+  -- (an imported Musters event is "g" and the first 14 letters of GoW's id)
+  if type(e.id) == "string" and e.id:sub(1, 1) == "g" and #e.id > 1 then
+    local short = e.id:sub(2)
+    entry = s[short]
+    if not entry then
+      for k, x in pairs(s) do if type(k) == "string" and k:sub(1, #short) == short then entry = x; break end end
+    end
+  end
+  if not entry and e.cal and readable(e.cal.title) then
+    for _, x in pairs(s) do
+      if type(x) == "table" and type(x.k) == "string" and x.k ~= "" and e.cal.title:find(x.k, 1, true) then entry = x; break end
+    end
+  end
+  local out = {}
+  for who, st in pairs(entry and entry.a or {}) do out[tostring(who):lower()] = st end
+  return out
+end
+
+-- read mine, keep it, and (officers, view-only ranks) tell the guild what changed
+local sentSig = {}
+function V.ShareWeb()
+  if not V.HasGoW() then return end
+  local s = webStore()
+  if not s then return end
+  local mine = readWeb()
+  local now = BT.Now()
+  local sharer = BT.IsOfficerSelf() or (BT.ObserverSelf and BT.ObserverSelf()) or false
+  for key, x in pairs(mine) do
+    local list = {}
+    for who, st in pairs(x.a) do list[#list + 1] = who .. ":" .. st end
+    table.sort(list)
+    local sig = table.concat(list, ",")
+    s[key] = { k = x.k, a = x.a, at = now }
+    if sharer and BT.InGuild() and sentSig[key] ~= sig then
+      sentSig[key] = sig
+      -- in parts that keep each message short
+      local parts, cur = {}, {}
+      local size = 0
+      for _, item in ipairs(list) do
+        if size + #item + 1 > 150 then parts[#parts + 1] = table.concat(cur, ","); cur, size = {}, 0 end
+        cur[#cur + 1] = item; size = size + #item + 1
+      end
+      parts[#parts + 1] = table.concat(cur, ",")
+      for i, p in ipairs(parts) do
+        if i > 20 then break end
+        BT.Comms.Broadcast("GA", key, x.k, now, i, math.min(#parts, 20), p)
+      end
+    end
+  end
+  changed()
+end
+
+local incomingWeb = {}
+BT.Comms.On("GA", function(sender, dist, gk, key, eventKey, at, part, total, items)
+  if dist ~= "GUILD" or BT.IsMe(sender) then return end
+  if not (BT.IsOfficerName(sender) or (BT.IsObserverName and BT.IsObserverName(sender))) then return end
+  if not BT.Security.Budget("ga:" .. sender, 60, 60) then return end
+  key = type(key) == "string" and key:match("^%w+$") and key:sub(1, 40)
+  at, part, total = tonumber(at), tonumber(part), tonumber(total)
+  if not key or not at or at > BT.Now() + 300 or not part or not total or total < 1 or total > 20 or part < 1 or part > total then return end
+  local s = webStore()
+  if not s or (s[key] and (s[key].at or 0) > at) then return end
+  local inc = incomingWeb[key]
+  if not inc or inc.at ~= at then inc = { at = at, got = 0, total = total, a = {}, seen = {} }; incomingWeb[key] = inc end
+  if inc.seen[part] then return end
+  inc.seen[part], inc.got = true, inc.got + 1
+  local n = 0
+  for who, st in (items or ""):gmatch("([^:,]+):([123])") do
+    if n < 300 and readable(who) and #who <= 60 then inc.a[who] = tonumber(st); n = n + 1 end
+  end
+  if inc.got >= inc.total then
+    incomingWeb[key] = nil
+    s[key] = { k = readable(eventKey) and BT.SafeName(eventKey, 60) or "", a = inc.a, at = at }
+    changed()
+  end
+end)
+-- every few minutes (Guilds of WoW's data changes when its app syncs), and at login
+BT.On("PLAYER_LOGIN", function()
+  BT.After(45, function() pcall(V.ShareWeb) end)
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(300, function() pcall(V.ShareWeb) end) end
+end)
+
 -- /bt voyages [gow | calendar]
 function V.Slash(sub)
   if sub == "calendar" or sub == "cal" then
@@ -967,10 +1231,14 @@ local function refreshDetail()
   D.kind:SetText(kindName(e.kind) .. (from and ("  |cffddd6cc- " .. from .. "|r") or ""))
   D.by:SetText(e.by and BT.Lf("voy_by", BT.PlayerTag(e.by, { noLevel = true })) or "")
   if e.unchecked then D.by:SetText(BT.Lf("voy_unchecked_by", BT.PlayerTag(e.by or "?", { noLevel = true }))) end
+  -- a Guilds of WoW event: GoW doesn't say who created it, so nobody is named
+  -- (who imported it, or put it in the calendar, isn't its creator)
+  if e.src == "gow" and not e.unchecked then D.by:SetText("") end
   D.desc:SetText((e.desc and e.desc ~= "") and e.desc or L.voy_no_desc)
-  local y, m, n = V.Counts(e)
+  local y, m, n, web = V.Counts(e)
   D.counts:SetText(STATE_HEX[1] .. L.voy_yes .. " " .. y .. "|r   " .. STATE_HEX[2] .. L.voy_maybe .. " " .. m .. "|r   " ..
-                   STATE_HEX[3] .. L.voy_no .. " " .. n .. "|r")
+                   STATE_HEX[3] .. L.voy_no .. " " .. n .. "|r" ..
+                   ((web or 0) > 0 and ("   |cff978f9a" .. BT.Lf("voy_web_count", web) .. "|r") or ""))
   local mine = V.MyState(e)
   for i, b in ipairs(D.btns) do b:SetActive(mine == i) end
   if e.cal then
@@ -1019,6 +1287,38 @@ function V.Build(parent)
   D.gow = UI.Button(frame, 190, 28, "voy_gow", function() V.ImportGoW(true) end)
   D.gow:SetPoint("RIGHT", D.new, "LEFT", -6, 0)
   D.gow:SetPadKey("PAD4")
+  -- Organizers: open the game calendar, so Guilds of WoW reads the new answers.
+  -- A real click on the game's own calendar button (/click GameTimeFrame) from a
+  -- secure button: no addon code opens a game window (no blocked actions).
+  if UI.SecureButton then
+    D.cal = UI.SecureButton(frame, 230, 28, "BlacktideMustersCalendar", function(b)
+      b:SetAttribute("type", "macro")
+      b:SetAttribute("macrotext", "")
+      -- (both: the game runs the macro once, on press or on release as its
+      -- "cast on key down" option says; one of them alone may never run)
+      b:RegisterForClicks("AnyUp", "AnyDown")
+      b:SetScript("PreClick", function(self)
+        if InCombatLockdown() then return end
+        self:SetAttribute("macrotext", CALENDAR_MACRO)
+      end)
+      b:HookScript("PostClick", function(self) if not InCombatLockdown() then self:SetAttribute("macrotext", "") end end)
+    end)
+    D.cal:SetLabel(L.voy_open_calendar)
+    D.cal:SetPoint("RIGHT", D.gow, "LEFT", -6, 0)
+    D.cal:SetPadKey("PADRSTICK")
+    D.cal:SetShown(V.GowOrganizer())
+    -- the controller: R3 clicks it (a secure binding while Musters is open)
+    local function bind(on)
+      local GP = BT.GamePad
+      local top = GP and GP.Top and GP.Top()
+      if not top then return end
+      top.secure = top.secure or {}
+      top.secure.MENU = on and D.cal:IsShown() and "BlacktideMustersCalendar" or nil
+      if GP.Reapply and not InCombatLockdown() then GP.Reapply() end
+    end
+    frame:HookScript("OnShow", function() D.cal:SetShown(V.GowOrganizer()); bind(true) end)
+    frame:HookScript("OnHide", function() bind(false) end)
+  end
 
   list = UI.VList(frame, {
     rows = 13, rowH = 28, width = 350,
@@ -1078,6 +1378,8 @@ function V.Build(parent)
   D.by = UI.Text(box, BT.Font("GameFontHighlightSmall"))
   D.by:SetPoint("TOPLEFT", icon, "BOTTOMLEFT", 0, -10)
   D.by:SetJustifyH("LEFT")
+  D.by:SetWidth(360)                       -- (as wide as the description: wraps inside the window)
+  D.by:SetWordWrap(true)
   D.desc = UI.Text(box, BT.Font("GameFontHighlight"))
   D.desc:SetPoint("TOPLEFT", D.by, "BOTTOMLEFT", 0, -8)
   D.desc:SetWidth(360)
@@ -1087,6 +1389,33 @@ function V.Build(parent)
 
   D.counts = UI.Text(box, BT.Font("GameFontHighlight"))
   D.counts:SetPoint("TOPLEFT", D.desc, "BOTTOMLEFT", 0, -8)
+  D.counts:SetWidth(360)
+  D.counts:SetJustifyH("LEFT")
+  local who = CreateFrame("Frame", nil, box)
+  who:SetPoint("TOPLEFT", D.counts, "TOPLEFT", 0, 2)
+  who:SetPoint("BOTTOMRIGHT", D.counts, "BOTTOMRIGHT", 0, -2)
+  who:EnableMouse(true)
+  who:SetScript("OnEnter", function(s)
+    local e = current()
+    if not e or not GameTooltip then return end
+    GameTooltip:SetOwner(s, "ANCHOR_BOTTOMLEFT")
+    GameTooltip:SetText(L.voy_who_title, 1, .82, 0)
+    local groups = { {}, {}, {} }
+    for _, a in pairs(V.Answers(e)) do groups[a.state][#groups[a.state] + 1] = a end
+    for st, list in ipairs(groups) do
+      if #list > 0 then
+        table.sort(list, function(x, y) return x.name < y.name end)
+        GameTooltip:AddLine(STATE_HEX[st] .. L[STATE_KEYS[st] and ("voy_" .. STATE_KEYS[st]) or "voy_yes"] .. " (" .. #list .. ")|r")
+        for _, a in ipairs(list) do
+          GameTooltip:AddLine("  " .. (a.as and (a.as .. "*  |cff978f9a" .. BT.Lf("voy_alt_of", a.name) .. "|r") or a.name)
+            .. (a.web and "  |cff978f9a(web)|r" or ""), 1, 1, 1)
+        end
+      end
+    end
+    GameTooltip:Show()
+  end)
+  who:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  D.counts:SetWordWrap(true)
 
   D.btns = {}
   for i, key in ipairs(STATE_KEYS) do
@@ -1106,7 +1435,8 @@ function V.Build(parent)
   return frame
 end
 
--- gamepad: Up / Down choose a voyage, A answers (or edits / deletes), X creates, Y passes GoW's on
+-- gamepad: Up / Down choose a voyage, A answers (or edits / deletes), X creates, Y passes GoW's on,
+-- R3 opens the game calendar (organizers; a secure binding set while Musters is open)
 function V.OnAction(action)
   if action == "ACCEPT" then respondMenu()
   elseif action == "ALT" then if BT.IsOfficerSelf() then V.OpenForm() end

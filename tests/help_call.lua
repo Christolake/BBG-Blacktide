@@ -126,6 +126,19 @@ H.OnDeath({ killer = "Grimgor", zone = "Ashenvale" })
 win.ctx.onAction("BACK")
 assert(not win.shown and #padStack == 0, "B closes the window and gives the controller back")
 
+-- fewer than three deaths in a row to the same enemy: no window at all
+H.OnDeath({ killer = "Grimgor", zone = "Ashenvale" })
+assert(win.shown, "a death that may ask for help opens the window")
+H.OnDeath({ killer = "Skarn", zone = "Ashenvale", help = false })
+assert(not win.shown, "not enough deaths to this enemy: no window, an older one closes")
+assert(H.Send() == false, "and nothing can be sent for that death")
+-- the zone's bounty streak without the help streak: Create bounty only
+H.OnDeath({ killer = "Skarn", zone = "Ashenvale", help = false, bounty = { target = "Grimgor", class = "ROGUE" } })
+assert(win.shown and not ask.shown and bounty.shown and close.shown, "the poster is still offered, without Ask for help")
+H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", help = true })
+assert(win.shown and ask.shown and not bounty.shown, "the third death in a row: Ask for help is back")
+win.ctx.onAction("BACK")
+
 -- receiving: a guildmate, a verified Company member; never a stranger or myself
 handlers.HLP("Mate", "GUILD", "x", "Ashenvale", 1440, 4300, 5700, "Grimgor", "ROGUE", 38, "MAGE", 30)
 assert(#pushed == 1 and pushed[1].kind == "help" and pushed[1].text:find("Grimgor", 1, true) and pushed[1].guild == nil, "a guildmate's call: a banner")

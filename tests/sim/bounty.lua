@@ -144,6 +144,19 @@ do
   check(B.CanUseBank(), "bounty: an officer who can use the guild bank can")
   BT.IsOfficerSelf, CanWithdrawGuildBankMoney = oldOff, oldCan
 end
+-- Ask for help: deaths in a row to the same enemy, within the window
+do
+  local B = BT.Bounty
+  BT.db.helpStreak = nil
+  local t = 1000
+  check(B.HelpStreak("Grimgor", t) == 1 and B.HelpStreak("Grimgor", t + 60) == 2, "help streak: two deaths to the same enemy")
+  check(B.HelpStreak("Grimgor", t + 120) == 3, "help streak: the third in a row reaches the limit")
+  check(B.HelpStreak("Grimgor", t + 180) == 4, "help streak: later deaths to them keep offering")
+  check(B.HelpStreak("Skarn", t + 200) == 1, "help streak: another killer starts again")
+  check(B.HelpStreak("Grimgor", t + 220) == 1, "help streak: in a row only, the earlier deaths are gone")
+  check(B.HelpStreak("Grimgor", t + 240) == 2 and B.HelpStreak("Grimgor", t + 2000) == 1, "help streak: a death after the window starts again")
+  BT.db.helpStreak = nil
+end
 -- Auto bounty (1.3.13): N PvP deaths in the same zone within the window,
 -- whoever the killers; the poster goes on the one who killed me most there
 do

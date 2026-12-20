@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The window after a PvP death offers Ask for help from the third death in a row to the same enemy, instead of on every death.
+
 ## 1.3.14-beta5
 
 - The login greeting can appear every six hours per character. A new guild message can still appear sooner.

@@ -4,7 +4,9 @@ local ADDON, BT = ...
 --  Call for help (after a PvP death)
 --
 --  When an enemy player kills me in the open world, a small window offers:
---    * Ask for help: my guild and the rest of the Company get a banner ("Name
+--    * Ask for help: only from the third death in a row to the same enemy
+--      (Config.bounty.helpAfter; Bounty.lua counts), so a single death asks
+--      nobody. My guild and the rest of the Company get a banner ("Name
 --      needs help in Zone: killed by Enemy") and a skull on the world map /
 --      minimap where I fell, for a few minutes. Nothing is sent on its own:
 --      only that button sends it, at most once a minute.
@@ -290,10 +292,17 @@ local function build()
   end)
 end
 
--- d = { killer, guid, zone, bounty = poster info or nil } (Bounty.lua, a moment after the death)
+-- d = { killer, guid, zone, bounty = poster info or nil, help = false when
+-- this enemy hasn't killed me enough times in a row } (Bounty.lua, a moment after the death)
 function H.OnDeath(d)
   if not BT.db or not (BT.InGuild and BT.InGuild()) then return end
   if IsInInstance and IsInInstance() then return end
+  local help = d.help ~= false
+  if not help and not d.bounty then                -- nothing to offer for this death
+    current = nil
+    if win then win:Hide() end
+    return
+  end
   local info = (BT.Bounty and BT.Bounty.Lookup and BT.Bounty.Lookup(d.killer)) or {}
   local map, x, y = H.DeathSpot()
   current = { killer = d.killer, cls = classToken(info.class), lvl = level(info.level), zone = d.zone or "",
@@ -303,6 +312,7 @@ function H.OnDeath(d)
   win.line:SetText(BT.Lf("help_killed_by", by, current.zone ~= "" and current.zone or L.help_somewhere))
   win.note:SetText(d.bounty and BT.Lf("help_bounty_note", BT.PlayerTag(d.bounty.target, { class = d.bounty.class })) or "")
   win.ask:Enable()
+  win.ask:SetShown(help)
   win.bounty:SetShown(d.bounty ~= nil)
   layout()
   idx = 1

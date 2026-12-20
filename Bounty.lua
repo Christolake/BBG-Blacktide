@@ -1433,6 +1433,16 @@ function B.CountDeath(name, zone, now)
   return autoBountyInfo(best, count, most)
 end
 
+-- Ask for help (HelpCall.lua): my deaths in a row to the same enemy, each
+-- within the window of the one before. Another killer starts the count again.
+function B.HelpStreak(name, now)
+  local s = type(BT.db.helpStreak) == "table" and BT.db.helpStreak or nil
+  local n = 1
+  if s and s.n == name and now - (tonumber(s.t) or 0) <= (cfg().autoWindow or 900) then n = (tonumber(s.c) or 0) + 1 end
+  BT.db.helpStreak = { n = name, c = n, t = now }
+  return n
+end
+
 local function afterDeath(guess)
   -- the game's death recap says who really killed me (Rivals.lua); else the guess
   local rk = BT.Rivals and BT.Rivals.LastKiller and BT.Rivals.LastKiller()
@@ -1447,9 +1457,11 @@ local function afterDeath(guess)
   BT.db.deathsBy[a.name] = d
   local zone = (GetRealZoneText and GetRealZoneText()) or ""
   local offer = B.CountDeath(a.name, zone, BT.Now())
-  -- the death window: ask for help, and the poster when the streak is reached
+  local help = B.HelpStreak(a.name, BT.Now()) >= (tonumber(cfg().helpAfter) or 3)
+  -- the death window: ask for help after several deaths in a row to the same
+  -- enemy, and the poster when the zone's streak is reached
   if BT.HelpCall and BT.HelpCall.OnDeath then
-    BT.HelpCall.OnDeath({ killer = a.name, guid = a.guid, zone = zoneText(), bounty = offer })
+    BT.HelpCall.OnDeath({ killer = a.name, guid = a.guid, zone = zoneText(), bounty = offer, help = help })
   end
 end
 

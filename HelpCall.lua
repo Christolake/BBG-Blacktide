@@ -115,6 +115,7 @@ function H.Send()
   end
   sentAt = GetTime()
   d.sent = true
+  call = nil                                       -- (one call per death)
   local map, x, y = d.map, d.x, d.y
   if not map then map, x, y = H.DeathSpot() end
   local _, cls = UnitClass("player")
@@ -306,8 +307,11 @@ end
 -- enough PvP deaths in a few minutes, streak = how many } (Bounty.lua, a
 -- moment after the death)
 function H.OnDeath(d)
-  if not BT.db or not (BT.InGuild and BT.InGuild()) then return end
-  if IsInInstance and IsInInstance() then return end
+  if not BT.db or not (BT.InGuild and BT.InGuild()) or (IsInInstance and IsInInstance()) then
+    call = nil                                     -- (an earlier death's call ends here too)
+    if win then win:Hide() end
+    return
+  end
   local info = (BT.Bounty and BT.Bounty.Lookup and BT.Bounty.Lookup(d.killer)) or {}
   local map, x, y = H.DeathSpot()
   local death = { killer = d.killer, cls = classToken(info.class), lvl = level(info.level), zone = d.zone or "",

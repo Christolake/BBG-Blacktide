@@ -1460,7 +1460,8 @@ local function afterDeath(guess)
   BT.db.deathsBy[a.name] = d
   local zone = (GetRealZoneText and GetRealZoneText()) or ""
   local offer = B.CountDeath(a.name, zone, BT.Now())
-  local streak = B.HelpStreak(BT.Now())
+  -- (open world only: a battleground's deaths never count toward the call)
+  local streak = (IsInInstance and IsInInstance()) and 0 or B.HelpStreak(BT.Now())
   -- a chat line suggests calling for help after several PvP deaths in a few
   -- minutes; the death window offers the poster when the zone's streak is reached
   if BT.HelpCall and BT.HelpCall.OnDeath then

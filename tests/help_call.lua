@@ -105,10 +105,18 @@ assert(#sent == 2 and sent[1][1] == "GUILD" and sent[2][1] == "FLEET" and sent[1
 local f = sent[1]
 assert(f[3] == "Ashenvale" and f[4] == 1440 and f[5] == 4300 and f[6] == 5700 and f[7] == "Grimgor" and f[10] == "PALADIN" and f[11] == 40,
   "zone, map, rounded position, killer, my class and level")
+now = now + 61
+assert(H.Send() == false and #sent == 2 and printed[#printed] == "help_none", "one call per death: /bt sos again sends nothing")
+now = now - 61
 H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", help = true, streak = 4 })
 H.Send()
 assert(#sent == 2 and printed[#printed]:find("^help_wait"), "one call a minute")
 now = now + 61
+-- a death inside an instance ends an earlier suggestion
+IsInInstance = function() return true end
+H.OnDeath({ killer = "Grimgor", zone = "Warsong Gulch", help = true, streak = 5 })
+IsInInstance = function() return false end
+assert(H.Send() == false and #sent == 2 and printed[#printed] == "help_none", "inside an instance: no call, and the earlier one is gone")
 -- a later death below the limit: the suggestion is gone
 H.OnDeath({ killer = "Skarn", zone = "Ashenvale", help = false, streak = 1 })
 assert(H.Send() == false and #sent == 2 and printed[#printed] == "help_none", "a death below the limit: nothing to call about")

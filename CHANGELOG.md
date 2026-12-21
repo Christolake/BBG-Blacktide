@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Level, gear, riding, exalted and profession milestones from the Company's other guild appear as a chat line when this client cannot yet confirm the sender's guild. They were dropped before. Banners still need a confirmed sender.
+
 ## 1.3.14-beta5
 
 - The login greeting can appear every six hours per character. A new guild message can still appear sooner.

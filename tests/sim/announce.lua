@@ -299,11 +299,18 @@ check(prof=="prof_182" and #sent==4,"different profession independently celebrat
 events.CHAT_MSG_SKILL(nil,"Your skill in Swords has increased to 300.")
 check(#sent==4,"weapon skill excluded")
 BT.Comms.fromChannel="fleet";BT.Comms.fromOwn=false;BT.Comms.fromGuild="The Tide Rises";BT.Comms.fromVerified=false
-prof=nil;handlers.PM("OtherMiner","CHANNEL","x","Mining",300,186)
-check(not prof,"unverified sister milestone rejected")
+local profChat
+local oldAP=BT.Alerts.AnnounceProfession
+BT.Alerts.AnnounceProfession=function(who,name,rank,id,guild,chatOnly) prof,profChat=name,chatOnly end
+prof=nil;handlers.PM("UnknownMiner","CHANNEL","x","Mining",300,186)
+check(prof=="prof_186" and profChat==true,"sister milestone from a sender we can't check yet: chat line only")
+BT.Comms.fromVerified=nil
+prof=nil;handlers.PM("NoVerdict","CHANNEL","x","Mining",300,186)
+check(not prof,"sister milestone with no verdict rejected")
 BT.Comms.fromVerified=true
 handlers.PM("OtherMiner","CHANNEL","x","Mining",300,186)
-check(prof=="prof_186","verified sister milestone accepted")
+check(prof=="prof_186" and not profChat,"verified sister milestone accepted, banner allowed")
+BT.Alerts.AnnounceProfession=oldAP
 prof=nil;handlers.PM("Outsider","GUILD","x","Mining",300,186)
 check(not prof,"non-roster guild milestone rejected")
 
@@ -354,10 +361,17 @@ do
   handlers.M("TideRider", "CHANNEL", "x", "<script>")
   check(#pushed == before + 2, "company riding: unknown kind dropped")
   BT.Comms.fromVerified = false
-  handlers.E("Fake","CHANNEL","x",4)
   handlers.L("Fake", "CHANNEL", "x", 10)
   handlers.M("Fake", "CHANNEL", "x", "basic")
-  check(#pushed == before + 2, "company milestones: an unverified sender is dropped")
+  check(#pushed == before + 4 and pushed[#pushed].chatOnly == true and pushed[#pushed - 1].chatOnly == true
+    and pushed[#pushed].guild == "The Tide Rises" and not pushed[#pushed].text:find("\n", 1, true),
+    "company milestones: a sender we can't check yet gets a chat line, never a banner")
+  handlers.L("Fake", "CHANNEL", "x", 10)
+  check(#pushed == before + 4, "... and still once per member and level")
+  BT.Comms.fromVerified = nil
+  handlers.L("Nobody", "CHANNEL", "x", 10)
+  check(#pushed == before + 4, "company milestones: no verdict at all is dropped")
+  before = before + 2
   BT.Comms.fromVerified, BT.Comms.fromOwn = true, true
   handlers.L("Echo", "CHANNEL", "x", 10)
   check(#pushed == before + 2, "company milestones: our own guild's echo on the channel is dropped")

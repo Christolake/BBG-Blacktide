@@ -33,7 +33,7 @@ local function render(row, r)
   if v == "species" then
     row.cols[1]:SetText("")
     row.cols[2]:SetText(L["rec_sp_" .. r.species])
-    row.cols[3]:SetText(r.name and (BT.Lf("rec_lb", r.value) .. "  " .. who(r)) or ("|cff777777" .. L.rec_none .. "|r"))
+    row.cols[3]:SetText(r.name and (BT.Lf("rec_lb", r.value) .. "  " .. who(r)) or ("|cff978f9a" .. L.rec_none .. "|r"))
     return
   end
   row.cols[1]:SetText(tostring(r.rank or ""))

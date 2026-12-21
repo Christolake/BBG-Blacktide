@@ -368,10 +368,17 @@ do
     "company milestones: a sender we can't check yet gets a chat line, never a banner")
   handlers.L("Fake", "CHANNEL", "x", 10)
   check(#pushed == before + 4, "... and still once per member and level")
+  check(pushed[#pushed].unverified == "Fake", "... marked as unchecked, with the sender's name")
+  handlers.L("Fake", "CHANNEL", "x", 60)
+  check(#pushed == before + 4, "company milestones: two lines per unchecked sender in ten minutes")
+  local shownNow = #pushed
+  for i = 1, 8 do handlers.L("Crowd" .. i, "CHANNEL", "x", 10) end
+  -- (six in all: the profession line further up, Fake's two, and three of these)
+  check(#pushed == shownNow + 3, "company milestones: six lines from unchecked senders per guild in ten minutes")
   BT.Comms.fromVerified = nil
   handlers.L("Nobody", "CHANNEL", "x", 10)
-  check(#pushed == before + 4, "company milestones: no verdict at all is dropped")
-  before = before + 2
+  check(#pushed == shownNow + 3, "company milestones: no verdict at all is dropped")
+  before = #pushed - 2
   BT.Comms.fromVerified, BT.Comms.fromOwn = true, true
   handlers.L("Echo", "CHANNEL", "x", 10)
   check(#pushed == before + 2, "company milestones: our own guild's echo on the channel is dropped")

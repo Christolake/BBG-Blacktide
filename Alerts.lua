@@ -759,6 +759,7 @@ local function chatEcho(a)
   if a.guild then
     local hex = BT.Network and BT.Network.AllyColor and BT.Network.AllyColor(a.guild) or "978f9a"
     tag = "|cff" .. hex .. "[" .. a.guild .. "]|r "
+    if a.unverified then tag = tag .. "|cffb89a62(?)|r " end   -- (as on their chat lines: a sender we couldn't check)
   end
   local icon = ""
   if BT.db.emblemChat~=false or (a.icon and a.sound~="officer") then
@@ -789,6 +790,12 @@ local function sisterGuildOf(dist)
   if not (cfg and cfg.displayName) then return nil end
   return cfg.displayName, C.fromVerified ~= true     -- (our own config's name, never the wire's text)
 end
+-- Lines from senders we couldn't check: two per sender and six per guild in
+-- ten minutes, so one of them can neither flood nor crowd out the others.
+local function unverifiedBudget(guild, sender)
+  return BT.Security.Budget("company_unverified_from:" .. tostring(sender):lower(), 2, 600)
+    and BT.Security.Budget("company_unverified:" .. tostring(guild):lower(), 6, 600)
+end
 local function toCompany(kind, ...)
   if BT.HasSisterGuild() then BT.Comms.Fleet(kind, ...) end
 end
@@ -804,9 +811,9 @@ local function companyAlert(guild, a)
   local mode = A.CompanyMode()
   if mode == "off" then return end
   a.guild, a.chat = guild, a.chat or a.text
-  -- an unchecked sender: the chat line alone, and few of them from that guild
+  -- an unchecked sender (a.unverified: their name): the chat line alone, and few of them
   if a.unverified then
-    if not BT.Security.Budget("company_unverified:" .. guild:lower(), 6, 600) then return end
+    if not unverifiedBudget(guild, a.unverified) then return end
     a.chatOnly = true
   end
   -- A banner only where our officers allow that guild's banners, and at most
@@ -1223,7 +1230,7 @@ BT.Comms.On("L", function(sender, dist, gk, level)
   local g, unverified = sisterGuildOf(dist)
   local cfg = g and BT.GuildCfgByName(g)
   if not cfg or not cfg.milestones or not milestoneOf(cfg, level) then return end
-  A.CompanyLevel(g, cfg, sender, level, nil, unverified)
+  A.CompanyLevel(g, cfg, sender, level, nil, unverified and sender)
 end)
 
 -- A level milestone of a member of the other guild WITHOUT the addon, passed
@@ -1368,7 +1375,7 @@ BT.Comms.On("E", function(sender, dist, gk, quality, itemId)
   if guild then
     if not BT.Security.Allow("company_gear", sender .. ":" .. quality, 3600) then return end
     pushGear({ title = leg and BT.L.alert_t_legendary or BT.L.alert_t_epic,
-      sound = leg and "legendary" or "epic", kind = "gear" }, itemId, leg, sender, function(a) a.unverified = unverified; companyAlert(guild, a) end)
+      sound = leg and "legendary" or "epic", kind = "gear" }, itemId, leg, sender, function(a) a.unverified = unverified and sender; companyAlert(guild, a) end)
     return
   end
   if not BT.Security.Allow("gear", sender, 60) then return end
@@ -1493,7 +1500,7 @@ BT.Comms.On("M", function(sender, dist, gk, kind)
   local g, unverified = sisterGuildOf(dist)
   if not g or (kind ~= "epic" and kind ~= "basic") then return end
   if not BT.Security.Allow("company_mount", sender .. ":" .. kind, 3600) then return end
-  companyAlert(g, { unverified = unverified, title = BT.L.alert_t_mount, text = BT.Lf(key, BT.PlayerTag(sender)), sound = "mount", kind = "mount" })
+  companyAlert(g, { unverified = unverified and sender, title = BT.L.alert_t_mount, text = BT.Lf(key, BT.PlayerTag(sender)), sound = "mount", kind = "mount" })
 end)
 
 -- --- Seeding (existing epics / mounts / levels are not announced on first run)
@@ -1784,6 +1791,7 @@ function A.AnnounceProfession(who, profName, rank, id, guild, chatOnly)
     theme = "PROFESSION",
     guild = guild,
     chatOnly = chatOnly or nil,                      -- (an unchecked sender of the other guild: no banner)
+    unverified = chatOnly and who or nil,
     kind = kind,
     icon = BT.ProfessionIcon and BT.ProfessionIcon(id) or nil,   -- the profession's badge, not the guild crest
   })
@@ -1893,9 +1901,16 @@ BT.Comms.On("PM", function(sender, dist, gk, skill, rank, id)
   local name = A.ProfessionName(id)
   if not name then return end
   if not BT.Security.Allow("prof_master", sender .. ":" .. id, 3600) then return end
+  local guild
+  if dist=="CHANNEL" then
+    -- (our own config's name for that guild, never the wire's text)
+    local cfg = BT.GuildCfgByName(BT.Comms.fromGuild)
+    guild = cfg and cfg.displayName or nil
+    if not guild then return end
+  end
   local unverified = dist=="CHANNEL" and BT.Comms.fromVerified~=true
-  if unverified and not BT.Security.Budget("company_unverified:" .. tostring(BT.Comms.fromGuild):lower(), 6, 600) then return end
-  A.AnnounceProfession(sender, name, rank,id, dist=="CHANNEL" and BT.Comms.fromGuild or nil, unverified)
+  if unverified and not unverifiedBudget(guild, sender) then return end
+  A.AnnounceProfession(sender, name, rank,id, guild, unverified)
 end)
 
 -- --- Exalted with a faction (the game's "You are now Exalted with X.") -------
@@ -1959,7 +1974,7 @@ BT.Comms.On("XF", function(sender, dist, gk, faction)
   if faction == "" or not BT.Security.Budget("exalted_sender:" .. sender, 3, 600)
     or not knownFaction(faction) or not BT.Security.Allow("exalted", sender .. ":" .. faction, 3600) then return end
   if g then
-    companyAlert(g, { unverified = unverified, title = BT.L.alert_t_exalted, text = BT.Lf("alert_exalted", BT.PlayerTag(sender), faction),
+    companyAlert(g, { unverified = unverified and sender, title = BT.L.alert_t_exalted, text = BT.Lf("alert_exalted", BT.PlayerTag(sender), faction),
       sound = "exalted", theme = "EXALTED", kind = "exalted" })
     return
   end

@@ -3,16 +3,17 @@ local ADDON, BT = ...
 -- ============================================================================
 --  Call for help (after a PvP death)
 --
---  When an enemy player kills me in the open world, a small window offers:
---    * Ask for help: only from the third death in a row to the same enemy
---      (Config.bounty.helpAfter; Bounty.lua counts), so a single death asks
---      nobody. My guild and the rest of the Company get a banner ("Name
+--  When the same enemy player kills me in the open world three times in a row
+--  within five minutes (Config.bounty.helpAfter / helpWindow; Bounty.lua
+--  counts), a chat line suggests /bt sos. Nothing is sent on its own:
+--    * /bt sos: my guild and the rest of the Company get a banner ("Name
 --      needs help in Zone: killed by Enemy") and a skull on the world map /
---      minimap where I fell, for a few minutes. Nothing is sent on its own:
---      only that button sends it, at most once a minute.
---    * Create bounty: only after several PvP deaths in the same zone within a
---      while (Settings: auto bounty, Config.bounty.autoWindow). It opens the
---      WANTED poster on whoever killed me most there (Bounty.lua decides).
+--      minimap where I fell, for a few minutes. At most once a minute, and
+--      only for a few minutes after that death.
+--    * Create bounty (a small window): only after several PvP deaths in the
+--      same zone within a while (Settings: auto bounty,
+--      Config.bounty.autoWindow). It opens the WANTED poster on whoever
+--      killed me most there (Bounty.lua decides).
 --
 --  Wire (guild channel and the Company's Fleet channel, Comms.lua):
 --    HLP zone map x y killer killerClass killerLevel class level
@@ -23,6 +24,7 @@ BT.HelpCall = H
 
 local L = BT.L
 local SHOW_FOR = 120        -- the window waits this long after the death
+local CALL_FOR = 300        -- /bt sos works this long after the death that suggested it
 local SEND_GAP = 60         -- one call a minute
 local PIN_FOR = 300         -- a call stays on the map this long
 
@@ -95,11 +97,17 @@ end
 --  Sending
 -- ---------------------------------------------------------------------------
 local current            -- the death the window is about: { killer, cls, lvl, zone, bounty, at }
+local call               -- the death /bt sos is about (the same fields), or nil
 local sentAt = -1e9
 
+-- /bt sos
 function H.Send()
-  local d = current
-  if not d then return false end
+  local d = call
+  if not d or GetTime() - d.at > CALL_FOR then
+    call = nil
+    BT.Print(L.help_none)
+    return false
+  end
   if GetTime() - sentAt < SEND_GAP then
     BT.Print(BT.Lf("help_wait", math.ceil(SEND_GAP - (GetTime() - sentAt))))
     return false
@@ -253,9 +261,6 @@ local function build()
   win.note:SetWidth(W - 24)
   win.pad = UI.Text(win, BT.Font("GameFontHighlightSmall"))
   win.pad:SetPoint("TOP", win, "BOTTOM", 0, -3)
-  win.ask = UI.Button(win, BTN_W, BTN_H, "help_ask", function()
-    if H.Send() then win.ask:Disable(); win.note:SetText(L.help_sent); layout() end
-  end)
   win.bounty = UI.Button(win, BTN_W, BTN_H, "help_bounty", function()
     local d = current
     if d and d.bounty and BT.Roleplay and BT.Roleplay.OfferAutoBounty then
@@ -264,7 +269,7 @@ local function build()
     end
   end)
   win.close = UI.Button(win, BTN_W, BTN_H, "help_close", function() win:Hide() end)
-  buttons = { win.ask, win.bounty, win.close }
+  buttons = { win.bounty, win.close }
   for _, b in ipairs(buttons) do UI.AddFocus(b, 2) end
   win.ctx = {
     passive = true,                                    -- (GamePad.lua: shown without the controller)
@@ -292,28 +297,29 @@ local function build()
   end)
 end
 
--- d = { killer, guid, zone, bounty = poster info or nil, help = false when
--- this enemy hasn't killed me enough times in a row } (Bounty.lua, a moment after the death)
+-- d = { killer, guid, zone, bounty = poster info or nil, help = true when this
+-- enemy has killed me enough times in a row, streak = how many } (Bounty.lua,
+-- a moment after the death)
 function H.OnDeath(d)
   if not BT.db or not (BT.InGuild and BT.InGuild()) then return end
   if IsInInstance and IsInInstance() then return end
-  local help = d.help ~= false
-  if not help and not d.bounty then                -- nothing to offer for this death
-    current = nil
+  local info = (BT.Bounty and BT.Bounty.Lookup and BT.Bounty.Lookup(d.killer)) or {}
+  local map, x, y = H.DeathSpot()
+  local death = { killer = d.killer, cls = classToken(info.class), lvl = level(info.level), zone = d.zone or "",
+    bounty = d.bounty, at = GetTime(), map = map, x = x, y = y }
+  local by = killerTag(death.killer, death.cls, death.lvl) or "?"
+  -- the call for help: a chat line only, the member decides
+  call = d.help == true and death or nil
+  if call then BT.Print(BT.Lf("help_prompt", by, tonumber(d.streak) or 0)) end
+  -- the window: only for the poster
+  if not d.bounty then
     if win then win:Hide() end
     return
   end
-  local info = (BT.Bounty and BT.Bounty.Lookup and BT.Bounty.Lookup(d.killer)) or {}
-  local map, x, y = H.DeathSpot()
-  current = { killer = d.killer, cls = classToken(info.class), lvl = level(info.level), zone = d.zone or "",
-    bounty = d.bounty, at = GetTime(), map = map, x = x, y = y }
+  current = death
   if not win then build() end
-  local by = killerTag(current.killer, current.cls, current.lvl) or "?"
   win.line:SetText(BT.Lf("help_killed_by", by, current.zone ~= "" and current.zone or L.help_somewhere))
-  win.note:SetText(d.bounty and BT.Lf("help_bounty_note", BT.PlayerTag(d.bounty.target, { class = d.bounty.class })) or "")
-  win.ask:Enable()
-  win.ask:SetShown(help)
-  win.bounty:SetShown(d.bounty ~= nil)
+  win.note:SetText(BT.Lf("help_bounty_note", BT.PlayerTag(d.bounty.target, { class = d.bounty.class })))
   layout()
   idx = 1
   win:Show()

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The window after a PvP death offers Ask for help from the third death in a row to the same enemy, instead of on every death.
+- Calling for help after a PvP death is now `/bt sos`. A chat line suggests it once the same enemy has killed you three times in a row within five minutes, instead of a window on every death. The window still appears to offer a bounty.
 
 ## 1.3.14-beta5
 

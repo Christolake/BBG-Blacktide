@@ -81,63 +81,65 @@ bt.Security.Budget = function(key, n) budget[key] = (budget[key] or 0) + 1; retu
 assert(loadfile("HelpCall.lua"))("Blacktide", bt)
 local H = bt.HelpCall
 
--- the death window: Ask for help only, then with the poster too
-H.OnDeath({ killer = "Grimgor", zone = "Ashenvale" })
-local win
-for _, f in ipairs(frames) do if rawget(f, "ctx") then win = f end end
-assert(win and win.shown, "the window opens after a PvP death")
-local ask, bounty, close
-for _, f in ipairs(frames) do
-  local k = rawget(f, "key")
-  if k == "help_ask" then ask = f elseif k == "help_bounty" then bounty = f elseif k == "help_close" then close = f end
+local function window()
+  for _, f in ipairs(frames) do if rawget(f, "ctx") then return f end end
 end
-assert(ask.shown and not bounty.shown and close.shown, "no streak yet: Ask for help and Close")
-assert(#sent == 0, "nothing is sent on its own")
--- small, see-through, and it never takes the controller by itself
-assert(win.ctx.passive == true and padStack[#padStack] == win.ctx and win.ctx.frame == win, "the controller: a passive window (GamePad.lua)")
-assert(not ask.focused and win.pad.text == "<PADBACK> help_focus", "unfocused: no button lit, the hint says how to reach it")
-win.scripts.OnUpdate(win, 1)
-assert(win.alpha < 1, "see-through while nobody uses it")
-padFocus = true
-win.scripts.OnUpdate(win, 1)
-assert(win.alpha == 1 and ask.focused and win.pad.text == "hint_helpcall", "with the controller on it: solid, the first button lit")
-padFocus = false
+local function button(key)
+  for _, f in ipairs(frames) do if rawget(f, "key") == key then return f end end
+end
 
--- Ask for help: guild and Company, with my position to 1 % of the map
-win.ctx.onAction("ACCEPT")
+-- one death (or two): no window, no chat line, nothing to send
+H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", help = false, streak = 1 })
+assert(not window() and #printed == 0, "no streak: no window and no chat line")
+assert(H.Send() == false and #sent == 0 and printed[#printed] == "help_none", "/bt sos without a streak: nothing is sent")
+
+-- the third death in a row: a chat line only, nothing sent on its own
+H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", help = true, streak = 3 })
+assert(printed[#printed]:find("^help_prompt:") and printed[#printed]:find("Grimgor", 1, true) and printed[#printed]:find(",3$"),
+  "the chat line names the killer and the count")
+assert(not window() and #sent == 0, "chat only: no window, and nothing is sent on its own")
+
+-- /bt sos: guild and Company, with my position to 1 % of the map
+assert(H.Send() == true, "/bt sos sends the call")
 assert(#sent == 2 and sent[1][1] == "GUILD" and sent[2][1] == "FLEET" and sent[1][2] == "HLP", "the call goes to the guild and the Company")
 local f = sent[1]
 assert(f[3] == "Ashenvale" and f[4] == 1440 and f[5] == 4300 and f[6] == 5700 and f[7] == "Grimgor" and f[10] == "PALADIN" and f[11] == 40,
   "zone, map, rounded position, killer, my class and level")
-assert(ask.disabled, "the button is spent")
-H.OnDeath({ killer = "Grimgor", zone = "Ashenvale" })
+H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", help = true, streak = 4 })
 H.Send()
 assert(#sent == 2 and printed[#printed]:find("^help_wait"), "one call a minute")
 now = now + 61
+-- a death to someone else: the suggestion is gone
+H.OnDeath({ killer = "Skarn", zone = "Ashenvale", help = false, streak = 1 })
+assert(H.Send() == false and #sent == 2 and printed[#printed] == "help_none", "another killer: nothing to call about")
+-- the suggestion doesn't last
+H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", help = true, streak = 3 })
+now = now + 301
+assert(H.Send() == false and #sent == 2 and printed[#printed] == "help_none", "/bt sos long after the death: nothing is sent")
 
--- the streak: Create bounty opens the poster
+-- the zone's streak: the window, for the poster only
 local poster
 bt.Roleplay = { OfferAutoBounty = function(info) poster = info end }
 H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", bounty = { target = "Grimgor", class = "ROGUE" } })
-assert(bounty.shown, "after the streak: Create bounty too")
+local win, bounty, close = window(), button("help_bounty"), button("help_close")
+assert(win and win.shown and bounty.shown and close.shown and not button("help_ask"), "the window: Create bounty and Close, no Ask for help")
+-- small, see-through, and it never takes the controller by itself
+assert(win.ctx.passive == true and padStack[#padStack] == win.ctx and win.ctx.frame == win, "the controller: a passive window (GamePad.lua)")
+assert(not bounty.focused and win.pad.text == "<PADBACK> help_focus", "unfocused: no button lit, the hint says how to reach it")
+win.scripts.OnUpdate(win, 1)
+assert(win.alpha < 1, "see-through while nobody uses it")
+padFocus = true
+win.scripts.OnUpdate(win, 1)
+assert(win.alpha == 1 and bounty.focused and win.pad.text == "hint_helpcall", "with the controller on it: solid, the first button lit")
+padFocus = false
 bounty:Click()
 assert(poster and poster.target == "Grimgor" and not win.shown, "Create bounty opens the WANTED poster")
-H.OnDeath({ killer = "Grimgor", zone = "Ashenvale" })
+H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", bounty = { target = "Grimgor", class = "ROGUE" } })
 win.ctx.onAction("BACK")
 assert(not win.shown and #padStack == 0, "B closes the window and gives the controller back")
-
--- fewer than three deaths in a row to the same enemy: no window at all
-H.OnDeath({ killer = "Grimgor", zone = "Ashenvale" })
-assert(win.shown, "a death that may ask for help opens the window")
-H.OnDeath({ killer = "Skarn", zone = "Ashenvale", help = false })
-assert(not win.shown, "not enough deaths to this enemy: no window, an older one closes")
-assert(H.Send() == false, "and nothing can be sent for that death")
--- the zone's bounty streak without the help streak: Create bounty only
-H.OnDeath({ killer = "Skarn", zone = "Ashenvale", help = false, bounty = { target = "Grimgor", class = "ROGUE" } })
-assert(win.shown and not ask.shown and bounty.shown and close.shown, "the poster is still offered, without Ask for help")
-H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", help = true })
-assert(win.shown and ask.shown and not bounty.shown, "the third death in a row: Ask for help is back")
-win.ctx.onAction("BACK")
+H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", bounty = { target = "Grimgor", class = "ROGUE" } })
+H.OnDeath({ killer = "Skarn", zone = "Ashenvale" })
+assert(not win.shown, "a later death with no poster closes the window")
 
 -- receiving: a guildmate, a verified Company member; never a stranger or myself
 handlers.HLP("Mate", "GUILD", "x", "Ashenvale", 1440, 4300, 5700, "Grimgor", "ROGUE", 38, "MAGE", 30)
@@ -166,7 +168,7 @@ C_Map.GetPlayerMapPosition = function() return { x = 0.10, y = 0.20 } end
 evs.PLAYER_DEAD()
 C_Map.GetPlayerMapPosition = function() return { x = 0.90, y = 0.90 } end   -- (released: the ghost walks away)
 now = now + 5
-bt.HelpCall.OnDeath({ killer = "Grimgor", zone = "Hillsbrad Foothills" })
+bt.HelpCall.OnDeath({ killer = "Grimgor", zone = "Hillsbrad Foothills", help = true, streak = 3 })
 sent = {}
 bt.Comms.Broadcast = function(kind, ...) sent[#sent + 1] = { "GUILD", kind, ... } end
 local okSend = bt.HelpCall.Send()

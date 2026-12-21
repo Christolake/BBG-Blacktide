@@ -144,17 +144,21 @@ do
   check(B.CanUseBank(), "bounty: an officer who can use the guild bank can")
   BT.IsOfficerSelf, CanWithdrawGuildBankMoney = oldOff, oldCan
 end
--- Ask for help: deaths in a row to the same enemy, within the window
+-- Call for help: deaths in a row to the same enemy, all within five minutes
 do
   local B = BT.Bounty
   BT.db.helpStreak = nil
   local t = 1000
   check(B.HelpStreak("Grimgor", t) == 1 and B.HelpStreak("Grimgor", t + 60) == 2, "help streak: two deaths to the same enemy")
   check(B.HelpStreak("Grimgor", t + 120) == 3, "help streak: the third in a row reaches the limit")
-  check(B.HelpStreak("Grimgor", t + 180) == 4, "help streak: later deaths to them keep offering")
+  check(B.HelpStreak("Grimgor", t + 180) == 4, "help streak: later deaths to them keep counting")
   check(B.HelpStreak("Skarn", t + 200) == 1, "help streak: another killer starts again")
   check(B.HelpStreak("Grimgor", t + 220) == 1, "help streak: in a row only, the earlier deaths are gone")
-  check(B.HelpStreak("Grimgor", t + 240) == 2 and B.HelpStreak("Grimgor", t + 2000) == 1, "help streak: a death after the window starts again")
+  BT.db.helpStreak = nil
+  B.HelpStreak("Grimgor", t); B.HelpStreak("Grimgor", t + 200)
+  check(B.HelpStreak("Grimgor", t + 400) == 2, "help streak: three deaths spread over more than five minutes don't count")
+  check(B.HelpStreak("Grimgor", t + 450) == 3, "help streak: three within five minutes do")
+  check(B.HelpStreak("Grimgor", t + 2000) == 1, "help streak: a death long after starts again")
   BT.db.helpStreak = nil
 end
 -- Auto bounty (1.3.13): N PvP deaths in the same zone within the window,

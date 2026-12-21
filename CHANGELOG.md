@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Guild Records (`/bt records`): running totals per member with guild and Company sums for fish caught, herbs, ore, leather, Black Lotus, Arcane Crystals and items crafted, plus recipes known, each member's biggest catch and the record holder for each weighted fish. A catch or gather counts when it is looted, so selling it later changes nothing. It raises no banners or chat lines. Counting starts with this version.
+
 ## 1.3.14-beta5
 
 - The login greeting can appear every six hours per character. A new guild message can still appear sooner.

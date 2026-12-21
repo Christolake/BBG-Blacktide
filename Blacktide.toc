@@ -82,6 +82,8 @@ GuildMap.lua
 HelpCall.lua
 BossKills.lua
 KillStreak.lua
+Records.lua
+RecordsUI.lua
 Settings.lua
 Ranks.lua
 FleetIntelligence.lua

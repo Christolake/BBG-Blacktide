@@ -125,7 +125,7 @@ BT.Config = {
     warnEvery = 300,         -- seconds between "wanted player nearby" chat warnings
     attackerWindow = 15,     -- the hostile player who hit you within this many seconds before you died gets the kill
     autoWindow = 900,        -- auto bounty: the deaths must happen within this many seconds (15 minutes)
-    helpAfter = 3,           -- call for help: suggested in chat from this many deaths in a row to the same enemy...
+    helpAfter = 3,           -- call for help: suggested in chat from this many PvP deaths, whoever the killers...
     helpWindow = 300,        -- ... all within this many seconds (5 minutes)
   },
 

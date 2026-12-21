@@ -23,7 +23,7 @@ local function frame()
 end
 local oldCF = CreateFrame
 CreateFrame = function() return frame() end
-local padStack, padFocus = {}, false
+local padStack, padFocus, padUI = {}, false, true
 local old = { GetTime = GetTime, UnitClass = UnitClass, UnitLevel = UnitLevel, IsInInstance = IsInInstance, C_Map = C_Map, GetRealZoneText = GetRealZoneText }
 local now = 1000
 GetTime = function() return now end
@@ -59,7 +59,7 @@ local bt = setmetatable({
   GamePad = {
     Push = function(ctx) padStack[#padStack + 1] = ctx end,
     Pop = function(ctx) for i = #padStack, 1, -1 do if padStack[i] == ctx then table.remove(padStack, i) end end end,
-    HasFocus = function() return padFocus end, UIActive = function() return true end,
+    HasFocus = function() return padFocus end, UIActive = function() return padUI end,
     ReturnKey = function() return "PADBACK" end,
   },
   GuildMap = { SetHelp = function(name, map, x, y, info) pins[#pins + 1] = { name = name, map = map, x = x, y = y, info = info } end },
@@ -88,6 +88,7 @@ local function button(key)
   for _, f in ipairs(frames) do if rawget(f, "key") == key then return f end end
 end
 
+padUI = false                                          -- (mouse and keyboard first)
 -- one death (or two): no window, no chat line, nothing to send
 H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", help = false, streak = 1 })
 assert(not window() and #printed == 0, "no streak: no window and no chat line")
@@ -95,8 +96,7 @@ assert(H.Send() == false and #sent == 0 and printed[#printed] == "help_none", "/
 
 -- the third death in a row: a chat line only, nothing sent on its own
 H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", help = true, streak = 3 })
-assert(printed[#printed]:find("^help_prompt:") and printed[#printed]:find("Grimgor", 1, true) and printed[#printed]:find(",3$"),
-  "the chat line names the killer and the count")
+assert(printed[#printed] == "help_prompt:3", "the chat line gives the count")
 assert(not window() and #sent == 0, "chat only: no window, and nothing is sent on its own")
 
 -- /bt sos: guild and Company, with my position to 1 % of the map
@@ -109,20 +109,22 @@ H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", help = true, streak = 4 })
 H.Send()
 assert(#sent == 2 and printed[#printed]:find("^help_wait"), "one call a minute")
 now = now + 61
--- a death to someone else: the suggestion is gone
+-- a later death below the limit: the suggestion is gone
 H.OnDeath({ killer = "Skarn", zone = "Ashenvale", help = false, streak = 1 })
-assert(H.Send() == false and #sent == 2 and printed[#printed] == "help_none", "another killer: nothing to call about")
+assert(H.Send() == false and #sent == 2 and printed[#printed] == "help_none", "a death below the limit: nothing to call about")
 -- the suggestion doesn't last
 H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", help = true, streak = 3 })
 now = now + 301
 assert(H.Send() == false and #sent == 2 and printed[#printed] == "help_none", "/bt sos long after the death: nothing is sent")
 
+padUI = true                                           -- (the controller hints of the window below)
 -- the zone's streak: the window, for the poster only
 local poster
 bt.Roleplay = { OfferAutoBounty = function(info) poster = info end }
 H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", bounty = { target = "Grimgor", class = "ROGUE" } })
 local win, bounty, close = window(), button("help_bounty"), button("help_close")
-assert(win and win.shown and bounty.shown and close.shown and not button("help_ask"), "the window: Create bounty and Close, no Ask for help")
+local ask = button("help_ask")
+assert(win and win.shown and bounty.shown and close.shown and not ask.shown, "the window: Create bounty and Close, no Ask for help")
 -- small, see-through, and it never takes the controller by itself
 assert(win.ctx.passive == true and padStack[#padStack] == win.ctx and win.ctx.frame == win, "the controller: a passive window (GamePad.lua)")
 assert(not bounty.focused and win.pad.text == "<PADBACK> help_focus", "unfocused: no button lit, the hint says how to reach it")
@@ -140,6 +142,22 @@ assert(not win.shown and #padStack == 0, "B closes the window and gives the cont
 H.OnDeath({ killer = "Grimgor", zone = "Ashenvale", bounty = { target = "Grimgor", class = "ROGUE" } })
 H.OnDeath({ killer = "Skarn", zone = "Ashenvale" })
 assert(not win.shown, "a later death with no poster closes the window")
+
+-- with a controller: the call gets a button, since /bt sos can't be typed
+now = now + 61
+local before = #sent
+H.OnDeath({ killer = "Skarn", zone = "Ashenvale", help = true, streak = 3 })
+assert(printed[#printed] == "help_prompt:3" and win.shown and ask.shown and not bounty.shown and close.shown,
+  "controller: the chat line, and a window with Ask for help")
+assert(#sent == before, "still nothing sent on its own")
+ask:Click()
+assert(#sent == before + 2 and sent[#sent][2] == "HLP" and ask.disabled, "the button sends the call once")
+win.ctx.onAction("BACK")
+padUI = false
+now = now + 61
+H.OnDeath({ killer = "Skarn", zone = "Ashenvale", help = true, streak = 4 })
+assert(not win.shown, "mouse and keyboard: chat only")
+padUI = true
 
 -- receiving: a guildmate, a verified Company member; never a stranger or myself
 handlers.HLP("Mate", "GUILD", "x", "Ashenvale", 1440, 4300, 5700, "Grimgor", "ROGUE", 38, "MAGE", 30)

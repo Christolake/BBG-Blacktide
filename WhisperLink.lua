@@ -82,41 +82,72 @@ local function lineText(e,body)
   local color = (BT.Network.AllyColor and BT.Network.AllyColor(e.g)) or "ffd100"
   local name = BT.Network.ChatAuthor and BT.Network.ChatAuthor(e.author,e.class,e.full,e.unverified,true,e.race,e.sex)
     or (e.author or "?")
-  local tint, highlight, personal
+  local tint, highlight, personal, kit
   local badge = ""
   if not e.unverified and type(BT.Mentions)=="table" then
     body,personal=BT.Mentions.Render(body,e.author)
   end
   if not e.unverified and BT.Fleet and BT.Fleet.ChatRank then
     local rank,index = BT.Fleet.ChatRank(e.g,e.author)
-    tint,highlight = BT.UI.RankColor(rank,index,cfg and cfg.key)
+    tint,highlight,kit = BT.UI.RankColor(rank,index,cfg and cfg.key)
     -- the author's rank icon, right after the name (only here, in Whisper Messenger)
     local icon = BT.UI.RankInline and BT.UI.RankInline(rank,index,e.g) or ""
     if icon ~= "" then badge = " " .. icon end
   end
+  local shade = personal and "b89a62" or (highlight and tint)
+  if kit and kit.text then tint=kit.text end
   if tint then
     body = "|cff"..tint..body:gsub("|r", "|r|cff"..tint).."|r"
   end
   local when = date and date("%H:%M", e.at or 0) or ""
   return "|cff978f9a" .. when .. "|r |cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name .. badge ..
     (e.via and BT.Network.RelayMarker(e.via) or "") ..
-    (e.unverified and " |cffb89a62(?)|r" or "") .. ": " .. body, personal and "b89a62" or (highlight and tint)
+    (e.unverified and " |cffb89a62(?)|r" or "") .. ": " .. body, shade, not personal and kit or nil
 end
 
 -- Fade away from the speaker's edge without inserting markup into links.
-local function shadeLine(tex,row)
-  local hex = row.shade
-  if not hex or not CreateColor then
-    tex:Hide()
+local function shadeColor(hex,alpha)
+  return CreateColor(tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255,alpha)
+end
+
+local function shadeLine(f,row)
+  local tex,kit=f.wmShade,row.kit
+  local fx=f.rankEffects
+  if fx.active then fx.active(8); fx.active=nil end
+  if fx.tail then fx.tail:Hide() end
+  tex:Hide()
+  if not row.shade or not CreateColor or not tex.SetGradient then return end
+  local edge,clear=shadeColor(row.shade,.16),shadeColor(row.shade,0)
+  tex:ClearAllPoints()
+  tex:SetColorTexture(1,1,1,1)
+  if kit and kit.gradient then
+    local side=row.mine and "RIGHT" or "LEFT"
+    local middle=shadeColor(kit.gradient,.115)
+    clear=shadeColor(kit.gradient,0)
+    fx.tail=fx.tail or f:CreateTexture(nil,"BACKGROUND")
+    local tail=fx.tail
+    tail:ClearAllPoints()
+    tail:SetColorTexture(1,1,1,1)
+    tex:SetPoint("TOP"..side,f,"TOP"..side)
+    tex:SetPoint("BOTTOM"..side,f,"BOTTOM"..side)
+    tex:SetWidth(f:GetWidth()*.46)
+    local other=row.mine and "LEFT" or "RIGHT"
+    tail:SetPoint("TOP"..side,tex,"TOP"..other)
+    tail:SetPoint("BOTTOM"..other,f,"BOTTOM"..other)
+    if not pcall(tail.SetGradient,tail,"HORIZONTAL",row.mine and clear or middle,row.mine and middle or clear) then return end
+    tail:Show()
+    clear=middle
+  else
+    tex:SetAllPoints(f)
+  end
+  if not pcall(tex.SetGradient,tex,"HORIZONTAL",row.mine and clear or edge,row.mine and edge or clear) then
+    if fx.tail then fx.tail:Hide() end
     return
   end
-  local r,g,b = tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255
-  local edge,clear = CreateColor(r,g,b,.16),CreateColor(r,g,b,0)
-  tex:SetColorTexture(1,1,1,1)
-  if tex.SetGradient and pcall(tex.SetGradient,tex,"HORIZONTAL",row.mine and clear or edge,row.mine and edge or clear) then
-    tex:Show()
-  else
-    tex:Hide()
+  tex:Show()
+  if kit and kit.shine then
+    fx[kit.id]=fx[kit.id] or BT.UI.RankReflection(f,kit.shine,nil,1)
+    fx.active=fx[kit.id]
   end
 end
 
@@ -189,9 +220,29 @@ local function bindJump(enable)
   jump:SetWidth(math.max(96,(jump.label:GetStringWidth() or 0)+32))
 end
 
+-- Keep one animation clock for the panel. Only visible rows participate.
+local visibleEffects={}
 local function scroll(y)
   offset = math.max(0,math.min(limit,y))
   viewport:SetVerticalScroll(offset)
+  for i=#visibleEffects,1,-1 do
+    local fx=visibleEffects[i].rankEffects
+    if fx.active then fx.active(8) end
+    visibleEffects[i]=nil
+  end
+  local bottom=offset+(viewport:GetHeight() or 1)
+  local lo,hi=1,#rows
+  while lo<=hi do
+    local mid=math.floor((lo+hi)/2)
+    if rows[mid].bottom<=offset then lo=mid+1 else hi=mid-1 end
+  end
+  for i=lo,#rows do
+    local row=rows[i]
+    if row.top>=bottom then break end
+    if pool[i].rankEffects.active then
+      visibleEffects[#visibleEffects+1]=pool[i]
+    end
+  end
   syncing = true
   bar:SetValue(offset)
   syncing = false
@@ -225,7 +276,7 @@ end
 local function newLine()
   local f = CreateFrame("ScrollingMessageFrame",nil,content)
   f.wmShade = f:CreateTexture(nil,"BACKGROUND")
-  f.wmShade:SetAllPoints(f)
+  f.rankEffects={}
   f:SetFontObject(font)
   f:SetFading(false)
   f:SetMaxLines(1)
@@ -269,8 +320,11 @@ local function layout(follow, anchor, inset)
       f:SetPoint(side,content,side,0,-y)
       f:SetSize(w,row.height)
       f:SetJustifyH(row.heading and "CENTER" or row.mine and "RIGHT" or "LEFT")
+      if row.dirty or row ~= f.entry or f.rankEffects.width~=w then
+        shadeLine(f,row)
+        f.rankEffects.width=w
+      end
       if row.dirty or row ~= f.entry then
-        shadeLine(f.wmShade,row)
         f:Clear()
         f:AddMessage(row.text)
         f.entry = row
@@ -299,15 +353,15 @@ end
 local function append(e, heading)
   local mine = e and not e.alert and not e.unverified and BT.IsMe and BT.IsMe(e.author)
     and BT.SameGuild(e.g,BT.GuildName())
-  local text, shade, missing = heading, nil, false
+  local text, shade, missing, kit = heading, nil, false
   if e and e.alert then
     text=e.text
   elseif e then
     local body=e.text or ""
     if body:find("|Hitem:",1,true) or body:find("|Hquest:",1,true) then body,missing=BT.Security.RefreshChatItems(body,true) end
-    text,shade = lineText(e,body)
+    text,shade,kit = lineText(e,body)
   end
-  rows[#rows+1] = { text=text, shade=shade, at=e and e.at, mine=mine, heading=heading, pending=missing and e }
+  rows[#rows+1] = { text=text, shade=shade, kit=kit, at=e and e.at, mine=mine, heading=heading, pending=missing and e }
   if #rows > HISTORY_LIMIT+3 then table.remove(rows,1) end
 end
 
@@ -328,9 +382,9 @@ local function itemLoaded(event,id)
           local e=row.pending
           if e then
             local body,missing=BT.Security.RefreshChatItems(e.text)
-            local text,shade=lineText(e,body)
+            local text,shade,kit=lineText(e,body)
             if text~=row.text then
-              row.text,row.shade,row.width,row.dirty=text,shade,nil,true
+              row.text,row.shade,row.kit,row.width,row.dirty=text,shade,kit,nil,true
               changed=true
             end
             if not missing then row.pending=nil end
@@ -450,10 +504,15 @@ local function build(parent)
   end)
   if viewport.EnableGamePadStick then viewport:EnableGamePadStick(false) end
   viewport:SetScript("OnHide",function() capture(false) end)
-  local elapsed, clock = 0, 0
+  local elapsed, clock, shineTime = 0, 0, 0
   viewport:SetScript("OnUpdate",function(_,dt)
     if not shown then return end
     elapsed,clock = elapsed+dt,clock+dt
+    shineTime=(shineTime+dt)%8
+    for i,f in ipairs(visibleEffects) do
+      local effect=f.rankEffects.active
+      if effect then effect((shineTime+(i-1)*1.37)%8,f.entry.mine) end
+    end
     if elapsed>=.2 then updateCapture(); elapsed=0 end
     if clock>=30 then updateDate(); clock=0 end
     if captured and math.abs(stick)>.15 then

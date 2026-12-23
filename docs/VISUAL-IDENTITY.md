@@ -38,6 +38,29 @@ These are suggested representative art swatches, not replacements for guild-spec
 
 Use neutral dark metal and warm restrained highlights. Crimson is the signature accent, not a blanket color filter. Avoid shiny yellow-gold armor, dominant royal blue, smooth chrome, clean modern materials, neon glows, and excessive ornamentation. Gold may be prominent in a treasury icon because it conveys money, but should not dominate the rest of the set.
 
+### Rank colors
+
+Both guilds use the same colors for named ranks. The badge and label use the
+base color. Whisper Messenger may use lighter lettering for contrast.
+
+| Rank | Base | Second tone | Message background |
+|---|---|---|---|
+| Guild Master | #4CAED0 | #B4FAFF | Reflection |
+| Warchief | #F7D978 | #FFF1C1 | Reflection |
+| Warlord | #C389FF | #E7CCFF | Reflection |
+| Blood Guard | #FF5900 | #F20C0C | Scarlet gradient |
+| Stone Guard | #906A50 | #FFD0C6 | Bronze gradient |
+| Iron Lord | #899BB0 | #F1F7FF | Steel gradient |
+| Ravager | #397BE5 | #84BCFF | Blue gradient |
+| Warsworn | #58CC78 | | Soft green fade |
+| Grunt | #749471 | | None |
+| Initiate | #69A948 | | None |
+
+Reflections last 1.2 seconds every 8 seconds on large badges and visible
+message backgrounds. Small inline badges stay still. Personal mentions
+keep their own highlight. Keep the flat chat textures in `Media/ranks/flat`
+in sync with the palette in `UI.lua`.
+
 ## 3. Icon grammar
 
 The approved style is **painterly, three-dimensional, self-contained object illustration**: weathered hand-painted high-detail inventory art with a physically plausible silhouette. Use it consistently across all modules.

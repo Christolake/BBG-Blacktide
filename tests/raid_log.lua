@@ -22,10 +22,23 @@ end
 local lead,hand=client("Lead"),client("Hand")
 local j=lead.RaidLog
 local s={crew="Red",id="q1800000000",people={a={name="Ana",balance=10}}}
+-- Rehearsals stay local, even when both clients have live team roles.
+lead.RaidLedger.Practicing=function() return true end
+j.Start(s)
+j.Delivery(s,{item=123,id="drop-1"},s.people.a,20)
+check(#sent==0 and not s.logSeq and not j.CanSend("Red","Hand"),"raid log: practice never publishes")
+lead.RaidLedger.Practicing=function() return false end
 j.Start(s)
 j.Scores(s,{item=123,drop="drop-1"},{{member="a",activated=true,balance=30,roll=77}},{"a"})
 j.Delivery(s,{item=123,id="drop-1"},s.people.a,20)
 check(#sent==3 and not j.CanSend("Blue","Hand"),"raid log: whispers scoped to the team's second")
+local master=lead.LootRoll.IAmMasterLooter
+lead.LootRoll.IAmMasterLooter=function() return false end
+check(not j.CanSend("Red","Hand"),"raid log: stop sharing after master loot changes")
+lead.LootRoll.IAmMasterLooter=master
+hand.RaidLedger.Practicing=function() return true end
+hand.receive("Lead","WHISPER","x",unpack(sent[1]))
+hand.RaidLedger.Practicing=function() return false end
 hand.receive("Other","WHISPER","x",unpack(sent[1]))
 hand.receive("Lead","GUILD","x",unpack(sent[1]))
 hand.RaidLog.Menu()

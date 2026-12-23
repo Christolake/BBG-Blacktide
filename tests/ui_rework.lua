@@ -1699,12 +1699,15 @@ do
     if f.parent==historyContent and f.kind=="ScrollingMessageFrame" and f:IsShown() then
       sides[#sides+1]=f.point[1]
       assert(f.wmShade:IsShown()==(#sides<3))
+      if #sides==1 then assert(f.rankEffects.tail:IsShown() and not f.rankEffects.active) end
+      if #sides==2 then assert(f.rankEffects.active and f.entry.kit.shine=="e7ccff") end
+      if #sides==3 then assert(not f.rankEffects.active and not f.entry.kit) end
     end
   end
   assert(table.concat(sides,",")=="TOPLEFT,TOPRIGHT,TOPLEFT")
   -- the author's rank icon right after the name (Whisper Messenger only)
   assert(displayed():find("|cff123abc|Hplayer:Mine|h[RP]|h|r |TInterface\\AddOns\\Blacktide\\Media\\ranks\\flat\\warlord:12:12:0:0:16:16:2:14:2:14|t: |cffc389ffsecond",1,true))
-  assert(displayed():find("|cffc389ffsecond",1,true) and displayed():find("|cffd35154first",1,true))
+  assert(displayed():find("|cffc389ffsecond",1,true) and displayed():find("|cfff78b6bfirst",1,true))
   assert(not displayed():find("|cffc389ffthird",1,true))
   assert(slider:IsShown() and not jump:IsShown() and stamp.label.value=="wm_today")
   view:GetScript("OnMouseWheel")(view,4)
@@ -1736,19 +1739,27 @@ do
     BT.Lf=function(_,...) return string.format("%s (%s) - main: %s (%s)",...) end
     BT.Short=function(n) return n end
     local text=BT.Handbook.ReviewText({name="Alt",current="Blood Guard",main="Main",expected="Warlord"})
-    assert(text=="Alt (|cffd35154Blood Guard|r) - main: Main (|cffc389ffWarlord|r)")
+    assert(text=="Alt (|cffff5900Blood Guard|r) - main: Main (|cffc389ffWarlord|r)")
     BT.Handbook,BT.Lf,BT.Short=oldBook,oldLf,oldShort
   end
   BT.Fleet.ChatRank=function(_,name) return name,name=="GM" and 0 or nil end
   for _,sample in ipairs({
-    {"Blacktide","GM","b9e6fa"}, {"The Tide Rises","GM","b9e6fa"},
-    {"Blacktide","Warchief","f7d978"}, {"Blacktide","Iron Lord","b8bec8"},
-    {"Blacktide","Warsworn","58cc78"}, {"Blacktide","Stone Guard","b98050"},
+    {"Blacktide","GM","afdbe5"}, {"The Tide Rises","GM","afdbe5"},
+    {"Blacktide","Warchief","f7d978"}, {"Blacktide","Iron Lord","d0d5db"},
+    {"Blacktide","Ravager","9ebdec"}, {"Blacktide","Warsworn","58cc78"}, {"Blacktide","Stone Guard","d5bcae"},
   }) do
     local body=sample[1]..sample[2]
     emit({author=sample[2],g=sample[1],text=body,scope=id,at=now})
     assert(displayed():find("|cff"..sample[3]..body,1,true))
   end
+  emit({author="Grunt",g=guild,text="plain",scope=id,at=now})
+  local plain
+  for _,f in ipairs(frames) do
+    if f.parent==historyContent and f.kind=="ScrollingMessageFrame" and f:IsShown() and f.messages[1]:find("plain",1,true) then
+      plain=f
+    end
+  end
+  assert(plain and not plain.wmShade:IsShown() and not plain.rankEffects.active and plain.messages[1]:find(": plain",1,true))
   BT.GuildCfgByName=oldCfg
   view:GetScript("OnMouseWheel")(view,1)
   assert(binding=="PAD4")
@@ -1784,14 +1795,14 @@ do
     local m={name="Member",level=60,online=true,rank="Iron Lord",zone="Dustwallow Marsh"}
     roster.render(row,m)
     assert(row.cols[1]:GetText()=="Member" and row.cols[2]:GetText()==60)
-    assert(row.cols[3]:GetText()=="|cffb8bec8Iron Lord|r" and row.cols[4]:GetText()==m.zone)
+    assert(row.cols[3]:GetText()=="|cff899bb0Iron Lord|r" and row.cols[4]:GetText()==m.zone)
     assert(row.rankIcon:IsShown() and #row.rankIcon.layers==1, "the rank kit's icon: Iron Lord is one layer (the fist)")
     assert(row.rIcons[4].point[2]+16<row.cols[3].point[2])
     assert(row.cols[3].point[2]+row.cols[3]:GetWidth()<row.cols[4].point[2])
-    assert(BT.UI.RankLabel("Guild Master",0,"Blacktide")=="|cffb9e6faGuild Master|r")
-    assert(BT.UI.RankLabel("Guild Master",0,"The Tide Rises")=="|cffb9e6faGuild Master|r")
-    assert(BT.UI.RankLabel("Grunt")=="|cff69a948Grunt|r" and BT.UI.RankLabel("Initiate")=="|cff69a948Initiate|r")
-    assert(BT.UI.RankLabel("Ravager")=="|cff35c9f4Ravager|r")
+    assert(BT.UI.RankLabel("Guild Master",0,"Blacktide")=="|cff4caed0Guild Master|r")
+    assert(BT.UI.RankLabel("Guild Master",0,"The Tide Rises")=="|cff4caed0Guild Master|r")
+    assert(BT.UI.RankLabel("Grunt")=="|cff749471Grunt|r" and BT.UI.RankLabel("Initiate")=="|cff69a948Initiate|r")
+    assert(BT.UI.RankLabel("Ravager")=="|cff397be5Ravager|r")
     -- the kit's layers, back to front: the bars (titled with an emblem), then the emblem
     local function layers(...) return table.concat(BT.UI.RankLayers(...) or {},",") end
     assert(layers("Guild Master",0)=="titled_bar_1,helmet_horned" and layers("Whatever",0)=="titled_bar_1,helmet_horned")
@@ -1801,6 +1812,16 @@ do
     assert(layers("Grunt",8)=="regular_bar_1,regular_bar_2" and layers("Initiate",9)=="regular_bar_1")
     assert(BT.UI.RankKit("Custom",3,"Elsewhere")==nil and BT.UI.RankInline("Custom",3,"Elsewhere")=="")
     assert(BT.UI.RankInline("Warsworn",6)=="|TInterface\\AddOns\\Blacktide\\Media\\ranks\\flat\\warsworn:12:12:0:0:16:16:2:14:2:14|t")
+    local badge=BT.UI.RankIconFrame(row,64)
+    for _,rank in ipairs({"Guild Master","Warchief","Warlord"}) do
+      BT.UI.SetRankIcon(badge,rank)
+      local tick=badge:GetScript("OnUpdate")
+      tick(badge,.6)
+      tick(badge,.7)
+    end
+    BT.UI.SetRankIcon(badge,"Stone Guard")
+    assert(not badge:GetScript("OnUpdate"),"a recycled badge stops reflecting")
+    assert(BT.UI.RankKit("Ravager").gradient=="84bcff" and BT.UI.RankKit("Warchief").shine=="fff1c1")
     BT.UI.SetRankIcon(row.rankIcon,"Grunt",8)
     assert(row.rankIcon.layers[1]:IsShown() and row.rankIcon.layers[2]:IsShown())
     BT.UI.SetRankIcon(row.rankIcon,"Warsworn",6)
@@ -2475,6 +2496,67 @@ do
 end
 print("Spoils of War: signed snapshot view, history, import rejection, trust expiry and controller close OK")
 
+
+-- Guild Records with the real window, list and controls.
+do
+  local oldWindow,oldList=BT.UI.Window,BT.UI.VList
+  local w,list
+  BT.UI.Window=function(...) w=oldWindow(...);return w end
+  BT.UI.VList=function(...) list=oldList(...);return list end
+  local b=setmetatable({
+    db={},me="Angler",roster={},On=noop,Comms={On=noop},Short=tostring,
+    GuildName=function() return "Home" end,PlayerTag=tostring,
+    InGuild=function() return false end,HasSisterGuild=function() return false end,
+  },{__index=BT})
+  assert(loadfile("Records.lua"))("BlacktideDev",b)
+  assert(loadfile("RecordsUI.lua"))("BlacktideDev",b)
+  b.RecordsUI.Open()
+  assert(w:IsShown() and w.empty:IsShown() and #list.data==0)
+  b.Records.Looted(6311,1,"fish")
+  assert(not w.empty:IsShown() and list.data[1].name=="Angler" and list.data[1].value==1)
+  w.ctx.onAction("RIGHT")
+  assert(list.data[1].value==22,"biggest catch")
+  w.ctx.onAction("RIGHT")
+  assert(#list.data==7 and list.data[2].name=="Angler","species and empty rows")
+  button("rec_tab_ore"):Click()
+  assert(w.empty:IsShown() and w.heading:GetText()=="rec_tab_ore")
+  w.ctx.onAction("BACK")
+  assert(not w:IsShown())
+  BT.UI.Window,BT.UI.VList=oldWindow,oldList
+end
+print("Guild Records: live totals, mouse and controller OK")
+
+do
+  local oldWindow,oldList,oldMenu=BT.UI.Window,BT.UI.VList,BT.UI.Menu
+  local w,list,menu,receive,invited
+  BT.UI.Window=function(...) w=oldWindow(...);return w end
+  BT.UI.VList=function(...) list=oldList(...);return list end
+  BT.UI.Menu=function(_,items) menu=items end
+  local b=setmetatable({me="Demo",roster={Mate={online=true}},On=noop,
+    Players={Invite=function(n) invited=n end},Comms={On=function(_,fn) receive=fn end},
+    Security={Budget=function() return true end,Cap=noop},RoleTexture=tostring,
+    IsMe=function() return false end,InGuild=function() return true end,
+    GuildName=function() return "Home" end,FullName=tostring}, {__index=BT})
+  assert(loadfile("Warband.lua"))("BlacktideDev",b)
+  b.Warband.Open()
+  assert(w.empty:IsShown())
+  receive("Mate","GUILD","x","2","600","45","H")
+  assert(not w.empty:IsShown() and list.data[1].name=="Mate")
+  w.ctx.onAction("RIGHT"); menu[2].onClick()
+  assert(w.empty:IsShown())
+  w.ctx.onAction("RIGHT"); menu[3].onClick()
+  w.ctx.onAction("ACCEPT"); menu[2].onClick()
+  assert(invited=="Mate")
+  invited=nil
+  receive("Mate","GUILD","x","0","0","45","H")
+  menu[2].onClick()
+  assert(not invited and w.empty:IsShown())
+  w.ctx.onAction("ALT"); menu[2].onClick()
+  assert(#menu==4)
+  w.ctx.onAction("BACK")
+  assert(not w:IsShown())
+  BT.UI.Window,BT.UI.VList,BT.UI.Menu=oldWindow,oldList,oldMenu
+end
 
 -- Provisional raid-session window and its controller navigation.
 do

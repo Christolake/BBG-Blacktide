@@ -199,6 +199,7 @@ local function buildOptions()
     cycle("alertChannel", "opt_alert_channel", BT.SOUND_CHANNELS, function(v) return L["sound_ch_" .. (v or "Master")] end,
       function() BT.PlaySound("welcome") end),          -- (a sample, on the new channel)
     discord,
+    toggle("voiceReminders","vc_reminders"),
     quotes,
     toggle("alertSilent", "opt_alert_silent"),
     cycle("companyAlerts", "opt_company_alerts", { "banner", "chat", "off" }, function(v)

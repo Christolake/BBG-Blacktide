@@ -116,6 +116,27 @@ and offline private-key input. It produces a public signed file that can be
 pasted into Spoils of War. The GUI Security Console integration remains future
 work. Do not use production keys for development tests.
 
+## Beta 6 in-game checks
+
+Use two clients with the same build and fictional practice data. Keep the
+production addon disabled when testing BlacktideDev. Record the build, input
+device, expected result and actual result for each check.
+
+1. Start a practice party with two players. Declare roles in Phase II with
+   the mouse and controller. Release X halfway through a hold, then complete
+   the hold. Only the completed hold should change the declaration.
+2. Run two drops in one session. Confirm both players keep their declarations.
+   Try one uncontested item and one contested item. Cancel before confirming
+   delivery and check that balances stay unchanged. Confirm once and check
+   that the winner pays once and the other player keeps their points.
+3. End practice. Check that the live journal and the other client's live
+   log have no practice entries.
+4. In a separate authorized test raid, check the Master Looter and the
+   second team leader see the same roll, bonus, winner and confirmed debit.
+   Change Master Looter and verify the former one stops sharing new entries.
+5. Filter by spending, then export to CSV and Discord previews. Both should
+   still contain the full raid. Once saved, the raid should appear only once.
+
 ## Before production
 
 - Leadership confirms eight-week transition, inactive winner deductions,

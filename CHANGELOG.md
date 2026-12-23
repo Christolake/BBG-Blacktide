@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 1.3.14-beta6
+
+- Use `/bt vc` or Warband to set a voice preference. Party and raid leaders with five or more players can suggest a Discord voice channel for IC or OOC play. Join in Discord. Text-only players can skip invitations.
+
+- Open Warband from the roster or type `/bt warband` to share your availability with the Company, filter by activity and role, and whisper or invite a player. Sharing starts off and ends when you leave the game or reload.
+
+- Rank badges and labels use the new Blacktide colors. In Whisper Messenger, Guild Master, Warchief and Warlord messages have a soft moving highlight. Grunt messages keep their plain background.
+
+- Calling for help after a PvP death is now `/bt sos`. A chat line suggests it once enemy players have killed you three times within five minutes, instead of a window on every death. The window still appears to offer a bounty, and with a controller it keeps an Ask for help button.
+
+- Level, gear, riding, exalted and profession milestones from the Company's other guild appear as a chat line when this client cannot yet confirm the sender's guild. They were dropped before. Banners still need a confirmed sender.
+
+- Guild Records (`/bt records`): running totals per member with guild and Company sums for fish caught, herbs, ore, leather, Black Lotus, Arcane Crystals and items crafted, plus recipes known, each member's biggest catch and the record holder for each weighted fish. A catch or gather counts when it is looted, so selling it later changes nothing. It raises no banners or chat lines. Counting starts with this version.
+
 ## 1.3.14-beta5
 
 - The login greeting can appear every six hours per character. A new guild message can still appear sooner.

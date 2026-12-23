@@ -71,6 +71,7 @@ BT.defaults = {
   alertSound = true,
   alertChannel = "Master",           -- the sound channel of the alerts (Settings)
   discordLabels = true,
+  voiceReminders = true,
   quoteHighlight = true,
   alertSilent = false,
   companyAlerts = "banner",  -- the other guild's milestones: banner / chat / off

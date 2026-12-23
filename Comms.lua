@@ -101,6 +101,11 @@ local function officerPeer(target)
 end
 local function guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
+  if kind=="VCH" then
+    local voice=BT.Voice
+    local choice=voice and voice.choice
+    return function() return voice and choice and voice.choice==choice and voice.CanSend(dist) end
+  end
   if kind=="RLG" then
     local team=msg:match("^RLG%^[^^]*%^([^^]+)%^")
     local guild=BT.GuildName()
@@ -494,6 +499,8 @@ local FLEET_KINDS = {
   RK = true, RDE = true,        -- a member's own kill / death of an enemy player (Rivals.lua)
   RW = true, RX = true,        -- a witness for one of them; an officer voiding a member's (Rivals.lua)
   HLP = true,                  -- a member's call for help after a PvP death (HelpCall.lua)
+  GRC = true,                  -- a member's own totals (fishing, gathering, crafting) and biggest catches (Records.lua)
+  WBG = true,                  -- short-lived, opt-in group availability
   GPO = true, GPC = true, GPQ = true, -- Game Pit tables, announced to the whole Company (GamePit.lua)
   GWS = true, GWQ = true,      -- a member's own Guilds of WoW wishlist, and "send me yours" (GoWShare.lua)
   GRS = true, GRQ = true,      -- a member's own equipped gear (item, enchant, suffix), and "send me yours" (Gear.lua)
@@ -503,6 +510,7 @@ local FLEET_KINDS = {
 -- (LootRoll.lua). The game guarantees the sender is in my group; the master
 -- looter's kinds are checked against the game's master looter there.
 local GROUP_KINDS = {
+  VCH = true,                           -- leader's Discord channel suggestion
   MLT = true,                           -- personal die display only
   MLO = true, MLR = true, MLW = true,   -- master looter: roll open / roll now / result
   MLC = true,                           -- a member's Need / Greed / Pass

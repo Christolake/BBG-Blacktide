@@ -216,6 +216,8 @@ local function invite(name)
   end
 end
 
+P.Invite=invite
+
 function P.OpenMenu(name)
   local m = BT.roster[name]
   local items = {}
@@ -343,7 +345,9 @@ function P.Build()
   minBox:SetScript("OnTextChanged", function(s, user) if user then levelChanged() end end)
   maxBox:SetScript("OnTextChanged", function(s, user) if user then levelChanged() end end)
   -- the search row, for the controller
-  local searchItems = { searchBox, onlineCheck, minBox, maxBox }
+  local group = UI.Button(panel, 116, 24, "wb_title", function() BT.Warband.Open() end)
+  group:SetPoint("TOPRIGHT", 0, -38)
+  local searchItems = { searchBox, onlineCheck, minBox, maxBox, group }
   UI.AddFocus(searchBox, 2)
   UI.AddFocus(minBox, 2)
   UI.AddFocus(maxBox, 2)
@@ -555,7 +559,7 @@ function P.Build()
         searchIdx = math.min(#searchItems, searchIdx + 1); setZone("search")
       elseif action == "ACCEPT" then
         if item == searchBox then searchBox:SetFocus()          -- (an on-screen keyboard addon can type in it)
-        elseif item == onlineCheck then onlineCheck:Click()
+        elseif item == onlineCheck or item == group then item:Click()
         else editingLevel = item; setZone("search") end
       elseif action == "UP" then
         setZone("roles")

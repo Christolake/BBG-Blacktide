@@ -1433,6 +1433,20 @@ function B.CountDeath(name, zone, now)
   return autoBountyInfo(best, count, most)
 end
 
+-- Call for help (HelpCall.lua): my PvP deaths within the window
+-- (Config.bounty.helpWindow), whoever the killers (a group counts too).
+function B.HelpStreak(now)
+  local s = type(BT.db.helpStreak) == "table" and BT.db.helpStreak or nil
+  if s and s.owner ~= BT.me then s = nil end
+  local window, ts = cfg().helpWindow or 300, {}
+  for _, t in ipairs(s and type(s.ts) == "table" and s.ts or {}) do
+    if type(t) == "number" and now - t >= 0 and now - t <= window then ts[#ts + 1] = t end
+  end
+  ts[#ts + 1] = now
+  BT.db.helpStreak = { owner = BT.me, ts = ts }
+  return #ts
+end
+
 local function afterDeath(guess)
   -- the game's death recap says who really killed me (Rivals.lua); else the guess
   local rk = BT.Rivals and BT.Rivals.LastKiller and BT.Rivals.LastKiller()
@@ -1447,9 +1461,13 @@ local function afterDeath(guess)
   BT.db.deathsBy[a.name] = d
   local zone = (GetRealZoneText and GetRealZoneText()) or ""
   local offer = B.CountDeath(a.name, zone, BT.Now())
-  -- the death window: ask for help, and the poster when the streak is reached
+  -- (open world only: a battleground's deaths never count toward the call)
+  local streak = (IsInInstance and IsInInstance()) and 0 or B.HelpStreak(BT.Now())
+  -- a chat line suggests calling for help after several PvP deaths in a few
+  -- minutes; the death window offers the poster when the zone's streak is reached
   if BT.HelpCall and BT.HelpCall.OnDeath then
-    BT.HelpCall.OnDeath({ killer = a.name, guid = a.guid, zone = zoneText(), bounty = offer })
+    BT.HelpCall.OnDeath({ killer = a.name, guid = a.guid, zone = zoneText(), bounty = offer,
+      help = streak >= (tonumber(cfg().helpAfter) or 3), streak = streak })
   end
 end
 

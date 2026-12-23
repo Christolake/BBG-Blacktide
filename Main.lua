@@ -932,6 +932,14 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Voyages.Slash((rest or ""):lower())
   elseif cmd == "emblem" then
     BT.Print(BT.Emblem.Process(rest))
+  elseif cmd == "vc" then
+    BT.Voice.Open()
+  elseif cmd == "warband" or cmd == "lfg" then
+    BT.Warband.Open()
+  elseif cmd == "sos" then
+    BT.HelpCall.Send()                 -- call the guild and the Company after a PvP death (HelpCall.lua)
+  elseif cmd == "records" or cmd == "record" or cmd == "fish" or cmd == "fishing" then
+    BT.RecordsUI.Open()                -- guild totals and biggest catches (Records.lua)
   elseif cmd == "bug" or cmd == "report" then
     BT.BugReport.Open()
   elseif cmd == "channel" then
@@ -1013,7 +1021,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_loot", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_loot", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_sos", "help_warband", "help_vc", "help_records", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
       if k=="help_bst" then
         DEFAULT_CHAT_FRAME:AddMessage("  "..BT.TrustSetup.Help())

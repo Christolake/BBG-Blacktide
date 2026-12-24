@@ -25,7 +25,7 @@ Official addon of the **Blacktide** guild (Big Billy Games community) for WoW *F
 Copy the `Blacktide` folder into `World of Warcraft/_classic_beta_/Interface/AddOns/` (or download the zip from Releases).
 
 ## Commands
-`/bt chat [new]` shared channel · `/bt members` Company Members · `/bt musters [gow]` calendar · `/bt logo` chat logo · `/bt` toggle window · `/bt bounty` Bounty Board · `/bt sos` call for help after three PvP deaths in five minutes · `/bt vc` Discord voice preferences and group invitations · `/bt warband` find a group · `/bt records` Guild Records · `/bt test` test alert · `/bt emblem <text>` test logo · `/bt lang en|es` · `/bt gamepad auto|on|off` · `/bt debug` API check.
+`/bt chat [new]` shared channel · `/bt members` Company Members · `/bt musters [gow]` calendar · `/bt logo` chat logo · `/bt` toggle window · `/bt bounty` Bounty Board · `/bt claims` submit or review external kills · `/bt sos` call for help after three PvP deaths in five minutes · `/bt vc` Discord voice preferences and group invitations · `/bt warband` find a group · `/bt records` Guild Records · `/bt test` test alert · `/bt emblem <text>` test logo · `/bt lang en|es` · `/bt gamepad auto|on|off` · `/bt debug` API check.
 
 ## Gamepad
 D-pad: move · A: accept · B: back · X / Y: extra actions (Y = filters) · LB / RB: switch tab · right stick: page up / down.
@@ -46,6 +46,6 @@ Addon oficial de la hermandad **Blacktide** (comunidad Big Billy Games) para WoW
 
 **Instalación:** copia la carpeta `Blacktide` en `World of Warcraft/_classic_beta_/Interface/AddOns/`.
 
-**Comandos:** `/bt chat [new]`, `/bt members`, `/bt musters [gow]`, `/bt logo`, `/bt`, `/bt bounty`, `/bt sos`, `/bt warband`, `/bt vc`, `/bt records`, `/bt test`, `/bt emblem <texto>`, `/bt lang en|es`, `/bt gamepad auto|on|off`, `/bt debug`.
+**Comandos:** `/bt chat [new]`, `/bt members`, `/bt musters [gow]`, `/bt logo`, `/bt`, `/bt bounty`, `/bt claims`, `/bt sos`, `/bt warband`, `/bt vc`, `/bt records`, `/bt test`, `/bt emblem <texto>`, `/bt lang en|es`, `/bt gamepad auto|on|off`, `/bt debug`.
 
 **Mando:** cruceta mover · A aceptar · B volver · X/Y acciones (Y = filtros) · LB/RB cambiar pestaña · stick derecho página.

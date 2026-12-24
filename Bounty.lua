@@ -636,6 +636,7 @@ function B.Save(f, id)
     b.seen, b.seenAt, b.seenBy = BT.Clip(seen, 60), now, BT.me
   end
   b.r1, b.r2 = math.max(now, (b.r1 or 0) + 1), now
+  if BT.InGuild() and not b.from then b.boardGuild=BT.Identity() end
 
   sendAll(b)
   if BT.BountyPay and b.by == BT.me and b.payer == BT.me then BT.BountyPay.Consent(b.id, b.r1, b.reward) end
@@ -800,6 +801,7 @@ BT.Comms.On("B1", function(sender, dist, gk, id, rev, target, race, class, level
   if not b then return end
   local knownBy = (b.by and b.by ~= "") and b.by or nil
   b.r1 = rev
+  if from=="guild" and BT.InGuild() then b.boardGuild=BT.Identity() end
   b.target = target
   b.race = inList(race, B.RACES) and race or ""
   b.class = inList(class, B.CLASSES) and class or ""
@@ -1130,9 +1132,32 @@ end
 --  allows it. Seeing a death proves nothing to anyone else: a kill is
 --  confirmed by hand (B.ConfirmKill).
 -- ---------------------------------------------------------------------------
-local DEATH_WINDOW = 60
+local DEATH_WINDOW = 4
 local deathSeen = {}     -- wanted target -> server time I saw it die
-local lastAlive = {}     -- wanted target -> server time I last saw it alive
+local lastAlive = {}     -- wanted target -> GUID and time of the last live sighting
+local pendingShot,blockedUntil,loading=nil,0,false
+local function resetSight()
+  lastAlive,pendingShot,blockedUntil={},nil,GetTime()+3
+end
+BT.On("PLAYER_LEAVING_WORLD",function() loading=true; resetSight() end)
+BT.On("PLAYER_ENTERING_WORLD",function() loading=false; resetSight() end)
+BT.On("PLAYER_ALIVE",resetSight)
+BT.On("PLAYER_UNGHOST",resetSight)
+BT.On("PLAYER_DEAD",resetSight)
+local function canShoot()
+  return B.Enabled() and BT.db and BT.db.bountyShot~=false and Screenshot
+    and not loading and GetTime()>=blockedUntil and not BT.U(UnitIsDeadOrGhost,"player")
+end
+BT.On("SCREENSHOT_FAILED",function() pendingShot=nil end)
+BT.On("SCREENSHOT_SUCCEEDED",function()
+  local shot=pendingShot
+  if not shot or not shot.sent then return end
+  pendingShot=nil
+  if GetTime()-shot.started>5 then return end
+  local b=shot.b
+  local mine=BT.IsMe(b.slainBy) and B.Large(b) and not b.verified
+  BT.Print(BT.Lf("bounty_shot_taken",shot.name)..(mine and ("  "..L.bounty_shot_officer) or ""))
+end)
 
 -- bounty on that player: active, or claimed in the last 5 minutes
 local function recentFor(name)
@@ -1156,21 +1181,19 @@ local function noteDeath(name)
   local b = recentFor(name)
   if not b then return end
   local now, old = BT.Now(), deathSeen[b.target]
-  local fresh = not old or now - old > DEATH_WINDOW * 2
-  if fresh then deathSeen[b.target] = now end
-  -- a wanted player died in front of me: a screenshot (Settings), a moment
-  -- later so the BOUNTY CLAIMED banner is in it too. Saved in the game's
-  -- Screenshots folder (addons can't send pictures to other players).
-  if fresh and BT.db.bountyShot ~= false and Screenshot then
-    BT.After(0.8, function()
-      if pcall(Screenshot) then
-        local mine = BT.IsMe(b.slainBy) and B.Large(b) and not b.verified
-        BT.Print(BT.Lf("bounty_shot_taken", b.target) .. (mine and ("  " .. L.bounty_shot_officer) or ""))
-      end
-    end)
-  end
+  if not canShoot() or (b.status=="slain" and now-(b.slainAt or 0)>4) or (old and now-old<=120) or pendingShot then return end
+  local shot={b=b,name=b.target,started=GetTime(),rev=b.r1}
+  pendingShot=shot
+  BT.After(.15,function()
+    if pendingShot~=shot then return end
+    if not canShoot() or GetTime()-shot.started>1 or recentFor(name)~=b
+       or b.r1~=shot.rev or b.target~=shot.name then pendingShot=nil; return end
+    shot.sent=true
+    if not pcall(Screenshot) then pendingShot=nil; return end
+    deathSeen[shot.name]=now
+  end)
+  BT.After(5,function() if pendingShot==shot then pendingShot=nil end end)
 end
-B.NoteDeath = noteDeath
 
 local function watching()
   return (B.wantedCount or 0) > 0 or (B.lastSlainAt and GetTime() - B.lastSlainAt < 300)
@@ -1196,12 +1219,19 @@ local function deadUnit(unit)
   if not maybeWanted(BT.U(UnitName, unit)) then return end
   local name = unitName(unit)
   if not name then return end
-  if BT.U(UnitIsDeadOrGhost, unit) then
+  local dead=BT.U(UnitIsDeadOrGhost,unit)
+  if dead==nil or not canShoot() then return end
+  if dead then
     local b = recentFor(name)
-    if b and BT.Now() - (lastAlive[b.target] or 0) <= DEATH_WINDOW then noteDeath(name) end
+    local seen=b and lastAlive[b.target]
+    if seen and seen.id==b.id and seen.rev==b.r1 and seen.guid==BT.U(UnitGUID,unit) and GetTime()-seen.at<=DEATH_WINDOW then
+      lastAlive[b.target]=nil
+      noteDeath(name)
+    end
   else
     local b = B.ForTarget(name)
-    if b then lastAlive[b.target] = BT.Now() end
+    local guid=BT.U(UnitGUID,unit)
+    if b and guid then lastAlive[b.target]={guid=guid,at=GetTime(),id=b.id,rev=b.r1} end
   end
 end
 
@@ -1244,9 +1274,18 @@ local myGUID, lastAttacker
 local function isPlayer(flags) return band and type(flags) == "number" and band(flags, TYPE_PLAYER) > 0 end
 local function isHostilePlayer(flags) return isPlayer(flags) and band(flags, HOSTILE) > 0 end
 
+local function outsideBoard(b)
+  return not BT.InGuild() or (b and b.boardGuild and b.boardGuild~=BT.Identity())
+end
+
 local function onMyKill(name, guid)
   if not B.Enabled() then return end
   local b = B.ForTarget(name)
+  if b then noteDeath(name) end
+  if outsideBoard(b) then
+    if b and BT.AltClaims then BT.AltClaims.Record(b,zoneText()) end
+    return
+  end
   if b then B.Claim(b, BT.me, zoneText(), false, true);return end
   -- The honor chat line can precede PARTY_KILL for the same death.
   b=recentFor(name)
@@ -1369,11 +1408,11 @@ BT.On("CHAT_MSG_COMBAT_HONOR_GAIN", function(_, msg)
   local name = honorName(msg)
   if not name then return end
   noteDeath(name)                      -- (the picture)
-  if B.combatLog then return end       -- there, kills come from the combat log
+  if B.combatLog or outsideBoard(B.ForTarget(name)) then return end -- honor alone cannot identify an external killer
   local grouped = (IsInGroup and IsInGroup()) or (GetNumGroupMembers and GetNumGroupMembers() > 0)
   local function claim()
     local b = B.ForTarget(name)
-    if b then B.Claim(b, BT.me, zoneText()) end
+    if b and not outsideBoard(b) then B.Claim(b, BT.me, zoneText()) end
   end
   if grouped then BT.After(0.5 + math.random() * 2, claim) else claim() end
 end)

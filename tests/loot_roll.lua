@@ -278,6 +278,31 @@ comm.MLT("Ann","RAID","-","abc125","Player-Lead","62","20")
 test(#scores==1 and scores[1]==82,"one personal animation for roll plus bonus")
 BT.DiceRolls=nil
 
+-- A practice offer recovered on retry and its tie stay out of personal history.
+comm.MLO("Ann","RAID","-","~abc126","item:2589","","P")
+assert(LR.Choose("greed"))
+comm.MLR("Ann","RAID","-","abc126","")
+fire("CHAT_MSG_SYSTEM","Lead rolls 52 (1-100)")
+comm.MLR("Ann","RAID","-","abc126","Lead;Ann")
+fire("CHAT_MSG_SYSTEM","Lead rolls 79 (1-100)")
+test(LR.Offer().observed and #LR.MyRolls()==0,"practice and tie observed but never saved for members")
+BT.Identity=function()return "fixture" end
+local stale=LR.PrepareClearMyRolls()
+BT.Identity=function()return "other" end
+test(not stale() and not LR.PrepareClearMyRolls(),"confirmation bound to the guild and unavailable when empty")
+BT.Identity=function()return "fixture" end
+comm.MLO("Ann","RAID","-","abc127","item:2589","2")
+assert(LR.Choose("need"))
+comm.MLR("Ann","RAID","-","abc127","")
+fire("CHAT_MSG_SYSTEM","Lead rolls 54 (1-100)")
+test(not stale() and #LR.MyRolls()==2,"new real rolls invalidate an old confirmation")
+local clear=LR.PrepareClearMyRolls()
+local oldGUID=UnitGUID
+UnitGUID=function()return "other-character" end
+test(not clear() and #LR.MyRolls()==0,"no cross-character deletion")
+UnitGUID=oldGUID
+test(clear() and #LR.MyRolls()==0 and not clear(),"explicit clear applies once")
+
 -- the master looter on newer clients: C_PartyInfo.GetLootMethod (a number)
 GetLootMethod = nil
 C_PartyInfo = { GetLootMethod = function() return 2, nil, 1 end }
@@ -316,7 +341,9 @@ local why3, absent
 ok, why3, absent = LR.Open(1)
 test(not ok and why3 == "session_attendance" and absent == "Bob" and not sv.round, "attendance before a Spoils of War roll")
 sv.people[2].attendance = "present"
+BT.RaidLedger={Practicing=function()return true end}
 test(LR.Open(1) and LR.Round().session, "the round goes to Spoils of War")
+test(last("MLO")[4]=="P" and LR.Choose("need"),"practice flag reaches members even without a phase")
 sv.people[1].tier = "main"
 local why2, missing
 ok, why2, missing = LR.StartRolls()
@@ -328,6 +355,7 @@ ok, why = LR.Cancel()
 test(not ok and why == "session_cancel" and LR.Round(), "a delegated round in progress stays in Spoils of War")
 -- the team passed: a guest (here Lead, not on the team) may still have it, without Dad KP
 fire("CHAT_MSG_SYSTEM", "Lead rolls 77 (1-100)")
+test(LR.Offer().observed and #LR.MyRolls()==0,"master looter practice stays out of personal history")
 BT.RaidPointsSession.CloseRoll = function() sv.round = nil return true end
 test(LR.Close() and LR.Round().phase == "result" and LR.Round().winner.name == "Lead" and not LR.Round().session,
   "the team passed: the guest's roll wins, outside Dad KP")

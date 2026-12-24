@@ -676,10 +676,14 @@ local function verifyUnit(unit)
   if not BT.db or not unit or not BT.U(UnitExists, unit) or not BT.U(UnitIsPlayer, unit) or BT.U(UnitIsUnit, unit, "player") then return end
   local name = BT.UnitFullName(unit)
   if not name or name == "?" then return end
-  local _, realm = UnitName(unit)
+  local first, realm = UnitName(unit)
+  if issecretvalue and (issecretvalue(first) or issecretvalue(realm)) then return end
   if type(realm) == "string" and realm ~= "" then
     local mine = (GetNormalizedRealmName and GetNormalizedRealmName()) or ""
-    if realm:gsub("[%s%-]", ""):lower() ~= mine:lower() then name = BT.SenderKey(name, realm) end
+    -- Forever returns first name and surname. Only the independent full
+    -- character name can confirm that the second value is already included.
+    local surname = type(first) == "string" and name == first .. " " .. realm
+    if not surname and realm:gsub("[%s%-]", ""):lower() ~= mine:lower() then name = BT.SenderKey(name, realm) end
   end
   if BT.roster[name] then return end
   local guild = GetGuildInfo and GetGuildInfo(unit)
@@ -810,14 +814,17 @@ end)
 -- take (30 s, 1, 2, 4... 10 minutes) - never a burst. (Fleet.lua too)
 local joinTry = {}
 local joinLater = {}
-function N.TryJoin(name, pw)
+function N.TryJoin(name, pw, stillWanted)
   if not JoinTemporaryChannel or type(name) ~= "string" or name == "" then return false end
   if GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then joinTry[name:lower()] = nil return false end
   -- (not before the game's own channels: try again in a few seconds)
   if not N.WorldChannelsReady() then
     if not joinLater[name:lower()] then
       joinLater[name:lower()] = true
-      BT.After(5, function() joinLater[name:lower()] = nil; N.TryJoin(name, pw) end)
+      BT.After(5, function()
+        joinLater[name:lower()] = nil
+        if not stillWanted or stillWanted() then N.TryJoin(name, pw, stillWanted) end
+      end)
     end
     return false
   end
@@ -877,6 +884,13 @@ local function isOurChannel(...)
 end
 
 local function noticeFilter(_, event, ...)
+  if event~="CHAT_MSG_CHANNEL" and type(BT.Fleet)=="table" and BT.Fleet.IsNoticeChannel then
+    local name=channelName(select(9,...)) or channelName(select(4,...))
+    if BT.Fleet.IsNoticeChannel(name) then
+      pcall(noteChannelNotice,event,...)
+      return true
+    end
+  end
   if isOurChannel(...) then
     pcall(noteChannelNotice, event, ...)
     return true
@@ -943,10 +957,11 @@ end
 
 BT.On("PLAYER_LOGIN", function()
   lastGuild = BT.GuildName()
-  if ChatFrame_AddMessageEventFilter then
+  local register=(ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+  if register then
     for _, ev in ipairs({ "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER", "CHAT_MSG_CHANNEL",
                           "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE" }) do
-      pcall(ChatFrame_AddMessageEventFilter, ev, noticeFilter)
+      pcall(register, ev, noticeFilter)
     end
   end
   -- (someone may untick our channels in the chat settings: put them back, quietly)

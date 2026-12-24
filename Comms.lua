@@ -60,9 +60,12 @@ local chatPriority={GP=true,GP2=true,GP3=true,GH3=true,GR3=true,CG2=true,CR2=tru
 -- limited, and meant to show for everyone at the same moment. They go ahead of
 -- bulk syncs (bank ledger, crew roster, alt links), behind chat and trust.
 local alertPriority={L=true,LR=true,E=true,M=true,S=true,PM=true,XF=true,A=true,AP=true,AC=true}
+-- Interactive table traffic shares the announcement queue. Background
+-- presence (GPH) stays with bulk syncs. Chat and trust still go first.
+local pitPriority={GPO=true,GPQ=true,GPC=true,GPI=true,GPA=true,GPV=true,GPJ=true,GPL=true,GPM=true,GPS=true}
 -- queue priority: 0 chat, 1 trust, 2 banners and announcements, 3 everything else
 local function priorityOf(kind)
-  return chatPriority[kind] and 0 or bstPriority[kind] and 1 or alertPriority[kind] and 2 or 3
+  return chatPriority[kind] and 0 or bstPriority[kind] and 1 or (alertPriority[kind] or pitPriority[kind]) and 2 or 3
 end
 Comms.PriorityOf=priorityOf
 local wireStats={submitted=0,confirmed=0,errors=0,retries=0,dropped=0,compressed=0,saved=0,decoded=0}
@@ -101,6 +104,14 @@ local function officerPeer(target)
 end
 local function guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
+  if kind=="BAC" then
+    local guild,actor=BT.GuildName(),BT.me
+    local id,rev,at=msg:match("^BAC%^[^^]*%^([^^]+)%^(%d+)%^(%d+)%^")
+    return function()
+      return dist=="WHISPER" and guild==BT.GuildName() and actor==BT.me
+        and BT.AltClaims.CanSend(target,id,tonumber(rev),tonumber(at))
+    end
+  end
   if kind=="VCH" then
     local voice=BT.Voice
     local choice=voice and voice.choice
@@ -286,6 +297,17 @@ local function enqueue(dist,target,msg,protected,guard)
   guard=guard or guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
   if RETIRED_RECRUIT[kind] then return end
+  -- A host has only one table. Collapse pending snapshots for the same
+  -- destination, including a retry still waiting for a channel slot.
+  if kind=="GPO" or kind=="GPC" or kind=="GPQ" then
+    for i=#queue,1,-1 do
+      local old=queue[i]
+      if old.dist==dist and old.target==target then
+        if kind=="GPQ" and old.msg==msg then return end
+        if kind~="GPQ" and old.pitSnapshot then table.remove(queue,i) end
+      end
+    end
+  end
   -- Signed/strict protocol fragments must be delivered intact or not at all.
   if #msg>MAX_MSG and (kind=="LDF" or kind=="LS2" or kind=="LD2" or (bstEnabled() and (chatPriority[kind] or bstPriority[kind] or kind=="RPA" or kind=="RPR" or kind=="RPD" or kind=="RPA2" or kind=="RPR2" or kind=="RPD2" or kind=="FC2" or kind=="FH2"))) then return end
   msg=fit(msg,protected or 2)
@@ -303,15 +325,16 @@ local function enqueue(dist,target,msg,protected,guard)
   end
   if #queue>=6000 then wireStats.dropped=wireStats.dropped+1;return end
   queue[#queue+1]={dist=dist,target=target,msg=msg,guard=guard,bst=bstPriority[kind],chat=chatPriority[kind],
-    priority=priorityOf(kind),at=GetTime()}
+    pitSnapshot=kind=="GPO",priority=priorityOf(kind),at=GetTime()}
   if not ticker then
     ticker = C_Timer.NewTicker(0.25, pump)
   end
 end
 
+local pitWhispers = { GPI=true, GPA=true, GPJ=true, GPL=true, GPM=true, GPS=true, GPC=true, GPO=true }
 local function build(kind, ...)
   local cfg = BT.MyGuildCfg()
-  local parts = { kind, cfg and cfg.key or "-" }
+  local parts = { kind, not pitWhispers[kind] and cfg and cfg.key or "-" }
   local n = select("#", ...)
   for i = 1, n do
     local v = select(i, ...)
@@ -443,6 +466,7 @@ end
 --  Wire format on both:  KIND ^ GUILDKEY ^ GUILDNAME ^ field ...
 -- ---------------------------------------------------------------------------
 local LOBBY_KINDS = {
+  GPH = true, -- Game Pit presence only, no guild or table data
   RV = true, RD = true,        -- the community list (signed, Registry.lua)
   OV = true, OD = true,        -- the company officers list (signed, Officers.lua)
 }
@@ -462,6 +486,7 @@ local COMMUNITY_KINDS = {
 -- addon messages accepted by whisper (one-to-one answers); everything else
 -- must come on the guild channel or one of the two channels above
 local WHISPER_KINDS = {
+  BAC = true, -- private request for officer review
   RLG = true, -- read-only raid log for team leaders
   LDF = true, -- private draft delivery, never a publication
   FIA = true,                  -- aggregate activity history (FleetIntelligence.lua)
@@ -477,6 +502,7 @@ local WHISPER_KINDS = {
   FK = true,                   -- the Fleet channel, officer to officer of the other ship (Fleet.lua checks the signed list)
   FC2 = true, FH2 = true, -- BST policy-bound officer recovery
 }
+for kind in pairs(pitWhispers) do WHISPER_KINDS[kind] = true end
 -- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
 local BST_KINDS = { CR2=true,BTK=true,BTM=true,BTQ=true,BTQ2=true,BTA2=true,BTR2=true,BTD2=true,LDF=true,RPA=true,RPR=true,RPD=true,RPA2=true,RPR2=true,RPD2=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true,GP3=true,GH3=true,GR3=true }
 local FLEET_KINDS = {
@@ -502,6 +528,7 @@ local FLEET_KINDS = {
   GRC = true,                  -- a member's own totals (fishing, gathering, crafting) and biggest catches (Records.lua)
   WBG = true,                  -- short-lived, opt-in group availability
   GPO = true, GPC = true, GPQ = true, -- Game Pit tables, announced to the whole Company (GamePit.lua)
+  GPV = true, -- addressed invitation, receipt or join request, never hands or moves
   GWS = true, GWQ = true,      -- a member's own Guilds of WoW wishlist, and "send me yours" (GoWShare.lua)
   GRS = true, GRQ = true,      -- a member's own equipped gear (item, enchant, suffix), and "send me yours" (Gear.lua)
   GTH = true, GTT = true, GTQ = true, -- an officer's Guilds of WoW teams (GoWShare.lua checks the officer)
@@ -531,6 +558,10 @@ end
 
 function Comms.CommunityId() return channelId(BT.Network and BT.Network.ChannelName()) end
 function Comms.LobbyId() return channelId(BT.Config.community.lobby) end
+function Comms.PitPresence()
+  local id = Comms.LobbyId()
+  if id then enqueue("CHANNEL", id, "GPH^-^-", 3) end
+end
 function Comms.FleetId() return BT.Fleet and BT.Fleet.Id() or nil end
 
 local function sendOn(id, kind, relayGuard, ...)

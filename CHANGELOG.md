@@ -2,7 +2,20 @@
 
 ## Unreleased
 
-## 1.3.14-beta6
+## 1.3.15
+
+- Game Pit now lists Company tables with the host, game, seats and status. Open tables announce themselves to recent visitors and refresh automatically. Invitations and table updates take priority over bulk syncs.
+- Accept a Game Pit invitation, decline it or choose Later. Pending invitations stay available for two minutes through the minimap or the Invitations button (R3). You can switch from an open table without asking for another invitation. Both players should update for delivery confirmations.
+- Recognize two-part Forever character names when checking guild membership. Game Pit can use recent verified observations while the shared roster is still loading.
+
+- Hide delayed join, leave and moderation notices when the internal Fleet channel changes. Cancel pending joins to the old channel.
+
+- In guild and Company chat, full names from either available roster become clickable when unambiguous. Player links and @mentions show the rank badge and class color. Personal notification preferences still apply.
+
+- Keep new practice rolls out of My rolls. Update both the master looter and participating clients. Clear personal history removes all local rolls for the current character and guild after confirmation. Signed records and Dad KP stay intact.
+
+- Save detected killing blows on characters outside the guild for active guild bounties cached on this account. On a guild character, use `/bt claims` to send the details privately to an online officer running this build. Share the screenshot separately on Discord. Only officer confirmation credits the guild character.
+- Cancel pending bounty screenshots on death, resurrection or loading. Only announce a capture when the game reports success.
 
 - Use `/bt vc` or Warband to set a voice preference. Party and raid leaders with five or more players can suggest a Discord voice channel for IC or OOC play. Join in Discord. Text-only players can skip invitations.
 

@@ -944,6 +944,7 @@ local function build(panel, content)
     end
     extra:Hide()
   end
+  local clearRolls
   local history,demo,planner,sessionButton,wishlist,masterButton,rollButton,mineButton
   local function showItem(row)
     if row.item and GameTooltip then
@@ -996,6 +997,8 @@ local function build(panel, content)
       if localRolls then
         rows={}
         local log=BT.LootRoll and BT.LootRoll.MyRolls() or {}
+        planner:Hide()
+        clearRolls:SetShown(#log>0)
         for i=#log,1,-1 do
           local r=log[i]
           rows[#rows+1]={main=itemName(r.item),item=r.item,
@@ -1158,6 +1161,7 @@ local function build(panel, content)
     if not teams then demo:Show();history:Show() end
     teamURL:SetShown(teams);teamNote:SetShown(teams)
     sessionButton:SetLabel(officer and L.raid_open_session or L.raid_read_copy)
+    clearRolls:Hide()
     planner:SetShown(not points or officer)
     if teams and not gowDetail then
       local rows,mine=teamRows((currentView(officer)))
@@ -1296,6 +1300,21 @@ local function build(panel, content)
     elseif BT.RealOfficerSelf() and BT.RaidCrewPlanner then BT.RaidCrewPlanner.Open() end
   end)
   planner:SetPoint("LEFT",demo,"RIGHT",10,0)
+  clearRolls=UI.Button(content,232,30,"raid_rolls_clear",function()
+    if section~=1 or not rolls or not localRolls then return end
+    local clear=BT.LootRoll.PrepareClearMyRolls()
+    if not clear then return end
+    UI.Menu(L.raid_rolls_clear_q,{
+      {text=L.cancel},
+      {text=L.raid_rolls_clear,onClick=function()
+        if section~=1 or not rolls or not localRolls then return end
+        if not clear() then BT.Print(L.raid_rolls_changed) end
+        refresh(true)
+      end},
+    })
+  end)
+  clearRolls:SetPoint("LEFT",demo,"RIGHT",10,0)
+  clearRolls:Hide()
   sessionButton=UI.Button(content,194,34,nil,function()
     if not BT.ExperimentalVisible("spoils") then return end
     if BT.RealOfficerSelf() then BT.RaidPointsSessionUI.Open() else readCopy() end
@@ -1408,6 +1427,7 @@ local function build(panel, content)
     if section==2 then return (L.rp_hint:gsub("Dad KP",L.rewards_section)) end
     if section==3 and not gowDetail then return L.team_list_hint end
     if section==3 then return teamCount==0 and ("[←/→] "..L.rewards_section.."  [A] "..L.rewards_web) or L.rewards_teamHint end
+    if clearRolls:IsShown() then return L.rewards_itemHint.."  [Menu] "..L.raid_rolls_clear end
     if historyMode or wishes or rolls then return L.rewards_itemHint end
     return "[←/→] "..L.rewards_section.."  [A] "..(BT.RealOfficerSelf() and L.raid_open_session or L.raid_read_copy).."  [Menu] "..L.rewards_wishlist.."  "..L.raid_points_read_hint
   end
@@ -1435,6 +1455,9 @@ local function build(panel, content)
         {"raid_crew_title",planner},{"loot_roll_master_title",masterButton},{"raid_admin_title",adminButton}}) do
         local b=pair[2]
         if b:IsShown() then items[#items+1]={text=L[pair[1]],onClick=function() b:Click() end} end
+      end
+      if clearRolls:IsShown() then
+        items[#items+1]={text=L.raid_rolls_clear,onClick=function() clearRolls:Click() end}
       end
       UI.Menu(L.tab_spoils,items)
     elseif action=="MENU" and section==2 then hero:Click()

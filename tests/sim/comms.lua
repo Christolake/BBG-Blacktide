@@ -125,6 +125,19 @@ local function whisper(kind, sender)
   events.CHAT_MSG_ADDON(nil, "BLKT", kind .. "^x^a^b^c", "WHISPER", sender, "", 0, 0, "")
   return got[1]
 end
+for _, k in ipairs({ "GPI", "GPA", "GPJ", "GPL", "GPS", "GPM", "GPC", "GPO" }) do
+  BT.Comms.On(k, function(sender, dist) got[1] = dist end)
+  check(whisper(k, "Player") == "WHISPER", "game pit: route " .. k .. " through Comms")
+  check(not hear(k, "Blacktide", "Player", 6), "game pit: no " .. k .. " on lobby")
+end
+BT.Comms.On("GPV", function(sender, dist) got[1] = BT.Comms.fromChannel end)
+check(hear("GPV", "The Tide Rises", "Tess", 7) == "fleet" and not hear("GPV", "The Tide Rises", "Tess", 6),
+  "game pit: targeted retries only on Company channel")
+BT.Comms.On("GPH", function(sender, dist, key, ...)
+  got[1] = BT.Comms.fromChannel == "lobby" and key == "-" and select("#", ...) == 0
+end)
+events.CHAT_MSG_ADDON(nil, "BLKT", "GPH^-^-", "CHANNEL", "Player", "", 0, 6, "")
+check(got[1], "game pit: lobby presence carries no guild or table")
 for _, k in ipairs({ "LS", "LD", "LKR", "XR", "XM" }) do
   check(whisper(k, "Tia") == k .. "@WHISPER:Tia", "comms: " .. k .. " by whisper reaches its handler")
 end

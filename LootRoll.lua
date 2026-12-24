@@ -22,7 +22,7 @@ local ADDON, BT = ...
 --    balance and never accepts a number or a winner from another player.
 --
 --  Wire (group addon channel, RAID or PARTY - see Comms.lua GROUP_KINDS):
---    MLO  id itemString           master looter: roll open (choose)
+--    MLO  id itemString phase [P]           master looter: roll open (choose)
 --    MLR  id tied                 master looter: roll now (tied = names of a
 --                                 tie re-roll joined by ";", or "")
 --    MLC  id choice               member: need / greed / pass
@@ -206,6 +206,17 @@ function LR.MyRolls()
   end
   return out
 end
+-- Bind confirmation to this character, guild and the last roll shown.
+function LR.PrepareClearMyRolls()
+  local log=personalLog(false)
+  if not log or #log==0 then return end
+  local last=log[#log]
+  return function()
+    if personalLog(false)~=log or log[#log]~=last then return false end
+    for i=#log,1,-1 do log[i]=nil end
+    return true
+  end
+end
 local function changed()
   for _, fn in ipairs(listeners) do
     local ok, err = pcall(fn)
@@ -362,14 +373,14 @@ local function rememberOffer(sender, id)
   seenOffers[sender .. ":" .. id] = now
 end
 
-BT.Comms.On("MLO", function(sender, dist, gk, id, str, dkp)
+BT.Comms.On("MLO", function(sender, dist, gk, id, str, dkp, mode)
   if type(id) == "string" and id:sub(1,1) == "~" then id = id:sub(2) end
   if not groupDist(dist) or not validId(id) or not isMasterLooter(sender) then return end
   local s, item = itemString(str)
   if not s or seenOffers[sender .. ":" .. id] or not BT.Security.Budget("mlo:" .. sender, 20, 60) then return end
   rememberOffer(sender, id)
   dkp = (dkp == "1" or dkp == "2") and tonumber(dkp) or nil
-  offer = { id = id, ml = sender, mlName = displayName(unitOf(sender)), str = s, item = item, phase = "choose", opened = GetTime(), dkp = dkp }
+  offer = { id = id, practice = mode=="P", ml = sender, mlName = displayName(unitOf(sender)), str = s, item = item, phase = "choose", opened = GetTime(), dkp = dkp }
   if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, item) end
   changed()
   if LR.ShowOffer then LR.ShowOffer() end
@@ -799,8 +810,10 @@ function LR.Open(slot, allowPlain, expectedLink)
   end
   -- a quick raid tells the raiders its phase: they may declare spec and Dad KP
   local dkp = v and v.quick and v.phase or nil
-  offer = { id = id, ml = "player", mlName = displayName("player"), str = str, item = item, phase = "choose", opened = GetTime(), dkp = dkp }
-  sendPhase(round, "MLO", str, dkp and tostring(dkp) or "")
+  offer = { id = id, practice = practice, ml = "player", mlName = displayName("player"), str = str, item = item, phase = "choose", opened = GetTime(), dkp = dkp }
+  local phase = dkp and tostring(dkp) or ""
+  if practice then sendPhase(round, "MLO", str, phase, "P")
+  else sendPhase(round, "MLO", str, phase) end
   announce(BT.Lf(round.session and "loot_roll_announce_session" or "loot_roll_announce", link))
   changed()
   if LR.ShowOffer then LR.ShowOffer() end
@@ -902,7 +915,8 @@ BT.On("CHAT_MSG_SYSTEM", function(_, msg)
   local unit = unitOf(rollerKey(name))
   if observing and sameUnit(unit,"player") and ((o.ml=="player" and judging) or isMasterLooter(o.ml)) then
     o.observed=true
-    local log=personalLog(true)
+    -- A practice roll still counts for deciding the simulated round.
+    local log=not o.practice and personalLog(true)
     if log then
       log[#log+1]={item=o.item,at=BT.Now(),roll=roll,choice=o.mine,tie=o.tie}
       if #log>200 then table.remove(log,1) end

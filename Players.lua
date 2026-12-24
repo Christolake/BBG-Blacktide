@@ -348,10 +348,9 @@ function P.Build()
   local group = UI.Button(panel, 116, 24, "wb_title", function() BT.Warband.Open() end)
   group:SetPoint("TOPRIGHT", 0, -38)
   local searchItems = { searchBox, onlineCheck, minBox, maxBox, group }
-  UI.AddFocus(searchBox, 2)
-  UI.AddFocus(minBox, 2)
-  UI.AddFocus(maxBox, 2)
-  if not onlineCheck.SetFocused then UI.AddFocus(onlineCheck, 2) end
+  for _, item in ipairs(searchItems) do
+    if not item.SetFocused then UI.AddFocus(item, 2) end
+  end
   -- a level box being changed with the controller (A starts / ends)
   local editingLevel
   local function stepLevel(box, d)

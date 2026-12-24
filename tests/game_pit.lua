@@ -24,7 +24,7 @@ local function client(name)
     IsSisterGuild = function(g) return g == (name == "Tidal" and "Blacktide" or "The Tide Rises") end,
     Crew = { SisterGuilds = function() return { name == "Tidal" and "Blacktide" or "The Tide Rises" } end },
     Fleet = { Member = function(_, n) if name == "Tidal" then return n == "Host" or n == "Guest" end return n == "Tidal" end },
-    Security = { Budget = function() return true end },
+    Security = { Budget = function() return true end, Cap = function() end },
     On = function(e, f) c.events[e] = f end,
   }
   c.BT.Comms = {
@@ -156,14 +156,188 @@ host.G.Leave()
 test(not host.G.mine and not guest.G.tables[tbl.id], "closing the table tells the guild")
 
 -- the Company: a member of the other guild sees the table and plays
+do
+  local target = host.G.Open("ttt",0)
+  local own = guest.G.Open("highlow",0)
+  local prompt
+  guest.G.ShowInvite = function(inv) prompt = inv end
+  host.G.Invite("Guest")
+  test(prompt and guest.G.PendingInvites()[1] == prompt and guest.G.mine == own, "an open host receives an invitation without leaving")
+  test(not guest.G.AnswerInvite(prompt,true) and guest.G.mine == own, "leaving requires the specific table shown")
+  guest.G.Leave()
+  test(guest.G.PendingInvites()[1] == prompt and guest.G.AnswerInvite(prompt,true), "accept later after closing my own table")
+  test(guest.G.mine.id == target.id and #guest.G.PendingInvites()==0, "the inbox clears on joining")
+  host.G.Leave()
+  clock = clock + 1
+  host.G.Open("highlow",0)
+  own = guest.G.Open("ttt",0)
+  host.G.Invite("Guest")
+  test(guest.G.AnswerInvite(prompt,true,own) and guest.G.mine.host=="Host", "switch from an open table in one step")
+  host.G.Leave()
+  clock = clock + 1
+  host.G.Open("ttt",0)
+  host.G.Invite("Guest")
+  clock = clock + 121
+  guest.G.ExpireTables()
+  test(#guest.G.PendingInvites()==0 and not guest.G.AnswerInvite(prompt,true), "expired invitation cannot be accepted")
+  guest.G.ShowInvite=nil
+  host.G.Leave()
+end
+do
+  local oldName = UnitName
+  local a, b = client("Ari Vale"), client("Bo Ray")
+  local function setup(c, other, guild)
+    local bt = c.BT
+    bt.roster = { [bt.me] = {} }
+    bt.Fleet.Member = function() return false end
+    bt.IsSisterGuild = function(g) return g == guild end
+    bt.Comms.Fleet = function() end
+    bt.Comms.fromChannel = "lobby"
+    bt.Network = { SeenGuildOf = function(n) if n == other then return guild end end }
+  end
+  setup(a, "Bo Ray-Ray", "The Tide Rises")
+  setup(b, "Ari Vale-Vale", "Blacktide")
+  local function as(c) UnitName = function() return c.name:match("^(%S+) (%S+)$") end end
+  as(a)
+  a.handlers.GPH(b.name, "CHANNEL", "-")
+  test(a.G.OnlinePeers()[b.name] and not a.G.Member("Bo Ray-Other"), "verified old surname binding, no realm alias")
+  local function direct(c, other)
+    local whisper = c.BT.Comms.Whisper
+    c.BT.Comms.Whisper = function(...)
+      as(other)
+      whisper(...)
+      as(c)
+    end
+  end
+  direct(a, b)
+  direct(b, a)
+  local t = a.G.Open("ttt", 0)
+  as(b)
+  test(b.G.tables[t.id] and b.G.OnlinePeers()[a.name], "two old observations, no shared roster: table and invite list")
+  test(b.G.Join(t.id) and #a.G.mine.players == 2, "verified players with surnames can join")
+  as(a)
+  a.G.Leave()
+  UnitName = function() return "Ari Vale", "Other" end
+  test(not a.G.Member("Bo Ray"), "a normal realm client never guesses a surname binding")
+  clients[a.name], clients[b.name] = nil, nil
+  UnitName = oldName
+end
 local tidal = client("Tidal")
+do
+  local synced, asked, originalFleet = nil, 0, host.BT.Comms.Fleet
+  tidal.BT.Crew.Ask = function() asked = asked + 1 end
+  tidal.BT.Fleet.SisterMembers = function() return synced end
+  tidal.BT.Fleet.Member = function(_, n) return synced and synced[n] ~= nil end
+  host.BT.Comms.Fleet = function() end
+  local open = host.G.Open("highlow", 0)
+  tidal.G.Query()
+  test(asked == 1 and not tidal.G.tables[open.id], "request a roster on open, no unverified table")
+  host.BT.Comms.fromChannel = "lobby"
+  host.handlers.GPH("Tidal", "CHANNEL", "-")
+  test(not tidal.G.tables[open.id], "private discovery also needs proof of membership")
+  synced = { Host = { online = false } }
+  host.BT.Comms.Fleet = originalFleet
+  tidal.G.RefreshDiscovery()
+  tidal.G.RefreshDiscovery()
+  test(asked == 2 and tidal.G.tables[open.id] and tidal.G.OnlinePeers().Host,
+    "late roster triggers one requery and a verified announcement overrides stale offline status")
+  tidal.G.tables[open.id] = nil
+  host.BT.Comms.Fleet = function() end
+  host.BT.Comms.fromChannel = "lobby"
+  host.handlers.GPH("Tidal", "CHANNEL", "-")
+  test(tidal.G.tables[open.id], "verified sister gets the open table even without the Company channel")
+  host.G.Leave()
+  test(not tidal.G.tables[open.id], "private discovery also closes the table")
+  host.BT.Comms.Fleet = originalFleet
+  host.BT.Comms.fromChannel = nil
+end
+do
+  local timers, fleet, whisper = {}, host.BT.Comms.Fleet, host.BT.Comms.Whisper
+  host.BT.After = function(s, f) timers[s] = f end
+  host.BT.Comms.Fleet = function() end
+  tidal.G.Query()
+  local direct = host.G.Open("ttt", 0)
+  test(tidal.G.tables[direct.id], "a recent lobby viewer gets the opening before the channel is available")
+  host.G.Leave()
+  clock = clock + 1
+  host.BT.Comms.Whisper = function() end
+  local lost = host.G.Open("ttt", 0)
+  test(not tidal.G.tables[lost.id], "simulated loss of both initial announcements")
+  host.BT.Comms.Fleet, host.BT.Comms.Whisper = fleet, whisper
+  timers[2]()
+  test(tidal.G.tables[lost.id] and not tidal.G.invites[lost.id], "open table retries without an invitation")
+  tidal.G.tables[lost.id] = nil
+  timers[20]()
+  test(tidal.G.tables[lost.id], "an idle open table is rediscovered")
+  host.G.Leave()
+  timers[20]()
+  test(not tidal.G.tables[lost.id], "a scheduled refresh cannot reopen a closed table")
+  host.BT.After = nil
+end
 local ct = host.G.Open("highlow", 0)
 test(tidal.G.tables[ct.id] and tidal.G.tables[ct.id].host == "Host", "the other guild sees the table on the Company channel")
-test(tidal.G.Join(ct.id) and #host.G.mine.players == 2 and tidal.G.mine and tidal.G.mine.id == ct.id, "and sits at it")
-test(host.G.Invite("Tidal") ~= false, "the other guild can be invited")
+do
+  local timers, prompts, whisper = {}, 0, host.BT.Comms.Whisper
+  host.BT.After = function(s, f) timers[s] = f end
+  tidal.G.ShowInvite = function() prompts = prompts + 1 end
+  host.BT.Comms.Whisper = function(to, kind, ...) if kind ~= "GPI" then whisper(to, kind, ...) end end
+  test(host.G.Invite("Tidal") and not ct.sent.Tidal.answer and prompts == 0, "sending is not a receipt")
+  timers[1]()
+  local inv = tidal.G.invites[ct.id]
+  test(inv and prompts == 1 and ct.sent.Tidal.answer == "seen", "a dropped whisper retries on the private Company channel")
+  timers[4]()
+  test(prompts == 1, "receipt stops scheduled invitation retries")
+  test(not guest.G.invites[ct.id], "only the named player receives the invitation")
+  whisper("Tidal", "GPI", ct.id, ct.game, "0", "1", inv.token)
+  test(prompts == 1, "late original whisper does not reopen the prompt")
+  whisper("Tidal", "GPS", ct.id, ct.game, "open", "0", "0", "0", "Host,Tidal")
+  test(not tidal.G.mine, "receipt alone never seats a player")
+  test(tidal.G.AnswerInvite(inv, false) and ct.sent.Tidal.answer == "no" and not tidal.G.mine, "decline is acknowledged")
+  host.BT.Comms.Whisper = whisper
+  test(host.G.Invite("Tidal") and prompts == 2 and ct.sent.Tidal.answer == "seen", "direct invitation acknowledged")
+  test(not tidal.G.AnswerInvite(inv, true), "a superseded invitation cannot join")
+  test(tidal.G.AnswerInvite(tidal.G.invites[ct.id], true) and #ct.players == 2 and tidal.G.mine.id == ct.id, "accept seats the guest")
+  host.BT.After, tidal.G.ShowInvite = nil, nil
+end
 host.G.Leave()
 test(not tidal.G.mine and not tidal.G.tables[ct.id], "and learns it closed")
 clients.Tidal = nil
+
+do
+  local visitor = client("Visitor")
+  local known = { Visitor = "Hidden", Host = "Blacktide" }
+  for _, c in ipairs({ host, visitor }) do
+    local b = c.BT
+    b.Network = { SeenGuildOf = function(n) return known[n] end, IsAlly = function(g) return g ~= "Blocked" end }
+    b.GuildCfgByName = function(g) return { key = g == "Hidden" and "artissanus" or g } end
+    b.GuildName = function() return known[b.me] end
+    b.MyGuildCfg = function() return b.GuildCfgByName(b.GuildName()) end
+    b.CompanyOf = function(g) if g == "Blacktide" then return "blacktide" end end
+    b.ConfiguredCompanyOf = b.CompanyOf
+    b.Security.Cap = function() end
+    b.Comms.fromChannel = "lobby"
+  end
+  visitor.BT.roster = { Visitor = {} }
+  visitor.BT.IsSisterGuild = function() return false end
+  visitor.BT.HasSisterGuild = function() return false end
+  host.handlers.GPH("Unknown", "CHANNEL", "-")
+  host.handlers.GPH("Visitor", "CHANNEL", "-")
+  visitor.handlers.GPH("Host", "CHANNEL", "-")
+  test(not host.G.OnlinePeers().Unknown and host.G.OnlinePeers().Visitor and visitor.G.OnlinePeers().Host,
+    "presence needs independent verification in both directions")
+  local t = visitor.G.Open("ttt", 0)
+  test(host.G.tables[t.id] and visitor.G.Invite("Host") and host.G.invites[t.id], "hidden host advertises and invites privately")
+  test(host.G.Join(t.id) and visitor.G.Start() and host.G.mine.status == "play", "hidden host shares the game")
+  visitor.G.Leave()
+  test(not host.G.mine and not host.G.tables[t.id], "hidden host closes the table")
+  known.Visitor = "Blocked"
+  test(not host.G.Member("Visitor"), "presence grants no lasting access")
+  known.Visitor = "Hidden"
+  clock = clock + 201
+  test(not host.G.OnlinePeers().Visitor, "presence expires")
+  clients.Visitor = nil
+  host.BT.Network = nil
+end
 
 -- a stranger can't play
 local third = client("Stranger")

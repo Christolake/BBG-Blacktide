@@ -6,7 +6,7 @@ local frames={}
 local methods={}
 local vertexAvailable=true
 local function make(kind,parent)
-  local f=setmetatable({kind=kind,parent=parent,visible=true,w=100,h=16,value="",scripts={}}, {__index=function(t,k) if k=="glowNative" or k=="padIcons" or k=="padTokens" or k=="btOwnerTab" or k=="padTarget" then return rawget(t,k) end; return methods[k] or noop end})
+  local f=setmetatable({kind=kind,parent=parent,visible=true,w=100,h=16,value="",scripts={}}, {__index=function(t,k) if k=="SetFocused" or k=="glowNative" or k=="padIcons" or k=="padTokens" or k=="btOwnerTab" or k=="padTarget" then return rawget(t,k) end; return methods[k] or noop end})
   frames[#frames+1]=f
   return f
 end
@@ -322,6 +322,48 @@ do
     BT.PlayerTag=BT.PlayerTag or function(n) return n end
     local oldIsMe=BT.IsMe
     BT.IsMe=BT.IsMe or function(n) return n==BT.me end
+    do
+      local menu, oldMenu, oldPeers, oldRoster = nil, BT.UI.Menu, G.OnlinePeers, BT.roster
+      local oldClass, oldFull, oldInvite = BT.ClassHex, BT.FullName, G.Invite
+      local names, invited = {}, nil
+      for i=1,30 do names[string.format("Peer%02d",i)]=true end
+      BT.roster={}
+      BT.ClassHex=function() return "" end
+      BT.FullName=function(n) return n end
+      G.OnlinePeers=function() return names end
+      G.Invite=function(n) invited=n end
+      BT.UI.Menu=function(_,items) menu=items end
+      G.mine={id="invite",game="bluff",host=BT.me,status="open",players={BT.me},stake=0,goal=1}
+      pit.refresh()
+      board.onAction("ALT2")
+      assert(menu and #menu==31 and menu[30].text=="Peer30","all peers plus cancel, no guild labels")
+      menu[30].onClick()
+      assert(invited=="Peer30","the last peer can be invited")
+      local answer, oldAnswer, oldOpen, opened = nil, G.AnswerInvite, G.OpenWindow
+      G.AnswerInvite=function(_,yes) answer=yes; return true end
+      G.OpenWindow=function() opened=true end
+      local oldNow=BT.Now
+      BT.Now=function() return 100 end
+      local inv={id="testinvite",host="Visiting Host",game="ttt",at=100}
+      G.tables[inv.id]={id=inv.id,game="ttt",host=inv.host,status="open",goal=1,stake=0,n=1,max=2}
+      G.invites[inv.id]=inv
+      pit.refresh()
+      button("gp_inbox (1)"):Click()
+      assert(menu[1].text=="gp_switch" and menu[3].text=="gp_later","an open host can review an invitation")
+      G.mine=nil
+      pit.refresh()
+      assert(hasText("Visiting Host") and hasText("gp_seats") and hasText("gp_status_open"),"open table renders all three columns")
+      board.onAction("MENU")
+      assert(#menu==3 and menu[1].text==BT.L.gp_accept and menu[2].text==BT.L.join_decline)
+      menu[2].onClick()
+      assert(answer==false and not opened,"decline leaves the current screen alone")
+      menu[1].onClick()
+      assert(answer and opened,"accept opens the table")
+      G.tables[inv.id],G.AnswerInvite,G.OpenWindow=nil,oldAnswer,oldOpen
+      G.invites[inv.id],BT.Now=nil,oldNow
+      BT.UI.Menu,G.OnlinePeers,BT.roster=oldMenu,oldPeers,oldRoster
+      BT.ClassHex,BT.FullName,G.Invite=oldClass,oldFull,oldInvite
+    end
     G.mine={id="b1",game="bluff",host=BT.me,status="play",players={BT.me,"Rival"},stake=0,score={3,5},worth=2,turn=1,
       hands={{3,14,20}},cards={7},rounds={1},otherCards=2,hand=4,lastHand={winner=2,points=1,how="fold"}}
     pit.refresh()
@@ -1597,8 +1639,14 @@ do
       GuildName=BT.GuildName,DisplayProfile=noop,CachedRPName=noop,ChatIcons=function() return "" end,
       ClassHex=function() return "|cff112233" end,IsMe=function(n) return n=="Demo Light" end}
     assert(loadfile("Mentions.lua"))("Blacktide",fixture)
+    fixture.UI=BT.UI
+    fixture.roster["River Vale"]={rank="Ravager",rankIndex=7,class="MAGE"}
     BT.Mentions=fixture.Mentions
     BT.db.wmPanel=true
+    local linked=BT.Mentions.Render("Hello River Vale!","Member")
+    assert(linked:find("flat\\ravager:12:12",1,true) and linked:find("|cff112233|Hplayer:River Vale|hRiver Vale|h|r!",1,true),linked)
+    listener({author="Member",g="Blacktide",text="Hello River Vale!"})
+    assert(definition.badge()==0,"a third party name is not a personal mention")
     local ping={author="Member",g="Blacktide",text="Grats Demo!"}
     listener(ping);assert(definition.badge()==1)
     listener({author="Demo Light",g="Blacktide",text="Grats Demo!"})
@@ -1843,6 +1891,19 @@ do
     for _,r in ipairs(BT.Players.RankChoices()) do choices[#choices+1]=r.rank end
     assert(table.concat(choices,",")=="Warchief,Warsworn,Grunt","ranks highest first; the GM goes with the Warchief")
     panel:Show()
+    do
+      local previous, opened = BT.Warband, 0
+      BT.Warband = { Open=function() opened=opened+1 end }
+      panel.OnShowTab()
+      panel.onAction("UP")
+      panel.onAction("UP")
+      for i=1,4 do panel.onAction("RIGHT") end
+      panel.onAction("ACCEPT")
+      assert(opened==1,"the fifth search control opens Warband")
+      panel.onBack()
+      panel.OnShowTab()
+      BT.Warband = previous
+    end
     local function order() local t={} for _,x in ipairs(roster.data) do t[#t+1]=x.name end return table.concat(t,",") end
     BT.Players.Refresh()
     assert(order()=="Ana,Gm,Chief,Zed","default: level, then name")
@@ -2117,6 +2178,16 @@ do
   BT.Main.bountyAlert=1
   BT.Main.SetCouncilAlerts(0,2)
   assert(BT.Main.qdAlert==2 and miniCount==3)
+  do
+    local oldPit=BT.GamePit
+    BT.GamePit={PendingInvites=function() return {{},{}} end}
+    BT.Main.UpdateGamePitAlert()
+    assert(miniCount==5,"pending games add to the minimap count")
+    BT.GamePit.PendingInvites=function() return {} end
+    BT.Main.UpdateGamePitAlert()
+    assert(miniCount==3,"clearing invitations preserves other alerts")
+    BT.GamePit=oldPit
+  end
   if not useHorde then
     assert(buttons[1].badge:GetText()=="2" and buttons[1].alertBg:IsShown())
   end
@@ -2320,6 +2391,32 @@ do
   BT.RaidPoints.MemberView=function() return view end
   BT.RaidPoints.Open()
   assert(window:IsShown() and #list.data==0,"member read-only view opens")
+  do
+    local oldMenu,oldLR,oldDice=BT.UI.Menu,BT.LootRoll,BT.DiceRolls
+    local menu,rows=nil,{{item=2589,at=1800000000,roll=72,choice="need"}}
+    BT.UI.Menu=function(_,items) menu=items end
+    BT.DiceRolls={Format=tostring}
+    BT.LootRoll={IAmMasterLooter=function() return false end,MyRolls=function() return rows end,
+      PrepareClearMyRolls=function() return function() rows={};return true end end}
+    local function clearAction()
+      window.ctx.onAction("MENU")
+      for _,item in ipairs(menu) do if item.text==BT.L.raid_rolls_clear then return item.onClick end end
+    end
+    window.ctx.onAction("DOWN")
+    window.ctx.onAction("DOWN")
+    assert(#list.data==1 and clearAction(),"local history can be cleared from the controller menu")
+    clearAction()()
+    assert(menu[1].text==BT.L.cancel and not menu[1].onClick and #rows==1,"cancel is the default and preserves rolls")
+    window.ctx.onAction("ALT")
+    assert(not clearAction(),"signed ledger has no clear action")
+    window.ctx.onAction("ALT")
+    clearAction()()
+    menu[2].onClick()
+    assert(#rows==0 and #list.data==0 and not clearAction(),"confirmation refreshes the empty list")
+    window.ctx.onAction("UP")
+    window.ctx.onAction("UP")
+    BT.UI.Menu,BT.LootRoll,BT.DiceRolls=oldMenu,oldLR,oldDice
+  end
   local officerSession=0
   local oldSessionUI=BT.RaidPointsSessionUI
   BT.RaidPointsSessionUI={Open=function() officerSession=officerSession+1 end}

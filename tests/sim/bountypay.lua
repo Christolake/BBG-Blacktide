@@ -12,6 +12,7 @@ BT = setmetatable({
   db = { bounties = {} },
   roster = { Me = { rankIndex = 7 }, Dale = { rankIndex = 7 }, Zed = { rankIndex = 7 }, Hunter = { rankIndex = 7 }, Boss = { rankIndex = 0 } },
   me = "Me",
+  InGuild = function() return true end,
   Config = { bounty = {} },
   L = setmetatable({}, { __index = function(_, k) return k end }),
   Lf = function(k) return k end,

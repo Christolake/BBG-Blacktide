@@ -34,8 +34,8 @@ assert(select(2,render("@Light")))
 local line="¿@demo, @Nova Bright? @moon!"
 local skip,text,author,id=filter(nil,nil,line,"Other",42)
 assert(not skip and author=="Other" and id==42 and sounds==0)
-assert(text:find("|cffabcdef|Hplayer:Demo Light|h@Lady Nova Bright|h|r",1,true))
-assert(text:find("roles\\heal",1,true) and text:find("MAGE|cff112233|Hplayer:Moon",1,true))
+assert(text:find("|cff112233|Hplayer:Demo Light|h@Lady Nova Bright|h|r",1,true))
+assert(not text:find("roles",1,true) and text:find(" |cff112233|Hplayer:Moon",1,true))
 local marked,personal=render(line,"Other",true)
 assert(personal and marked==text and sounds==1)
 render(line,"Other",true);assert(sounds==1)
@@ -61,7 +61,29 @@ b.roster[me].rank="Blood Guard"
 b.roster["Sol One"].rank="Iron Lord"
 b.UI={RankLabel=function(r) return "["..r.."]" end,RankInline=function(r) return "<"..r..">" end,
   RankKit=function(r) return (r=="Blood Guard" or r=="Iron Lord") and {} or nil end}
+sister["River Frost"]={class="MAGE",rank="Iron Lord",rankIndex=3}
+b.roster["River Vale"]={class="PALADIN",rank="Blood Guard",rankIndex=4}
 events.GUILD_ROSTER_UPDATE()
+do
+  local oldInline=b.UI.RankInline
+  b.UI.RankInline=function(rank,idx,guild) return "<"..rank..":"..idx..":"..guild..">" end
+  local prev=sounds
+  local line="I gotchu River Vale, asks RIVER FROST!"
+  local skip,body,author,n=filter(nil,nil,line,"Other",19)
+  assert(not skip and author=="Other" and n==19)
+  assert(body=="I gotchu <Blood Guard:4:Home> |cff112233|Hplayer:River Vale|hRiver Vale|h|r, asks <Iron Lord:3:Sister> |cff112233|Hplayer:River Frost|hRIVER FROST|h|r!",body)
+  assert(render(line,me,true)==body and not select(3,render(line,"Other",true)) and sounds==prev)
+  assert(render("@River Frost","Other")=="<Iron Lord:3:Sister> |cff112233|Hplayer:River Frost|h@River Frost|h|r")
+  for _,str in ipairs({"River","Vale","River Valex","River Frost-Realm","River Vale.com","River Frost@test","|Hitem:1|h[River Vale]|h","|Tart River Vale|t"}) do
+    assert(render(str,"Other")==str,str)
+  end
+  sister["River Vale"]={class="MAGE"}
+  b.Mentions.Invalidate()
+  assert(render("River Vale","Other")=="River Vale","duplicate across rosters")
+  sister["River Vale"]=nil
+  b.UI.RankInline=oldInline
+  b.Mentions.Invalidate()
+end
 assert(render("@Blood Guard!"):find("<Blood Guard> @[Blood Guard]!",1,true))
 assert(select(3,render("@bloodguard")))
 assert(not select(3,render("@Iron Lord")))
@@ -117,6 +139,8 @@ assert(select(3,render("Grats Demo Light","Other")))
 sister["Demo Two"]=nil
 b.Mentions.Invalidate()
 b.db.mentionPlain=false
+local silent,_,alerted=render("Demo Light","Other",true)
+assert(silent=="<Blood Guard> |cff112233|Hplayer:Demo Light|hDemo Light|h|r" and not alerted)
 assert(render("Grats Demo","Other")=="Grats Demo" and select(3,render("@demo","Other")))
 b.db.mentionPlain=true
 b.db.mentionNotice=false

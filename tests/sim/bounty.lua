@@ -144,6 +144,25 @@ do
   check(B.CanUseBank(), "bounty: an officer who can use the guild bank can")
   BT.IsOfficerSelf, CanWithdrawGuildBankMoney = oldOff, oldCan
 end
+-- Call for help: PvP deaths within five minutes, whoever the killers
+do
+  local B = BT.Bounty
+  BT.db.helpStreak = nil
+  local t = 1000
+  check(B.HelpStreak(t) == 1 and B.HelpStreak(t + 60) == 2, "help streak: two deaths")
+  check(B.HelpStreak(t + 120) == 3, "help streak: the third within five minutes reaches the limit")
+  check(B.HelpStreak(t + 180) == 4, "help streak: later deaths keep counting")
+  local main = BT.me
+  BT.me = "Alt"
+  check(B.HelpStreak(t + 200) == 1, "help streak: another character starts at one")
+  BT.me = main
+  BT.db.helpStreak = nil
+  B.HelpStreak(t); B.HelpStreak(t + 200)
+  check(B.HelpStreak(t + 400) == 2, "help streak: three deaths spread over more than five minutes don't count")
+  check(B.HelpStreak(t + 450) == 3, "help streak: three within five minutes do")
+  check(B.HelpStreak(t + 2000) == 1, "help streak: a death long after starts again")
+  BT.db.helpStreak = nil
+end
 -- Auto bounty (1.3.13): N PvP deaths in the same zone within the window,
 -- whoever the killers; the poster goes on the one who killed me most there
 do

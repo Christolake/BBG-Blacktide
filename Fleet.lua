@@ -100,7 +100,17 @@ local function validPw(p) return type(p) == "string" and #p >= 8 and #p <= 24 an
 --  Joining (hidden from the chat windows like the Armada channels)
 -- ---------------------------------------------------------------------------
 local joined
+-- A retired channel must never route traffic. Keep just its name briefly
+-- for chat notices that the game emits after rotation or loss of access.
+local leaving={}
+function F.IsNoticeChannel(name)
+  if not name then return false end
+  return (joined and joined:lower()==name) or (leaving[name] or -1)>GetTime()
+end
 local function leave(name)
+  local now=GetTime()
+  for key,untilAt in pairs(leaving) do if untilAt<=now then leaving[key]=nil end end
+  leaving[name:lower()]=now+60
   if name and LeaveChannelByName and GetChannelName and (tonumber((GetChannelName(name))) or 0) > 0 then
     pcall(LeaveChannelByName, name)
   end
@@ -113,7 +123,11 @@ function F.Join()
   if joined and joined ~= want then leave(joined) end
   joined = want
   if want and not F.Id() then
-    if BT.Network and BT.Network.TryJoin then BT.Network.TryJoin(want, d.pw) else pcall(JoinTemporaryChannel, want, d.pw) end
+    if BT.Network and BT.Network.TryJoin then
+      BT.Network.TryJoin(want, d.pw, function()
+        return joined==want and data()==d and F.ChannelName()==want and BT.HasSisterGuild()
+      end)
+    else pcall(JoinTemporaryChannel, want, d.pw) end
   end
   if BT.Network and BT.Network.HideChannels then BT.After(3, BT.Network.HideChannels) end
 end

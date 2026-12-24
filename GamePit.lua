@@ -1,7 +1,7 @@
 local ADDON, BT = ...
 -- ============================================================================
 --  Game Pit: small games with the Company - choose a game, open a table,
---  members of both guilds join (or are invited), the host starts it.
+--  verified players join (or are invited), the host starts it.
 --  (Ideas from OneForAll's Guild Games by Smoergi; the code here is ours.)
 --
 --   Death Roll       take turns with the game's /roll: the first from 1 to
@@ -39,11 +39,14 @@ local ADDON, BT = ...
 --  it is in the range it asked for.
 --
 --  Wire (Comms.lua; on the guild and the Company's channel, and whispers):
---    guild   GPO id game host stake players max status goal   a table, announced
+--    lobby   GPH              presence only, no guild or table data
+--    guild   GPO id game host stake players max status goal   also direct to verified guests
 --            GPC id                                           it closed
 --            GPQ                                              "which tables are open?"
 --    whisper GPJ id            join        GPL id             leave
---            GPI id game stake goal        an invitation
+--            GPI id game stake goal token  an invitation
+--            GPA id token answer           receipt or decline
+--    fleet   GPV target kind ...           addressed retry (GPI, GPA, GPJ only)
 --            GPM id value                  my move: a roll, a cell, a card or a
 --                                          Bluff answer (101-104), Hit 1 / Stand 2
 --            GPS id game status stake turn max players data result goal scores round
@@ -374,6 +377,7 @@ G.ParseRoll = parseRoll
 --  Tables
 -- ---------------------------------------------------------------------------
 G.tables = {}           -- every table announced in the guild: id -> { id, game, host, stake, n, max, status, at }
+G.invites = {}
 G.mine = nil            -- the table I'm at (full state when I host it, the host's copy otherwise)
 local listeners = {}
 function G.OnChange(fn) listeners[#listeners + 1] = fn end
@@ -384,10 +388,37 @@ local function clean(v, n)
   if v == nil or (issecretvalue and issecretvalue(v)) then return "" end
   return BT.Clip((tostring(v):gsub("[%c|%^,]", " ")), n or 40)
 end
--- The Company plays together: my guild (its roster) and the other guild (the
--- roster the two guilds share, Fleet.lua). Their tables come on the Company's
--- channel, from a sender the channel verified as the other guild.
+-- The allied test guild participates only here. It has no Company roster
+-- or channel access. Never take an affiliation from a Game Pit packet.
+local function guestLink(g)
+  local mine, other = BT.MyGuildCfg(), BT.GuildCfgByName(g)
+  if not mine or not other or not BT.Network.IsAlly(g) then return false end
+  if mine.key == "artissanus" then return BT.ConfiguredCompanyOf(g) == "blacktide" end
+  return other.key == "artissanus" and BT.CompanyOf(BT.GuildName()) == "blacktide"
+end
+local function observed(name)
+  local seen = BT.Network and BT.Network.SeenGuildOf
+  if not seen then return end
+  local g = seen(name)
+  if g or not UnitName then return g end
+  -- Older Forever observations used "First Last-Last". Only use this
+  -- compatibility lookup for games, on a client that splits surnames.
+  -- Never shorten an incoming realm-qualified sender.
+  local surname = name:match("^[^%s%-]+ ([^%s%-]+)$")
+  if not surname then return end
+  local first, last = UnitName("player")
+  if issecretvalue and (issecretvalue(first) or issecretvalue(last)) then return end
+  if type(first) == "string" and type(last) == "string" and last ~= "" and BT.me == first .. " " .. last then
+    local legacy = seen(name .. "-" .. surname)
+    if legacy then return legacy, true end
+  end
+end
 local function sister(name)
+  local g = observed(name)
+  if g then return BT.IsSisterGuild(g) or guestLink(g) end
+  local officer = BT.Officers and BT.Officers.GuildOf and BT.Officers.GuildOf(name)
+  if officer and BT.IsSisterGuild(officer) then return true end
+  if name ~= BT.Short(name) then return false end
   if not (BT.Crew and BT.Crew.SisterGuilds and BT.Fleet and BT.Fleet.Member) then return false end
   for _, g in ipairs(BT.Crew.SisterGuilds() or {}) do
     if BT.Fleet.Member(g, name) then return true end
@@ -395,15 +426,36 @@ local function sister(name)
   return false
 end
 local function member(name)
-  return type(name) == "string" and (BT.roster[name] ~= nil or BT.roster[BT.Short(name)] ~= nil or sister(name))
+  return type(name) == "string" and (BT.roster[name] ~= nil or sister(name))
 end
 G.Member = member
+local peers = {}
+local function heard(name, browsing)
+  if BT.roster[name] and not browsing then return end
+  local p = peers[name] or {}
+  p.t = now()
+  if browsing then p.browsing = p.t end
+  peers[name] = p
+  BT.Security.Cap(peers, 2000)
+end
+function G.OnlinePeers()
+  local out = {}
+  for name, p in pairs(peers) do
+    if now() - p.t > 200 then peers[name] = nil
+    elseif not BT.roster[name] and member(name) then out[name] = true end
+  end
+  return out
+end
 local function company(sender, dist)
-  if dist == "GUILD" then return member(sender) end
+  if dist == "GUILD" then return BT.roster[sender] ~= nil end
   if dist ~= "CHANNEL" then return false end
   local C = BT.Comms
-  return C.fromChannel == "fleet" and C.fromVerified == true and C.fromOwn == false
-    and BT.IsSisterGuild and BT.IsSisterGuild(C.fromGuild) or false
+  if C.fromChannel ~= "fleet" or C.fromOwn ~= false or not BT.IsSisterGuild(C.fromGuild) then return false end
+  -- Fleet.Vouch cannot read the old Forever surname keys. Match an
+  -- independent, live game observation to the exact originating guild.
+  if C.fromVerified == true then return true end
+  local g = observed(sender)
+  return g and BT.SameGuild(g, C.fromGuild) or false
 end
 local function shout(kind, ...)
   BT.Comms.Broadcast(kind, ...)
@@ -459,9 +511,63 @@ local function serialize(t, forPlayer)
   return t.id, t.game, t.status, tostring(t.stake or 0), tostring(t.turn or 0), tostring(t.max or 0),
     table.concat(t.players, ","), data, result, tostring(t.goal or 1), table.concat(scores), tostring(t.round or 0)
 end
-local function announce(t)
-  shout("GPO", t.id, t.game, t.host, tostring(t.stake or 0), tostring(#t.players), tostring(GAME[t.game].max), t.status, tostring(t.goal or 1))
+local function announce(t, to)
+  local function send(...)
+    if to then BT.Comms.Whisper(BT.WhisperTarget(to), "GPO", ...)
+    else shout("GPO", ...) end
+  end
+  send(t.id, t.game, t.host, tostring(t.stake or 0), tostring(#t.players), tostring(GAME[t.game].max), t.status, tostring(t.goal or 1))
 end
+local function guestTables(t, close)
+  local disconnected = BT.Comms.FleetId and not BT.Comms.FleetId()
+  local targets = G.OnlinePeers()
+  -- A recent GPQ identifies an active viewer. Reach them directly even
+  -- when a busy Company channel cannot send another announcement yet.
+  for name, p in pairs(peers) do
+    if p.browsing and now() - p.browsing < 45 and member(name) then
+      t.direct = t.direct or {}
+      t.direct[name], targets[name] = true, true
+    end
+  end
+  for name in pairs(targets) do
+    local g, legacy = observed(name)
+    if disconnected or legacy or (t.direct and t.direct[name]) or (g and guestLink(g)) then
+      if close then BT.Comms.Whisper(BT.WhisperTarget(name), "GPC", t.id)
+      else announce(t, name) end
+    end
+  end
+end
+local function refreshOpenTable(t, retry)
+  if G.mine ~= t or not isHost() or t.status ~= "open" or t.practice or not BT.InGuild() then return end
+  announce(t)
+  if retry then guestTables(t) end
+  BT.After(20, function() refreshOpenTable(t, false) end)
+end
+BT.Comms.On("GPH", function(sender, dist, key, ...)
+  if dist ~= "CHANNEL" or BT.Comms.fromChannel ~= "lobby" or key ~= "-" or select("#", ...) ~= 0
+    or BT.roster[sender] or BT.IsMe(sender) or not BT.Security.Budget("gph:" .. sender, 6, 60) then return end
+  heard(sender)
+  -- A verified player can ask before the Company channel is ready.
+  -- Reply privately and keep that player updated until the table closes.
+  if isHost() and not G.mine.practice and G.mine.status == "open" and member(sender) then
+    G.mine.direct = G.mine.direct or {}
+    G.mine.direct[sender] = true
+    announce(G.mine, sender)
+  end
+end)
+local lastPresence
+local function presence()
+  if not BT.Comms.PitPresence or not BT.InGuild() or (lastPresence and now() - lastPresence < 15) then return end
+  local cfg = BT.MyGuildCfg()
+  if cfg and (cfg.key == "artissanus" or BT.CompanyOf(BT.GuildName())) then
+    lastPresence = now()
+    BT.Comms.PitPresence()
+  end
+end
+BT.On("PLAYER_LOGIN", function()
+  BT.After(18, presence)
+  C_Timer.NewTicker(90, presence)
+end)
 local botTurn
 local function share(t)
   if t.practice then changed(); botTurn(t) return end
@@ -470,7 +576,13 @@ local function share(t)
   for _, p in ipairs(t.players) do
     if not BT.IsMe(p) then BT.Comms.Whisper(BT.WhisperTarget(p), "GPS", serialize(t, p)) end
   end
-  announce(t)
+  -- A move changes the players' private state, not the lobby listing.
+  local state = t.status .. #t.players
+  if t.guestState ~= state then
+    t.guestState = state
+    announce(t)
+    guestTables(t)
+  end
   changed()
 end
 
@@ -482,6 +594,7 @@ function G.Open(game, stake, goal)
   G.mine = t
   G.tables[t.id] = { id = t.id, game = game, host = me, goal = t.goal, stake = t.stake, n = 1, max = GAME[game].max, status = "open", at = now() }
   share(t)
+  if BT.After then BT.After(2, function() refreshOpenTable(t, true) end) end
   return t
 end
 -- ---------------------------------------------------------------------------
@@ -571,18 +684,65 @@ function G.Practice(game, goal)
 end
 function G.IsPractice() return G.mine and G.mine.practice or false end
 
+local function retryOnCompany(name, kind, ...)
+  if BT.roster[name] or not BT.HasSisterGuild() or not BT.Comms.Fleet then return end
+  local g = observed(name)
+  if g and not BT.IsSisterGuild(g) then return end
+  if member(name) then BT.Comms.Fleet("GPV", name, kind, ...) end
+end
+local function feedback(t, key, name)
+  local text = BT.Lf(key, BT.PlayerTag(name, { noLevel = true }))
+  BT.Print(text)
+  if t and t == G.mine then
+    G.log = G.log or {}
+    G.log[#G.log + 1] = text
+    changed()
+  end
+end
+local inviteSerial = 0
 function G.Invite(name)
   local t = G.mine
-  if not isHost() or t.status ~= "open" or not member(name) or BT.IsMe(name) then return false end
-  BT.Comms.Whisper(BT.WhisperTarget(name), "GPI", t.id, t.game, tostring(t.stake or 0), tostring(t.goal or 1))
-  BT.Print(BT.Lf("gp_invited", BT.PlayerTag(BT.Short(name), { noLevel = true })))
+  if not isHost() or t.practice or t.status ~= "open" or not member(name) or BT.IsMe(name) then return false end
+  inviteSerial = inviteSerial + 1
+  local token = tostring(inviteSerial)
+  t.sent = t.sent or {}
+  t.sent[name] = { token = token }
+  feedback(t, "gp_inviting", name)
+  BT.Comms.Whisper(BT.WhisperTarget(name), "GPI", t.id, t.game, tostring(t.stake or 0), tostring(t.goal or 1), token)
+  local function pending()
+    local p = t.sent[name]
+    return t == G.mine and t.status == "open" and p and p.token == token and not p.answer
+  end
+  if BT.After then
+    BT.After(1, function()
+      if pending() then retryOnCompany(name, "GPI", t.id, t.game, tostring(t.stake or 0), tostring(t.goal or 1), token) end
+    end)
+    BT.After(4, function()
+      if pending() and member(name) then
+        BT.Comms.Whisper(BT.WhisperTarget(name), "GPI", t.id, t.game, tostring(t.stake or 0), tostring(t.goal or 1), token)
+      end
+    end)
+    BT.After(15, function() if pending() then feedback(t, "gp_unconfirmed", name) end end)
+  end
   return true
 end
 function G.Join(id)
   local a = G.tables[id]
-  if not a or G.mine or a.status ~= "open" then return false end
-  G.joining = id
+  if not a or G.mine or a.status ~= "open" or not member(a.host) then return false end
+  G.joining, G.joinHost, G.invites[id] = id, a.host, nil
+  changed()
   BT.Comms.Whisper(BT.WhisperTarget(a.host), "GPJ", id)
+  if BT.After then
+    BT.After(3, function()
+      if G.joining == id and not G.mine then retryOnCompany(a.host, "GPJ", id) end
+    end)
+    BT.After(15, function()
+      if G.joining == id and not G.mine then
+        G.joining, G.joinHost = nil, nil
+        BT.Print(L.gp_join_failed)
+      end
+    end)
+  end
   return true
 end
 function G.Start()
@@ -597,6 +757,7 @@ function G.Leave()
   if t.practice then
   elseif isHost() then
     shout("GPC", t.id)
+    guestTables(t, true)
     for _, p in ipairs(t.players) do if not BT.IsMe(p) then BT.Comms.Whisper(BT.WhisperTarget(p), "GPC", t.id) end end
     G.tables[t.id] = nil
   else
@@ -669,17 +830,25 @@ local function guildSender(sender, dist, want)
   return dist == want and member(sender)
 end
 BT.Comms.On("GPO", function(sender, dist, gk, id, game, host, stake, n, max, status, goal)
-  if not guildSender(sender, dist, "GUILD") or not GAME[game] or BT.Short(sender) ~= BT.Short(clean(host)) then return end
+  if dist == "WHISPER" then
+    if not guildSender(sender, dist, "WHISPER") then return end
+  elseif not guildSender(sender, dist, "GUILD") then return end
+  if not GAME[game] or BT.Short(sender) ~= BT.Short(clean(host)) then return end
   id = clean(id, 24)
   if status ~= "open" and status ~= "play" and status ~= "done" then return end
+  heard(sender)
   G.tables[id] = { id = id, game = game, host = sender, goal = target(goal, game), stake = math.max(0, tonumber(stake) or 0),
     n = math.max(0, math.min(10, tonumber(n) or 0)), max = GAME[game].max, status = status, at = now() }
+  if status ~= "open" or G.tables[id].n >= GAME[game].max then G.invites[id] = nil end
   changed()
 end)
 BT.Comms.On("GPC", function(sender, dist, gk, id)
   if not (company(sender, dist) or (dist == "WHISPER" and member(sender))) then return end
   local a = G.tables[id]
-  if a and a.host == sender then G.tables[id] = nil end
+  if a and a.host == sender then
+    G.tables[id], G.invites[id] = nil, nil
+    if G.joining == id then G.joining, G.joinHost = nil, nil end
+  end
   if G.mine and G.mine.id == id and G.mine.host == sender then
     G.mine = nil
     BT.Print(L.gp_closed)
@@ -688,16 +857,24 @@ BT.Comms.On("GPC", function(sender, dist, gk, id)
 end)
 BT.Comms.On("GPQ", function(sender, dist)
   if not guildSender(sender, dist, "GUILD") then return end
-  if isHost() and not G.mine.practice then announce(G.mine) end
+  heard(sender, true)
+  if isHost() and not G.mine.practice then
+    if member(sender) then announce(G.mine, sender) end
+    announce(G.mine)
+  end
 end)
-BT.Comms.On("GPJ", function(sender, dist, gk, id)
-  if not guildSender(sender, dist, "WHISPER") then return end
+local function seat(sender, id)
   local t, who = G.mine, sender
-  if not isHost() or t.id ~= id or t.status ~= "open" or #t.players >= GAME[t.game].max then return end
+  if not isHost() or t.practice or t.id ~= id or t.status ~= "open" then return end
+  if t.sent then t.sent[who] = nil end
   for _, p in ipairs(t.players) do if p == who then share(t) return end end
+  if #t.players >= GAME[t.game].max then return end
   t.players[#t.players + 1] = who
   BT.Print(BT.Lf("gp_joined", BT.PlayerTag(who, { noLevel = true })))
   share(t)
+end
+BT.Comms.On("GPJ", function(sender, dist, gk, id)
+  if guildSender(sender, dist, "WHISPER") then seat(sender, id) end
 end)
 BT.Comms.On("GPL", function(sender, dist, gk, id)
   if not guildSender(sender, dist, "WHISPER") then return end
@@ -717,14 +894,86 @@ BT.Comms.On("GPL", function(sender, dist, gk, id)
     end
   end
 end)
-BT.Comms.On("GPI", function(sender, dist, gk, id, game, stake, goal)
-  if not guildSender(sender, dist, "WHISPER") or not GAME[game] then return end
-  G.invites = G.invites or {}
-  G.invites[clean(id, 24)] = { host = sender, game = game, at = now() }
-  G.tables[clean(id, 24)] = G.tables[clean(id, 24)] or { id = clean(id, 24), game = game, host = sender,
-    goal = target(goal, game), stake = math.max(0, tonumber(stake) or 0), n = 1, max = GAME[game].max, status = "open", at = now() }
-  BT.Print(BT.Lf("gp_invite_msg", BT.PlayerTag(sender, { noLevel = true }), L["gp_game_" .. game]))
+local function receipt(inv, answer)
+  if not inv.token then return end
+  if inv.channel then retryOnCompany(inv.host, "GPA", inv.id, inv.token, answer)
+  else BT.Comms.Whisper(BT.WhisperTarget(inv.host), "GPA", inv.id, inv.token, answer) end
+end
+local INVITE_TTL = 120
+local function available(inv)
+  local a = G.tables[inv.id]
+  return a and a.host == inv.host and a.game == inv.game and a.status == "open" and a.n < a.max
+    and now() - inv.at <= INVITE_TTL
+end
+function G.PendingInvites()
+  local out = {}
+  for _, inv in pairs(G.invites) do
+    if not inv.declined and available(inv) then out[#out + 1] = inv end
+  end
+  table.sort(out, function(a, b)
+    if a.at == b.at then return a.host < b.host end
+    return a.at > b.at
+  end)
+  return out
+end
+function G.AnswerInvite(inv, accept, leaveTable)
+  if not inv or G.invites[inv.id] ~= inv or inv.declined then return false end
+  if not available(inv) or not member(inv.host) then return false end
+  if accept then
+    if G.mine then
+      -- A delayed click must never close a different table or forfeit a game.
+      if G.mine ~= leaveTable or G.mine.status ~= "open" then return false end
+      G.Leave()
+    end
+    return G.Join(inv.id)
+  end
+  inv.declined = true
+  receipt(inv, "no")
   changed()
+  return true
+end
+local function invitation(sender, channel, id, game, stake, goal, token)
+  if not GAME[game] or not id or id == "" or clean(id, 24) ~= id then return end
+  if token and (#token > 10 or not token:match("^%d+$")) then return end
+  local a, old = G.tables[id], G.invites[id]
+  if a and (a.host ~= sender or a.game ~= game or a.status ~= "open" or a.n >= a.max) then return end
+  if G.mine and G.mine.id == id or G.joining == id then return end
+  if old and old.host == sender and old.token == token and now() - old.at <= INVITE_TTL then
+    old.channel = old.channel or channel
+    receipt(old, old.declined and "no" or "seen")
+    return
+  end
+  if not BT.Security.Budget("gp-invite:" .. sender, 4, 60) then return end
+  local inv = { id = id, host = sender, game = game, at = now(), token = token, channel = channel }
+  G.invites[id] = inv
+  G.tables[id] = a or { id = id, game = game, host = sender, goal = target(goal, game),
+    stake = math.max(0, tonumber(stake) or 0), n = 1, max = GAME[game].max, status = "open", at = now() }
+  heard(sender)
+  receipt(inv, "seen")
+  local text = BT.Lf("gp_invite_msg", BT.PlayerTag(sender, { noLevel = true }), L["gp_game_" .. game])
+  BT.Print(text)
+  changed()
+  if G.ShowInvite and (not G.mine or G.mine.status == "open") then G.ShowInvite(inv, text) end
+end
+local function received(sender, id, token, answer)
+  local t = G.mine
+  local p = t and t.sent and t.sent[sender]
+  if not p or t.id ~= id or t.status ~= "open" or p.token ~= token then return end
+  if (answer ~= "seen" and answer ~= "no") or p.answer == answer or p.answer == "no" then return end
+  p.answer = answer
+  feedback(t, answer == "no" and "gp_declined" or "gp_invited", sender)
+end
+BT.Comms.On("GPI", function(sender, dist, gk, ...)
+  if guildSender(sender, dist, "WHISPER") then invitation(sender, false, ...) end
+end)
+BT.Comms.On("GPA", function(sender, dist, gk, ...)
+  if guildSender(sender, dist, "WHISPER") then received(sender, ...) end
+end)
+BT.Comms.On("GPV", function(sender, dist, gk, to, kind, ...)
+  if dist ~= "CHANNEL" or to ~= BT.me or not guildSender(sender, dist, "GUILD") or not member(sender) then return end
+  if kind == "GPI" then invitation(sender, true, ...)
+  elseif kind == "GPA" then received(sender, ...)
+  elseif kind == "GPJ" then seat(sender, ...) end
 end)
 BT.Comms.On("GPM", function(sender, dist, gk, id, value)
   if not guildSender(sender, dist, "WHISPER") then return end
@@ -736,7 +985,7 @@ BT.Comms.On("GPS", function(sender, dist, gk, id, game, status, stake, turn, max
   if not guildSender(sender, dist, "WHISPER") or not GAME[game] or isHost() then return end
   local host = sender
   if G.mine and (G.mine.id ~= id or G.mine.host ~= host) then return end
-  if not G.mine and G.joining ~= id and not (G.invites and G.invites[id]) then return end
+  if not G.mine and (G.joining ~= id or G.joinHost ~= host) then return end
   local list = {}
   for p in (players or ""):gmatch("[^,]+") do list[#list + 1] = clean(p) end
   local inside = false
@@ -814,20 +1063,59 @@ BT.Comms.On("GPS", function(sender, dist, gk, id, game, status, stake, turn, max
   end
   t.complete = t.winner and (t.wins[t.winner] or 0) >= t.goal or false
   if not scores and t.winner then t.complete = true end
-  G.mine, G.joining = t, nil
+  G.mine, G.joining, G.joinHost = t, nil, nil
   changed()
 end)
 
--- the host: turns that ran out, and stale tables of others
-local ticker = C_Timer and C_Timer.NewTicker and C_Timer.NewTicker(1, function()
-  if isHost() and R.Timeout(G.mine, now()) then share(G.mine) end
-  for id, a in pairs(G.tables) do
-    if now() - (a.at or 0) > 600 and not (G.mine and G.mine.id == id) then G.tables[id] = nil end
+-- Crew replaces the members table only after a complete, trusted sync.
+-- Repeat discovery when that happens or when the Company channel connects.
+local rosterSeen, channelSeen, lastQuery = setmetatable({}, { __mode = "v" }), nil, nil
+local function elapsedTime() return GetTime and GetTime() or now() end
+local function discoveryChanged()
+  local channel = BT.Comms.FleetId and BT.Comms.FleetId()
+  local dirty = channel ~= channelSeen
+  channelSeen = channel
+  if BT.Fleet and BT.Fleet.SisterMembers and BT.Crew and BT.Crew.SisterGuilds then
+    for _, g in ipairs(BT.Crew.SisterGuilds()) do
+      local members = BT.Fleet.SisterMembers(g)
+      if members ~= rosterSeen[g] then dirty = true end
+      rosterSeen[g] = members
+    end
   end
+  return dirty
+end
+function G.RefreshDiscovery()
+  if not G.mine and (not lastQuery or elapsedTime() - lastQuery >= 30) then
+    G.Query()
+  elseif discoveryChanged() then
+    if isHost() and G.mine.status == "open" and not G.mine.practice then announce(G.mine)
+    elseif not G.mine then G.Query() end
+  end
+end
+function G.ExpireTables()
+  local dirty = false
+  for id, inv in pairs(G.invites) do
+    if not available(inv) then G.invites[id], dirty = nil, true end
+  end
+  for id, a in pairs(G.tables) do
+    if now() - (a.at or 0) > 600 and not (G.mine and G.mine.id == id) then G.tables[id], dirty = nil, true end
+  end
+  if dirty then changed() end
+end
+local ticker = C_Timer and C_Timer.NewTicker and C_Timer.NewTicker(1, function()
+  if G.IsVisible and G.IsVisible() then G.RefreshDiscovery() end
+  if isHost() and R.Timeout(G.mine, now()) then share(G.mine) end
+  G.ExpireTables()
 end)
 G.ticker = ticker
 
-function G.Query() if BT.InGuild and BT.InGuild() and BT.Comms.Broadcast then shout("GPQ") end end
+function G.Query()
+  lastQuery = elapsedTime()
+  discoveryChanged()
+  if BT.Crew and BT.Crew.Ask then BT.Crew.Ask() end
+  presence()
+  if BT.InGuild and BT.InGuild() and BT.Comms.Broadcast then shout("GPQ") end
+end
 function G.OpenTables()
   local out = {}
   for _, a in pairs(G.tables) do if a.status ~= "done" then out[#out + 1] = a end end

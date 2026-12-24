@@ -102,6 +102,43 @@ check(not chat("Blacktide", "Player", nil, 3, nil), "unknown public channel neve
 check(not chat("Blacktide", "Player", nil, nil, nil), "missing channel metadata does not hide public chat")
 local notice = assert(filters.CHAT_MSG_CHANNEL_NOTICE)
 check(notice(nil, "CHAT_MSG_CHANNEL_NOTICE", "YOU_JOINED", nil, nil, "5. Blacktide", nil, nil, nil, 5, "Blacktide"), "private channel notices stay hidden")
+-- Fleet changes its active name BEFORE the old channel sends leave notices.
+do
+  local oldJoin,oldLeave,oldClock=JoinTemporaryChannel,LeaveChannelByName,clock
+  local previous,ready=BT.Fleet,N.WorldChannelsReady
+  local delayed,attempts={},0
+  local fixture={L=BT.L,Security=BT.Security,Comms={On=noop},On=noop,After=noop,
+    Network=N,db={fleetChan={name="BBGFexample01",pw="fixture"}},HasSisterGuild=function() return true end}
+  assert(loadfile("Fleet.lua"))("Blacktide",fixture)
+  BT.Fleet=fixture.Fleet
+  JoinTemporaryChannel=function() attempts=attempts+1 end
+  GetChannelName=function(n) return n=="BBGFexample01" and 10 or 0 end
+  LeaveChannelByName=noop
+  fixture.Fleet.Join()
+  fixture.db.fleetChan=nil
+  fixture.Fleet.Join()
+  local function retired(event,base)
+    return filters[event](nil,event,"YOU_LEFT","Member",nil,"10. BBGFexample01",nil,nil,nil,10,base)
+  end
+  for _,event in ipairs({"CHAT_MSG_CHANNEL_NOTICE","CHAT_MSG_CHANNEL_NOTICE_USER","CHAT_MSG_CHANNEL_JOIN","CHAT_MSG_CHANNEL_LEAVE"}) do
+    check(retired(event,"bbgfexample01") and retired(event,nil),"rotation hides "..event)
+    check(not retired(event,"General") and not retired(event,"BBGFexample02"),"only exact former channel notices")
+  end
+  check(not retired("CHAT_MSG_CHANNEL","BBGFexample01"),"old names cannot filter ordinary messages")
+  clock=clock+61
+  check(not retired("CHAT_MSG_CHANNEL_NOTICE","BBGFexample01"),"retired filter expires")
+  BT.After=function(sec,fn) if sec==5 then delayed[#delayed+1]=fn end end
+  N.WorldChannelsReady=function() return false end
+  fixture.db.fleetChan={name="BBGFexample03",pw="fixture"}
+  fixture.Fleet.Join()
+  fixture.db.fleetChan=nil
+  fixture.Fleet.Join()
+  N.WorldChannelsReady=function() return true end
+  delayed[1]()
+  check(attempts==0,"delayed Fleet join skips a retired channel")
+  BT.After,BT.Fleet,N.WorldChannelsReady=oldAfter,previous,ready
+  JoinTemporaryChannel,LeaveChannelByName,clock=oldJoin,oldLeave,oldClock
+end
 -- Emblem transformation errors/secret values must leave the original line alone.
 BT.Config.guilds = { blacktide = { emblem = { quick = { "blacktide" }, direct = { "blacktide" } }, logo = "logo" } }
 BT.db.emblemChat = true
@@ -139,6 +176,25 @@ check(N.Authenticate("Wolf", "Sea Wolves"), "legacy unverified binding is discar
 check(BT.db.senderGuild.Wolf == nil, "legacy binding removed")
 BT.db.senderGuild.Wolf = {g="Sea Wolves",v=true,t=NOW}
 check(N.SeenGuildOf("Wolf") == "Sea Wolves", "armada: seen in the world: the game's guild")
+do
+  local oldName, oldGuild, oldExists, oldPlayer, oldSame = UnitName, GetGuildInfo, UnitExists, UnitIsPlayer, UnitIsUnit
+  local oldFull, oldKey = BT.UnitFullName, BT.SenderKey
+  UnitExists, UnitIsPlayer, UnitIsUnit = function() return true end, function() return true end, function() return false end
+  GetGuildInfo = function() return "Sea Wolves" end
+  BT.SenderKey = function(n, r) return n .. "-" .. r end
+  BT.UnitFullName = function() return "Bo Ray" end
+  UnitName = function() return "Bo", "Ray" end
+  N.VerifyUnit("target")
+  check(N.SeenGuildOf("Bo Ray") == "Sea Wolves" and not N.SeenGuildOf("Bo Ray-Ray"),
+    "Forever: a confirmed surname is not a realm")
+  UnitName = function() return "Bo Ray", "Elsewhere" end
+  BT.db.senderGuild["Bo Ray"] = nil
+  N.VerifyUnit("target")
+  check(not N.SeenGuildOf("Bo Ray") and N.SeenGuildOf("Bo Ray-Elsewhere") == "Sea Wolves",
+    "a genuine realm stays in the observed player's key")
+  UnitName, GetGuildInfo, UnitExists, UnitIsPlayer, UnitIsUnit = oldName, oldGuild, oldExists, oldPlayer, oldSame
+  BT.UnitFullName, BT.SenderKey = oldFull, oldKey
+end
 
 -- ---------------------------------------------------------------------------
 --  Fleet guild chat (GP) from the other ship

@@ -11,9 +11,9 @@ local seen = {}                   -- the rolls already shown: { id, last, prevMa
 local R = G.Rules
 local win, chosen = nil, 1
 local gameBtns = {}
-local desc, lobby, lobbyEmpty, lobbyHead, tablePane, list
+local desc, lobby, lobbyEmpty, tablePane, list
 local head, sub, players, bigNum, bigLabel, lastLine, statusLine, cells, cellSel, strike
-local primary, inviteBtn, leaveBtn, openBtn, practiceBtn, logBox, logText
+local primary, inviteBtn, leaveBtn, openBtn, practiceBtn, logBox, logText, inboxBtn
 -- Bluff: the cards on the table, my hand, the answers to a raise, the rules
 local bluff, handSel, foldBtn, reraiseBtn, rulesBtn, rulesPane, rulesText = nil, 1, nil, nil, nil, nil, nil
 -- the suits wear our role icons: Swords the DPS, Shields the Tank
@@ -759,6 +759,13 @@ local function refresh()
   desc:SetText(L["gp_desc_" .. G.GAMES[chosen].key])
   -- at a table, the game's log takes the description's place
   desc:SetShown(not t)
+  local count = #G.PendingInvites()
+  local extra = count > 0 and 34 or 0
+  inboxBtn:SetShown(count > 0)
+  inboxBtn:ClearAllPoints()
+  inboxBtn:SetPoint("TOPLEFT", 0, t and -74 or -346)
+  inboxBtn:SetLabel(L.gp_inbox .. " (" .. count .. ")")
+  desc:SetHeight(372 - (#G.GAMES * 40 + 4) - extra)
   logBox:SetShown(t ~= nil)
   -- at a table: only its game stays in the column, Rules under it, and the
   -- log fills the rest down to the foot
@@ -773,8 +780,8 @@ local function refresh()
   rulesBtn:ClearAllPoints()
   if t then
     rulesBtn:SetPoint("TOPLEFT", 0, -42); rulesBtn:SetWidth(200)
-    logBox:ClearAllPoints(); logBox:SetPoint("TOPLEFT", 0, -74); logBox:SetHeight(334)
-    logBox.bg:SetHeight(334)
+    logBox:ClearAllPoints(); logBox:SetPoint("TOPLEFT", 0, -74 - extra); logBox:SetHeight(334 - extra)
+    logBox.bg:SetHeight(334 - extra)
   else
     rulesBtn:SetPoint("TOPLEFT", 0, -380); rulesBtn:SetWidth(96)
   end
@@ -805,13 +812,49 @@ local function refresh()
   for _, a in ipairs(G.OpenTables()) do
     rows[#rows + 1] = { id = a.id, main = gameName(a.game) .. "  ·  " .. tag(a.host),
       crew = BT.Lf("gp_seats", a.n, a.max) .. "  ·  " .. ((a.stake or 0) > 0 and money(a.stake) or L.gp_no_stake) .. "  ·  " .. formatName(a.goal,a.game),
-      balance = L["gp_status_" .. a.status], open = a.status == "open" }
+      balance = L["gp_status_" .. a.status], open = a.status == "open" and a.n < a.max }
   end
+  list.showSel = lobbyFocus == "tables"
   list:SetData(rows, true)
   lobbyEmpty:SetShown(#rows == 0)
   if #rows == 0 and lobbyFocus == "tables" then lobbyFocus = "games"; if gameBtns[chosen] then UI.PadPoint(gameBtns[chosen]) end end
 end
 G.OnChange(refresh)
+
+-- Use the same mouse and controller menu as the host. Leave an existing
+-- dialog alone: the invitation is also available in the table list.
+function G.ShowInvite(inv, text)
+  if (BlacktideMenu and BlacktideMenu:IsShown()) or (InCombatLockdown and InCombatLockdown()) then return end
+  local a = G.tables[inv.id]
+  if not a then BT.Print(L.gp_join_failed) return end
+  local current = G.mine
+  text = text or BT.Lf("gp_invite_msg", tag(inv.host), gameName(inv.game))
+  local stake = a.stake > 0 and BT.Lf("gp_stake", money(a.stake)) or L.gp_no_stake
+  local items = {}
+  if not current or current.status == "open" then
+    items[1] = { text = current and L.gp_switch or L.gp_accept, onClick = function()
+      if G.AnswerInvite(inv, true, current) then G.OpenWindow() else BT.Print(L.gp_join_failed) end
+    end }
+  else
+    text = text .. "\n" .. L.gp_finish_first
+  end
+  items[#items + 1] = { text = L.join_decline, onClick = function() G.AnswerInvite(inv, false) end }
+  items[#items + 1] = { text = L.gp_later }
+  UI.Menu(text .. "\n" .. formatName(a.goal, a.game) .. "  ·  " .. stake, items)
+end
+
+function G.OpenInvites()
+  local pending = G.PendingInvites()
+  if #pending == 0 then return end
+  if #pending == 1 then G.ShowInvite(pending[1]) return end
+  local items = {}
+  for _, inv in ipairs(pending) do
+    items[#items + 1] = { text = tag(inv.host) .. "  ·  " .. gameName(inv.game),
+      onClick = function() G.ShowInvite(inv) end }
+  end
+  items[#items + 1] = { text = L.cancel }
+  UI.Menu(L.gp_inbox, items)
+end
 
 -- ---------------------------------------------------------------------------
 --  Actions
@@ -846,23 +889,27 @@ function G.PracticeMenu()
   UI.Menu(L.gp_practice_head .. "  ·  " .. gameName(key), items)
 end
 local function invite()
-  local items = {}
+  local items, seen = {}, {}
+  local function add(name, class)
+    if seen[name] or BT.IsMe(name) then return end
+    seen[name] = true
+    items[#items + 1] = { text = BT.FullName(name, BT.ClassHex(class)), name = name, onClick = function() G.Invite(name) end }
+  end
   for name, m in pairs(BT.roster or {}) do
     if m.online and not BT.IsMe(name) and BT.HasAddon and BT.HasAddon(name) then
-      items[#items + 1] = { text = BT.FullName(name, BT.ClassHex(m.class)), name = name, onClick = function() G.Invite(name) end }
+      add(name, m.class)
     end
   end
   -- and the other guild of the Company, online on its shared roster
   for _, g in ipairs(BT.Crew and BT.Crew.SisterGuilds and BT.Crew.SisterGuilds() or {}) do
     for name, m in pairs(BT.Fleet and BT.Fleet.SisterMembers and BT.Fleet.SisterMembers(g) or {}) do
-      if type(m) == "table" and m.online and not BT.IsMe(name) then
-        items[#items + 1] = { text = BT.FullName(name, BT.ClassHex(m.class)) .. "  |cff978f9a" .. g .. "|r", name = name,
-          onClick = function() G.Invite(name) end }
+      if type(m) == "table" and m.online and G.Member(name) then
+        add(name, m.class)
       end
     end
   end
+  for name in pairs(G.OnlinePeers()) do add(name, classOf(name)) end
   table.sort(items, function(a, b) return a.name < b.name end)
-  while #items > 25 do table.remove(items) end
   if #items == 0 then BT.Print(L.gp_nobody) return end   -- (nobody of the Company online)
   items[#items + 1] = { text = L.cancel }
   UI.Menu(L.gp_invite_title, items)
@@ -895,6 +942,30 @@ function G.LobbyAction(action)
   elseif action == "RIGHT" and #(list.data or {}) > 0 then
     lobbyFocus = "tables"; list:Move(0); refresh()
   elseif action == "ACCEPT" then openTable() end
+end
+
+local function buildLobby(c, rightW)
+  -- Open tables across the Company
+  lobby = CreateFrame("Frame", nil, c)
+  lobby:SetPoint("TOPLEFT", 228, 0); lobby:SetSize(rightW, 408)
+  local lobbyHead = text(lobby, 0, 0, rightW, 24, "GameFontNormal", nil)
+  lobbyHead:SetText(L.gp_tables)
+  -- Open a table: over the open tables, where it belongs
+  openBtn:SetParent(lobby); openBtn:ClearAllPoints()
+  openBtn:SetPoint("TOPRIGHT", lobby, "TOPRIGHT", 0, 3); openBtn:SetHeight(28)
+  list = UI.VList(lobby, { rows = 13, rowH = 29, width = rightW,
+    cols = { { x = 8, w = rightW - 288 }, { x = rightW - 276, w = 170 }, { x = rightW - 102, w = 76, justify = "RIGHT" } } })
+  list.frame:SetPoint("TOPLEFT", 0, -30)
+  list.render = function(row, item)
+    row.cols[1]:SetText(item.main)
+    row.cols[2]:SetText(item.crew)
+    row.cols[3]:SetText(item.balance)
+    row.cols[3]:SetTextColor(unpack(item.open and BONE or DIM))
+  end
+  list.onClick = function(row) if row and row.open then G.Join(row.id) end end
+  list.onActivate = list.onClick
+  lobbyEmpty = text(lobby, 0, 120, rightW, 60, "GameFontHighlight", DIM, "CENTER")
+  lobbyEmpty:SetText(L.gp_none)
 end
 
 local function build(c, width)
@@ -945,6 +1016,10 @@ local function build(c, width)
   -- the whole rules of the chosen game, in place of the open tables
   rulesBtn = UI.Button(c, 96, 26, "gp_rules", function() rulesPane:SetShown(not rulesPane:IsShown()); refresh() end)
   rulesBtn:SetPoint("TOPLEFT", 0, -380)
+  inboxBtn = UI.Button(c, 200, 28, "gp_inbox", G.OpenInvites)
+  inboxBtn:SetPadKey("PADRSTICK")
+  inboxBtn:SetActive(true)
+  inboxBtn:Hide()
   -- try the game alone, against the bot (nothing is sent)
   practiceBtn = UI.Button(c, 100, 26, "gp_practice", function() rulesPane:Hide(); G.PracticeMenu() end)
   practiceBtn:SetPadKey("PAD4")
@@ -955,21 +1030,7 @@ local function build(c, width)
   local divider = c:CreateTexture(nil, "BACKGROUND")
   divider:SetPoint("TOPLEFT", 214, 0); divider:SetSize(1, 408); divider:SetColorTexture(.52, .45, .4, .45)
 
-  -- right, no table yet: the guild's open tables
-  lobby = CreateFrame("Frame", nil, c)
-  lobby:SetPoint("TOPLEFT", 228, 0); lobby:SetSize(rightW, 408)
-  lobbyHead = text(lobby, 0, 0, rightW, 24, "GameFontNormal", nil)
-  lobbyHead:SetText(L.gp_tables)
-  -- Open a table: over the open tables, where it belongs
-  openBtn:SetParent(lobby); openBtn:ClearAllPoints()
-  openBtn:SetPoint("TOPRIGHT", lobby, "TOPRIGHT", 0, 3); openBtn:SetHeight(28)
-  list = UI.VList(lobby, { rows = 13, rowH = 29, width = rightW,
-    cols = { { x = 8, w = rightW - 288 }, { x = rightW - 276, w = 170 }, { x = rightW - 102, w = 76, justify = "RIGHT" } } })
-  list.frame:SetPoint("TOPLEFT", 0, -30)
-  list.onClick = function(row) if row and row.open then G.Join(row.id) end end
-  list.onActivate = list.onClick
-  lobbyEmpty = text(lobby, 0, 120, rightW, 60, "GameFontHighlight", DIM, "CENTER")
-  lobbyEmpty:SetText(L.gp_none)
+  buildLobby(c, rightW)
   rulesPane = CreateFrame("Frame", nil, c)
   rulesPane:SetPoint("TOPLEFT", 228, 0); rulesPane:SetSize(rightW, 408)
   rect(rulesPane, "BACKGROUND", 0, 0, rightW, 408, .085, .07, .07, .96)
@@ -1327,6 +1388,7 @@ local function build(c, width)
   end
   win.onAction = function(action)
     local t = G.mine
+    if action == "MENU" and inboxBtn:IsShown() then G.OpenInvites() return end
     if action == "BACK" then
       if t then G.Leave() else BT.Roleplay.CloseEmbedded("games") end
       return
@@ -1363,6 +1425,7 @@ local function build(c, width)
   end
 end
 
+function G.IsVisible() return win and win:IsVisible() end
 function G.OpenWindow()
   if not BT.db then return end
   local host, width = BT.Roleplay.Section("games", "gp_title")

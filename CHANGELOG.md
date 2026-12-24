@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## 1.3.15
+
+- Game Pit now lists Company tables with the host, game, seats and status. Open tables announce themselves to recent visitors and refresh automatically. Invitations and table updates take priority over bulk syncs.
+- Accept a Game Pit invitation, decline it or choose Later. Pending invitations stay available for two minutes through the minimap or the Invitations button (R3). You can switch from an open table without asking for another invitation. Both players should update for delivery confirmations.
+- Recognize two-part Forever character names when checking guild membership. Game Pit can use recent verified observations while the shared roster is still loading.
+
+- Hide delayed join, leave and moderation notices when the internal Fleet channel changes. Cancel pending joins to the old channel.
+
+- In guild and Company chat, full names from either available roster become clickable when unambiguous. Player links and @mentions show the rank badge and class color. Personal notification preferences still apply.
+
+- Keep new practice rolls out of My rolls. Update both the master looter and participating clients. Clear personal history removes all local rolls for the current character and guild after confirmation. Signed records and Dad KP stay intact.
+
+- Save detected killing blows on characters outside the guild for active guild bounties cached on this account. On a guild character, use `/bt claims` to send the details privately to an online officer running this build. Share the screenshot separately on Discord. Only officer confirmation credits the guild character.
+- Cancel pending bounty screenshots on death, resurrection or loading. Only announce a capture when the game reports success.
+
+- Use `/bt vc` or Warband to set a voice preference. Party and raid leaders with five or more players can suggest a Discord voice channel for IC or OOC play. Join in Discord. Text-only players can skip invitations.
+
+- Open Warband from the roster or type `/bt warband` to share your availability with the Company, filter by activity and role, and whisper or invite a player. Sharing starts off and ends when you leave the game or reload.
+
+- Rank badges and labels use the new Blacktide colors. In Whisper Messenger, Guild Master, Warchief and Warlord messages have a soft moving highlight. Grunt messages keep their plain background.
+
+- Calling for help after a PvP death is now `/bt sos`. A chat line suggests it once enemy players have killed you three times within five minutes, instead of a window on every death. The window still appears to offer a bounty, and with a controller it keeps an Ask for help button.
+
+- Level, gear, riding, exalted and profession milestones from the Company's other guild appear as a chat line when this client cannot yet confirm the sender's guild. They were dropped before. Banners still need a confirmed sender.
+
+- Guild Records (`/bt records`): running totals per member with guild and Company sums for fish caught, herbs, ore, leather, Black Lotus, Arcane Crystals and items crafted, plus recipes known, each member's biggest catch and the record holder for each weighted fish. A catch or gather counts when it is looted, so selling it later changes nothing. It raises no banners or chat lines. Counting starts with this version.
+
 ## 1.3.14-beta5
 
 - The login greeting can appear every six hours per character. A new guild message can still appear sooner.

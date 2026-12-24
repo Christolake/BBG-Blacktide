@@ -356,12 +356,22 @@ end)
 -- red a while when a wanted player is near
 M.qdAlert, M.bountyAlert, M.nearUntil = 0, 0, 0
 local function paintMinimap()
-  M.minimapAlert = (M.qdAlert or 0) + (M.bountyAlert or 0) + (tabAlerts.professions or 0)
+  M.minimapAlert = (M.qdAlert or 0) + (M.bountyAlert or 0) + (tabAlerts.professions or 0) + (M.pitAlert or 0)
   local red = GetTime() < (M.nearUntil or 0)
   if M.minimapBtn and M.minimapBtn.SetAlert then M.minimapBtn:SetAlert(M.minimapAlert, red) end
   if M.minimapAlert <= 0 and GetTime() >= noticePreviewUntil and swirl then swirl:Hide(); swirl.target = nil end
 end
 M.PaintMinimap = paintMinimap
+
+function M.UpdateGamePitAlert()
+  local n = #BT.GamePit.PendingInvites()
+  if n == M.pitAlert then return end
+  M.pitAlert = n
+  paintMinimap()
+end
+if type(BT.GamePit) == "table" and BT.GamePit.OnChange then
+  BT.GamePit.OnChange(M.UpdateGamePitAlert)
+end
 
 function M.UpdateBountyAlert()
   M.bountyAlert = (BT.Bounty and BT.Bounty.Unread and BT.db and BT.db.bountyNotices ~= false) and #BT.Bounty.Unread() or 0
@@ -677,6 +687,7 @@ local function buildMinimap()
     -- unread bounties: Shift-click marks them all read; a click opens the newest
     local unread = (M.bountyAlert or 0) > 0 and BT.Bounty.Unread() or {}
     if IsShiftKeyDown and IsShiftKeyDown() and #unread > 0 then BT.Bounty.MarkAllRead() return end
+    if (M.pitAlert or 0) > 0 then BT.GamePit.OpenInvites() return end
     if #unread > 0 and BT.Roleplay and BT.Roleplay.ShowBounty then
       BT.Roleplay.ShowBounty(unread[1].b.id)
       BT.Bounty.MarkRead(unread[1].b.id)
@@ -697,6 +708,9 @@ local function buildMinimap()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("Blacktide", 0.98, 0.86, 0.6)
     GameTooltip:AddLine("/bt", 1, 1, 1)
+    if (M.pitAlert or 0) > 0 then
+      GameTooltip:AddLine(L.gp_title .. " · " .. L.gp_inbox .. " (" .. M.pitAlert .. ")", 1, .82, 0)
+    end
     if (tabAlerts.professions or 0)>0 then GameTooltip:AddLine(L.order_title.." · "..tabAlerts.professions,1,.82,0) end
     if BT.IsOfficerSelf() and (M.qdAlert or 0)>0 then
       GameTooltip:AddLine(L.tab_announce, 1, 0.82, 0)
@@ -894,6 +908,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Print(BT.L.recruitment_discord)
   elseif cmd == "ctest" then
     BT.Network.TestChat(nil, rest)
+  elseif cmd == "claims" then
+    BT.AltClaims.Open()
   elseif cmd == "bounty" or cmd == "bounties" then
     local sub = rest:lower()
     if sub == "clear" then
@@ -932,6 +948,14 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Voyages.Slash((rest or ""):lower())
   elseif cmd == "emblem" then
     BT.Print(BT.Emblem.Process(rest))
+  elseif cmd == "vc" then
+    BT.Voice.Open()
+  elseif cmd == "warband" or cmd == "lfg" then
+    BT.Warband.Open()
+  elseif cmd == "sos" then
+    BT.HelpCall.Send()                 -- call the guild and the Company after a PvP death (HelpCall.lua)
+  elseif cmd == "records" or cmd == "record" or cmd == "fish" or cmd == "fishing" then
+    BT.RecordsUI.Open()                -- guild totals and biggest catches (Records.lua)
   elseif cmd == "bug" or cmd == "report" then
     BT.BugReport.Open()
   elseif cmd == "channel" then
@@ -1013,7 +1037,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_loot", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_loot", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_sos", "help_claims", "help_warband", "help_vc", "help_records", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
       if k=="help_bst" then
         DEFAULT_CHAT_FRAME:AddMessage("  "..BT.TrustSetup.Help())

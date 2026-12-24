@@ -272,6 +272,7 @@ check(#pushed - before == 3, "receiver limit: 5 per sender per 10 min (2 used be
 
 
 -- a guildmate mastered a profession (PM): the name shown is the addon's own, from the id
+local realProfession = BT.Alerts.AnnounceProfession
 local prof
 BT.Alerts.AnnounceProfession = function(who, name, rank) prof = name end
 local function pm(sender, skill, id) BT.roster[sender]={};prof = nil; handlers.PM(sender, "GUILD", "x", skill, 300, id) return prof end
@@ -299,11 +300,26 @@ check(prof=="prof_182" and #sent==4,"different profession independently celebrat
 events.CHAT_MSG_SKILL(nil,"Your skill in Swords has increased to 300.")
 check(#sent==4,"weapon skill excluded")
 BT.Comms.fromChannel="fleet";BT.Comms.fromOwn=false;BT.Comms.fromGuild="The Tide Rises";BT.Comms.fromVerified=false
-prof=nil;handlers.PM("OtherMiner","CHANNEL","x","Mining",300,186)
-check(not prof,"unverified sister milestone rejected")
+local oldAP, oldTag = BT.Alerts.AnnounceProfession, BT.PlayerTag
+BT.Alerts.AnnounceProfession, BT.PlayerTag = realProfession, tostring
+local nProf = #pushed
+BT.db.companyAlerts="off"
+handlers.PM("UnknownMiner","CHANNEL","x","Mining",300,186)
 BT.Comms.fromVerified=true
 handlers.PM("OtherMiner","CHANNEL","x","Mining",300,186)
-check(prof=="prof_186","verified sister milestone accepted")
+check(#pushed==nProf,"profession milestones off for both sender verdicts")
+BT.db.companyAlerts="chat"
+handlers.PM("OtherMiner","CHANNEL","x","Mining",300,186)
+check(#pushed==nProf+1 and pushed[#pushed].chatOnly and not pushed[#pushed].unverified,"verified profession respects chat mode")
+BT.db.companyAlerts=nil
+BT.Comms.fromVerified=false
+handlers.PM("UnknownMiner","CHANNEL","x","Mining",300,186)
+check(#pushed==nProf+2 and pushed[#pushed].chatOnly and pushed[#pushed].unverified=="UnknownMiner","unchecked profession marked in chat only")
+BT.Comms.fromVerified=nil
+handlers.PM("NoVerdict","CHANNEL","x","Mining",300,186)
+check(#pushed==nProf+2,"sister milestone with no verdict rejected")
+BT.Comms.fromVerified=true
+BT.Alerts.AnnounceProfession, BT.PlayerTag = oldAP, oldTag
 prof=nil;handlers.PM("Outsider","GUILD","x","Mining",300,186)
 check(not prof,"non-roster guild milestone rejected")
 
@@ -354,10 +370,24 @@ do
   handlers.M("TideRider", "CHANNEL", "x", "<script>")
   check(#pushed == before + 2, "company riding: unknown kind dropped")
   BT.Comms.fromVerified = false
-  handlers.E("Fake","CHANNEL","x",4)
   handlers.L("Fake", "CHANNEL", "x", 10)
   handlers.M("Fake", "CHANNEL", "x", "basic")
-  check(#pushed == before + 2, "company milestones: an unverified sender is dropped")
+  check(#pushed == before + 4 and pushed[#pushed].chatOnly == true and pushed[#pushed - 1].chatOnly == true
+    and pushed[#pushed].guild == "The Tide Rises" and not pushed[#pushed].text:find("\n", 1, true),
+    "company milestones: a sender we can't check yet gets a chat line, never a banner")
+  handlers.L("Fake", "CHANNEL", "x", 10)
+  check(#pushed == before + 4, "... and still once per member and level")
+  check(pushed[#pushed].unverified == "Fake", "... marked as unchecked, with the sender's name")
+  handlers.L("Fake", "CHANNEL", "x", 60)
+  check(#pushed == before + 4, "company milestones: two lines per unchecked sender in ten minutes")
+  local shownNow = #pushed
+  for i = 1, 8 do handlers.L("Crowd" .. i, "CHANNEL", "x", 10) end
+  -- (six in all: the profession line further up, Fake's two, and three of these)
+  check(#pushed == shownNow + 3, "company milestones: six lines from unchecked senders per guild in ten minutes")
+  BT.Comms.fromVerified = nil
+  handlers.L("Nobody", "CHANNEL", "x", 10)
+  check(#pushed == shownNow + 3, "company milestones: no verdict at all is dropped")
+  before = #pushed - 2
   BT.Comms.fromVerified, BT.Comms.fromOwn = true, true
   handlers.L("Echo", "CHANNEL", "x", 10)
   check(#pushed == before + 2, "company milestones: our own guild's echo on the channel is dropped")

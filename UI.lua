@@ -45,27 +45,32 @@ UI.BLOOD = "b3141a"
 -- Presentation only. Roster records, permission checks and rules keep the
 -- game's unformatted rank names and guild-specific indices.
 -- The colours are the rank kit's (Media/ranks), the same in both guilds.
-local rankColors = {
-  ["guild master"]="b9e6fa", gm="b9e6fa", warchief="f7d978",
-  warlord="c389ff", ["blood guard"]="d35154", ["stone guard"]="b98050",
-  ["iron lord"]="b8bec8", warsworn="58cc78", ravager="35c9f4",
+-- hex tints the insignia and label. The optional text tint keeps a dark
+-- metal legible in chat. A second tone is either a gradient or a reflection.
+local RANK_KIT = {
+  ["guild master"] = { id = "guild_master", bars = 1, emblem = "helmet_horned", hex = "4caed0", shine = "b4faff", text = "afdbe5" },
+  warchief = { id = "warchief", bars = 0, emblem = "helmet_horned", hex = "f7d978", shine = "fff1c1" },
+  warlord = { id = "warlord", bars = 1, emblem = "helmet_plain", hex = "c389ff", shine = "e7ccff" },
+  ["blood guard"] = { id = "blood_guard", bars = 0, emblem = "helmet_plain", hex = "ff5900", gradient = "f20c0c", text = "f78b6b" },
+  ["stone guard"] = { id = "stone_guard", bars = 1, emblem = "fist", hex = "906a50", gradient = "ffd0c6", text = "d5bcae" },
+  ["iron lord"] = { id = "iron_lord", bars = 0, emblem = "fist", hex = "899bb0", gradient = "f1f7ff", text = "d0d5db" },
+  warsworn = { id = "warsworn", bars = 0, emblem = "greataxe", hex = "58cc78" },
+  ravager = { id = "ravager", bars = 0, emblem = "shield", hex = "397be5", gradient = "84bcff", text = "9ebdec" },
+  grunt = { id = "grunt", bars = 2, hex = "749471", labelOnly = true },
+  initiate = { id = "initiate", bars = 1, hex = "69a948", labelOnly = true },
 }
+RANK_KIT.gm = RANK_KIT["guild master"]
 local officerRanks = {
   blacktide = { "warchief", "warlord", "blood guard" },
   tiderises = { "warlord", "blood guard" },
 }
 function UI.RankColor(rank,index,guildKey)
   local key=(rank or ""):lower()
-  if index==0 or key=="guild master" or key=="gm" then
-    return rankColors.gm,true
-  end
   local order=officerRanks[guildKey]
-  if not rankColors[key] and order then key=order[index] end
-  return rankColors[key], key=="warchief" or key=="warlord" or key=="blood guard" or key=="warsworn" or key=="ravager"
+  local k = index==0 and RANK_KIT.gm or RANK_KIT[key] or (order and RANK_KIT[order[index]])
+  if k and not k.labelOnly then return k.hex, true, k end
+  return nil, false
 end
-
--- Entry ranks get distinct labels but keep their normal message text in chat.
-local labelColors={ initiate="69a948", grunt="69a948" }
 
 -- ---------------------------------------------------------------------------
 --  Rank icons (Media/ranks: the Blacktide rank kit). Each icon is a few layers
@@ -75,19 +80,6 @@ local labelColors={ initiate="69a948", grunt="69a948" }
 --  are not. Presentation only: an icon never grants anything.
 -- ---------------------------------------------------------------------------
 local RANK_MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\ranks\\"
-local RANK_KIT = {
-  ["guild master"] = { id = "guild_master", bars = 1, emblem = "helmet_horned", hex = "b9e6fa" },
-  warchief = { id = "warchief", bars = 0, emblem = "helmet_horned", hex = "f7d978" },
-  warlord = { id = "warlord", bars = 1, emblem = "helmet_plain", hex = "c389ff" },
-  ["blood guard"] = { id = "blood_guard", bars = 0, emblem = "helmet_plain", hex = "d35154" },
-  ["stone guard"] = { id = "stone_guard", bars = 1, emblem = "fist", hex = "b98050" },
-  ["iron lord"] = { id = "iron_lord", bars = 0, emblem = "fist", hex = "b8bec8" },
-  warsworn = { id = "warsworn", bars = 0, emblem = "greataxe", hex = "58cc78" },
-  ravager = { id = "ravager", bars = 0, emblem = "shield", hex = "35c9f4" },
-  grunt = { id = "grunt", bars = 2, hex = "69a948" },
-  initiate = { id = "initiate", bars = 1, hex = "69a948" },
-}
-RANK_KIT.gm = RANK_KIT["guild master"]
 -- a rank's icon: { id, bars, emblem, hex }, or nil
 function UI.RankKit(rank, index, guild)
   if type(rank) ~= "string" or rank == "" then return nil end
@@ -139,18 +131,61 @@ function UI.Donut(parent, size, bead)
   return d
 end
 
+-- Two fading halves of a reflection. Only the visible part of the original
+-- texture is sampled, so a moving highlight never spills beyond its frame.
+function UI.RankReflection(parent, tint, file, layer)
+  local c = hex(tint, file and 1 or .115)
+  local clear, peak = CreateColor(c[1],c[2],c[3],0), CreateColor(unpack(c))
+  local parts = {}
+  for i=1,2 do
+    local t=parent:CreateTexture(nil,file and "ARTWORK" or "BACKGROUND",nil,layer)
+    if file then t:SetTexture(file) else t:SetColorTexture(1,1,1,1) end
+    t:SetGradient("HORIZONTAL",i==1 and clear or peak,i==1 and peak or clear)
+    t:Hide()
+    parts[i]=t
+  end
+  local half = file and .25 or .19
+  local active=false
+  return function(time, reverse)
+    if time>=1.2 then
+      if active then parts[1]:Hide(); parts[2]:Hide(); active=false end
+      return
+    end
+    active=true
+    local center=(time/1.2)*(1+2*half)-half
+    if reverse then center=1-center end
+    local width=parent:GetWidth()
+    for i,t in ipairs(parts) do
+      local left=center+(i-2)*half
+      local a,b=math.max(0,left),math.min(1,left+half)
+      if a>=b then t:Hide() else
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT",parent,"TOPLEFT",a*width,0)
+        t:SetPoint("BOTTOMRIGHT",parent,"BOTTOMRIGHT",(b-1)*width,0)
+        if file then t:SetTexCoord(a,b,0,1) end
+        t:SetAlpha(math.min(1,(b-a)/half))
+        t:Show()
+      end
+    end
+  end
+end
+
 function UI.RankIconFrame(parent, size)
   local f = CreateFrame("Frame", nil, parent)
   f:SetSize(size or 12, size or 12)
   f.large = (size or 12) > 20                        -- (the 128 px art: Media/ranks/large)
   f.layers = {}
+  f.reflections = {}
   f:Hide()
   return f
 end
 function UI.SetRankIcon(f, rank, index, guild)
   local files, k = UI.RankLayers(rank, index, guild)
+  if f.large then f:SetScript("OnUpdate",nil) end
+  for _,effect in pairs(f.reflections) do effect(8) end
   if not files then f:Hide(); return false end
-  local r, g, b = tonumber(k.hex:sub(1, 2), 16) / 255, tonumber(k.hex:sub(3, 4), 16) / 255, tonumber(k.hex:sub(5, 6), 16) / 255
+  local base = hex(k.hex,1)
+  local edge = k.gradient and hex(k.gradient,1)
   for i, file in ipairs(files) do
     local t = f.layers[i]
     if not t then
@@ -165,10 +200,29 @@ function UI.SetRankIcon(f, rank, index, guild)
       t:SetTexture(RANK_MEDIA .. file)
       t:SetTexCoord(0.125, 0.875, 0.125, 0.875)
     end
-    t:SetVertexColor(r, g, b, 1)
+    if edge and CreateColor and t.SetGradient then
+      t:SetGradient("HORIZONTAL",CreateColor(unpack(base)),CreateColor(unpack(edge)))
+    else
+      t:SetVertexColor(unpack(base))
+    end
+    if f.large and k.shine and CreateColor and t.SetGradient then
+      local key=k.id..i
+      if not f.reflections[key] then
+        f.reflections[key]=UI.RankReflection(f,k.shine,RANK_MEDIA.."large\\"..file,i+1)
+      end
+    end
     t:Show()
   end
   for i = #files + 1, #f.layers do f.layers[i]:Hide() end
+  if f.large and k.shine and f.reflections[k.id..1] then
+    local first,second=f.reflections[k.id..1],f.reflections[k.id..2]
+    local clock=0
+    f:SetScript("OnUpdate",function(_,dt)
+      clock=(clock+dt)%8
+      first(clock)
+      if second then second(clock) end
+    end)
+  end
   f:Show()
   return true
 end
@@ -183,13 +237,14 @@ end
 -- the hex colour of a rank (as UI.RankLabel colours it), or nil
 function UI.RankHex(rank,index,guild)
   if type(rank)~="string" or rank=="" then return nil end
+  local k=RANK_KIT[rank:lower()]
+  if k and k.labelOnly and index~=0 then return k.hex end
   local cfg=BT.GuildCfgByName and BT.GuildCfgByName(guild or BT.GuildName())
-  return labelColors[rank:lower()] or (UI.RankColor(rank,index,cfg and cfg.key))
+  return (UI.RankColor(rank,index,cfg and cfg.key))
 end
 function UI.RankLabel(rank,index,guild)
   if type(rank)~="string" or rank=="" then return "" end
-  local cfg=BT.GuildCfgByName and BT.GuildCfgByName(guild or BT.GuildName())
-  local color=labelColors[rank:lower()] or UI.RankColor(rank,index,cfg and cfg.key)
+  local color=UI.RankHex(rank,index,guild)
   return color and ("|cff"..color..rank.."|r") or rank
 end
 local C = BT.Skins.Palette()

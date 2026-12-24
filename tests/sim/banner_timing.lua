@@ -43,6 +43,21 @@ do
   drain()
   check(#sent == 41, "every bulk message still sent afterwards")
 
+  sent = {}
+  for i = 1, 200 do C.Broadcast("ZZ", i) end
+  C.Broadcast("GPO", "table1")
+  C.Broadcast("GPO", "table1")
+  C.Whisper("Guest", "GPI", "table1")
+  tick()
+  check(sent[1] == "GPO" and sent[2] == "GPI", "one current table and invitation leave on the first tick before 200 bulk messages")
+  drain()
+  check(#sent == 202, "redundant table snapshots are coalesced without losing bulk traffic")
+  sent = {}
+  C.Broadcast("GPO", "table2")
+  C.Broadcast("GPC", "table2")
+  drain()
+  check(#sent == 1 and sent[1] == "GPC", "close cancels a queued open table")
+
   -- busy chat relay: the spare slot (one in nine) goes to the banner, not bulk
   sent = {}
   for i = 1, 5 do C.Broadcast("ZZ", i) end

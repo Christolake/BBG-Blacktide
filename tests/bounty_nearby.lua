@@ -5,7 +5,7 @@
 -- typed in the wrong case still matches, and the hunter is told what a
 -- detected kill still needs.
 local noop = function() end
-local GLOBALS = { "CreateFrame", "C_Timer", "GetTime", "UnitExists", "UnitIsPlayer", "UnitIsUnit", "UnitName", "UnitGUID",
+local GLOBALS = { "date", "CreateFrame", "C_Timer", "GetTime", "UnitExists", "UnitIsPlayer", "UnitIsUnit", "UnitName", "UnitGUID",
                   "UnitRace", "UnitClass", "UnitLevel", "UnitSex", "GetGuildInfo", "UnitFactionGroup", "UnitIsDeadOrGhost",
                   "CombatLogGetCurrentEventInfo", "issecretvalue", "CanInspect", "Screenshot", "GetPlayerInfoByGUID" }
 local saved = {}
@@ -43,6 +43,7 @@ bt = setmetatable({
   db = { bounties = {}, seen = {}, bountyWarn = true, bountyBoard = true, bountyShot = false, bountyAlerts = true },
   roster = { Mate = { rankIndex = 7 } },
   me = "Me",
+  InGuild = function() return true end,
   Config = { bounty = { sightingEvery = 120, warnEvery = 300 } },
   L = setmetatable({}, { __index = function(_, k) return k end }),
   Lf = function(k, ...) if k:find("^bounty_claim_next") then hinted, hintArgs = k, select("#", ...) end return k end,
@@ -478,6 +479,105 @@ if b then
       "saved: a kill saved as witnessed stays verified, whatever arrives later")
     check(B.AwaitingLabel(y) == "bounty_unverified" and select(2, pcall(B.ConfirmKill, y.id)) == false, "saved: and needs no confirmation")
   end
+end
+
+do
+  local clock, shots, dead, guild = 100, 0, false, false
+  GetTime = function() return clock end
+  date = function() return "12:00" end
+  UnitIsDeadOrGhost = function(u) return u=="target" and dead end
+  Screenshot = function() shots=shots+1 end
+  bt.InGuild = function() return guild end
+  bt.Identity = function(g) return "world:"..(g or "guild") end
+  bt.RealOfficerSelf = function() return officerSelf end
+  bt.IsOfficerName = function(n) return n=="Officer" end
+  bt.WhisperTarget = function(n) return n end
+  bt.IsMe = function(n) return n==bt.me end
+  bt.me="Alt"
+  bt.roster={Mate={},Officer={online=true}}
+  local b={id="case",target="Wanted",by="Poster",posted=NOW-10,r1=NOW-10,boardGuild=bt.Identity(),reward=1}
+  bt.db.bounties={case=b}
+  bt.db.bountyShot=true
+  B.Reindex()
+  units.target={name="Wanted"}
+  timers={}
+  fire("UNIT_HEALTH","target")
+  fire("PLAYER_UNGHOST")
+  dead=true
+  B.NoteDeath("Wanted")
+  clock=clock+4
+  fire("UNIT_HEALTH","target")
+  runTimers()
+  check(shots==0,"rez clears sightings and blocks immediate screenshots")
+  B.NoteDeath("Wanted")
+  fire("PLAYER_LEAVING_WORLD")
+  fire("PLAYER_ENTERING_WORLD")
+  clock=clock+4
+  runTimers()
+  check(shots==0,"loading cancels delayed screenshot")
+  dead=false
+  fire("UNIT_HEALTH","target")
+  dead=true
+  fire("UNIT_HEALTH","target")
+  prints={}
+  for _,t in ipairs(timers) do if t.secs==.15 then t.fn() end end
+  check(shots==1 and #prints==0,"fresh death requests a picture without announcing success")
+  fire("SCREENSHOT_FAILED")
+  fire("SCREENSHOT_SUCCEEDED")
+  check(#prints==0,"failed picture never announced")
+  timers={}
+  NOW=NOW+125
+  B.NoteDeath("Wanted")
+  timers[1].fn()
+  fire("SCREENSHOT_SUCCEEDED")
+  fire("SCREENSHOT_SUCCEEDED")
+  check(shots==2 and #prints==1 and prints[1]=="bounty_shot_taken","saved picture announced once")
+
+  assert(loadfile("AltClaims.lua"))("Blacktide",bt)
+  local A,items,packet=bt.AltClaims
+  bt.UI.Menu=function(_,rows) items=rows end
+  bt.Comms.Whisper=function(...) packet={...} end
+  sent={}
+  b.boardGuild="elsewhere:guild"
+  B.KillDetected("Wanted")
+  check(not bt.db.altReports and B.IsActive(b),"different world ignored")
+  guild=true
+  b.boardGuild="world:other"
+  B.KillDetected("Wanted")
+  check(B.IsActive(b) and #sent==0,"another guild cannot close the original board")
+  bt.db.altReports={}
+  guild=false
+  b.boardGuild=bt.Identity()
+  B.KillDetected("Wanted")
+  local r=bt.db.altReports.case
+  check(r and r.alt=="Alt" and B.IsActive(b) and #sent==0,"outside kill stays private")
+  guild,bt.me,officerSelf=true,"Mate",false
+  A.Open()
+  items[1].onClick()
+  items[1].onClick()
+  check(packet[1]=="Officer" and packet[2]=="BAC" and A.CanSend("Officer",b.id,b.r1,NOW),"member selects officer")
+  bt.roster.Officer.online=false
+  check(not A.CanSend("Officer",b.id,b.r1,NOW),"queue stops if officer goes offline")
+  bt.roster.Officer.online=true
+  bt.db.altReports={}
+  bt.me,officerSelf="Officer",true
+  items=nil
+  handlers.BAC("Mate","GUILD","x",unpack(packet,3))
+  handlers.BAC("Mate","WHISPER","x",b.id,b.r1-1,NOW,b.target,"Alt","Zone")
+  linked.Mate="Officer"
+  handlers.BAC("Mate","WHISPER","x",unpack(packet,3))
+  linked.Mate=nil
+  A.Open()
+  check(not items and B.IsActive(b),"ignore public, outdated and self reviews")
+  handlers.BAC("Mate","WHISPER","x",unpack(packet,3))
+  A.Open()
+  items[1].onClick()
+  officerSelf=false
+  items[1].onClick()
+  check(B.IsActive(b),"authority rechecked on confirmation")
+  officerSelf=true
+  items[1].onClick()
+  check(b.verified and b.verifiedBy=="Officer" and b.slainBy=="Mate" and b.evidence=="C","officer credits submitting member")
 end
 
 for _, k in ipairs(GLOBALS) do _G[k] = saved[k] end

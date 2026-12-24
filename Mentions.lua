@@ -4,28 +4,28 @@ BT.Mentions=M
 
 -- Only index names available on this client. Never query every RP provider
 -- from a chat filter. First names and surnames share one ambiguity check.
-local index,expires,guild,own,ranks
+local index,expires,guild,own,ranks,firstWords
 local function lower(s) return (strlower or string.lower)(s) end
 local function names()
   local now,g=GetTime(),BT.GuildName()
   if index and now<expires and g==guild then return index end
   local exact,short={},{}
-  own={}
+  own,firstWords={},{}
   ranks={}
   local function add(map,key,m)
     key=lower(key)
     if map[key]==nil then map[key]=m
-    elseif map[key] and map[key].name~=m.name then map[key]=false end
+    elseif map[key] and map[key]~=m then map[key]=false end
   end
   local function member(name,class,rank,rankIndex,source)
     if type(name)~="string" or name=="" or name:find("[|%c:%[%]]") then return end
-    local m={name=name,class=class}
+    local m={name=name,class=class,badge=rank,rankIndex=rankIndex,guild=source}
     local function alias(s)
       if not s or s=="" then return end
       add(exact,s,m)
       local first=s:match("^(%S+) ")
-      if first then add(short,first,m) end
-      -- Bare words only match our full name or first name, never a rank.
+      if first then firstWords[lower(first)]=true;add(short,first,m) end
+      -- Only our own name can trigger a personal notice without @.
       if BT.IsMe(name) then
         own[lower(s)]=true
         own[lower(first or s)]=true
@@ -69,27 +69,21 @@ function M.Invalidate() index=nil end
 BT.On("GUILD_ROSTER_UPDATE",M.Invalidate)
 BT.On("PLAYER_GUILD_UPDATE",M.Invalidate)
 
-local roles={T="tank",H="heal",D="dps",Y="hybrid"}
-local function link(m)
-  local rp,hex=BT.DisplayProfile(m.name)
-  local label=rp or m.name
-  if label:find("[|%c%[%]]") then label=m.name end
-  local color=hex and "|cff"..hex or BT.ClassHex(m.class)
-  local icons=BT.ChatIcons(m.class)
-  local codes=BT.db.roles and BT.db.roles[m.name]
-  if type(codes)=="string" then
-    for code in codes:gmatch("[THDY]") do
-      icons=icons.."|TInterface\\AddOns\\"..ADDON.."\\Media\\roles\\"..roles[code]..":15:15|t "
-    end
+local function link(m,written)
+  local label=written
+  if not label then
+    local rp=BT.DisplayProfile(m.name)
+    label="@"..(rp and not rp:find("[|%c%[%]]") and rp or m.name)
   end
-  return icons..color.."|Hplayer:"..m.name.."|h@"..label.."|h|r"
+  local icon=m.badge and BT.UI.RankInline(m.badge,m.rankIndex,m.guild) or ""
+  return (icon~="" and icon.." " or "")..BT.ClassHex(m.class).."|Hplayer:"..m.name.."|h"..label.."|h|r"
 end
 
 local endings={H="|h",T="|t",A="|a",K="|k"}
-local function format(text,plain)
+local function format(text,plain,scan)
   local lookup=names()
   local out,pos,start,count,personal={},1,1,0,false
-  local pattern=plain and "[@|%w_\128-\255]" or "[@|]"
+  local pattern=scan and "[@|%w_\128-\255]" or "[@|]"
   while count<6 do
     local i=text:find(pattern,pos)
     if not i then break end
@@ -114,13 +108,12 @@ local function format(text,plain)
       local m,last
       local begin=bare and i or pos
       local at=begin
-      local rankFirst
+      local rank,rankEnd
       if bare and plain then
         local edge=boundary or text:sub(i-2,i-1)=="|r" or text:sub(math.max(1,i-10),i-1):match("^|c%x%x%x%x%x%x%x%x$")
-        if edge then m,last=bareRank(text,i) end
-        if m then pos=last+1;rankFirst=true end
+        if edge then rank,rankEnd=bareRank(text,i) end
       end
-      for _=1,rankFirst and 0 or 5 do
+      for _=1,5 do
         local word=text:sub(at,at+80):match("^([%w_\128-\255']+)")
         if not word then break end
         local stop=at+#word-1
@@ -134,24 +127,27 @@ local function format(text,plain)
         local after=text:sub(stop+1,stop+1)
         if candidate and after~="-" then
           if not bare then m,last=candidate,stop
-          elseif own[key] and candidate.name and BT.IsMe(candidate.name)
+          elseif candidate.name and (at>begin or (plain and own[key] and BT.IsMe(candidate.name)))
             and not after:match("[@/]")
             and not text:sub(stop+1,stop+2):match("^%.%w") then
             m,last=candidate,stop
           elseif candidate.name then m=nil end
+        elseif bare and at>begin and candidate==false then
+          m=nil
         end
-        if bare and at==begin and not own[key] then break end
+        if bare and at==begin and not firstWords[key] then break end
         if text:sub(stop+1,stop+1)~=" " then break end
         at=stop+2
       end
+      if not m and rank then m,last=rank,rankEnd end
       if m then
         out[#out+1]=text:sub(start,i-1)
         if bare and m.rank then
           -- (no @: the icon and the rank's colour, but nobody is called)
           out[#out+1]=BT.UI.RankInline(m.rank,m.rankIndex,m.guild).." "..BT.UI.RankLabel(m.rank,m.rankIndex,m.guild)
         elseif bare then
-          out[#out+1]="|cffffff00|Hplayer:"..m.name.."|h"..text:sub(i,last).."|h|r"
-          personal=true
+          out[#out+1]=link(m,text:sub(i,last))
+          personal=personal or (plain and BT.IsMe(m.name))
         elseif m.rank then
           local me=BT.roster[BT.me]
           local icon=BT.UI.RankInline(m.rank,m.rankIndex,m.guild)
@@ -214,8 +210,11 @@ function M.Render(text,author,live)
   if not BT.db or (issecretvalue and (issecretvalue(text) or issecretvalue(author)))
     or type(text)~="string" then return text,false end
   local plain=BT.db.mentionPlain~=false and BT.me and not (author and BT.IsMe(BT.Short and BT.Short(author) or author))
-  if not plain and not text:find("@",1,true) then return text,false end
-  local ok,result,personal=pcall(format,text,plain)
+  -- Full names are visual links even in my own messages. Plain-name
+  -- notifications still follow the personal preference and author check.
+  local scan=plain or (BT.db.mentionHighlight~=false and text:find(" ",1,true))
+  if not scan and not text:find("@",1,true) then return text,false end
+  local ok,result,personal=pcall(format,text,plain,scan)
   if not ok then return text,false end
   if live and personal and BT.db.mentionNotice~=false and type(author)=="string" then
     pcall(showNotice,author)

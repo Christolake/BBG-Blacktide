@@ -60,4 +60,16 @@ check(filters.CHAT_MSG_SYSTEM(nil, "CHAT_MSG_SYSTEM", alternate) and C.OnNotFoun
   and C.IsGone("Late Departure"), "gone: the short quoted offline notice is matched to a recent addon whisper")
 check(not filters.CHAT_MSG_SYSTEM(nil, "CHAT_MSG_SYSTEM", '"Somebody Else" is not currently playing'),
   "gone: the alternate notice stays visible without a recent addon whisper")
+BT.me="Hunter"
+BT.AltClaims={CanSend=function(target,id,rev,at)
+  return target=="Reviewer" and id=="abc" and rev==12 and at==34
+end}
+C.Whisper("Reviewer","BAC","abc",12,34,"Wanted","Alt","Zone")
+C.Whisper("Reviewer","BAC","abc",13,34,"Wanted","Alt","Zone")
+tick(3)
+check(to("Reviewer")==1,"only the selected report can leave the queue")
+C.Whisper("Reviewer","BAC","abc",12,34,"Wanted","Alt","Zone")
+BT.me="Other"
+tick(2)
+check(to("Reviewer")==1,"switching characters cancels a queued report")
 BT = nil

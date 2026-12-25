@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Placed Notes (first step, local only): pin an in-character note to the spot where you stand with `/bt note`. A notice board fades in when you walk within reach of a note (5 to 40 yards, 15 by default) and out when you leave; it stays away during a fight and inside instances, and never takes the controller. Notes can be edited or taken down by their author or an officer, and can come down by themselves after 1, 7 or 30 days. `/bt note list`, `/bt note delete <number>`, `/bt note off`. For now a note is kept on your own account and seen by your own characters in the same guild: sharing notes with the guild is the next step. Not yet tried in the game.
+
 ## 1.3.15
 
 - Game Pit now lists Company tables with the host, game, seats and status. Open tables announce themselves to recent visitors and refresh automatically. Invitations and table updates take priority over bulk syncs.

@@ -1,0 +1,452 @@
+local ADDON, BT = ...
+
+-- ============================================================================
+--  Placed Notes (/bt note)
+--
+--  A guild member leaves an in-character note pinned to a spot in the world.
+--  Stand near the spot and a notice board appears (PlacedNotesUI.lua); walk
+--  away and it fades.
+--
+--  This first step is LOCAL ONLY: a note is saved on the account and shown
+--  to the account's own characters in the same guild. Nothing is sent to the
+--  guild yet. The note records are already shaped for sharing ("edited" is
+--  the key a newer copy wins by, a taken-down note stays as a tombstone).
+--
+--  Saved as  BT.db.placedNotes = { guilds = { [guild] = { notes = { [id] = note } } },
+--                                  counters = { [player GUID] = n } }
+--  note = { id, author, authorGUID, mapID, x, y (0..1 on that map), radius
+--           (yards), title, text, created, edited, expires (or nil), deleted }
+--
+--  The rules (limits, cleaning text, who may change what, what is kept) call
+--  the game only through PN.api, so tests/placed_notes.lua runs them as they
+--  are. Only the "near a note" check reads the player's position.
+-- ============================================================================
+local L = BT.L
+local PN = {}
+BT.PlacedNotes = PN
+
+PN.MAX_TITLE = 60          -- characters
+PN.MAX_TEXT = 600
+PN.MIN_RADIUS = 5          -- yards
+PN.MAX_RADIUS = 40
+PN.DEFAULT_RADIUS = 15
+PN.CAP_AUTHOR = 20         -- notes up at once, per character
+PN.CAP_GUILD = 500
+PN.TOMBSTONE_DAYS = 30
+PN.HYSTERESIS = 3          -- yards past the radius before the board lets go
+PN.INTERVAL = 1            -- seconds between looks, only on a map with notes
+local DAY = 86400
+
+-- ---------------------------------------------------------------------------
+--  The game, behind one small table (the tests replace it)
+-- ---------------------------------------------------------------------------
+local function plain(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
+local api = {}
+PN.api = api
+function api.Now() return BT.Now() end
+function api.InInstance()
+  if not IsInInstance then return false end
+  local ok, inside = pcall(IsInInstance)
+  return ok and plain(inside) and inside and true or false
+end
+-- the map the player stands on and where on it (0..1); nil when unreadable
+function api.PlayerMapPosition()
+  if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
+  local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
+  if not ok or type(map) ~= "number" or not plain(map) then return nil end
+  local ok2, pos = pcall(C_Map.GetPlayerMapPosition, map, "player")
+  if not ok2 or not pos or not plain(pos) then return nil end
+  local x, y = pos.x, pos.y
+  if pos.GetXY then x, y = pos:GetXY() end
+  if type(x) ~= "number" or type(y) ~= "number" or not plain(x) or not plain(y) then return nil end
+  if x <= 0 and y <= 0 then return nil end
+  return map, x, y
+end
+-- a map position in the world: continent and two coordinates in yards
+function api.WorldPosition(map, x, y)
+  if not (C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
+  local ok, cont, world = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
+  if not ok or not cont or not world then return nil end
+  local wx, wy = world.x, world.y
+  if world.GetXY then wx, wy = world:GetXY() end
+  if type(wx) ~= "number" or type(wy) ~= "number" then return nil end
+  return cont, wx, wy
+end
+function api.Ticker(seconds, fn)
+  if C_Timer and C_Timer.NewTicker then return C_Timer.NewTicker(seconds, fn) end
+end
+
+-- who is acting: what the rules need to decide what the player may do
+function PN.Actor()
+  return {
+    guid = BT.U(UnitGUID, "player"),
+    name = BT.me,
+    officer = BT.InGuild() and BT.IsOfficerSelf() or false,
+  }
+end
+
+-- ---------------------------------------------------------------------------
+--  Text
+-- ---------------------------------------------------------------------------
+-- UTF-8 characters, not bytes
+function PN.Length(s)
+  local _, n = s:gsub("[^\128-\191]", "")
+  return n
+end
+
+-- Text as it is kept: the game's codes (colours, textures, links, hidden
+-- text) taken out, control characters dropped, line ends made plain.
+function PN.Clean(s, multiline)
+  if type(s) ~= "string" then return "" end
+  s = s:gsub("\r\n?", "\n")
+  local before
+  repeat
+    before = s
+    s = s:gsub("|[cC]%x%x%x%x%x%x%x%x", "")
+    s = s:gsub("|[cC]n[^:|]*:", "")
+    s = s:gsub("|[rR]", "")
+    s = s:gsub("|H[^|]*|h", "")
+    s = s:gsub("|[Hh]", "")
+    s = s:gsub("|T[^|]*|t", "")
+    s = s:gsub("|A[^|]*|a", "")
+    s = s:gsub("|K[^|]*|k", "")
+    s = s:gsub("|[nN]", multiline and "\n" or " ")
+  until s == before
+  if multiline then
+    s = s:gsub("[%z\1-\9\11-\31\127]", "")
+    s = s:gsub("\n\n\n+", "\n\n")
+  else
+    s = s:gsub("[%z\1-\31\127]", " ")
+  end
+  return BT.Trim(s)
+end
+
+-- Text as it is shown: every pipe left is doubled, so the game draws a pipe
+-- and can never read one as the start of a code.
+function PN.Display(s)
+  return (tostring(s or ""):gsub("|", "||"))
+end
+
+-- ---------------------------------------------------------------------------
+--  The saved notes
+-- ---------------------------------------------------------------------------
+local store      -- BT.db.placedNotes
+local guild      -- store.guilds[<my guild>]
+local guildKey
+local byMap = {} -- [mapID] = { [id] = note }: live and expired, never tombstones
+local changed    -- (below) tells the proximity check and the board
+
+local function index(note)
+  if note.deleted then return end
+  byMap[note.mapID] = byMap[note.mapID] or {}
+  byMap[note.mapID][note.id] = note
+end
+local function unindex(note)
+  local m = byMap[note.mapID]
+  if m then
+    m[note.id] = nil
+    if not next(m) then byMap[note.mapID] = nil end
+  end
+end
+
+-- Tombstones older than 30 days go, and so do notes that came down that long ago.
+function PN.Purge(now)
+  local limit = now - PN.TOMBSTONE_DAYS * DAY
+  local gone = 0
+  for id, note in pairs(guild.notes) do
+    local dead = type(note) ~= "table" or note.id ~= id or type(note.mapID) ~= "number"
+    if not dead and note.deleted and (tonumber(note.edited) or 0) < limit then dead = true end
+    if not dead and note.expires and (tonumber(note.expires) or 0) < limit then dead = true end
+    if dead then guild.notes[id] = nil; gone = gone + 1 end
+  end
+  return gone
+end
+
+-- Opens the notes of one guild (each guild keeps its own; no guild: nothing).
+function PN.Open(db, key, now)
+  db.placedNotes = type(db.placedNotes) == "table" and db.placedNotes or {}
+  store = db.placedNotes
+  store.guilds = type(store.guilds) == "table" and store.guilds or {}
+  store.counters = type(store.counters) == "table" and store.counters or {}
+  guildKey = key
+  byMap = {}
+  if not key then guild = nil return end
+  store.guilds[key] = type(store.guilds[key]) == "table" and store.guilds[key] or {}
+  guild = store.guilds[key]
+  guild.notes = type(guild.notes) == "table" and guild.notes or {}
+  PN.Purge(now)
+  for _, note in pairs(guild.notes) do index(note) end
+end
+function PN.Ready() return guild ~= nil end
+
+function PN.Live(note, now)
+  return note ~= nil and not note.deleted and not (note.expires and note.expires <= now)
+end
+function PN.Get(id)
+  return guild and id ~= nil and guild.notes[id] or nil
+end
+-- live notes on one map
+function PN.ForMap(mapID, now)
+  local out = {}
+  for _, note in pairs(byMap[mapID] or {}) do
+    if PN.Live(note, now) then out[#out + 1] = note end
+  end
+  return out
+end
+-- every live note of my guild, by map then oldest first (the order /bt note list numbers them in)
+function PN.All(now)
+  local out = {}
+  if not guild then return out end
+  for _, note in pairs(guild.notes) do
+    if PN.Live(note, now) then out[#out + 1] = note end
+  end
+  table.sort(out, function(a, b)
+    if a.mapID ~= b.mapID then return a.mapID < b.mapID end
+    if a.created ~= b.created then return a.created < b.created end
+    return a.id < b.id
+  end)
+  return out
+end
+function PN.Count(now, authorGUID)
+  local n = 0
+  if not guild then return n end
+  for _, note in pairs(guild.notes) do
+    if PN.Live(note, now) and (not authorGUID or note.authorGUID == authorGUID) then n = n + 1 end
+  end
+  return n
+end
+
+-- A note is changed by its author or by an officer of the guild.
+function PN.CanModify(note, actor)
+  if not note or not actor then return false end
+  if actor.guid and note.authorGUID == actor.guid then return true end
+  return actor.officer == true
+end
+
+-- ---------------------------------------------------------------------------
+--  Writing. Each answers the note, or nil and the reason (a locale key, and
+--  a number for it when it has one).
+-- ---------------------------------------------------------------------------
+local function checkWords(title, text)
+  if title == "" then return "note_err_title_empty" end
+  if text == "" then return "note_err_text_empty" end
+  if PN.Length(title) > PN.MAX_TITLE then return "note_err_title_long", PN.MAX_TITLE end
+  if PN.Length(text) > PN.MAX_TEXT then return "note_err_text_long", PN.MAX_TEXT end
+end
+local function checkRadius(r)
+  if type(r) ~= "number" or r ~= r or r < PN.MIN_RADIUS or r > PN.MAX_RADIUS then return "note_err_radius" end
+end
+local function unit(v) return type(v) == "number" and v == v and v >= 0 and v <= 1 end
+
+-- f: mapID, x, y, title, text, radius (optional), expires (optional)
+function PN.Create(f, actor, now)
+  if not guild then return nil, "note_err_no_guild" end
+  if not (actor and type(actor.guid) == "string" and actor.guid ~= "" and type(actor.name) == "string" and actor.name ~= "") then
+    return nil, "note_err_not_allowed"
+  end
+  if not (type(f.mapID) == "number" and f.mapID > 0 and f.mapID == math.floor(f.mapID) and unit(f.x) and unit(f.y)) then
+    return nil, "note_err_place"
+  end
+  local title, text = PN.Clean(f.title, false), PN.Clean(f.text, true)
+  local radius = f.radius or PN.DEFAULT_RADIUS
+  local err, n = checkWords(title, text)
+  if not err then err = checkRadius(radius) end
+  if err then return nil, err, n end
+  if f.expires ~= nil and (type(f.expires) ~= "number" or f.expires <= now) then return nil, "note_err_expiry" end
+  if PN.Count(now, actor.guid) >= PN.CAP_AUTHOR then return nil, "note_err_cap_author", PN.CAP_AUTHOR end
+  if PN.Count(now) >= PN.CAP_GUILD then return nil, "note_err_cap_guild", PN.CAP_GUILD end
+
+  local count = (tonumber(store.counters[actor.guid]) or 0) + 1
+  local id = actor.guid .. ":" .. count
+  while guild.notes[id] do count = count + 1; id = actor.guid .. ":" .. count end
+  store.counters[actor.guid] = count
+
+  local note = {
+    id = id, author = actor.name, authorGUID = actor.guid,
+    mapID = f.mapID, x = f.x, y = f.y, radius = radius,
+    title = title, text = text,
+    created = now, edited = now, expires = f.expires, deleted = false,
+  }
+  guild.notes[id] = note
+  index(note)
+  changed()
+  return note
+end
+
+-- f: any of title, text, radius, expires (false clears the expiry)
+function PN.Edit(id, f, actor, now)
+  local note = PN.Get(id)
+  if not note or note.deleted then return nil, "note_err_not_found" end
+  if not PN.CanModify(note, actor) then return nil, "note_err_not_allowed" end
+  local title = f.title ~= nil and PN.Clean(f.title, false) or note.title
+  local text = f.text ~= nil and PN.Clean(f.text, true) or note.text
+  local radius = f.radius ~= nil and f.radius or note.radius
+  local err, n = checkWords(title, text)
+  if not err then err = checkRadius(radius) end
+  if err then return nil, err, n end
+  local expires = note.expires
+  if f.expires == false then expires = nil
+  elseif f.expires ~= nil then
+    if type(f.expires) ~= "number" or f.expires <= now then return nil, "note_err_expiry" end
+    expires = f.expires
+  end
+  note.title, note.text, note.radius, note.expires = title, text, radius, expires
+  -- "edited" decides which copy wins once notes are shared: it never goes back
+  note.edited = math.max(now, (note.edited or 0) + 1)
+  changed()
+  return note
+end
+
+-- A taken-down note stays as a tombstone (no words) so that, once notes are
+-- shared between guildmates, the removal can travel too.
+function PN.Delete(id, actor, now)
+  local note = PN.Get(id)
+  if not note or note.deleted then return nil, "note_err_not_found" end
+  if not PN.CanModify(note, actor) then return nil, "note_err_not_allowed" end
+  unindex(note)
+  note.deleted = true
+  note.title, note.text = "", ""
+  note.edited = math.max(now, (note.edited or 0) + 1)
+  changed()
+  return note
+end
+
+-- the reason a write was refused, in words
+function PN.Reason(key, n)
+  if n then return BT.Lf(key, n) end
+  return L[key]
+end
+
+-- ---------------------------------------------------------------------------
+--  Near a note? With notes on the player's map, once a second the player's
+--  and each note's map positions are turned into world yards and compared.
+--  No ticker runs on a map with no notes, in an instance, or switched off.
+--  Listeners (PN.Watch): onEnter(notes) whenever the notes in reach change
+--  and there are some, onLeave() when there are none left.
+-- ---------------------------------------------------------------------------
+local ticker
+local inside, insideKey = {}, ""
+local world = {}      -- [note id] = { map, x, y, cont, wx, wy }: a note's place in yards
+local watchers = {}
+
+function PN.Watch(onEnter, onLeave)
+  watchers[#watchers + 1] = { onEnter, onLeave }
+end
+local function tell(i, ...)
+  for _, w in ipairs(watchers) do
+    local ok, err = pcall(w[i], ...)
+    if not ok then BT.Err("placed notes", err) end
+  end
+end
+local function stop()
+  if ticker then ticker:Cancel(); ticker = nil end
+end
+local function leave()
+  if next(inside) then
+    inside, insideKey = {}, ""
+    tell(2)
+  end
+end
+local function notePos(note)
+  local w = world[note.id]
+  if w and w.x == note.x and w.y == note.y and w.map == note.mapID then return w end
+  local cont, wx, wy = api.WorldPosition(note.mapID, note.x, note.y)
+  if not cont then return nil end
+  w = { map = note.mapID, x = note.x, y = note.y, cont = cont, wx = wx, wy = wy }
+  world[note.id] = w
+  return w
+end
+
+function PN.Enabled() return not (BT.db and BT.db.placedNotesOff) end
+
+-- One look. Answers false when there is nothing to keep looking for here.
+function PN.Check()
+  if not guild or not PN.Enabled() or api.InInstance() then leave() return false end
+  local map, x, y = api.PlayerMapPosition()
+  if not map then leave() return false end
+  local notes = PN.ForMap(map, api.Now())
+  if #notes == 0 then leave() return false end
+  local cont, px, py = api.WorldPosition(map, x, y)
+  if not cont then leave() return false end
+
+  local now, list = {}, {}
+  for _, note in ipairs(notes) do
+    local w = notePos(note)
+    if w and w.cont == cont then
+      local dx, dy = w.wx - px, w.wy - py
+      local reach = note.radius + (inside[note.id] and PN.HYSTERESIS or 0)
+      if dx * dx + dy * dy <= reach * reach then
+        now[note.id] = true
+        list[#list + 1] = note
+      end
+    end
+  end
+  if #list == 0 then leave() return true end
+  table.sort(list, function(a, b)
+    if a.created ~= b.created then return a.created < b.created end
+    return a.id < b.id
+  end)
+  local ids = {}
+  for i, note in ipairs(list) do ids[i] = note.id end
+  local key = table.concat(ids, "\n")
+  inside = now
+  if key ~= insideKey then
+    insideKey = key
+    tell(1, list)
+  end
+  return true
+end
+
+-- The place or the notes changed: look now, keep looking only if it is worth it.
+function PN.Refresh()
+  if PN.Check() then
+    if not ticker then
+      ticker = api.Ticker(PN.INTERVAL, function()
+        local ok, more = pcall(PN.Check)
+        if not ok then BT.Err("placed notes", more) end
+        if not ok or not more then stop() end
+      end)
+    end
+  else
+    stop()
+  end
+end
+function PN.Running() return ticker ~= nil end
+
+changed = function()
+  insideKey = ""      -- a note in reach may have new words: the board is told again
+  PN.Refresh()
+end
+
+-- Where the player stands, to pin a note there: map and 0..1 position.
+function PN.Here()
+  if api.InInstance() then return nil end
+  local map, x, y = api.PlayerMapPosition()
+  if not map or not api.WorldPosition(map, x, y) then return nil end
+  return map, x, y
+end
+
+function PN.SetEnabled(on)
+  BT.db.placedNotesOff = (not on) or nil
+  changed()
+end
+
+-- ---------------------------------------------------------------------------
+--  Start-up. The guild is not always known at login: open again when it is.
+-- ---------------------------------------------------------------------------
+function PN.Load()
+  if not BT.db then return end
+  local key = BT.InGuild() and BT.GuildName() or nil
+  if type(key) ~= "string" or key == "" then key = nil end
+  if store and key == guildKey then return end
+  PN.Open(BT.db, key, api.Now())
+  world = {}
+  changed()
+end
+
+BT.On("PLAYER_LOGIN", PN.Load)
+BT.On("PLAYER_GUILD_UPDATE", PN.Load)
+BT.On("PLAYER_ENTERING_WORLD", function() PN.Load(); PN.Refresh() end)
+for _, event in ipairs({ "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS" }) do
+  BT.On(event, function() PN.Refresh() end)
+end

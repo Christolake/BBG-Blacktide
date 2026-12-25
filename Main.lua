@@ -958,6 +958,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.RecordsUI.Open()                -- guild totals and biggest catches (Records.lua)
   elseif cmd == "bug" or cmd == "report" then
     BT.BugReport.Open()
+  elseif cmd == "note" or cmd == "notes" then
+    BT.PlacedNotesUI.Slash(rest or "")
   elseif cmd == "channel" then
     local sub, a1, a2 = rest:match("^(%S*)%s*(%S*)%s*(%S*)")
     sub = (sub or ""):lower()
@@ -1037,7 +1039,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_loot", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_sos", "help_claims", "help_warband", "help_vc", "help_records", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_loot", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_sos", "help_claims", "help_warband", "help_vc", "help_records", "help_bug", "help_note", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
       if k=="help_bst" then
         DEFAULT_CHAT_FRAME:AddMessage("  "..BT.TrustSetup.Help())

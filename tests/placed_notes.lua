@@ -1,0 +1,420 @@
+-- Placed Notes (the real PlacedNotes.lua and PlacedNotesUI.lua): what a note
+-- may hold, who may change it, what is kept between sessions, when the board
+-- comes and goes, and the board, the form and /bt note against stand-in frames.
+local noop = function() end
+local old = { CreateFrame = CreateFrame, UIParent = UIParent, UnitGUID = UnitGUID, DEFAULT_CHAT_FRAME = DEFAULT_CHAT_FRAME,
+  C_Map = C_Map, GetCurrentKeyBoardFocus = GetCurrentKeyBoardFocus }
+
+-- ---------------------------------------------------------------- stand-ins
+local function widget()
+  local w = { shown = true, alpha = 1, text = "", scripts = {} }
+  local m = {}
+  function m:SetText(t) self.text = tostring(t or ""); if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end end
+  function m:GetText() return self.text end
+  function m:SetLabel(t) self.label = tostring(t or "") end
+  function m:SetScript(k, fn) self.scripts[k] = fn end
+  function m:HookScript(k, fn)
+    local was = self.scripts[k]
+    self.scripts[k] = was and function(...) was(...); fn(...) end or fn
+  end
+  function m:Show() self.shown = true end
+  function m:Hide() self.shown = false end
+  function m:SetShown(v) self.shown = v and true or false end
+  function m:IsShown() return self.shown end
+  function m:SetAlpha(a) self.alpha = a end
+  function m:GetAlpha() return self.alpha end
+  function m:GetStringHeight() return 40 end
+  function m:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
+  function m:Click() if self.shown and self.onClick then self.onClick(self) end end
+  return setmetatable(w, { __index = function(_, k) return m[k] or noop end })
+end
+CreateFrame = function() return widget() end
+UIParent = widget()
+UnitGUID = function() return "Player-1-0000AAAA" end
+GetCurrentKeyBoardFocus = function() end
+C_Map = { GetMapInfo = function() return { name = "The Barrens" } end }
+local chat = {}
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, s) chat[#chat + 1] = s end }
+
+local events, printed, fight = {}, {}, false
+local strings = {}
+assert(loadfile("Locale.lua"))("Blacktide", strings)
+local EN = strings.strings.en
+local B = {
+  db = {}, me = "Hack Hellfury", roster = { ["Hack Hellfury"] = { rank = "Blood Guard" } },
+  L = setmetatable({}, { __index = function(_, k) return EN[k] or k end }),
+  Now = function() return 0 end,
+  Trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
+  U = function(fn, ...) return fn(...) end,
+  On = function(e, fn) events[e] = events[e] or {}; table.insert(events[e], fn) end,
+  After = function(_, fn) fn() end,
+  Err = function(_, e) error(e, 0) end,
+  Print = function(s) printed[#printed + 1] = s end,
+  Font = function(f) return f end,
+  InGuild = function() return true end,
+  GuildName = function() return "Blacktide" end,
+  IsOfficerSelf = function() return false end,
+}
+B.Lf = function(k, ...) return B.L[k]:format(...) end
+B.UI = {
+  colors = { accent = { 1, 1, 1 }, text = { 1, 1, 1 }, dim = { 1, 1, 1 }, blood = { 1, 0, 0 }, border = { 1, 1, 1 } },
+  Box = function() return widget() end,
+  Text = function(_, _, key) local t = widget(); if key then t.text = B.L[key] end; return t end,
+  Button = function(_, _, _, key, onClick) local b = widget(); b.onClick = onClick; b.label = key and B.L[key] or ""; return b end,
+  EditBox = function() return widget() end,
+  ScrollEditBox = function() return widget(), widget() end,
+  Window = function() local w = widget(); w.shown = false; w.content = widget(); w.title = widget(); w.ctx = {}; return w end,
+  InFight = function() return fight end,
+}
+local function fire(e) for _, fn in ipairs(events[e] or {}) do fn(e) end end
+
+assert(loadfile("PlacedNotes.lua"))("Blacktide", B)
+local PN = B.PlacedNotes
+
+-- the stand-in world: every map is a square 1000 yards across
+local world = { now = 1000000, map = 10, x = 0.9, y = 0.9, instance = false, tickers = {} }
+PN.api.Now = function() return world.now end
+PN.api.InInstance = function() return world.instance end
+PN.api.PlayerMapPosition = function() if world.map then return world.map, world.x, world.y end end
+PN.api.WorldPosition = function(map, x, y)
+  if world.noWorld then return nil end
+  return (map >= 900) and 2 or 1, x * 1000, y * 1000
+end
+PN.api.Ticker = function(_, fn)
+  local t = { fn = fn, Cancel = function(self) self.off = true end }
+  world.tickers[#world.tickers + 1] = t
+  return t
+end
+local function tick() for _, t in ipairs(world.tickers) do if not t.off then t.fn() end end end
+local function running() local n = 0; for _, t in ipairs(world.tickers) do if not t.off then n = n + 1 end end; return n end
+
+local seen = {}
+PN.Watch(function(list)
+  local ids = {}
+  for i, n in ipairs(list) do ids[i] = n.title end
+  seen[#seen + 1] = "in:" .. table.concat(ids, ",")
+end, function() seen[#seen + 1] = "out" end)
+local function took() local s = table.concat(seen, " "); seen = {}; return s end
+
+local hack = { guid = "Player-1-0000AAAA", name = "Hack Hellfury" }
+local grunt = { guid = "Player-1-0000BBBB", name = "Ombra Nox" }
+local officer = { guid = "Player-1-0000CCCC", name = "Hux Blackhorn", officer = true }
+local DAY = 86400
+local function fresh(db)
+  db = db or {}
+  PN.Open(db, "Blacktide", world.now)
+  PN.Refresh(); took()
+  return db
+end
+local function note(over, actor)
+  local f = { mapID = 10, x = 0.5, y = 0.5, title = "Muster at dusk", text = "Bring water." }
+  for k, v in pairs(over or {}) do f[k] = v end
+  return PN.Create(f, actor or hack, world.now)
+end
+
+-- ---------------------------------------------------------------- text
+check(PN.Clean("|cffff0000Red|r words") == "Red words", "placed notes: colour codes are taken out")
+check(PN.Clean("a |TInterface\\Icons\\x:16|t b") == "a  b", "placed notes: textures are taken out")
+check(PN.Clean("|Hitem:1234|h[Axe]|h") == "[Axe]", "placed notes: a link keeps only its words")
+check(PN.Clean("|Kq1|k hidden") == "hidden", "placed notes: hidden-text codes are taken out")
+check(PN.Clean("|c|cffff0000ff00ff00x") == "x", "placed notes: a code made by taking another out goes too")
+check(PN.Display(PN.Clean("||cffff0000x")) == "||x", "placed notes: a pipe left over is shown as a pipe")
+check(PN.Clean("one\ntwo", false) == "one two", "placed notes: a title is one line")
+check(PN.Clean("one\r\ntwo\n\n\n\nthree", true) == "one\ntwo\n\nthree", "placed notes: a note keeps its lines, blank runs shortened")
+check(PN.Clean(nil) == "", "placed notes: no text is empty text")
+check(PN.Display("a|b |cffff0000c") == "a||b ||cffff0000c", "placed notes: what is shown has every pipe doubled")
+check(PN.Length("Fázmahrok") == 9, "placed notes: length counts characters, not bytes")
+
+-- ---------------------------------------------------------------- creating
+local db = fresh()
+local n1 = note()
+check(n1 and n1.id == hack.guid .. ":1", "placed notes: a note's id is its author's GUID and a counter")
+check(n1.author == "Hack Hellfury" and n1.radius == 15 and n1.created == world.now and n1.edited == world.now and n1.deleted == false,
+  "placed notes: a new note carries its author, the default distance and the time")
+check(db.placedNotes.guilds.Blacktide.notes[n1.id] == n1, "placed notes: saved under the guild")
+check(note().id == hack.guid .. ":2", "placed notes: the counter goes up")
+local _, err, num = note({ title = "   " })
+check(err == "note_err_title_empty", "placed notes: an empty title is refused")
+_, err = note({ text = "|cffff0000|r" })
+check(err == "note_err_text_empty", "placed notes: a note of nothing but colour codes is empty")
+_, err, num = note({ title = string.rep("a", 61) })
+check(err == "note_err_title_long" and num == 60, "placed notes: a title over 60 characters is refused")
+check(note({ title = string.rep("é", 60) }) ~= nil, "placed notes: 60 accented characters fit")
+_, err, num = note({ text = string.rep("a", 601) })
+check(err == "note_err_text_long" and num == 600, "placed notes: a note over 600 characters is refused")
+_, err = note({ x = 1.2 })
+check(err == "note_err_place", "placed notes: a position off the map is refused")
+_, err = note({ x = 0 / 0 })
+check(err == "note_err_place", "placed notes: a position that is not a number is refused")
+_, err = note({ mapID = "10" })
+check(err == "note_err_place", "placed notes: a map that is not a number is refused")
+_, err = note({ radius = 400 })
+check(err == "note_err_radius", "placed notes: a distance out of range is refused")
+_, err = note({ expires = world.now - 1 })
+check(err == "note_err_expiry", "placed notes: an expiry in the past is refused")
+_, err = PN.Create({ mapID = 10, x = 0.5, y = 0.5, title = "a", text = "b" }, { name = "Nobody" }, world.now)
+check(err == "note_err_not_allowed", "placed notes: no GUID, no note")
+check(PN.Reason("note_err_title_long", 60) == EN.note_err_title_long:format(60), "placed notes: a refusal is put in words")
+
+-- ---------------------------------------------------------------- caps
+fresh()
+local all = true
+for _ = 1, 20 do all = all and note() ~= nil end
+check(all, "placed notes: twenty notes of one author are pinned")
+_, err, num = note()
+check(err == "note_err_cap_author" and num == 20, "placed notes: the 21st is refused")
+check(note(nil, grunt) ~= nil, "placed notes: another author still may pin")
+PN.Delete(hack.guid .. ":1", hack, world.now)
+check(note() ~= nil, "placed notes: taking one down makes room")
+fresh()
+for a = 1, 25 do
+  local who = { guid = "Player-1-" .. a, name = "Hero " .. a }
+  for _ = 1, 20 do note(nil, who) end
+end
+check(PN.Count(world.now) == 500, "placed notes: 500 notes in the guild")
+_, err, num = note(nil, grunt)
+check(err == "note_err_cap_guild" and num == 500, "placed notes: the 501st is refused")
+
+-- ---------------------------------------------------------------- who may change a note
+fresh()
+local mine = note(nil, grunt)
+check(PN.CanModify(mine, grunt), "placed notes: the author may change their note")
+check(PN.CanModify(mine, officer), "placed notes: an officer may")
+check(not PN.CanModify(mine, hack), "placed notes: another member may not")
+check(not PN.CanModify(mine, { guid = "x", officer = "yes" }), "placed notes: only a true officer flag counts")
+_, err = PN.Edit(mine.id, { title = "No" }, hack, world.now)
+check(err == "note_err_not_allowed", "placed notes: an edit by someone else is refused")
+_, err = PN.Delete(mine.id, hack, world.now)
+check(err == "note_err_not_allowed", "placed notes: a removal by someone else is refused")
+
+-- ---------------------------------------------------------------- editing and taking down
+world.now = world.now + 100
+local e = PN.Edit(mine.id, { title = "|cff00ff00New|r title", radius = 25 }, grunt, world.now)
+check(e.title == "New title" and e.text == "Bring water." and e.radius == 25, "placed notes: an edit is cleaned and leaves the rest")
+check(e.edited == world.now and e.created == world.now - 100, "placed notes: edited moves, created does not")
+check(PN.Edit(mine.id, { text = "More." }, grunt, world.now - 500).edited == world.now + 1,
+  "placed notes: edited never goes backwards, whatever the clock says")
+_, err = PN.Edit(mine.id, { text = "" }, grunt, world.now)
+check(err == "note_err_text_empty" and PN.Get(mine.id).text == "More.", "placed notes: an edit to nothing is refused and changes nothing")
+PN.Edit(mine.id, { expires = world.now + DAY }, grunt, world.now)
+check(mine.expires == world.now + DAY, "placed notes: an expiry is set")
+PN.Edit(mine.id, { expires = false }, grunt, world.now)
+check(mine.expires == nil, "placed notes: and cleared")
+_, err = PN.Edit("nothing", { title = "x" }, grunt, world.now)
+check(err == "note_err_not_found", "placed notes: a note that is not there cannot be edited")
+local d = PN.Delete(mine.id, officer, world.now)
+check(d and d.deleted and d.text == "" and PN.Get(mine.id) ~= nil, "placed notes: an officer takes it down; a tombstone with no words is kept")
+check(#PN.ForMap(10, world.now) == 0, "placed notes: it is no longer on the map")
+_, err = PN.Delete(mine.id, grunt, world.now)
+check(err == "note_err_not_found", "placed notes: it cannot be taken down twice")
+_, err = PN.Edit(mine.id, { title = "Back" }, grunt, world.now)
+check(err == "note_err_not_found", "placed notes: or edited back to life")
+
+-- ---------------------------------------------------------------- kept between sessions
+do
+  local saved = fresh()
+  local keep, gone, short = note(), note(), note({ expires = world.now + DAY })
+  PN.Delete(gone.id, hack, world.now)
+  PN.Open(saved, "Blacktide", world.now + 10)                       -- a reload
+  check(PN.Get(keep.id) and PN.Get(keep.id).title == "Muster at dusk", "placed notes: a note is there after a reload")
+  check(#PN.ForMap(10, world.now + 10) == 2, "placed notes: the map index is rebuilt")
+  check(note().id == hack.guid .. ":4", "placed notes: the counter carries on, so no id is used twice")
+  check(#PN.ForMap(10, world.now + 2 * DAY) == 2 and PN.Get(short.id) ~= nil, "placed notes: an expired note is hidden but kept for now")
+  PN.Open(saved, "Blacktide", world.now + 29 * DAY)
+  check(PN.Get(gone.id) ~= nil, "placed notes: a tombstone is kept 29 days on")
+  PN.Open(saved, "Blacktide", world.now + 31 * DAY)
+  check(PN.Get(gone.id) == nil and PN.Get(short.id) ~= nil, "placed notes: purged after 30; an expired note 30 days past its expiry")
+  PN.Open(saved, "Blacktide", world.now + 33 * DAY)
+  check(PN.Get(short.id) == nil and PN.Get(keep.id) ~= nil, "placed notes: then purged; a live note never is")
+  PN.Open(saved, "The Tide Rises", world.now)
+  check(PN.Count(world.now) == 0 and note() ~= nil and PN.Count(world.now) == 1, "placed notes: another guild has its own notes")
+  PN.Open(saved, "Blacktide", world.now)
+  check(PN.Count(world.now) == 2, "placed notes: and the first guild's are untouched")
+  saved.placedNotes.guilds.Blacktide.notes.junk = "not a note"
+  saved.placedNotes.guilds.Blacktide.notes.wrong = { id = "other", mapID = 10 }
+  PN.Open(saved, "Blacktide", world.now)
+  check(PN.Get("junk") == nil and PN.Get("wrong") == nil, "placed notes: damaged saved data is dropped")
+  PN.Open(saved, nil, world.now)
+  _, err = note()
+  check(err == "note_err_no_guild" and #PN.All(world.now) == 0 and not PN.Ready(), "placed notes: outside the guild there are no notes")
+end
+
+-- ---------------------------------------------------------------- near a note
+world.tickers = {}
+fresh()
+check(running() == 0 and took() == "", "placed notes: no ticker on a map with no notes")
+local a = note({ title = "A" })                       -- at 0.5, 0.5, seen within 15 yards
+check(running() == 1 and took() == "", "placed notes: a note on this map starts the ticker; far away shows nothing")
+world.x, world.y = 0.5, 0.514
+tick()
+check(took() == "in:A", "placed notes: within the distance the board is called")
+tick()
+check(took() == "", "placed notes: and not again while nothing changes")
+world.y = 0.517
+tick()
+check(took() == "", "placed notes: just past the edge the board stays")
+world.y = 0.519
+tick()
+check(took() == "out", "placed notes: past the slack it goes")
+world.y = 0.517
+tick()
+check(took() == "", "placed notes: coming back needs the distance itself, not the slack")
+world.y = 0.515
+tick()
+check(took() == "in:A", "placed notes: at the distance it shows again")
+world.now = world.now + 5
+local b = note({ title = "B", y = 0.52 })
+check(took() == "in:A,B", "placed notes: a second note in reach joins, oldest first")
+PN.Edit(a.id, { text = "New words." }, hack, world.now)
+check(took() == "in:A,B", "placed notes: an edit tells the board again")
+PN.Delete(a.id, hack, world.now)
+check(took() == "in:B", "placed notes: a note taken down leaves the board")
+PN.Delete(b.id, hack, world.now)
+check(took() == "out" and running() == 0, "placed notes: the last one taken down closes it and stops the ticker")
+a = note({ title = "A", y = 0.515 })
+check(took() == "in:A", "placed notes: a note pinned where the player stands shows at once")
+world.instance = true
+tick()
+check(took() == "out" and running() == 0, "placed notes: inside an instance the board goes and the ticker stops")
+world.instance = false
+fire("ZONE_CHANGED_NEW_AREA")
+check(took() == "in:A", "placed notes: back in the world it returns")
+world.map = nil
+tick()
+check(took() == "out" and running() == 0, "placed notes: an unreadable position counts as leaving")
+world.map = 11
+fire("ZONE_CHANGED")
+check(took() == "" and running() == 0, "placed notes: a note on another map is not shown, and no ticker runs there")
+world.map = 10
+fire("ZONE_CHANGED")
+check(took() == "in:A", "placed notes: back on its map it is")
+PN.SetEnabled(false)
+check(took() == "out" and running() == 0 and B.db.placedNotesOff == true, "placed notes: switched off, the board goes and nothing runs")
+PN.SetEnabled(true)
+check(took() == "in:A" and B.db.placedNotesOff == nil, "placed notes: switched on, it returns")
+PN.Edit(a.id, { expires = world.now + 60 }, hack, world.now); took()
+world.now = world.now + 61
+tick()
+check(took() == "out", "placed notes: a note that expires comes off the board")
+fresh()
+world.noWorld = true
+note({ title = "A" })
+check(took() == "" and PN.Here() == nil, "placed notes: with no way to measure yards, nothing is shown or pinned")
+world.noWorld = false
+local hm, hx, hy = PN.Here()
+check(hm == 10 and hx == 0.5 and hy == 0.515, "placed notes: Here gives the map and position")
+world.instance = true
+check(PN.Here() == nil, "placed notes: but not inside an instance")
+world.instance = false
+
+-- ---------------------------------------------------------------- start-up
+do
+  B.db = {}
+  local guild = nil
+  B.InGuild = function() return guild ~= nil end
+  B.GuildName = function() return guild end
+  fire("PLAYER_LOGIN")
+  check(not PN.Ready(), "placed notes: at login with the guild not known yet, nothing is open")
+  guild = "Blacktide"
+  fire("PLAYER_GUILD_UPDATE")
+  check(PN.Ready() and B.db.placedNotes.guilds.Blacktide ~= nil, "placed notes: once the guild is known its notes open")
+end
+
+-- ---------------------------------------------------------------- the board, the form, /bt note
+assert(loadfile("PlacedNotesUI.lua"))("Blacktide", B)
+local NU = B.PlacedNotesUI
+check(NU.Ago(1000, 1030) == EN.note_ago_now and NU.Ago(1000, 1000 + 2 * DAY + 5) == EN.note_ago_days:format(2), "placed notes: how long ago, in words")
+check(NU.Until(1000 + 3 * DAY, 1000) == EN.note_in_days:format(3), "placed notes: how long until, in words")
+local made = {}
+do   -- catch the two frames as they are built
+  local box, win = B.UI.Box, B.UI.Window
+  B.UI.Box = function(...) made.board = box(...); return made.board end
+  B.UI.Window = function(...) made.form = win(...); return made.form end
+end
+local function settle() local u = made.board.fader.scripts.OnUpdate; if u then u(made.board.fader, 10) end end
+world.map, world.x, world.y = 10, 0.5, 0.5
+NU.Slash("pin")
+local form = made.form
+check(form and form.shown and not form.canSave, "placed notes: /bt note pin opens the form, with nothing to save yet")
+form.titleBox:SetText("Muster at dusk")
+form.text:SetText("Dynasty riders were seen on the Gold Road again.")
+check(form.canSave and form.titleLeft.text == "46", "placed notes: with words it can be saved; the title counts down")
+form.more:Click(); form.expiry:Click()
+check(form.expiry.label == EN.note_in_day, "placed notes: one day is not \"1 days\"")
+form.save:Click()
+local board = made.board
+check(not form.shown and board and board.shown, "placed notes: saving closes the form and brings the board")
+settle()
+check(board.alpha == 1 and board.title.text == "Muster at dusk", "placed notes: the board fades in on the new note")
+check(board.sign.text == "Hack Hellfury\nBlood Guard, Blacktide", "placed notes: signed with name, rank and guild")
+check(board.edit.shown and board.del.shown and not board.prev.shown, "placed notes: the author may edit and take down; one note has no stepping")
+local first = PN.All(world.now)[1]
+check(first.radius == 20 and first.expires == world.now + DAY, "placed notes: distance and expiry as chosen")
+board.edit:Click()
+check(form.shown and form.titleBox.text == "Muster at dusk" and form.title.text == EN.note_form_edit, "placed notes: Edit opens the form on the note")
+form.titleBox:SetText("Muster at |cffff0000dawn|r")
+form.save:Click()
+check(board.title.text == "Muster at dawn" and first.expires == world.now + DAY, "placed notes: the board shows the edit; the expiry is kept")
+board.close:Click(); settle()
+check(not board.shown, "placed notes: the X hides the board")
+tick()
+check(not board.shown, "placed notes: and it stays hidden while the player stays")
+world.now = world.now + 5
+NU.Slash("")
+form.titleBox:SetText("Second"); form.text:SetText("Words.")
+form.save:Click()
+check(board.shown and board.title.text == "Second" and board.count.text == "Note 2 of 2" and board.prev.shown,
+  "placed notes: a note the player pins brings the board back, on that note")
+board.next:Click()
+check(board.title.text == "Muster at dawn", "placed notes: stepping wraps round")
+fight = true
+fire("PLAYER_REGEN_DISABLED"); settle()
+check(not board.shown, "placed notes: the board steps aside for a fight")
+tick()
+check(not board.shown, "placed notes: and stays away during it")
+fight = false
+fire("PLAYER_REGEN_ENABLED"); settle()
+check(board.shown, "placed notes: and returns when the fight ends")
+board.del:Click()
+check(board.del.label == EN.note_delete_sure and #PN.All(world.now) == 2, "placed notes: Take down asks once more")
+board.del:Click()
+check(#PN.All(world.now) == 1 and board.title.text == "Second", "placed notes: the second press takes it down")
+chat = {}
+NU.Slash("list")
+check(#chat == 1 and chat[1]:find("1. Second - Hack Hellfury, The Barrens", 1, true), "placed notes: /bt note list numbers the notes")
+NU.Slash("delete 7")
+check(printed[#printed] == EN.note_err_not_found, "placed notes: /bt note delete with a wrong number says so")
+NU.Slash("delete 1"); settle()
+check(#PN.All(world.now) == 0 and not board.shown, "placed notes: /bt note delete takes the last down and the board goes")
+NU.Slash("off")
+check(B.db.placedNotesOff == true and printed[#printed] == EN.note_off, "placed notes: /bt note off")
+NU.Slash("on")
+check(B.db.placedNotesOff == nil, "placed notes: /bt note on")
+NU.Slash("nonsense")
+check(printed[#printed] == EN.help_note, "placed notes: anything else shows the command's help")
+world.instance = true
+NU.Slash("pin")
+check(printed[#printed] == EN.note_err_position, "placed notes: no pinning inside an instance")
+world.instance = false
+
+-- every string the feature uses exists in all four languages
+do
+  assert(loadfile("Locale_frCA.lua"))("Blacktide", strings)
+  assert(loadfile("Locale_ptBR.lua"))("Blacktide", strings)
+  local missing = {}
+  for key, text in pairs(EN) do
+    if key:find("^note_") or key == "help_note" then
+      for _, lang in ipairs({ "es", "fr", "pt" }) do
+        local t = strings.strings[lang][key]
+        local function shape(s) local o = {}; for p in s:gmatch("%%[ds]") do o[#o + 1] = p end; return table.concat(o) end
+        if not t or shape(t) ~= shape(text) then missing[#missing + 1] = lang .. ":" .. key end
+      end
+    end
+  end
+  check(#missing == 0, "placed notes: every string is in all four languages with the same placeholders (" .. table.concat(missing, " ") .. ")")
+end
+
+for k, v in pairs(old) do _G[k] = v end
+for _, k in ipairs({ "UIParent", "UnitGUID", "DEFAULT_CHAT_FRAME", "C_Map", "GetCurrentKeyBoardFocus" }) do
+  if old[k] == nil then _G[k] = nil end
+end

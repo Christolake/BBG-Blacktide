@@ -92,6 +92,8 @@ Ranks.lua
 FleetIntelligence.lua
 Quarterdeck.lua
 BugReport.lua
+PlacedNotes.lua
+PlacedNotesUI.lua
 RaidPoints.lua
 RaidLedger.lua
 RaidExport.lua

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Minimap notification: the Kraken tentacles no longer carry a glowing star at their tips, so no stars circle the minimap button (or the minimap) while something is waiting. The effect can still be changed or turned off in Settings (Minimap notification effect: Kraken tentacles, Swirl, Glow only, Don't show).
+
 ## 1.3.16
 
 - Company chat drops returning copies of guild messages, including those relayed while the roster is loading.

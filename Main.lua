@@ -177,7 +177,8 @@ local function krakenArm(parent)
   arm.skin=arm:CreateTexture(nil,"ARTWORK")
   arm.skin:SetTexture(noticeMedia.."alerts\\krakenArm")
   arm.skin:SetAllPoints()
-  -- Two recessed suckers with a warm lip and a dark centre.
+  -- Two recessed suckers with a warm lip and a dark centre. (No glowing star at
+  -- the tip: four of them circling the minimap read as stars, not as an arm.)
   local disc="Interface\\CharacterFrame\\TempPortraitAlphaMask"
   arm.cups={}
   for i=1,2 do
@@ -190,10 +191,6 @@ local function krakenArm(parent)
     hole:SetPoint("CENTER",rim,"CENTER")
     arm.cups[i]={rim=rim,hole=hole}
   end
-  arm.tip=arm:CreateTexture(nil,"ARTWORK",nil,3)
-  arm.tip:SetTexture("Interface\\Cooldown\\star4")
-  arm.tip:SetBlendMode("ADD")
-  arm.tip:SetVertexColor(1,.39,.13)
   return arm
 end
 
@@ -221,9 +218,6 @@ local function moveArm(arm,frame,time,i,reach)
     cup.hole:SetSize(width*.68,width*.68)
     armPoint(cup.rim,arm,size,s,c,j==1 and .065 or .145,j==1 and .01 or .145)
   end
-  armPoint(arm.tip,arm,size,s,c,.16,.432)
-  arm.tip:SetSize(size*.50,size*.50)
-  arm.tip:SetAlpha(.74+.26*math.sin(beat*2))
 end
 
 local function buildSwirl(parent)

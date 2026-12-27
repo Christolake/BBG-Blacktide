@@ -2003,11 +2003,12 @@ do
     tick(effect,1.6)
     for _,arm in ipairs(effect.arms) do
       assert(arm:IsShown() and #arm.cups==2 and arm:GetWidth()>20)
-      assert(arm.cups[1].rim:GetWidth()>arm.cups[1].hole:GetWidth() and arm.tip.alpha>=.47)
+      assert(arm.cups[1].rim:GetWidth()>arm.cups[1].hole:GetWidth())
+      assert(rawget(arm,"tip")==nil,"no star at the arm's tip")
     end
-    local x=effect.arms[1].tip.point[4]
+    local x=effect.arms[1].cups[1].rim.point[4]
     tick(effect,.1)
-    assert(effect.arms[1].tip.point[4]~=x)
+    assert(effect.arms[1].cups[1].rim.point[4]~=x)
     BT.db.noticeEffect="glow"
     tick(effect,.1)
     assert(not effect.arms[1]:IsShown())

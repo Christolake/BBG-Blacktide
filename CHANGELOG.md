@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Minimap notification: the Kraken tentacles no longer carry a glowing star at their tips, so no stars circle the minimap button (or the minimap) while something is waiting. The effect can still be changed or turned off in Settings (Minimap notification effect: Kraken tentacles, Swirl, Glow only, Don't show).
+- Minimap notification: a number on the Blacktide minimap button is now the only sign that something is waiting. The Kraken tentacles, the swirl and the glow that circled the button (or the whole minimap) are removed, along with the "Minimap notification effect" setting.
 
 ## 1.3.16
 

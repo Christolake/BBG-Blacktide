@@ -1536,16 +1536,7 @@ do
   for _, category in ipairs(settingsCategories.data) do
     if category.key=="opt_sec_notices" then settingsCategories.onClick(category); break end
   end
-  local effect=assert(option("opt_notice_effect"))
-  assert(effect.value()=="opt_notice_tentacles")
-  BT.db.noticeEffect="tentacles"
-  effect.change(1)
-  assert(effect.value()=="opt_notice_swirl")
-  effect.change(1)
-  assert(effect.value()=="opt_notice_glow")
-  effect.change(1)
-  assert(effect.value()=="opt_hide")
-  BT.db.noticeEffect=nil
+  assert(not option("opt_notice_effect"),"the minimap notification is a number: no effect to choose")
   assert(not option("opt_notice_book") and not option("opt_notice_joins") and option("opt_bounty_notices"))
   local savedNetwork, savedMax=BT.Network,BT.OfficerMaxRank
   BT.Network={OwnColor=function()return nil end,OwnColorChoice=function()return "tabard" end,
@@ -1991,30 +1982,9 @@ do
     return w
   end
   assert(loadfile("Main.lua"))("Blacktide",BT)
-  do
-    local old=BT.db.noticeEffect
-    BT.db.noticeEffect="tentacles"
-    local sample=BT.Main.BuildNoticeSample(UIParent)
-    local effect
-    for _,f in ipairs(frames) do if f.parent==sample and rawget(f,"arms") then effect=f end end
-    assert(effect and #effect.arms==4)
-    effect:SetSize(44,44)
-    local tick=effect:GetScript("OnUpdate")
-    tick(effect,1.6)
-    for _,arm in ipairs(effect.arms) do
-      assert(arm:IsShown() and #arm.cups==2 and arm:GetWidth()>20)
-      assert(arm.cups[1].rim:GetWidth()>arm.cups[1].hole:GetWidth())
-      assert(rawget(arm,"tip")==nil,"no star at the arm's tip")
-    end
-    local x=effect.arms[1].cups[1].rim.point[4]
-    tick(effect,.1)
-    assert(effect.arms[1].cups[1].rim.point[4]~=x)
-    BT.db.noticeEffect="glow"
-    tick(effect,.1)
-    assert(not effect.arms[1]:IsShown())
-    sample:Hide()
-    BT.db.noticeEffect=old
-  end
+  -- The minimap notification is the number on the button: no animation round it.
+  assert(BT.Main.BuildNoticeSample==nil and BT.Main.PreviewNotice==nil)
+  for _,f in ipairs(frames) do assert(rawget(f,"arms")==nil,"no tentacles round the minimap") end
   local selectedSkin, savedPrint = BT.db.skin, BT.Print
   local skinNotice
   BT.Print=function(msg) skinNotice=msg end

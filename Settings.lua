@@ -168,11 +168,6 @@ local function buildOptions()
 
     header("opt_sec_notices"),
   }
-  local effect = cycle("noticeEffect", "opt_notice_effect", { "tentacles", "swirl", "glow", "off" },
-    function(v) return v=="off" and L.opt_hide or L["opt_notice_" .. (v or "tentacles")] or L.opt_notice_tentacles end)
-  effect.preview = function() BT.Main.PreviewNotice() end
-  effect.noticeSample = true
-  options[#options+1] = effect
   for _, o in ipairs(noticeOptions()) do options[#options+1]=o end
   options[#options+1] = toggle("bountyAlerts", "opt_bounty_alerts")
   options[#options+1] = action("opt_test_bounty", function() BT.Bounty.TestBanners() end)
@@ -917,22 +912,20 @@ function S.BuildSettings()
     plateSample:SetSize(settingsList.frame:GetWidth(),4*settingsList.rowH-8)
     plateSample:SetPoint("TOPLEFT",settingsList.frame,"BOTTOMLEFT",0,-8)
   end
-  local noticeSample = BT.Main and BT.Main.BuildNoticeSample and BT.Main.BuildNoticeSample(settingsList.frame)
-  if noticeSample then noticeSample:Hide() end
   settingsList.render = function(row, o)
     row.cols[1]:SetText(o.label())
     row.cols[2]:SetText(o.value())
     row.cols[1]:ClearAllPoints()
     row.cols[1]:SetPoint("LEFT", 8, 0)
     row.cols[1]:SetWidth((o.isHeader or o.isAction or o.isReadOnly) and 495 or o.slider and 205
-      or o.preview and not o.noticeSample and 282 or 297)
+      or o.preview and 282 or 297)
     row.cols[2]:ClearAllPoints()
-    row.cols[2]:SetPoint("LEFT", o.slider and 216 or o.preview and not o.noticeSample and 302 or 316, 0)
-    row.cols[2]:SetWidth(o.slider and 76 or o.preview and not o.noticeSample and 60 or 142)
+    row.cols[2]:SetPoint("LEFT", o.slider and 216 or o.preview and 302 or 316, 0)
+    row.cols[2]:SetWidth(o.slider and 76 or o.preview and 60 or 142)
     if o.isAction then row.cols[1]:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end
     if o.featured then row.headBg:Show() end
     row.cols[2]:SetTextColor(unpack(UI.colors.accent))
-    row.example:SetShown(o.preview ~= nil and not o.noticeSample)
+    row.example:SetShown(o.preview ~= nil)
     row.pin:Hide(); row.pinShadow:Hide()
     if o.mapPin and BT.GuildMap and BT.GuildMap.PaintPreview then
       BT.GuildMap.PaintPreview(row.pin, row.pinShadow)
@@ -945,21 +938,6 @@ function S.BuildSettings()
       row.slider:Show()
     else
       row.slider:Hide()
-    end
-  end
-  if noticeSample then
-    local refresh = settingsList.Refresh
-    function settingsList:Refresh()
-      refresh(self)
-      noticeSample:Hide()
-      for _, row in ipairs(self.rows) do
-        if row.item and row.item.noticeSample and BT.db.noticeEffect~="off" then
-          noticeSample:ClearAllPoints()
-          noticeSample:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-          noticeSample:Show()
-          break
-        end
-      end
     end
   end
   local function change(o, dir)

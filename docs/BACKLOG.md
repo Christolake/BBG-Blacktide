@@ -28,3 +28,6 @@ Raid stream: Amethrax, The Barrow Deeps; banner 3:56 and 10 guild members, DBM 3
 Link issues/PRs and test evidence as available. Move to VERIFIED only after relevant tests; record remaining in-game checks. Do not publish private incident details or security material.
 
 - BT-09 onboarding acceptance criterion (approved): splash screen includes addon audio output channel selector and displays current configured WoW channel volume percentages and mute states where supported; read actual CVars, refresh on changes, distinguish configured volume from live signal metering. Do not change game audio settings without user action.
+
+- Deeds (APPROVED improvement): reusable page-curl transition with two preloaded page containers, rectangular text clipping, masked texture fold and shadows, reverse navigation and reduced-motion fallback. Verify Forever UI APIs.
+- Pinned Notes / Living Deeds (PROPOSED research): discoverable location-bound lore markers (scrolls, memorials, runes), proximity interaction, map fallback, editorial permissions; investigate supported world projection only, no combat/instance overlays or client modifications.

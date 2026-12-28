@@ -14,3 +14,6 @@ No runtime fixes, release or in-game tests are claimed by this documentation upd
 
 ## Handoff template
 Date / branch / commit; completed changes; tests and exact results; remaining risks; next task IDs; decisions needing approval. Never include credentials, private player data or sensitive security context.
+
+## Latest approved direction
+Blacktide stays a standalone exclusive addon; Bound Together launches separately on the shared architecture. Do not plan a rename or replacement of Blacktide. Design dual packaging and preserve its existing updater/data identity. Native organization provider is proposed, not implemented.

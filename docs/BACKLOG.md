@@ -18,6 +18,9 @@ Updated 2026-12-27. P0 = release-critical foundation; P1 = next sprint; P2 = fol
 
 | BT-13 | P1 | APPROVED | Per-raid Spoils of War opt-out before automatic StartRaid. Authorized raid runner chooses Start or Skip This Raid; persist scoped decision across reload, zone and roster changes; permit explicit later activation; no Dad KP awards/deductions, declaration prompts or managed loot while skipped; preserve normal rolls and independent boss records. Test concurrent crews, reconnect, new raid reset and authorization. Inspect LootRoll.lua StartRaid and RaidPointsSession.lua. |
 
+| BT-14 | P1 | REPORTED | Boss Defeated banner missing in linked sister guild. Trace producer, transport/relay, receiver, trust and alert filters; reproduce both directions with ordinary members and officers. Deduplicate local/relayed events; preserve authorization and preferences. |
+| BT-15 | P1 | APPROVED | Audit Company-wide scope across shared features; linked guilds should behave as one organization wherever game APIs, privacy and authorization permit. Preserve raid-specific loot authority, guild-specific operations and explicit visibility. Test mixed versions and offline recovery. |
+
 ## Evidence
 Raid stream: Amethrax, The Barrow Deeps; banner 3:56 and 10 guild members, DBM 3:56.97. Banner wrapped and overlapped other UI. One observation, not a comprehensive test.
 

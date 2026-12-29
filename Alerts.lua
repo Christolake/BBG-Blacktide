@@ -514,7 +514,7 @@ end
 -- Display only. The wire, bridge and deduplication key retain the original text.
 -- White symbol and Blurple from https://discord.com/branding
 local discordPath="|TInterface\\AddOns\\"..ADDON.."\\Media\\Discord:"
-local chatDiscordIcon=discordPath.."20:20:0:0|t "
+local chatDiscordIcon=discordPath.."0:0:0:0|t "
 local function bannerDiscordIcon()
   -- Keep the square texture inside the body line and lift it to cap height.
   return discordPath..(BT.GameFonts() and "12:12:0:2" or "14:14:0:3").."|t "
@@ -914,6 +914,11 @@ function A.UpdateNotice(version,preview)
   end
   if not BT.db.alerts then return end
   if preview and BT.db.alertHideCombat and InCombatLockdown() then return end
+  if preview then
+    a.bannerOnly=true
+    if #queue<6 then A.Push(a) end
+    return
+  end
   for i=#queue,1,-1 do if queue[i].update then table.remove(queue,i) end end
   if #queue>=6 then
     for i=#queue,1,-1 do
@@ -1690,15 +1695,35 @@ end
 -- its banner right away; the ones that follow within WAVE seconds are collected
 -- and shown in ONE banner when the group reaches the size chosen in Rigging
 -- ("joinBatch": 0 off, 5 / 10 / 20 / 25) or when nobody new joined for WAVE seconds.
+do -- Keep welcome state local to its handlers, including in the test factory.
 local WAVE = 60
 local BANNER_NAMES = 8                    -- names shown in the banner; the chat line lists all
 local joinQueue, joinGen, waveUntil = {}, 0, 0
+local joinGuild, recentJoins, pendingJoins = nil, {}, {}
+
+local function syncJoinGuild()
+  local guild = BT.GuildName()
+  if guild ~= joinGuild then
+    joinGuild, recentJoins, joinQueue, pendingJoins = guild, {}, {}, {}
+    waveUntil, joinGen = 0, joinGen + 1
+  end
+  return guild
+end
+BT.On("PLAYER_GUILD_UPDATE", syncJoinGuild)
 
 local function pushJoined(names)
   local cfg = BT.MyGuildCfg()
   if not cfg or #names == 0 then return end
+  for _,name in ipairs(names) do pendingJoins[name] = names end
   BT.RequestRoster(true)
   BT.After(2, function()
+    if not syncJoinGuild() then return end
+    for i=#names,1,-1 do
+      local who = names[i]
+      if pendingJoins[who] == names then pendingJoins[who] = nil
+      else table.remove(names,i) end
+    end
+    if #names == 0 then return end
     local n = math.max(GetNumGuildMembers and GetNumGuildMembers() or 0, BT.rosterCount or 0)
     if #names == 1 then
       A.Push({
@@ -1725,6 +1750,7 @@ local function pushJoined(names)
 end
 
 local function flushJoins()
+  syncJoinGuild()
   if #joinQueue == 0 then return end
   local names = joinQueue
   joinQueue = {}
@@ -1736,6 +1762,12 @@ A.FlushJoins = flushJoins
 local function newMember(name)
   local limit = tonumber(BT.db and BT.db.joinBatch) or 0
   local now = GetTime()
+  -- Include the first, immediate banner. Repeated lines must not extend a wave.
+  for who, at in pairs(recentJoins) do
+    if now-at >= WAVE then recentJoins[who] = nil end
+  end
+  if recentJoins[name] then return end
+  recentJoins[name] = now
   local inWave = limit > 1 and now < waveUntil
   waveUntil = now + WAVE
   if not inWave and #joinQueue == 0 then
@@ -1750,14 +1782,27 @@ local function newMember(name)
   BT.After(WAVE, function() if joinGen == mine then flushJoins() end end)   -- nobody new: send what we have
 end
 
-local joinPattern
+local joinPattern, leavePattern
 BT.On("CHAT_MSG_SYSTEM", function(_, msg)
   if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
   joinPattern = joinPattern or fmtPattern(ERR_GUILD_JOIN_S)
   local name = joinPattern and msg:match(joinPattern)
-  if not name or not BT.MyGuildCfg() then return end
+  if not name then
+    leavePattern = leavePattern or fmtPattern(ERR_GUILD_LEAVE_S)
+    local left = leavePattern and msg:match(leavePattern)
+    if left then
+      left = BT.Short(left)
+      recentJoins[left], pendingJoins[left] = nil, nil
+      for i=#joinQueue,1,-1 do
+        if joinQueue[i]==left then table.remove(joinQueue,i) end
+      end
+    end
+    return
+  end
+  if not syncJoinGuild() or not BT.MyGuildCfg() then return end
   newMember(BT.Short(name))
 end)
+end
 
 -- --- Profession mastered (skill reaches the cap) ----------------------------
 -- Called by Professions.lua when a member's skill goes from below the cap to

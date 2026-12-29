@@ -1146,7 +1146,7 @@ BT.On("PLAYER_UNGHOST",resetSight)
 BT.On("PLAYER_DEAD",resetSight)
 local function canShoot()
   return B.Enabled() and BT.db and BT.db.bountyShot~=false and Screenshot
-    and not loading and GetTime()>=blockedUntil and not BT.U(UnitIsDeadOrGhost,"player")
+    and not loading and GetTime()>=blockedUntil and BT.U(UnitIsDeadOrGhost,"player")==false
 end
 BT.On("SCREENSHOT_FAILED",function() pendingShot=nil end)
 BT.On("SCREENSHOT_SUCCEEDED",function()
@@ -1181,12 +1181,13 @@ local function noteDeath(name)
   local b = recentFor(name)
   if not b then return end
   local now, old = BT.Now(), deathSeen[b.target]
-  if not canShoot() or (b.status=="slain" and now-(b.slainAt or 0)>4) or (old and now-old<=120) or pendingShot then return end
+  if not canShoot() or (b.status=="slain" and math.abs(now-(b.slainAt or 0))>DEATH_WINDOW) or (old and now-old<=120) or pendingShot then return end
   local shot={b=b,name=b.target,started=GetTime(),rev=b.r1}
   pendingShot=shot
   BT.After(.15,function()
     if pendingShot~=shot then return end
     if not canShoot() or GetTime()-shot.started>1 or recentFor(name)~=b
+       or (b.status=="slain" and math.abs(BT.Now()-(b.slainAt or 0))>DEATH_WINDOW)
        or b.r1~=shot.rev or b.target~=shot.name then pendingShot=nil; return end
     shot.sent=true
     if not pcall(Screenshot) then pendingShot=nil; return end

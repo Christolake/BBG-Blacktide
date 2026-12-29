@@ -1318,10 +1318,15 @@ BT.On("CHAT_MSG_GUILD", function(_, text, author, ...)
   if not copy and type(BT.Mentions)=="table" then BT.Mentions.Render(text,who,true) end
   if BT.HasSisterGuild() and not copy then
     local m = BT.roster[who]
-    N.AddFleetLine(BT.GuildName(), who, m and m.class, BT.Security.CleanChat(text), false)
+    local clean = BT.Security.CleanChat(text)
+    N.RememberGuildLine(who, clean)
+    N.AddFleetLine(BT.GuildName(), who, m and m.class, clean, false)
   end
   if BT.IsMe(who) and N.BridgedByMe(text) then return end      -- (a line I wrote for the other ship's members)
   if copy then return end
+  -- A copy written by a bridge I do not know yet (I just logged in and have
+  -- not heard its version) still has the copy's shape: never sent back.
+  if not BT.IsMe(who) and N.LooksBridged(text) then return end
   if BT.IsMe(who) then
     local _, class = UnitClass("player")
     local full = BT.MyFullName()
@@ -1380,7 +1385,10 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
   end
   local key = sender .. "|" .. author
   local function show(all)
+    if relayed == "1" and N.IsGuildEcho(all) then return end
     all = BT.Security.CleanChat(all)
+    -- (a relayer on an older version passed a bridge's copy back: an echo)
+    if relayed == "1" and N.LooksBridged(all) then return end
     if firstTime(g, BT.Short(author), all) then
       if all ~= "" then N.lastRemoteChat = {guild = BT.GuildName(), at = GetTime(), verified = verified} end
       if verified then N.gpStats.verified = N.gpStats.verified + 1 else N.gpStats.unverified = N.gpStats.unverified + 1 end
@@ -1465,12 +1473,17 @@ function N.ReceiveCompanyFrame(sender,dist,gk,id,part,total,payload,...)
       race,sex=full:match("^R1:(%a+):([23])$")
       sex=tonumber(sex)
     end
+    if N.IsGuildEcho(text) then return end
     via=sender;full=""
   else
     author=sender
   end
   text=BT.Security.CleanChat(text)
   if text=="" then return end
+  if relayed=="1" and N.LooksBridged(text) then
+    if type(BT.ChatTransport)=="table" then BT.ChatTransport.Drop("relay_echo") end
+    return
+  end
   N.gpStats.heard,N.gpStats.at=N.gpStats.heard+1,now
   N.gpStats.senders[sender]=b.verified and "verified" or "unverified"
   -- GP2 packet IDs already reject transport replay. Only a relay race
@@ -1780,6 +1793,27 @@ local function mixedCopy(g,who,idBody,plainBody,sender)
   return false
 end
 
+-- A peer can mistake a bridge copy for native chat while its roster loads.
+-- Match the entire visible original, never just the tag or an 80-byte prefix.
+local recentGuild = {}
+local function guildLineKey(who, body)
+  return BT.GuildName() .. "|" .. BT.Short(who):lower() .. "|" .. BT.Trim(body):gsub("%s+", " ")
+end
+function N.RememberGuildLine(who, text)
+  if not BT.GuildName() then return end
+  prune(recentGuild, 30)
+  recentGuild[guildLineKey(who, N.PlainText(text))] = GetTime()
+end
+function N.IsGuildEcho(text)
+  local guild = BT.GuildName()
+  if not guild then return false end
+  -- Compare before CleanChat turns a crest's texture delimiters into slashes.
+  local tag, who, body = N.PlainText(text):match("^%[([^%]]+)%]%s+([^:]-):%s+(.*)$")
+  if not tag or BT.Trim(tag):lower() ~= tagOf(guild):lower() then return false end
+  who = BT.Trim((who:gsub(" %(.*%)$", "")))
+  return fresh(recentGuild, guildLineKey(who, body), 30)
+end
+
 function N.MarkShown(g, who, text)
   if not g or not BT.IsSisterGuild(g) then return end
   rememberLabels(g,who,text)
@@ -2058,6 +2092,29 @@ function bridgeParts(text,byID)
   local guild=guildOfTag(BT.Trim(tag))
   if not guild then return end
   return guild,BT.Trim((who:gsub(" %(.*%)$",""))),body
+end
+
+-- A line with the shape of a bridge's copy, "[a Company guild] Name: text",
+-- whoever wrote it and whichever guild it names (mine included: the other
+-- guild's copy of my own guild's line). Such a line is never relayed.
+local function companyTag(raw)
+  local tag = raw:lower()
+  for _, cfg in pairs(BT.Config.guilds or {}) do
+    if type(cfg) == "table" then
+      if (cfg.chatTag and cfg.chatTag:lower() == tag) or (cfg.displayName and cfg.displayName:lower() == tag) then return true end
+      for _, n in ipairs(cfg.nameMatch or {}) do
+        if type(n) == "string" and n:lower() == tag then return true end
+      end
+    end
+  end
+  local mine = BT.GuildName and BT.GuildName()
+  return (mine ~= nil and mine:lower() == tag) or BT.IsSisterGuild(raw) == true
+end
+function N.LooksBridged(text)
+  if type(text) ~= "string" then return false end
+  local plain = N.PlainText((text:gsub("|0$", "")))
+  local tag = plain:match("^%[([^%]]+)%]%s+[^:]-:%s+.")
+  return tag ~= nil and companyTag(BT.Trim(tag))
 end
 
 -- a line in my guild chat that the addon wrote (a bridge copy, a bounty line):

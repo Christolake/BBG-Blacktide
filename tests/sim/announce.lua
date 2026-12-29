@@ -152,7 +152,7 @@ do
   BT.GameFonts=function() return true end
   check(A.DiscordText("#valley-of-wisdom",true):find("Discord:12:12:0:2|t",1,true),"channel icon aligned to game font")
   BT.GameFonts=oldFonts
-  check(decorated:find("Discord:20:20:0:0|t",1,true),"chat retains original icon metrics")
+  check(decorated:find("Discord:0:0:0:0|t",1,true),"chat icon uses the line font size")
   local _,icons=decorated:gsub("|T","")
   check(icons==1 and decorated:find("5865f2Discord|r",1,true) and decorated:find("a5afff#valley-of-wisdom|r!",1,true),"Discord brand and channel share a single icon")
   check(A.DiscordText("#valley-of-wisdom"):find("Media\\Discord:",1,true),"standalone Discord channel gets its own icon")

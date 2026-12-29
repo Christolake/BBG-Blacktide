@@ -1286,6 +1286,8 @@ assert(not seal:IsShown())
 BT.L.alert_update_title="ATTENTION"
 BT.L.alert_update_version="Update to %s"
 A.UpdateNotice("1.3.99",true)
+assert(not banner.updateBg:IsShown(),"a preview waits for the real announcement")
+A.OnUpdate(banner,30)
 assert(banner.updateBg:IsShown() and banner.title.textColor[1]==216/255 and banner.text.textColor[1]==1 and banner.text.textColor[2]==1 and banner.text.textColor[3]==0,"priority maintenance banner has red title and yellow text")
 A.OnUpdate(banner,30)
 A.Push({title="Normal",text="Ordinary alert",sound="officer"})
@@ -1323,6 +1325,7 @@ do
   assert(loadfile("Nameplates.lua"))("Blacktide",BT)
   BT.Plates.MyTabard=function()return {style=10,ec="ffccaa"} end
   BT.Plates.RefreshAll=noop
+  BT.Plates.RefreshPvP=noop
   assert(loadfile("Settings.lua"))("Blacktide",BT)
   local settings=BT.Settings.BuildSettings()
   settings.OnShowTab()
@@ -1444,13 +1447,24 @@ do
   assert(alertRow.example:IsShown())
   assert(alertRow.cols[1].point[2]+alertRow.cols[1]:GetWidth()<alertRow.cols[2].point[2])
   assert(alertRow.cols[2].point[2]+alertRow.cols[2]:GetWidth()+16<=530-12-8-alertRow.example:GetWidth())
+  BT.db.plateTags=true
   for _,category in ipairs(settingsCategories.data) do
     if category.key=="opt_sec_plates" then settingsCategories.onClick(category);break end
   end
   local sample
   for _,f in ipairs(frames) do if rawget(f,"deco") then sample=f end end
   assert(sample and sample:IsShown() and #settingsList.data==16)
+  assert(sample.clips and sample.point[2]==settingsList.frame and sample.point[3]=="BOTTOMLEFT")
+  assert(settingsList.nRows==7 and settingsList.frame:GetHeight()+8+sample:GetHeight()==451)
+  settingsList:Scroll(99)
+  assert(settingsList.rows[7].item==settingsList.data[16])
+  for i=8,11 do assert(not settingsList.rows[i]:IsShown() and not rawget(settingsList.rows[i],"item")) end
+  settingsList:Scroll(-99)
   local deco=sample.deco
+  settingsList.data[2].change()
+  assert(not deco.icon:IsShown() and deco.tag:GetText()=="")
+  settingsList.data[2].change()
+  assert(deco.icon:IsShown() and deco.tag:GetText()~="")
   assert(deco.icon:GetFrameLevel()>sample:GetFrameLevel())
   assert(deco.emblem.vertexColor[2]==1 and deco.emblem.vertexColor[3]==1)
   assert(deco.icon:GetHeight()==76 and deco.emblem:GetWidth()==76*7/8)
@@ -1470,10 +1484,18 @@ do
   settingsList.data[11].change()
   assert(deco.emblem.vertexColor[2]==1 and not BT.db.plateCrestColor)
   assert(deco.icon:GetHeight()==76 and deco.icon.point[5]==2)
+  local mock=deco.parent
+  settingsList.data[13].slider.set(-30)
+  settingsList.data[14].slider.set(20)
+  local badge=mock.btPvP.rank
+  local y=(mock.point[5]+mock:GetHeight()/2+badge.point[5]-badge:GetHeight()/2)*mock.scale
+  assert(y>=7.99,"rank badge stays in the preview at maximum separation")
+  settingsList.data[16].change()
   for _,category in ipairs(settingsCategories.data) do
     if category.key=="opt_sec_alerts" then settingsCategories.onClick(category);break end
   end
   assert(not sample:IsShown())
+  assert(settingsList.nRows==11 and settingsList.frame:GetHeight()==451)
   local optionsList=settingsList
   local function option(key)
     for _,o in ipairs(optionsList.data) do if o.label()==key then return o end end

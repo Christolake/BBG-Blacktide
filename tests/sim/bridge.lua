@@ -976,6 +976,13 @@ check(guard and guard(), "guild policy opens the relay with an officer on the ro
 local activeOut = #fleetSent
 events.CHAT_MSG_GUILD(nil, "A relayed member line", "NoAddon")
 check(#fleetSent == activeOut + 1, "active policy permits outbound native guild chat")
+-- a bridge's copy written by a guildmate whose addon I have not heard of yet
+events.CHAT_MSG_GUILD(nil, "[TTR] Tess: hola a todos", "NoAddon")
+events.CHAT_MSG_GUILD(nil, "[Blacktide] Tyjin Gravespeaker: no crates", "NoAddon")
+events.CHAT_MSG_GUILD(nil, "[The Tide Rises] Tess (via Tmem): hola", "NoAddon")
+check(#fleetSent == activeOut + 1, "a line shaped like a bridge copy is never relayed, whoever wrote it")
+events.CHAT_MSG_GUILD(nil, "[Notes] Tess: an ordinary line", "NoAddon")
+check(#fleetSent == activeOut + 2, "brackets that name no Company guild are relayed as usual")
 BT.roster.GuildMaster.online, BT.roster.Officer.online = false, false
 events.GUILD_ROSTER_UPDATE()
 check(select(2, relay.State()) == 3600, "the last roster confirmation starts the officer absence window")

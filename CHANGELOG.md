@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Company chat: a message no longer comes back from the other guild as a second, relayed line. A member who had just logged in could pass the other guild's copy of the message back.
+
 ## 1.3.15
 
 - Game Pit now lists Company tables with the host, game, seats and status. Open tables announce themselves to recent visitors and refresh automatically. Invitations and table updates take priority over bulk syncs.

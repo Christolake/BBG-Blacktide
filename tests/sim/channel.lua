@@ -225,6 +225,18 @@ check(gp("Tess", false, "x", "Tmem", true) == nil, "fleet chat: an unverified se
 roster = nil
 s = gp("Tess", true, "x", "Tmem", true)
 check(s and s.unverified == true, "fleet chat: relayed while the roster is unknown: marked unverified")
+-- a bridge's copy of our own line, passed back by a relayer that did not know the bridge: an echo
+check(gp("Tess", true, "[Blacktide] Tyjin Gravespeaker: no crates ", "Tmem", true) == nil, "fleet chat: a relayed line shaped like a bridge copy of my guild's chat is dropped")
+check(gp("Tess", true, "[The Tide Rises] Tess: hi ", "Tmem", true) == nil, "fleet chat: ... and one naming the other guild")
+roster = { Tess = true, Tmem = true }
+check(gp("Tess", true, "[blacktide]  Tyjin: x ", "Tmem", true) == nil, "fleet chat: ... whatever the case, and from a confirmed author too")
+s = gp("Tess", true, "[Notes] Tyjin: x ", "Tmem", true)
+check(s and s.author == "Tmem", "fleet chat: brackets that name no Company guild are an ordinary line")
+s = gp("Tess", true, "selling [Blacktide] tabard: cheap ", "Tmem", true)
+check(s and s.author == "Tmem", "fleet chat: a guild's name later in the line is an ordinary line")
+s = gp("Tess", true, "[Blacktide] Tyjin: typed by hand ")
+check(s and s.author == "Tess", "fleet chat: a member's own line is never taken for an echo")
+roster = nil
 -- A link can cross a transport fragment. Sanitize only after assembly.
 local previousClean = BT.Security.CleanChat
 local fragmented = "|cnIQ1:|Hitem:15846:::::::47:1485:::::::Player-7057-00AA9014:|h[Salt Shaker]|h|r"

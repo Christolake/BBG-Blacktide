@@ -250,9 +250,9 @@ local function buildOptions()
     mapPin,
 
     header("opt_sec_plates"),
-    toggle("plateTags", "opt_plate_tags", function() if BT.Plates then BT.Plates.RefreshAll() end end),
+    toggle("plateTags", "opt_plate_tags", function() if BT.Plates then refreshPlates() end end),
     cycle("plateGuilds", "opt_plate_guilds", { "all", "allies", "own" }, function(v) return L["plate_guilds_" .. (v or "allies")] end,
-      function() if BT.Plates then BT.Plates.RefreshAll() end end),
+      function() if BT.Plates then refreshPlates() end end),
     cycle("platePvPWho", "opt_plate_pvp", { "all", "enemy", "off" }, function(v) return L["plate_pvp_" .. (v or "all")] end,
       function() if BT.Plates then BT.Plates.RefreshPvP(); refreshPlates() end end),
     cycle("platePvPShow", "opt_plate_pvp_show", { "both", "faction", "rank" }, function(v) return L["plate_pvp_show_" .. (v or "both")] end,
@@ -279,7 +279,6 @@ local function buildOptions()
       BT.db.plateCrestColor=nil
       refreshPlates()
     end)
-    reset.besideSample=true
     options[#options+1]=reset
   end
   if BT.Plates and BT.Plates.pvpOptions then
@@ -294,7 +293,6 @@ local function buildOptions()
       BT.db.platePvPSide=nil
       moved()
     end)
-    reset.besideSample=true
     options[#options+1]=reset
   end
   local bounties = {
@@ -760,6 +758,11 @@ end
 
 local function showCategory(category, keepPosition)
   categoryKey = category.key
+  -- Reserve the last four rows for the mock plate, including its PvP badges.
+  -- SetData clamps scrolling and selection against the new viewport.
+  local plates = plateSample and categoryKey=="opt_sec_plates"
+  settingsList.nRows = #settingsList.rows - (plates and 4 or 0)
+  settingsList.frame:SetHeight(settingsList.rowH * settingsList.nRows)
   settingsList:SetData(category.options, keepPosition)
   -- Credits: its own page in place of the list
   local credits = categoryKey == CREDITS_KEY and creditsPage ~= nil
@@ -769,8 +772,8 @@ local function showCategory(category, keepPosition)
     if credits then creditsPage:Refresh() end
   end
   if plateSample then
-    plateSample:SetShown(categoryKey=="opt_sec_plates")
-    if categoryKey=="opt_sec_plates" then plateSample:Refresh() end
+    plateSample:SetShown(plates)
+    if plates then plateSample:Refresh() end
   end
 end
 
@@ -909,7 +912,11 @@ function S.BuildSettings()
   creditsPage = buildCredits(settingsPanel)
   creditsPage:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 200, 0)
   S.CreditsPage = creditsPage
-  if BT.Plates and BT.Plates.BuildPreview then plateSample=BT.Plates.BuildPreview(settingsList.frame) end
+  if BT.Plates and BT.Plates.BuildPreview then
+    plateSample=BT.Plates.BuildPreview(settingsPanel)
+    plateSample:SetSize(settingsList.frame:GetWidth(),4*settingsList.rowH-8)
+    plateSample:SetPoint("TOPLEFT",settingsList.frame,"BOTTOMLEFT",0,-8)
+  end
   local noticeSample = BT.Main and BT.Main.BuildNoticeSample and BT.Main.BuildNoticeSample(settingsList.frame)
   if noticeSample then noticeSample:Hide() end
   settingsList.render = function(row, o)
@@ -917,7 +924,7 @@ function S.BuildSettings()
     row.cols[2]:SetText(o.value())
     row.cols[1]:ClearAllPoints()
     row.cols[1]:SetPoint("LEFT", 8, 0)
-    row.cols[1]:SetWidth(o.besideSample and 205 or (o.isHeader or o.isAction or o.isReadOnly) and 495 or o.slider and 205
+    row.cols[1]:SetWidth((o.isHeader or o.isAction or o.isReadOnly) and 495 or o.slider and 205
       or o.preview and not o.noticeSample and 282 or 297)
     row.cols[2]:ClearAllPoints()
     row.cols[2]:SetPoint("LEFT", o.slider and 216 or o.preview and not o.noticeSample and 302 or 316, 0)

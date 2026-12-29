@@ -1592,7 +1592,7 @@ end
 function VList:Refresh()
   for i, r in ipairs(self.rows) do
     local idx = self.offset + i
-    local item = self.data[idx]
+    local item = i <= self.nRows and self.data[idx] or nil
     r.item = item
     r.dataIndex = idx
     if item then

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.3.16
+
+- Company chat drops returning copies of guild messages, including those relayed while the roster is loading.
+- Guild welcome alerts appear once per member per minute. A confirmed departure allows another welcome sooner.
+- Bounty screenshots skip stale kills and wait for a readable player status.
+- The nameplate preview has its own space below the settings. Guild tags, emblems and PvP badges update as you adjust them.
+- Discord icons follow the chat font size.
+- Previewing an update notice leaves active announcements in place.
+
 ## 1.3.15
 
 - Game Pit now lists Company tables with the host, game, seats and status. Open tables announce themselves to recent visitors and refresh automatically. Invitations and table updates take priority over bulk syncs.

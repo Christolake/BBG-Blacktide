@@ -129,6 +129,8 @@ do
     Network = {}, Comms = { On = noop, Broadcast = noop },
     On = noop, After = noop, Print = noop, Err = function(w, e) print("ERR", w, e) end,
   }, { __index = function() return noop end })
+  local events={}
+  BT.On=function(event, fn) events[event]=fn end
   assert(loadfile("Alerts.lua"))("Blacktide", BT)
   local A = BT.Alerts
   local frame = stub()
@@ -241,6 +243,55 @@ do
     check(rotations>before and not animated.hidden and animated.alpha==1,"welcome effects survive text updates")
     runTo(clock+30)
     check(near(gapOf(1,2),case[3]),"welcome reading time for "..case[2].." characters with a queued alert")
+  end
+  do
+    local join,leave=ERR_GUILD_JOIN_S,ERR_GUILD_LEAVE_S
+    ERR_GUILD_JOIN_S,ERR_GUILD_LEAVE_S="%s joined.","%s left."
+    local guild,delayed,shown="One",{},{}
+    BT.GuildName=function() return guild end
+    BT.MyGuildCfg=function() return {displayName=guild} end
+    BT.Short=function(n) return n end
+    BT.PlayerTag,BT.FullName=BT.Short,BT.Short
+    BT.Lf=function(_,name) return name end
+    BT.After=function(s,fn) if s==2 then delayed[#delayed+1]=fn end end
+    A.Push=function(a) shown[#shown+1]=a.text end
+    local function line(msg) events.CHAT_MSG_SYSTEM(nil,msg) end
+    local function flush()
+      A.FlushJoins()
+      for _,fn in ipairs(delayed) do fn() end
+      delayed={}
+    end
+    BT.rosterCount=2
+    BT.db.joinBatch=10
+    line("River Stone joined.")
+    line("River Stone joined.")
+    line("River Oak joined.")
+    line("River Oak joined.")
+    flush()
+    check(#shown==2 and shown[1]=="River Stone" and shown[2]=="River Oak","join wave deduplicates the first and queued names separately")
+    BT.db.joinBatch=0
+    line("River Stone joined.")
+    flush()
+    check(#shown==2,"join cooldown works with grouping off")
+    line("River Stone left.")
+    line("River Stone joined.")
+    flush()
+    check(#shown==3,"an observed departure allows a genuine rejoin")
+    clock=clock+61
+    line("River Stone joined.")
+    flush()
+    check(#shown==4,"join cooldown expires")
+    line("Other joined.")
+    line("Other left.")
+    flush()
+    check(#shown==4,"leave cancels an undelivered welcome")
+    line("New joined.")
+    guild="Two"
+    events.PLAYER_GUILD_UPDATE()
+    line("New joined.")
+    flush()
+    check(#shown==5 and shown[5]=="New","a guild change drops old welcomes and resets the cooldown")
+    ERR_GUILD_JOIN_S,ERR_GUILD_LEAVE_S=join,leave
   end
   GetTime, CreateFrame, PlaySound, InCombatLockdown, C_Timer = oldTime, oldFrame, oldSound, oldCombat, oldTimer
 end

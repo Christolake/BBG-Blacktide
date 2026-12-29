@@ -1695,6 +1695,7 @@ end
 -- its banner right away; the ones that follow within WAVE seconds are collected
 -- and shown in ONE banner when the group reaches the size chosen in Rigging
 -- ("joinBatch": 0 off, 5 / 10 / 20 / 25) or when nobody new joined for WAVE seconds.
+do -- Keep welcome state local to its handlers, including in the test factory.
 local WAVE = 60
 local BANNER_NAMES = 8                    -- names shown in the banner; the chat line lists all
 local joinQueue, joinGen, waveUntil = {}, 0, 0
@@ -1801,6 +1802,7 @@ BT.On("CHAT_MSG_SYSTEM", function(_, msg)
   if not syncJoinGuild() or not BT.MyGuildCfg() then return end
   newMember(BT.Short(name))
 end)
+end
 
 -- --- Profession mastered (skill reaches the cap) ----------------------------
 -- Called by Professions.lua when a member's skill goes from below the cap to

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Guild log keeps invitations apart, so who invited whom stays when the log is full. Officers see them under Show: invitations kept, and as "invited by" in Company Members (tooltip and member menu). Officers only; turn it off in Quarterdeck > Warchief's Tent.
+- Officers of one guild share their kept invitations when they are online together, so an invitation one officer's game recorded reaches the others. Both officers need this update and the setting on (now "Keep and share invitations"). An invitation taken from another officer says "shared by" that officer, in the guild log and in Company Members.
 
 ## 1.3.17
 

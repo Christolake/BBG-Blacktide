@@ -9,6 +9,9 @@ local ADDON, BT = ...
 --  reads the same events from the game. The game only keeps the latest events,
 --  so this PC keeps adding what it reads: the more often it is read, the
 --  longer the history.
+--  ONE EXCEPTION, asked for by the guild's officers: the invitations kept
+--  apart (below) are shared between my guild's officers, so an invitation one
+--  officer's PC read reaches the others. Such an entry says who shared it.
 --
 --  The game gives each event's age ("3 days 2 hours ago") and only the NEW
 --  rank's name; the date is worked out to the hour, and the rank before is the
@@ -64,31 +67,80 @@ local function validInvite(r)
     and type(r.t) == "number"
 end
 local function inviteSig(r) return nameKey(r.a) .. "|" .. nameKey(r.b) .. "|" .. r.t end
-local index                         -- of the kept invitations, by the invited name (see inviteIndex)
+-- of the kept invitations (see inviteIndex); `rev` counts their rebuilds
+local index, rev = nil, 0
 
--- Adds the list's invitations to the kept ones. A saved event's date never
--- changes, so a kept copy is known by its inviter, invited and date.
+-- Two officers reading one event do not get the same date: the game gives its
+-- age in whole hours (and an old event's in days). The same inviter and
+-- invited that close are one invitation: the closest one kept.
+local function near(t1, t2)
+  local tol = (BT.Now() - math.min(t1, t2) > 20 * DAY) and 3 * DAY or 3 * HOUR
+  return math.abs(t1 - t2) <= tol
+end
+local function pairKey(r) return nameKey(r.a) .. "|" .. nameKey(r.b) end
+local function known(byPair, r)
+  local best
+  for _, o in ipairs(byPair[pairKey(r)] or {}) do
+    if near(o.t, r.t) and (not best or math.abs(o.t - r.t) < math.abs(best.t - r.t)) then best = o end
+  end
+  return best
+end
+local function remember(byPair, r)
+  local k = pairKey(r)
+  byPair[k] = byPair[k] or {}
+  table.insert(byPair[k], r)
+end
+-- Each kept invitation has a number (`q`), counted up on this PC as it is
+-- kept: another officer asks for "yours after number N" (see the sharing below).
+local function nextSeq(d)
+  d.inviteSeq = (tonumber(d.inviteSeq) or 0) + 1
+  return d.inviteSeq
+end
+-- Past the limit the oldest go - those another officer shared before any my
+-- own game recorded.
+local function settle(d, kept)
+  table.sort(kept, function(x, y) return x.t > y.t end)
+  for i = #kept, 1, -1 do
+    if #kept <= MAX_INVITES then break end
+    if kept[i].s ~= nil then table.remove(kept, i) end
+  end
+  for i = #kept, MAX_INVITES + 1, -1 do kept[i] = nil end
+  d.invites = kept
+  index, rev = nil, rev + 1
+end
+
+-- Adds the list's invitations to the kept ones (newest first, so of two that
+-- pass for one the later stays). Returns the new ones. One that an officer
+-- shared and my own game now shows is mine: it no longer names that officer.
 local function keepInvites(d)
-  if not mayUseInvites() then return 0 end
-  local kept, seen = {}, {}
+  if not mayUseInvites() then return {} end
+  local kept, byPair, seen, unnumbered = {}, {}, {}, {}
   for _, r in ipairs(type(d.invites) == "table" and d.invites or {}) do
     if validInvite(r) and not seen[inviteSig(r)] then
       kept[#kept + 1] = r
       seen[inviteSig(r)] = true
+      remember(byPair, r)
+      if type(r.q) ~= "number" then unnumbered[#unnumbered + 1] = r end
     end
   end
-  local added = 0
+  local added = {}
   for _, e in ipairs(d.list) do
-    if type(e) == "table" and e.k == "invite" and validInvite(e) and e.a ~= "?" and not seen[inviteSig(e)] then
-      kept[#kept + 1] = { t = e.t, a = e.a, b = e.b }
-      seen[inviteSig(e)] = true
-      added = added + 1
+    if type(e) == "table" and e.k == "invite" and validInvite(e) and e.a ~= "?" then
+      local mine = known(byPair, e)
+      if mine then
+        if mine.s ~= nil then mine.s, mine.t = nil, e.t end      -- (with my game's date for it)
+      else
+        local r = { t = e.t, a = e.a, b = e.b }
+        kept[#kept + 1] = r
+        remember(byPair, r)
+        added[#added + 1] = r
+        unnumbered[#unnumbered + 1] = r
+      end
     end
   end
-  table.sort(kept, function(x, y) return x.t > y.t end)
-  for i = #kept, MAX_INVITES + 1, -1 do kept[i] = nil end
-  d.invites = kept
-  index = nil
+  table.sort(unnumbered, function(x, y) return x.t < y.t end)      -- (numbered oldest first)
+  for _, r in ipairs(unnumbered) do r.q = nextSeq(d) end
+  settle(d, kept)
   return added
 end
 
@@ -164,7 +216,8 @@ local function read()
     end
   end
   local added = merge(d.list, events)
-  keepInvites(d)
+  local fresh = keepInvites(d)
+  if G.ShareInvites then G.ShareInvites(fresh) end
   d.read = BT.Now()
   -- quick exits (joined and left within a day) for the officers' blacklist
   if BT.Blacklist then pcall(BT.Blacklist.Scan, d.list) end
@@ -203,7 +256,7 @@ end
 -- tooltip asks for every character of a player)
 local function inviteIndex()
   local inv = G.Invites()
-  if not index or index.src ~= inv or index.n ~= #inv then
+  if not index or index.src ~= inv or index.n ~= #inv or index.rev ~= rev then
     local by = {}
     for _, r in ipairs(inv) do
       if validInvite(r) then
@@ -211,7 +264,7 @@ local function inviteIndex()
         if not by[k] then by[k] = r end
       end
     end
-    index = { src = inv, n = #inv, by = by }
+    index = { src = inv, n = #inv, rev = rev, by = by }
   end
   return index.by
 end
@@ -228,7 +281,8 @@ local function leftSince(key, t)
   return false
 end
 
--- Who invited this member, and when: the latest invitation kept for the name.
+-- Who invited this member, and when: the latest invitation kept for the name
+-- (and the officer who shared it, when my own game did not record it).
 -- No answer when the member left after it (the invitation that brought the
 -- member back was missed).
 function G.InvitedBy(name)
@@ -236,13 +290,14 @@ function G.InvitedBy(name)
   local key = nameKey(name)
   local r = inviteIndex()[key]
   if not r or leftSince(key, r.t) then return nil end
-  return r.a, r.t
+  return r.a, r.t, type(r.s) == "string" and r.s or nil
 end
 
 -- the same as one line of text ("Name: invited by Name (date)"), or nil
 function G.InvitedLine(name)
-  local by, t = G.InvitedBy(name)
+  local by, t, shared = G.InvitedBy(name)
   if not by then return nil end
+  if shared then return BT.Lf("glog_invited_by_shared", BT.Short(name), BT.Short(by), date("%d/%m/%Y", t), shared) end
   return BT.Lf("glog_invited_by", BT.Short(name), BT.Short(by), date("%d/%m/%Y", t))
 end
 
@@ -257,8 +312,225 @@ function G.ToggleInvites()
   if not BT.db or not BT.IsOfficerSelf() then return false end
   BT.db.inviteRecord = BT.db.inviteRecord == false
   G.InvitesChanged()
+  if G.Hello then G.Hello() end
   return true
 end
+
+-- ---------------------------------------------------------------------------
+--  Sharing the kept invitations with my guild's other officers
+--  By whisper, officer to officer of MY guild (the rank is the roster's, the
+--  server's own), and only while it is on at both ends.
+--    * GIV: "of yours I have up to number N" (with the name of the store N
+--      belongs to: a new one starts again from nothing). The other end sends
+--      what it kept after N, and answers once with the same question.
+--    * GIE: invitations, "date,inviter,invited;...". A run says which numbers
+--      it covers, so the receiver knows how far it has that officer's.
+--  So an invitation crosses between two officers once, not at every login.
+--  What a read adds goes to the officers online at once. An entry taken from
+--  another officer says who shared it (`s`); its date is never changed, and
+--  one my own game recorded is never touched.
+-- ---------------------------------------------------------------------------
+local PER_MESSAGE = 190             -- bytes of invitations in one whisper
+local SHARE_AT_ONCE = 20            -- a read that adds more says hello instead
+local MAX_RUN = 500                 -- whispers to one officer per question (the rest at the next)
+local BUSY = 1000                   -- whispers already waiting (Comms' paced queue): no new run starts
+local EARLIEST = 1100000000         -- (2004: no guild is older)
+local helloDone = false
+local function maySync()
+  return mayUseInvites() and BT.RealOfficerSelf() and type(BT.Comms) == "table"
+end
+function G.CanSend() return maySync() end              -- (Comms.lua asks again as each whisper leaves)
+local function officersOnline()
+  local out = {}
+  for name, m in pairs(BT.roster or {}) do
+    if m.online and BT.IsOfficerName(name) and not BT.IsMe(name) then out[#out + 1] = BT.WhisperTarget(name) end
+  end
+  return out
+end
+local function wire(n) return (BT.Short(n):gsub("[,;%^]", " ")) end
+local function entryText(r) return string.format("%d", r.t) .. "," .. wire(r.a) .. "," .. wire(r.b) end
+
+-- my store's name: made once, so numbers from before a lost save are not mistaken for today's
+local function storeId(d)
+  if type(d.inviteId) ~= "string" or d.inviteId == "" then
+    d.inviteId = string.format("%d%04d", BT.Now(), math.random(0, 9999))
+  end
+  return d.inviteId
+end
+-- how far I have that officer's (with `id`: of that store, from nothing when it is a new one)
+local function cursor(d, who, id)
+  if type(d.invitePeers) ~= "table" then d.invitePeers = {} end
+  local k = nameKey(who)
+  local c = d.invitePeers[k]
+  if type(c) ~= "table" or type(c.id) ~= "string" or type(c.q) ~= "number" then c = nil end
+  if id and (not c or c.id ~= id) then
+    local n = 0
+    for _ in pairs(d.invitePeers) do n = n + 1 end
+    if n >= 100 then                                       -- (who is no longer an officer makes room)
+      local officers = {}
+      for name in pairs(BT.roster or {}) do
+        if BT.IsOfficerName(name) then officers[nameKey(name)] = true end
+      end
+      for name in pairs(d.invitePeers) do
+        if not officers[name] then d.invitePeers[name] = nil end
+      end
+    end
+    c = { id = id, q = 0 }
+    d.invitePeers[k] = c
+  end
+  return c
+end
+
+-- what I kept after number `start`, oldest first, to one officer
+local function sendSince(target, d, start)
+  local id = storeId(d)
+  if BT.Comms.PacedTo and BT.Comms.PacedTo(target, "GIE", id) > 0 then return end   -- (a run to them is still leaving)
+  if BT.Comms.PacedCount and BT.Comms.PacedCount() > BUSY then return end           -- (the officers' other exchanges go first)
+  local top = tonumber(d.inviteSeq) or 0
+  if start > top then start = 0 end
+  local theirs, list = nameKey(target), {}
+  for _, r in ipairs(type(d.invites) == "table" and d.invites or {}) do
+    -- (not what that officer shared with me - unless they ask from nothing: a lost save gets its own back)
+    if validInvite(r) and type(r.q) == "number" and r.q > start
+      and not (start > 0 and type(r.s) == "string" and nameKey(r.s) == theirs) then
+      list[#list + 1] = r
+    end
+  end
+  table.sort(list, function(x, y) return x.q < y.q end)
+  local buf, len, from, sent = {}, 0, start, 0
+  local function flush(to)
+    if sent >= MAX_RUN then return false end
+    if BT.Comms.Paced(target, 4, "GIE", id, tostring(from), tostring(to), table.concat(buf, ";")) == false then return false end
+    sent, from, buf, len = sent + 1, to, {}, 0
+    return true
+  end
+  for i, r in ipairs(list) do
+    local s = entryText(r)
+    if #buf > 0 and len + #s + 1 > PER_MESSAGE and not flush(list[i - 1].q) then return end
+    buf[#buf + 1] = s
+    len = len + #s + 1
+  end
+  if #buf > 0 or from < top then flush(top) end
+end
+
+function G.Hello()
+  local d = maySync() and data()
+  if not d then return false end
+  local targets = officersOnline()
+  for _, t in ipairs(targets) do
+    local c = cursor(d, t)
+    BT.Comms.Whisper(t, "GIV", c and c.id or "", tostring(c and c.q or 0), "")
+  end
+  return #targets > 0
+end
+
+-- what a read just added: to the officers online (many: a hello, they ask for them)
+function G.ShareInvites(list)
+  if type(list) ~= "table" or #list == 0 or not maySync() then return end
+  if #list > SHARE_AT_ONCE then
+    if helloDone then G.Hello() end
+    return
+  end
+  local targets = officersOnline()
+  if #targets == 0 then return end
+  local buf, len = {}, 0
+  local function flush()
+    for _, t in ipairs(targets) do BT.Comms.Paced(t, 4, "GIE", "", "", "", table.concat(buf, ";")) end
+    buf, len = {}, 0
+  end
+  for _, r in ipairs(list) do
+    local s = entryText(r)
+    if #buf > 0 and len + #s + 1 > PER_MESSAGE then flush() end
+    buf[#buf + 1] = s
+    len = len + #s + 1
+  end
+  flush()
+end
+
+local function fromOfficer(sender, dist)
+  return dist == "WHISPER" and maySync() and type(sender) == "string" and not BT.IsMe(sender)
+    and BT.IsOfficerName(sender)
+end
+local function wholeNumber(v)
+  v = tonumber(v)
+  if not v or v ~= v or v < 0 or v > 2 ^ 40 then return nil end
+  return math.floor(v)
+end
+
+-- the kept invitations by inviter and invited, for the entries that arrive
+local book
+local function pairsOf(d)
+  if type(d.invites) ~= "table" then d.invites = {} end
+  if not book or book.src ~= d.invites or book.rev ~= rev then
+    local byPair = {}
+    for _, r in ipairs(d.invites) do
+      if validInvite(r) then remember(byPair, r) end
+    end
+    book = { src = d.invites, rev = rev, byPair = byPair }
+  end
+  return book.byPair
+end
+local refreshWaiting = false
+local function refreshSoon()
+  if refreshWaiting then return end
+  refreshWaiting = true
+  BT.After(1, function() refreshWaiting = false; if G.Refresh then G.Refresh() end end)
+end
+
+if type(BT.Comms) == "table" and BT.Comms.On then
+  BT.Comms.On("GIV", function(sender, dist, gk, id, q, reply)
+    if not fromOfficer(sender, dist) then return end
+    if not BT.Security.Budget("glog_v:" .. sender, 6, 600) then return end
+    local d = data()
+    if not d then return end
+    local target = BT.WhisperTarget(sender)
+    sendSince(target, d, (id == storeId(d)) and wholeNumber(q) or 0)
+    if reply ~= "r" then                                  -- (one answer, no loops)
+      local c = cursor(d, sender)
+      BT.Comms.Whisper(target, "GIV", c and c.id or "", tostring(c and c.q or 0), "r")
+    end
+  end)
+
+  BT.Comms.On("GIE", function(sender, dist, gk, id, from, to, payload)
+    if not fromOfficer(sender, dist) or type(payload) ~= "string" then return end
+    if not BT.Security.Budget("glog_e:" .. sender, 2500, 600) then return end
+    local d = data()
+    if not d then return end
+    local byPair = pairsOf(d)
+    local latest, added = BT.Now() + 300, 0
+    for s in payload:gmatch("[^;]+") do
+      local t, a, b = s:match("^(%d+),([^,]*),([^,]*)$")
+      local r = { t = wholeNumber(t), a = clean(a), b = clean(b), s = clean(BT.Short(sender)) }
+      if validInvite(r) and r.t >= EARLIEST and r.t <= latest and r.a ~= "?" and not known(byPair, r) then
+        r.q = nextSeq(d)
+        local at = #d.invites + 1                           -- (kept newest first)
+        for i, o in ipairs(d.invites) do
+          if type(o) ~= "table" or type(o.t) ~= "number" or o.t < r.t then at = i break end
+        end
+        table.insert(d.invites, at, r)
+        remember(byPair, r)
+        added = added + 1
+      end
+    end
+    if added > 0 then
+      index = nil
+      if #d.invites > MAX_INVITES then settle(d, d.invites) end
+      refreshSoon()
+    end
+    -- this run covered that officer's numbers from..to: I have theirs up to `to`
+    from, to = wholeNumber(from), wholeNumber(to)
+    if type(id) == "string" and id ~= "" and from and to then
+      local c = cursor(d, sender, id)
+      if from <= c.q and to > c.q then c.q = to end
+    end
+  end)
+end
+BT.On("PLAYER_LOGIN", function()
+  BT.After(100, function()
+    helloDone = true
+    if not G.Hello() then BT.After(200, function() G.Hello() end) end   -- (nobody yet: the roster may still be loading)
+  end)
+end)
 
 local FILTERS = { "all", "ranks", "joins", "leaves", "invites" }   -- (the last: the kept invitations, while that is on)
 local FILTER_KINDS = {
@@ -281,7 +553,7 @@ local function lineFor(e)
     local function rank(name, n) return UI.RankLabel(name or "?",n and n-1) .. (n and (" |cff978f9a(" .. n .. ")|r") or "") end
     local change = (e.from and (rank(e.from, e.fn) .. "  ->  ") or "") .. rank(e.r, e.rn)
     return BT.Lf(e.k == "promote" and "glog_promote" or "glog_demote", a, b), change
-  elseif e.k == "invite" then return BT.Lf("glog_invite", a, b), ""
+  elseif e.k == "invite" then return BT.Lf("glog_invite", a, b), type(e.s) == "string" and BT.Lf("glog_tip_shared", e.s) or ""
   elseif e.k == "join" then return BT.Lf("glog_join", a), ""
   elseif e.k == "remove" then return BT.Lf("glog_remove", a, b), ""
   else return BT.Lf("glog_quit", a), "" end
@@ -297,7 +569,7 @@ local function rows()
   local function matches(e) return q == "" or e.a:lower():find(q, 1, true) or (e.b and e.b:lower():find(q, 1, true)) end
   if filter == "invites" then
     for _, r in ipairs(G.Invites()) do
-      if validInvite(r) and matches(r) then out[#out + 1] = { t = r.t, k = "invite", a = r.a, b = r.b } end
+      if validInvite(r) and matches(r) then out[#out + 1] = { t = r.t, k = "invite", a = r.a, b = r.b, s = r.s } end
     end
     return out
   end

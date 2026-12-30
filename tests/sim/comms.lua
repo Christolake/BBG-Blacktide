@@ -116,7 +116,7 @@ check(got[1] == nil, "comms: the game showed another guild: dropped, whatever th
 -- by whisper: the officers' exchanges reach their handlers (the Fleet channel
 -- among them: it crosses to the other ship only this way); the Armada channel never
 got = {}
-for _, k in ipairs({ "LS", "LD", "LKR", "XR", "XM", "CK" }) do
+for _, k in ipairs({ "LS", "LD", "LKR", "XR", "XM", "CK", "GIV", "GIE" }) do
   BT.Comms.On(k, function(sender, dist) got[#got + 1] = k .. "@" .. dist .. ":" .. sender end)
 end
 check(not pcall(BT.Comms.On,"GP",function() end),"duplicate registration rejected")
@@ -138,7 +138,7 @@ BT.Comms.On("GPH", function(sender, dist, key, ...)
 end)
 events.CHAT_MSG_ADDON(nil, "BLKT", "GPH^-^-", "CHANNEL", "Player", "", 0, 6, "")
 check(got[1], "game pit: lobby presence carries no guild or table")
-for _, k in ipairs({ "LS", "LD", "LKR", "XR", "XM" }) do
+for _, k in ipairs({ "LS", "LD", "LKR", "XR", "XM", "GIV", "GIE" }) do
   check(whisper(k, "Tia") == k .. "@WHISPER:Tia", "comms: " .. k .. " by whisper reaches its handler")
 end
 for _, k in ipairs({ "CK", "GP", "AP", "BTA", "BTR", "BTD" }) do

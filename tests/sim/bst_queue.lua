@@ -121,4 +121,37 @@ check(#sent == before, "outbound relay policy is checked at real queue send time
 C.Fleet("GP", 1, 1, "", "", "direct", "Member", "0")
 drain()
 check(#sent == before + 1, "outbound relay policy does not gate direct chat")
+-- The kept invitations (GuildLog.lua): officer to officer of ONE guild, in
+-- either mode, and only while the guild log lets them go.
+do
+  local officers,mayGo={Dora=true,["Dana Reef"]=true},true
+  BT.IsOfficerName=function(n) return officers[n]==true end
+  BT.rosterFull={["dana reef-other"]="Dana Reef"}
+  BT.GuildLog={CanSend=function() return mayGo end}
+  guild,officer="Blacktide",true
+  for _,mode in ipairs({true,false}) do
+    BT.Trust.Enabled=function() return mode end
+    local name=mode and "trust" or "legacy"
+    for _,kind in ipairs({"GIV","GIE"}) do
+      local before=#sent
+      C.Whisper("Dora",kind,"valid");C.Paced("Dana Reef-Other",4,kind,"valid");drain()
+      check(#sent==before+2,name.." "..kind.." delivered to officers of my guild, a connected realm included")
+      before=#sent
+      C.Paced("Mara",4,kind,"valid");C.Whisper("Dora-Elsewhere",kind,"valid");drain()
+      check(#sent==before,name.." "..kind.." never leaves for a member or a namesake of another realm")
+      C.Paced("Dora",4,kind,"valid");mayGo=false;drain()
+      check(#sent==before,name.." "..kind.." discarded once the setting is off")
+      mayGo=true
+      C.Paced("Dora",4,kind,"valid");officer=false;drain()
+      check(#sent==before,name.." "..kind.." discarded after local demotion")
+      officer=true
+      C.Paced("Dora",4,kind,"valid");officers.Dora=nil;drain()
+      check(#sent==before,name.." "..kind.." discarded after the peer's demotion")
+      officers.Dora=true
+      C.Paced("Dora",4,kind,"valid");guild="The Tide Rises";drain()
+      check(#sent==before,name.." "..kind.." discarded after a guild change")
+      guild="Blacktide"
+    end
+  end
+end
 C_Timer,SendAddonMessage,C_ChatInfo,GetTime=oldTimer,oldSend,oldChat,oldTime

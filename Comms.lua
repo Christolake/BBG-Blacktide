@@ -108,6 +108,19 @@ local function guardFor(dist,target,msg)
     if dist~="WHISPER" or not BT.RaidProgress or not BT.RaidProgress.HistoryGuard then return function() return false end end
     return BT.RaidProgress.HistoryGuard(target,kind)
   end
+  if kind=="GIV" or kind=="GIE" then
+    -- The kept invitations: between officers of ONE guild, whatever the
+    -- Company's mode (GuildLog.lua). Both ends and the setting are checked
+    -- again as each whisper leaves.
+    local guild=BT.GuildName()
+    return function()
+      if dist~="WHISPER" or type(target)~="string" or guild==nil or BT.GuildName()~=guild then return false end
+      if not BT.RealOfficerSelf() or not (BT.GuildLog and BT.GuildLog.CanSend and BT.GuildLog.CanSend()) then return false end
+      -- (the roster's own name for the target: "Name-OtherRealm" is not our officer "Name")
+      local who=(type(BT.rosterFull)=="table" and BT.rosterFull[target:lower()]) or target
+      return BT.IsOfficerName(who)
+    end
+  end
   if kind=="BAC" then
     local guild,actor=BT.GuildName(),BT.me
     local id,rev,at=msg:match("^BAC%^[^^]*%^([^^]+)%^(%d+)%^(%d+)%^")
@@ -501,6 +514,7 @@ local WHISPER_KINDS = {
   -- (CK - the Armada channel - is GUILD only since 1.3.0-beta3: never by whisper)
   LS = true, LD = true, LS2 = true, LD2 = true,        -- the officers' bank ledger: summary / entries (Ledger.lua)
   LKR = true,                  -- main / alt claims passed on between officers (Links.lua)
+  GIV = true, GIE = true,      -- the kept invitations, between one guild's officers: digest / entries (GuildLog.lua)
   XM = true,                   -- "these parts of your roster didn't arrive" (Crew.lua)
   XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)
   RK = true, RDE = true,        -- my own kills / deaths, answering a guildmate's login (Rivals.lua, RQ)

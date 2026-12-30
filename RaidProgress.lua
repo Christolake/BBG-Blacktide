@@ -1,9 +1,9 @@
 local ADDON,BT=...
 local P={revision=0}
 BT.RaidProgress=P
-local active
--- New read-only viewers observe their own runs in memory. Only the existing
--- officer path persists progress. No shared roster or network writes.
+local active,lastWin
+-- Personal observations used by export stay separate from shared history.
+-- RaidHistory persists a read-only projection for members.
 local observations={}
 local function persistent()
   return BT.RealOfficerSelf and BT.RealOfficerSelf()
@@ -45,25 +45,61 @@ end
 
 -- A crew label needs a majority of unambiguous matches in the verified list.
 local function crewOf(people)
-  local view=BT.RaidPoints.View()
-  if not view then return end
-  local byName,counts={},{}
-  for _,m in ipairs(view.members) do
-    local name=m.main:lower()
-    if byName[name]~=nil then byName[name]=false else byName[name]=m.crew end
-  end
-  for _,m in ipairs(people) do
-    local crew=not m.guest and byName[m.name:lower()]
-    if crew then
-      counts[crew]=(counts[crew] or 0)+1
-      if counts[crew]>#people/2 then return crew end
+  local function majority(byName)
+    local counts={}
+    for _,m in ipairs(people) do
+      local crew=not m.guest and byName[(BT.Short and BT.Short(m.name) or m.name):lower()]
+      if crew then
+        counts[crew]=(counts[crew] or 0)+1
+        if counts[crew]>#people/2 then return crew end
+      end
     end
   end
+  local function assign(index,name,crew)
+    if not name or not crew or crew=="" then return end
+    local key=(BT.Short and BT.Short(name) or name):lower()
+    if index[key]==nil then index[key]=crew
+    elseif index[key]~=crew then index[key]=false end
+  end
+  local ok,view=pcall(BT.RaidPoints.View)
+  local ledger={}
+  for _,m in ipairs(ok and view and view.members or {}) do assign(ledger,m.main,m.crew) end
+  local crew=majority(ledger)
+  if crew then return crew end
+  local gow=BT.GoWBridge
+  if not gow or not gow.Teams or not gow.Members then return end
+  local linked={}
+  local loaded,teams=pcall(gow.Teams)
+  for _,team in ipairs(loaded and teams or {}) do
+    local found,members=pcall(gow.Members,team.id)
+    for _,m in ipairs(found and members or {}) do assign(linked,m.name,team.name) end
+  end
+  return majority(linked)
+end
+
+-- Cosmetic only. Never infer team leadership from master loot or raid rank.
+function P.VictoryTeam(raid)
+  if not IsInRaid() or not BT.ExperimentalVisible("spoils") or
+    (BT.RaidLedger and BT.RaidLedger.Practicing and BT.RaidLedger.Practicing()) then return end
+  local name,kind,_,_,cap=GetInstanceInfo()
+  if kind~="raid" or name~=raid then return end
+  local people=roster(cap or 0,raid)
+  if not people then return end
+  local crew=crewOf(people)
+  if not crew then return end
+  local info=BT.RaidTeams and BT.RaidTeams.Info(crew)
+  if info and info.confirmed and info.leader then
+    for _,person in ipairs(people) do
+      if not person.guest and person.name:lower()==info.leader:lower() then return crew,info.leader end
+    end
+  end
+  return crew
 end
 
 local function start(id,name,difficulty,size)
   active=nil
   local key=scope()
+  if BT.RaidLedger and BT.RaidLedger.Practicing and BT.RaidLedger.Practicing() then return end
   if not key or not IsInRaid or not IsInRaid() or not id or not name then return end
   local raid,kind,diff,label,cap,_,_,map=GetInstanceInfo()
   if kind~="raid" or not map or not raid then return end
@@ -138,9 +174,11 @@ local function finish(id,name,diff,size,success)
     end
   end
   if t.win then
+    lastWin={id=id,at=now}
     updateCount(raid)
     if not raid.total and RequestRaidInfo then pcall(RequestRaidInfo) end
   end
+  if P.RecordHistory then P.RecordHistory(a.key,raid,id,b,t) end
   P.revision=P.revision+1
   if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end
 end
@@ -152,8 +190,10 @@ end
 events:SetScript("OnEvent",function(_,event,...)
   if event=="ENCOUNTER_START" then start(...)
   elseif event=="ENCOUNTER_END" then finish(...)
-  elseif event=="BOSS_KILL" and active and active.id==(...) then
-    finish(active.id,active.name,active.diff,nil,1)
+  elseif event=="BOSS_KILL" then
+    local id,name=...
+    if not active and name and (not lastWin or id~=lastWin.id or BT.Now()-lastWin.at>15) then start(id,name) end
+    if active and active.id==id then finish(id,active.name,active.diff,nil,1) end
   elseif event=="UNIT_HEALTH" then
     if active and (...)=="boss1" then pcall(sample) end
   elseif event=="UPDATE_INSTANCE_INFO" then
@@ -167,12 +207,13 @@ end)
 
 local function newest(a,b) return a.time>b.time end
 local function stamp(t) return date("%d/%m/%y %H:%M",t) end
-local function duration(s) return ("%d:%02d"):format(math.floor(s/60),s%60) end
+local function duration(s) if s==0 then return "—" end return ("%d:%02d"):format(math.floor(s/60),s%60) end
 local function title(r) return r.name..(r.label and r.label~="" and " · "..r.label or "") end
 
+local function history() return P.PublicData and P.PublicData() or P.Data() end
 function P.Firsts()
   local rows={}
-  for key,r in pairs(P.Data()) do
+  for key,r in pairs(history()) do
     local function add(id,name,t)
       rows[#rows+1]={raid=key,id=id,name=name,zone=title(r),time=t.time,stamp=stamp(t.time)}
     end
@@ -190,7 +231,7 @@ end
 
 function P.NextCrew(current)
   local names,seen={},{}
-  for _,r in pairs(P.Data()) do
+  for _,r in pairs(history()) do
     for _,b in pairs(r.bosses) do
       for crew in pairs(b.counts) do
         if crew~="" and not seen[crew] then
@@ -221,7 +262,7 @@ function P.Rows(state)
   local since=state.week and P.Week() or 0
   local crew=state.crew
   local raids,rows={},{}
-  for key,r in pairs(P.Data()) do
+  for key,r in pairs(history()) do
     local bosses,kills={},0
     for id,b in pairs(r.bosses) do
       local tries,low,win,record={},nil,false,nil
@@ -286,7 +327,7 @@ function P.Rows(state)
             if state.at==t.time then
               for _,m in ipairs(t.people) do
                 add("            "..m.name..(m.guest and " *" or ""),m.class or "",
-                  L["raid_crew_"..(roles[m.role] or "unknown")])
+                  m.role and L["raid_crew_"..(roles[m.role] or "unknown")] or "")
               end
             end
           end

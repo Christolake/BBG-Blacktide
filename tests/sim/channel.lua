@@ -288,6 +288,32 @@ check(shown and shown.text=="repeat","BST direct message shown")
 shown=nil
 gp2("Tess",true,"7",1,1,"Tess|MAGE||0|repeat")
 check(shown and shown.text=="repeat","BST distinct direct event with same text is not discarded")
+do
+  local function line(sender,id,body,expected,why)
+    shown=nil
+    gp2(sender,true,tostring(id),1,1,body)
+    check((shown~=nil)==expected,why)
+  end
+  local direct="Tmem|MAGE||0|welcome"
+  local relay="Tmem|MAGE||1|welcome"
+  line("Tmem",101,direct,true,"direct welcome is shown")
+  line("Tess",102,relay,false,"relay after direct is one welcome")
+  line("Other",103,relay,false,"a second relay does not add another welcome")
+  line("Tess",104,relay,true,"a distinct repeat from the same relay survives")
+  line("Tmem",105,direct,false,"direct copy after the second relay is suppressed")
+  line("Tmem",106,direct,true,"a third direct welcome survives")
+  line("Tess",107,"Tess|MAGE||0|welcome",true,"another author can welcome too")
+  line("Tess",108,relay.."!",true,"punctuation distinguishes messages")
+  line("Tmem",110,direct.." again",true,"original before fragment repair")
+  local earlier=clock
+  clock=clock+12
+  line("Tess",111,relay.." again",false,"delayed repair uses original send time")
+  clock=earlier
+  local old=NOW
+  NOW=NOW+5
+  line("Other",109,relay,true,"a later identical greeting is a new event")
+  NOW=old
+end
 gp2("Tess",true,"8",1,1,"Tmem|MAGE|R1:Orc:3|1|portrait")
 check(shown and shown.race=="Orc" and shown.sex==3 and shown.full=="","verified relay portrait separated from RP name")
 gp2("Tess",true,"9",1,1,"Tmem|MAGE|R1:Orc:9|1|invalid portrait")

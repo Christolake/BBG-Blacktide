@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.3.17
+
+- Company chat matches direct messages with relayed copies, including delayed deliveries. Intentional repeats from the same sender still appear.
+- Spoils of War restores Raids for every member. Open a boss and an attempt to see the team and participating Company players.
+- Raid history survives reloads and requests available records from online officers running this update. Guest names, loot and points stay out of shared history.
+
 ## 1.3.16
 
 - Company chat drops returning copies of guild messages, including those relayed while the roster is loading.

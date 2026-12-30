@@ -2443,8 +2443,10 @@ do
   local oldSessionUI=BT.RaidPointsSessionUI
   BT.RaidPointsSessionUI={Open=function() officerSession=officerSession+1 end}
   local readonly=window
-  -- (a raider's column: my Dad KP, wishlist, rolls, team, then the points list)
+  -- The public raid banners are directly before the points reader.
   for _=1,4 do window.ctx.onAction("DOWN") end
+  assert(not list.frame:IsShown() and officerSession==0,"a member can reach the raid banners")
+  window.ctx.onAction("DOWN")
   window.ctx.onAction("ACCEPT")
   assert(window~=readonly and officerSession==0,"member can only open the reader")
   window.ctx.onAction("BACK")
@@ -2452,9 +2454,9 @@ do
   BT.RealOfficerSelf=function() return true end
   BT.RaidPoints.Open()
   assert(window:IsShown() and #list.data==0,"missing signed ledger shows no balance")
-  -- (an officer's column: my raid 1-4, raid wishlist 5, master loot 6, open session 7)
+  -- The public raid banners are also entry five for officers.
   for _=1,10 do window.ctx.onAction("UP") end
-  for _=1,6 do window.ctx.onAction("DOWN") end
+  for _=1,7 do window.ctx.onAction("DOWN") end
   window.ctx.onAction("ACCEPT")
   assert(officerSession==1,"officer can reach session from points tab")
   BT.RaidPointsSessionUI=oldSessionUI
@@ -2478,6 +2480,15 @@ do
   assert(#list.data==1 and list.data[1].balance==5)
   window.ctx.onAction("ALT2")
   assert(#list.data==1 and list.data[1].crew:find("raid-a",1,true))
+  do
+    local oldOfficer,oldTeams=BT.RealOfficerSelf,BT.RaidTeams
+    BT.RealOfficerSelf=function() return false end
+    BT.RaidTeams={CanAdminister=function() return false end}
+    local visible={}
+    for _,entry in ipairs(BT.RaidPoints.NavVisible()) do visible[entry.key]=entry end
+    assert(visible.rewards_raids and not visible.raid_log_title and not visible.raid_open_session)
+    BT.RealOfficerSelf,BT.RaidTeams=oldOfficer,oldTeams
+  end
   BT.RaidPoints.ShowSection(2)
   assert(#list.data==0 and not list.frame:IsShown(),"Raids: the three banners, no list")
   window.ctx.onAction("DOWN");window.ctx.onAction("DOWN")

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Company chat: a member with the addon is no longer also relayed. When the relay is missing a member's heartbeat but that member has the addon, it waits two seconds for the member's own copy and passes the line on only if none comes. Members without the addon are relayed at once, as before.
+- Company chat: a direct message and its relayed copy are matched when the game spells the speaker's two-part name differently on each.
+- Company chat: for 20 seconds after logging in, reloading or joining the guild, a client does not act as relay or bridge. It first listens for the ones already working, so lines are not passed on or written twice.
+
 ## 1.3.17
 
 - Company chat matches direct messages with relayed copies, including delayed deliveries. Intentional repeats from the same sender still appear.

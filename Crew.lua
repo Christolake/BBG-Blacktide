@@ -511,6 +511,13 @@ end
 -- the menu: on a player row, every character that is online (a player may have
 -- several online - two accounts, a linked friend): whisper / invite each; on
 -- an alt row, that character
+-- officers: who invited a character of my guild (GuildLog.lua; nothing when
+-- that is off, or for anybody else)
+local function invitedLine(c)
+  if not (BT.GuildLog and BT.GuildLog.InvitedLine and BT.SameGuild(c.guild, BT.GuildName())) then return nil end
+  return BT.GuildLog.InvitedLine(c.name)
+end
+
 local function menu(it)
   local pl = it.pl
   local items = {}
@@ -521,6 +528,10 @@ local function menu(it)
   end
   if #pl.chars > 1 then
     items[#items + 1] = { text = expanded[pl.key] and L.crew_fold or L.crew_unfold, onClick = function() expanded[pl.key] = not expanded[pl.key]; Cr.Refresh() end }
+  end
+  for _, c in ipairs(it.c and { it.c } or pl.chars) do       -- (in the menu too: a controller has no tooltip)
+    local line = invitedLine(c)
+    if line then items[#items + 1] = { text = "|cff978f9a" .. line .. "|r" } end
   end
   items[#items + 1] = { text = L.cancel }
   UI.Menu(pl.main.name, items)
@@ -617,6 +628,10 @@ function Cr.Open()
       GameTooltip:ClearLines()                               -- (no title: the first line is the main itself)
       for _, ch in ipairs(pl.chars) do
         GameTooltip:AddDoubleLine(charLine(ch) .. "  " .. guildTag(ch.guild), stateText(charState(ch), ch.lastSeen, ch.rosterT), 1, 1, 1, 0.7, 0.7, 0.7)
+      end
+      for _, ch in ipairs(pl.chars) do
+        local line = invitedLine(ch)
+        if line then GameTooltip:AddLine(line, 0.7, 0.7, 0.7, true) end
       end
       if pl.link and not pl.link.direct then GameTooltip:AddLine(BT.Lf("links_tip_via", table.concat(pl.link.via, ", ")), 0.6, 0.6, 0.6, true) end
       if #pl.chars > 1 and not pl.isMainKnown then GameTooltip:AddLine(L.links_tip_nomain, 1, 0.6, 0.2, true) end

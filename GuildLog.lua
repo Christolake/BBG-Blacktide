@@ -23,6 +23,7 @@ BT.GuildLog = G
 local HOUR, DAY = 3600, 86400
 local MAX_RECORDS = 2000            -- per guild; the oldest go first
 local KINDS = { promote = true, demote = true, invite = true, join = true, remove = true, quit = true }
+local MAX_INVITES = 5000            -- per guild, kept apart from the list above; the oldest go first
 
 local function secret(v) return issecretvalue and issecretvalue(v) end
 local function clean(v, max)
@@ -46,6 +47,49 @@ local function data()
   if not d then d = { since = BT.Now(), list = {} }; BT.db.guildLog[g] = d end
   d.list = d.list or {}
   return d
+end
+
+-- ---------------------------------------------------------------------------
+--  Invitations, kept apart: who invited whom. The list above holds every kind
+--  of event, so in a busy guild its oldest invitations give way to rank
+--  changes and departures; these stay. Officers only, on this PC, and an
+--  officer can turn it off (Quarterdeck > Warchief's Tent): then nothing new
+--  is kept apart and nothing of it is shown; what was kept stays saved.
+-- ---------------------------------------------------------------------------
+function G.InvitesOn() return BT.db ~= nil and BT.db.inviteRecord ~= false end
+local function mayUseInvites() return G.InvitesOn() and BT.IsOfficerSelf() end
+local function nameKey(n) return BT.Short(n):lower() end
+local function validInvite(r)
+  return type(r) == "table" and type(r.a) == "string" and r.a ~= "" and type(r.b) == "string" and r.b ~= ""
+    and type(r.t) == "number"
+end
+local function inviteSig(r) return nameKey(r.a) .. "|" .. nameKey(r.b) .. "|" .. r.t end
+local index                         -- of the kept invitations, by the invited name (see inviteIndex)
+
+-- Adds the list's invitations to the kept ones. A saved event's date never
+-- changes, so a kept copy is known by its inviter, invited and date.
+local function keepInvites(d)
+  if not mayUseInvites() then return 0 end
+  local kept, seen = {}, {}
+  for _, r in ipairs(type(d.invites) == "table" and d.invites or {}) do
+    if validInvite(r) and not seen[inviteSig(r)] then
+      kept[#kept + 1] = r
+      seen[inviteSig(r)] = true
+    end
+  end
+  local added = 0
+  for _, e in ipairs(d.list) do
+    if type(e) == "table" and e.k == "invite" and validInvite(e) and e.a ~= "?" and not seen[inviteSig(e)] then
+      kept[#kept + 1] = { t = e.t, a = e.a, b = e.b }
+      seen[inviteSig(e)] = true
+      added = added + 1
+    end
+  end
+  table.sort(kept, function(x, y) return x.t > y.t end)
+  for i = #kept, MAX_INVITES + 1, -1 do kept[i] = nil end
+  d.invites = kept
+  index = nil
+  return added
 end
 
 local function whenFrom(y, mo, d, h)
@@ -120,6 +164,7 @@ local function read()
     end
   end
   local added = merge(d.list, events)
+  keepInvites(d)
   d.read = BT.Now()
   -- quick exits (joined and left within a day) for the officers' blacklist
   if BT.Blacklist then pcall(BT.Blacklist.Scan, d.list) end
@@ -148,10 +193,74 @@ function G.Summary()
   return BT.Lf("glog_summary", #d.list, BT.Bounty.Ago(d.read))
 end
 
--- ---------------------------------------------------------------------------
---  Window
--- ---------------------------------------------------------------------------
-local FILTERS = { "all", "ranks", "joins", "leaves" }
+-- The kept invitations of my guild, newest first (officers, while it is on).
+function G.Invites()
+  local d = mayUseInvites() and data()
+  return d and type(d.invites) == "table" and d.invites or {}
+end
+
+-- the latest kept invitation of each invited name (built once per change: a
+-- tooltip asks for every character of a player)
+local function inviteIndex()
+  local inv = G.Invites()
+  if not index or index.src ~= inv or index.n ~= #inv then
+    local by = {}
+    for _, r in ipairs(inv) do
+      if validInvite(r) then
+        local k = nameKey(r.b)
+        if not by[k] then by[k] = r end
+      end
+    end
+    index = { src = inv, n = #inv, by = by }
+  end
+  return index.by
+end
+
+-- Left or was removed after that date, by the log: whoever is a member now
+-- came back by an invitation that was not read.
+local function leftSince(key, t)
+  local d = data()
+  for _, e in ipairs(d and d.list or {}) do                 -- (newest first)
+    if type(e) ~= "table" or type(e.t) ~= "number" or e.t <= t then return false end
+    local gone = (e.k == "quit" and e.a) or (e.k == "remove" and e.b)
+    if type(gone) == "string" and nameKey(gone) == key then return true end
+  end
+  return false
+end
+
+-- Who invited this member, and when: the latest invitation kept for the name.
+-- No answer when the member left after it (the invitation that brought the
+-- member back was missed).
+function G.InvitedBy(name)
+  if type(name) ~= "string" or name == "" then return nil end
+  local key = nameKey(name)
+  local r = inviteIndex()[key]
+  if not r or leftSince(key, r.t) then return nil end
+  return r.a, r.t
+end
+
+-- the same as one line of text ("Name: invited by Name (date)"), or nil
+function G.InvitedLine(name)
+  local by, t = G.InvitedBy(name)
+  if not by then return nil end
+  return BT.Lf("glog_invited_by", BT.Short(name), BT.Short(by), date("%d/%m/%Y", t))
+end
+
+-- the setting (Settings.lua): officers turn it on or off. Turned on, what the
+-- log still holds is kept at once.
+function G.InvitesChanged()
+  local d = data()
+  if d then keepInvites(d) end
+  if G.Refresh then G.Refresh() end
+end
+function G.ToggleInvites()
+  if not BT.db or not BT.IsOfficerSelf() then return false end
+  BT.db.inviteRecord = BT.db.inviteRecord == false
+  G.InvitesChanged()
+  return true
+end
+
+local FILTERS = { "all", "ranks", "joins", "leaves", "invites" }   -- (the last: the kept invitations, while that is on)
 local FILTER_KINDS = {
   ranks = { promote = true, demote = true },
   joins = { invite = true, join = true },
@@ -159,6 +268,11 @@ local FILTER_KINDS = {
 }
 local win, list, filterBtn, search, status
 local filterIdx = 1
+local function filterCount() return mayUseInvites() and #FILTERS or #FILTERS - 1 end
+local function filterNow()
+  if filterIdx > filterCount() then filterIdx = 1 end
+  return FILTERS[filterIdx]
+end
 
 local function lineFor(e)
   local a = BT.FullName(e.a)
@@ -177,10 +291,18 @@ local function rows()
   local d = data()
   local out = {}
   if not d then return out end
-  local only = FILTER_KINDS[FILTERS[filterIdx]]
+  local filter = filterNow()
+  local only = FILTER_KINDS[filter]
   local q = (search and search:GetText() or ""):lower()
+  local function matches(e) return q == "" or e.a:lower():find(q, 1, true) or (e.b and e.b:lower():find(q, 1, true)) end
+  if filter == "invites" then
+    for _, r in ipairs(G.Invites()) do
+      if validInvite(r) and matches(r) then out[#out + 1] = { t = r.t, k = "invite", a = r.a, b = r.b } end
+    end
+    return out
+  end
   for _, e in ipairs(d.list) do
-    if (not only or only[e.k]) and (q == "" or e.a:lower():find(q, 1, true) or (e.b and e.b:lower():find(q, 1, true))) then
+    if (not only or only[e.k]) and matches(e) then
       out[#out + 1] = e
     end
   end
@@ -190,13 +312,15 @@ end
 function G.Refresh()
   if not win or not win:IsShown() then return end
   list:SetData(rows(), true)
-  filterBtn:SetLabel(BT.Lf("glog_filter", L["glog_f_" .. FILTERS[filterIdx]]))
-  status:SetText(G.Summary())
+  local filter = filterNow()
+  filterBtn:SetLabel(BT.Lf("glog_filter", L["glog_f_" .. filter]))
+  status:SetText(filter == "invites" and BT.Lf("glog_inv_summary", #G.Invites()) or G.Summary())
   win.empty:SetShown(#list.data == 0)
 end
 
 local function cycle(dir)
-  filterIdx = (filterIdx - 1 + dir) % #FILTERS + 1
+  filterNow()                                       -- (back to the first when the kept invitations went away)
+  filterIdx = (filterIdx - 1 + dir) % filterCount() + 1
   G.Refresh()
 end
 
@@ -212,8 +336,8 @@ local function build()
   search:SetPoint("LEFT", filterBtn, "RIGHT", 8, 0)
   UI.Placeholder(search, "glog_search", function()
     local items={}
-    for i,k in ipairs(FILTERS) do
-      items[i]={text=L["glog_f_"..k],onClick=function() filterIdx=i;G.Refresh() end}
+    for i=1,filterCount() do
+      items[i]={text=L["glog_f_"..FILTERS[i]],onClick=function() filterIdx=i;G.Refresh() end}
     end
     return items
   end)

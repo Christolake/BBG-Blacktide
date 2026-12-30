@@ -110,6 +110,7 @@ BT.defaults = {
   grudgeLink = false,         -- work with Grudgekeeper (GrudgeLink.lua): off - the guild's bounties are Blacktide's own
   bountyNotices = true,       -- unread bounties and nearby-target minimap glow
   councilBookNotices = true,  -- personal: Officer Handbook badges
+  inviteRecord = true,        -- officers: who invited whom is kept apart from the guild log (GuildLog.lua)
   councilDismissed = {},      -- local acknowledgement snapshots by character/guild
   bountySay = true,
   bstLiveConfirm = false,

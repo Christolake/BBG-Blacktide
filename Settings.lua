@@ -47,6 +47,15 @@ local function noticeOptions(includeCouncil)
   return out
 end
 
+-- Officers: keep who invited whom apart from the guild log (GuildLog.lua), and show it.
+local function inviteOption()
+  return {
+    label=function() return L.opt_invite_record end,
+    value=function() return BT.db.inviteRecord~=false and L.on or L.off end,
+    change=function() BT.GuildLog.ToggleInvites() end,
+  }
+end
+
 local function cycle(key, labelKey, values, labelOf, after)
   return {
     label = function() return L[labelKey] end,
@@ -1023,6 +1032,7 @@ local function annItems()
       items[#items + 1] = { kind = "chatrelay" }
     end
     items[#items + 1] = { kind = "glog", text = L.glog_item }
+    if BT.GuildLog and BT.GuildLog.ToggleInvites then items[#items + 1] = { kind = "notice", option = inviteOption() } end
     items[#items + 1] = { kind = "blacklist", text = L.bl_item }
     items[#items + 1] = { kind = "unlinked", text = L.links_unlinked_item }
     items[#items + 1] = { kind = "header", text = L.opt_sec_notices }

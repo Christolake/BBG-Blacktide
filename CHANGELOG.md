@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Guild log keeps invitations apart, so who invited whom stays when the log is full. Officers see them under Show: invitations kept, and as "invited by" in Company Members (tooltip and member menu). Officers only; turn it off in Quarterdeck > Warchief's Tent.
+
 ## 1.3.17
 
 - Company chat matches direct messages with relayed copies, including delayed deliveries. Intentional repeats from the same sender still appear.

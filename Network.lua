@@ -1301,7 +1301,7 @@ end
 -- own realm never reaches here, BT.Short and Officers.Full drop it).
 local function nameParts(name)
   if type(name) ~= "string" then return "", "" end
-  local s = BT.Trim(name):lower()
+  local s = name:match("^%s*(.-)%s*$"):lower()            -- (plain string work only: also runs in the test sandboxes)
   local first, rest = s:match("^([^%s%-]+)[%s%-]*(.*)$")
   if not first then return s, "" end
   local last, tail = rest:match("^([^%s%-]+)%-([^%s%-]+)$")

@@ -1034,6 +1034,7 @@ local function annItems()
     items[#items + 1] = { kind = "bankinfo" }
     items[#items + 1] = { kind = "bankboard", text = L.bank_board_item }
     items[#items + 1] = { kind = "banklog", text = L.bank_log_item }
+    items[#items + 1] = { kind = "vault", text = L.vault_item }
   else
     items[#items + 1] = { kind = "channel" }
     items[#items + 1] = { kind = "howto", text = L.off_howto_item }
@@ -1284,6 +1285,7 @@ function S.BuildAnnounce()
     elseif it.kind == "unlinked" then BT.Links.OpenUnlinked()
     elseif it.kind == "bankboard" then BT.Bank.OpenBoard()
     elseif it.kind == "banklog" then BT.Bank.OpenLog()
+    elseif it.kind == "vault" then BT.Vault.Open()
     elseif it.kind == "target" then
       annCommunity = not annCommunity
       annList:Refresh()

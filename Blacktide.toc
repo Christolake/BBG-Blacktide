@@ -75,6 +75,7 @@ GamePitDice.lua
 GamePitUI.lua
 Roleplay.lua
 Bank.lua
+Vault.lua
 Ledger.lua
 Links.lua
 Crew.lua

@@ -593,7 +593,7 @@ function K.OpenBoard(showFirsts)
     bw.title:SetJustifyH("LEFT")
     bw.note = UI.Text(c, BT.Font("GameFontHighlightSmall"))
     bw.note:SetPoint("TOPLEFT", 6, -33)
-    bw.note:SetPoint("RIGHT", -110, 0)
+    bw.note:SetPoint("RIGHT", -246, 0)
     bw.note:SetJustifyH("LEFT")
     bw.note:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
     local per = UI.Button(c, 100, 24, nil, function() cyclePeriod(1) end)
@@ -604,6 +604,10 @@ function K.OpenBoard(showFirsts)
     per:SetPoint("TOPRIGHT", 0, -28)
     per:SetLabel(L.bank_period)
     per:SetPadKey("PAD4")
+    local vault = UI.Button(c, 130, 24, "vault_btn", function() BT.Vault.Open() end)   -- what is in the bank
+    vault:SetPoint("RIGHT", per, "LEFT", -6, 0)
+    vault:SetPadKey("PADRSTICK")
+    bw.vault = vault
     bList = UI.VList(c, {
       rows = 14, rowH = 25, width = width,
       cols = { { x = 8, w = 36, justify = "RIGHT" }, { x = 56, w = width - 460 },
@@ -649,6 +653,7 @@ function K.OpenBoard(showFirsts)
     bw.onAction = function(action)
       if action == "BACK" then BT.Roleplay.CloseEmbedded("donors") return end
       if action=="ALT" then toggleFirsts() return end
+      if action=="MENU" then BT.Vault.Open() return end
       if firsts then
         if action~="LEFT" and action~="RIGHT" then bList:HandleAction(action) end
         return

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Guild Vault (`/bt vault`, or Top Donors > Guild Vault): see from anywhere what was in the guild bank the last time you opened it, with the time and the character that saw it. Search by item or tab. It is a snapshot kept on this PC, never live; sharing it with the guild is not part of this step. `/bt vault check` tells whether the game lets the addon read the bank's contents.
+
 ## 1.3.17
 
 - Company chat matches direct messages with relayed copies, including delayed deliveries. Intentional repeats from the same sender still appear.

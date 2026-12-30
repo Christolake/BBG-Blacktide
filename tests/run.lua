@@ -376,6 +376,7 @@ dofile("tests/truco.lua")
 dofile("tests/raid_progress.lua")
 dofile("tests/blizzard_globals.lua")
 dofile("tests/bug_report.lua")
+dofile("tests/vault.lua")
 
 -- ---------------------------------------------------------------------------
 print(string.format("%d passed, %d failed", passed, failed))

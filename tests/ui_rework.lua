@@ -2540,6 +2540,21 @@ do
     BT.Bank.OpenBoard(true)
     board.onAction("ACCEPT")
     assert(not leaderboard:IsShown() and pointsList.data[1].crew=="all")
+    do -- Guild vault: from Top Donors, on the real window and list
+      local oldVault,oldStore,oldGuild=BT.Vault,BT.db.vault,BT.GuildName
+      BT.GuildName=function() return "Blacktide" end
+      BT.db.vault={Blacktide={at=BT.Now(),by="Mine",tabs={[1]={name="Cloth",at=BT.Now(),by="Mine",
+        items={{link="|cffffffff|Hitem:2589|h[Linen Cloth]|h|r",n=25,icon=1}}}}}}
+      assert(loadfile("Vault.lua"))("BlacktideDev",BT)
+      BT.Bank.OpenBoard(false)
+      assert(leaderboard.vault:IsShown())
+      leaderboard.onAction("MENU")
+      assert(window~=pointsWindow and window:IsShown() and list.data[1].n==25,"the vault opens from Top Donors")
+      assert(list.rows[1].cols[1]:GetText():find("Linen Cloth",1,true) and list.rows[1].cols[2]:GetText()=="x25")
+      window.ctx.onAction("BACK")
+      assert(not window:IsShown())
+      BT.Vault,BT.db.vault,BT.GuildName=oldVault,oldStore,oldGuild
+    end
     board:Hide()
     window,list=pointsWindow,pointsList
     BT.RaidPoints.ShowSection(1)

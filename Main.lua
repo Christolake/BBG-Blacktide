@@ -895,6 +895,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else
       BT.Print(L.help_gamepad)
     end
+  elseif cmd == "vault" then
+    BT.Vault.Slash(rest)                 -- what was in the guild bank (Vault.lua)
   elseif cmd == "bank" then
     local v = rest:lower()
     if v == "check" then BT.Bank.Check()
@@ -1037,7 +1039,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_loot", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_sos", "help_claims", "help_warband", "help_vc", "help_records", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_loot", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_vault", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_sos", "help_claims", "help_warband", "help_vc", "help_records", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
       if k=="help_bst" then
         DEFAULT_CHAT_FRAME:AddMessage("  "..BT.TrustSetup.Help())

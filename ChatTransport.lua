@@ -6,7 +6,7 @@ local C,H=BT.Comms,{}
 BT.ChatTransport=H
 local cache,pending,done,compact={},{},{},{}
 local stamp,guild,joinedAt,lastAdvert
-local stats={sent=0,compact=0,saved=0,requested=0,repaired=0,recovered=0,expired=0,rate=0,relay_unverified=0,author_not_member=0,relay_echo=0}
+local stats={sent=0,compact=0,saved=0,requested=0,repaired=0,recovered=0,expired=0,rate=0,relay_unverified=0,author_not_member=0,relay_echo=0,relay_twin=0}
 local function live(msg)
   if BT.db and BT.db.bstLiveProgress and BT.Print then BT.Print("[Network] "..msg) end
 end

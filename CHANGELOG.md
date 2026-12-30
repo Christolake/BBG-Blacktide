@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Company chat no longer shows a message twice, once from its author and once as "[relayed]". A relay could pass on a line just after a login or `/reload`, before it knew the author had the addon. The two are now matched, whichever arrives first; a line really typed twice still shows twice.
+
 ## 1.3.16
 
 - Company chat drops returning copies of guild messages, including those relayed while the roster is loading.

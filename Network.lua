@@ -1407,6 +1407,29 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
   if buf.n >= total then gpBuf[key] = nil; show(table.concat(buf.parts, "", 1, total)) end
 end)
 
+-- A guildmate's own line and a relay's copy of it are one message: the relay
+-- passes it on while it has not heard that the guildmate has the addon (either
+-- of them just logged in, or readiness messages were late). Whichever comes
+-- first shows. Matched one to one by the server time in the message ids, so
+-- a repaired message still finds its other half and a line really typed twice
+-- shows twice. Returns the half already shown, or nil.
+do
+local halves = {}
+local SAME, KEEP = 3, 250                  -- seconds: between the two sends / to wait for the other half
+function N.OtherHalf(stamp, g, author, text, relayed, at, verified)
+  local now, who = GetTime(), BT.Officers.Full(author) or author
+  local key, best, gap = table.concat({ stamp, g, who, text }, "\n")
+  while halves[1] and now - halves[1].t > KEEP do table.remove(halves, 1) end      -- (oldest first)
+  for i, h in ipairs(halves) do
+    local d = math.abs(h.at - at)
+    if h.key == key and h.relayed ~= relayed and d <= SAME and (not best or d < gap) then best, gap = i, d end
+  end
+  if best then return table.remove(halves, best) end
+  halves[#halves + 1] = { key = key, relayed = relayed, at = at, verified = verified, t = now }
+  if #halves > 256 then table.remove(halves, 1) end
+end
+end
+
 -- BST chat framing: independently bounded messages, never join fragments
 -- from different messages and never turn a relay claim into direct identity.
 local bstBuf,bstSeen,bstRelaySeen={},{},{}
@@ -1497,6 +1520,13 @@ function N.ReceiveCompanyFrame(sender,dist,gk,id,part,total,payload,...)
     BT.Security.Cap(bstRelaySeen,1024,"at")
   end
   if show then
+    local other=N.OtherHalf(stamp,g,author,text,relayed=="1",at,b.verified)
+    if other then
+      if type(BT.ChatTransport)=="table" then BT.ChatTransport.Drop("relay_twin") end
+      -- (the half that showed was not confirmed yet: only this one may be bridged)
+      if b.verified and not other.verified then N.Bridge(g,author,text,nil,via,id) end
+      return
+    end
     N.lastRemoteChat = {guild = BT.GuildName(), at = now, verified = b.verified}
     if b.verified then N.gpStats.verified=N.gpStats.verified+1 else N.gpStats.unverified=N.gpStats.unverified+1 end
     N.ShowChat(g,author,class,full,text,via,not b.verified,race,sex)

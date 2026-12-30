@@ -311,6 +311,39 @@ do
   check(not N.IsGuildEcho(copy),"guild echo matching expires")
   clock=oldClock
 end
+do -- a guildmate's own line and a relay's copy of it are one message
+  local bridged,realBridge={},N.Bridge
+  N.Bridge=function(_,who,text) bridged[#bridged+1]=who..":"..text end
+  local n,lines,realShow=100,{},N.ShowChat
+  N.ShowChat=function(_,who,_,_,text,via) lines[#lines+1]=(via and "copy " or "own ")..who..":"..text end
+  local function send(from,relayed,text,author,verified,at)
+    n=n+1
+    BT.Comms.fromChannel,BT.Comms.fromGuild,BT.Comms.fromOwn,BT.Comms.fromVerified="fleet","The Tide Rises",false,verified~=false
+    handlers.GP2(from,"CHANNEL","x",tostring(at or NOW).."-123456-"..n,"1","1",(author or "Tess").."|WARRIOR||"..(relayed and "1" or "0").."|"..text)
+  end
+  local function took(what) local got=table.concat(lines,", ");lines={};check(got==what[1],"chat twin: "..what[2]..": "..got) end
+  local own=function(text,at) send("Tess",false,text,nil,nil,at) end
+  local copy=function(text,at,by) send(by or "Tmem",true,text,nil,nil,at) end
+  own("welcome");copy("welcome");took{"own Tess:welcome","own line first, the relay's copy is dropped"}
+  copy("hello");own("hello");took{"copy Tess:hello","copy first, the own line is dropped"}
+  own("lol");own("lol");took{"own Tess:lol, own Tess:lol","really typed twice shows twice"}
+  copy("lol");copy("lol");took{"","and its two copies match one each"}
+  own("a");copy("a");own("a");took{"own Tess:a, own Tess:a","typed again after a match shows"}
+  copy("only by relay");took{"copy Tess:only by relay","a line with no other half shows"}
+  own("late",NOW);clock=clock+90;copy("late",NOW+2);took{"own Tess:late","a copy repaired much later still matches"}
+  own("again",NOW-60);copy("again",NOW);took{"own Tess:again, copy Tess:again","the same words a minute apart are two messages"}
+  own("x y");send("Tmem",true,"x y","Tmem");took{"own Tess:x y, copy Tmem:x y","another author's same words show"}
+  roster.Rel=true
+  own("three");copy("three");copy("three",nil,"Rel");took{"own Tess:three","two relays and the own line are one message"}
+  copy("race");copy("race",nil,"Rel");own("race");took{"copy Tess:race","also with the own line last"}
+  roster.Rel=nil
+  send("Tess",false,"forged","Tmem");copy("forged");took{"own Tess:forged","the sender is the author, whatever the line claims"}
+  bridged={};send("Tess",false,"unsure",nil,false);check(#bridged==0,"chat twin: an unconfirmed line is not bridged")
+  copy("unsure");took{"own Tess:unsure","one line shows"}
+  check(#bridged==1,"chat twin: its confirmed copy is bridged, once")
+  bridged={};own("sure");copy("sure");check(#bridged==1,"chat twin: a confirmed pair is bridged once");lines={}
+  N.Bridge,N.ShowChat=realBridge,realShow
+end
 BT.Trust=nil
 -- joining a channel: never a burst ("You are doing that too fast")
 local joins = 0

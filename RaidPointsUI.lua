@@ -480,7 +480,7 @@ local raidArt={
 local function raidImage(name)
   local lower=name:lower()
   for _,data in ipairs(raidArt) do
-    if lower==data[1]:lower() or lower:find(data[2],1,true) then return data[2] end
+    if lower==data[1]:lower() or lower:find(data[2],1,true) or (data[2]=="cavernas" and lower:find("barrow deeps",1,true)) then return data[2] end
   end
 end
 
@@ -676,7 +676,7 @@ local function build(panel, content)
   local hero=banner(50)
   local cards={}
   for i=1,#raidArt do cards[i]=banner(50+(i-1)*96) end
-  -- the overview: every raid, with what this character saw of it
+  -- Public encounter history, separate from the private raid log.
   local function showCards(rows)
     for i,data in ipairs(raidArt) do
       local header
@@ -684,7 +684,7 @@ local function build(panel, content)
         if r.raidName and raidImage(r.raidName)==data[2] then header=r;break end
       end
       local c=cards[i]
-      paint(c,data[2],header and header.title or data[1],header and header.attempts or 0,header and header.balance or ("0/"..data[3]))
+      paint(c,data[2],header and header.title or data[1],header and header.attempts or 0,header and header.balance or ("—/"..data[3]))
       c.edge:SetShown(i==cardSel)
       c:SetScript("OnClick",function()
         cardSel=i
@@ -1324,6 +1324,7 @@ local function build(panel, content)
   switch=function(id)
     if BT.RaiderCard then BT.RaiderCard.Hide() end
     section=id
+    if id==2 and P.RequestHistory then P.RequestHistory() end
     selectedEntry=nil
     teamURL:ClearFocus()
     list:SetData({})
@@ -1470,7 +1471,7 @@ local function build(panel, content)
   --     for a member, the points list an officer gives them)
   --   Raid session (Iron Lords and officers): the raid's wishlist, master
   --     loot, the Spoils session (officers)
-  --   Administration (Iron Lords and officers): Dad KP, teams, raid history
+  --   Administration (Iron Lords and officers): Dad KP, teams, private raid log
   -- The old buttons stay as the actions, out of sight.
   do
     local hidden=CreateFrame("Frame",nil,content);hidden:Hide()
@@ -1485,6 +1486,7 @@ local function build(panel, content)
       {group="mine",key="spoils_my_rolls",go=function() clear();rollButton:Click() end,on=function() return section==1 and rolls end},
       {group="mine",key="spoils_my_team",go=function() clear();gowDetail=true;viewTeam=nil;teamIndex=nil;switch(3) end,
         on=function() return section==3 and gowDetail end},
+      {group="mine",key="rewards_raids",go=function() clear();switch(2) end,on=function() return section==2 end},
       {group="mine",key="raid_read_copy",go=function() sessionButton:Click() end,show=function() return not BT.RealOfficerSelf() and not (R.OfficerMode and R.OfficerMode()) end},
       {group="session",key="spoils_raid_wishlist",go=function()
         R.raidWishes=true;wishes,rolls,historyMode,filter=false,false,false,nil;switch(1) end,on=function() return section==1 and R.raidWishes end},
@@ -1503,7 +1505,6 @@ local function build(panel, content)
         show=function() return section==3 and not gowDetail and BT.RealOfficerSelf() and BT.RaidTeams~=nil or false end},
       {group="admin",key="raid_crew_title",sub=true,go=function() if BT.RaidCrewPlanner then BT.RaidCrewPlanner.Open() end end,
         show=function() return section==3 and not gowDetail and BT.RealOfficerSelf() and BT.RaidCrewPlanner~=nil or false end},
-      {group="admin",key="spoils_raid_history",go=function() clear();sidebar[2]:Click() end,on=function() return section==2 end},
       {group="admin",key="raid_log_title",sub=true,go=function() BT.RaidLog.Menu() end,
         show=function() return section==2 and BT.RaidLog~=nil end},
     }

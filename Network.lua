@@ -1409,15 +1409,41 @@ end)
 
 -- BST chat framing: independently bounded messages, never join fragments
 -- from different messages and never turn a relay claim into direct identity.
-local bstBuf,bstSeen,bstRelaySeen={},{},{}
+local bstBuf,bstSeen,bstLines={},{},{}
 local bstStamp
+-- A sender assigns its own ID, so a direct message and its relays can have
+-- unrelated IDs. Match one copy per route to each original occurrence.
+-- Compare send times because fragment repair can delay arrival considerably.
+local function firstCompanyCopy(g,author,text,via,stamp,now,verified)
+  local key=g:lower().."|"..(BT.Officers.Full(author) or author):lower().."|"..text
+  local route=via or false
+  local copies=bstLines[key]
+  if not copies then
+    copies={at=now}
+    bstLines[key]=copies
+    BT.Security.Cap(bstLines,1024,"at")
+  end
+  copies.at=now
+  for i=#copies,1,-1 do
+    if now-copies[i].at>250 then table.remove(copies,i) end
+  end
+  for _,line in ipairs(copies) do
+    if math.abs(line.stamp-stamp)<3 and not line.routes[route]
+      and (line.verified or not verified) then
+      line.routes[route]=true
+      return false
+    end
+  end
+  copies[#copies+1]={stamp=stamp,at=now,verified=verified,routes={[route]=true}}
+  return true
+end
 function N.ReceiveCompanyFrame(sender,dist,gk,id,part,total,payload,...)
   if not bstChat() or dist~="CHANNEL" or BT.Comms.fromChannel~="fleet" or BT.Comms.fromOwn
     or select("#",...)>0 then return end
   local stamp=BT.Fleet.TrustStamp()
   local g=BT.Comms.fromGuild
   if not stamp or not BT.IsSisterGuild(g) then return end
-  if stamp~=bstStamp then bstBuf,bstSeen,bstRelaySeen={},{},{};bstStamp=stamp end
+  if stamp~=bstStamp then bstBuf,bstSeen,bstLines={},{},{};bstStamp=stamp end
   if type(id)~="string" or #id>36 then return end
   local ts=id:match("^(%d+)%-%d%d%d%d%d%d%-%d+$")
   local at=tonumber(ts)
@@ -1486,17 +1512,7 @@ function N.ReceiveCompanyFrame(sender,dist,gk,id,part,total,payload,...)
   end
   N.gpStats.heard,N.gpStats.at=N.gpStats.heard+1,now
   N.gpStats.senders[sender]=b.verified and "verified" or "unverified"
-  -- GP2 packet IDs already reject transport replay. Only a relay race
-  -- across different clients may represent the same original guild event.
-  local show=true
-  if relayed=="1" then
-    local relayKey=g.."|"..author.."|"..text
-    local prior=bstRelaySeen[relayKey]
-    if prior and prior.sender~=sender and now-prior.at<3 then show=false end
-    if show then bstRelaySeen[relayKey]={sender=sender,at=now} end
-    BT.Security.Cap(bstRelaySeen,1024,"at")
-  end
-  if show then
+  if firstCompanyCopy(g,author,text,via,at,now,b.verified) then
     N.lastRemoteChat = {guild = BT.GuildName(), at = now, verified = b.verified}
     if b.verified then N.gpStats.verified=N.gpStats.verified+1 else N.gpStats.unverified=N.gpStats.unverified+1 end
     N.ShowChat(g,author,class,full,text,via,not b.verified,race,sex)

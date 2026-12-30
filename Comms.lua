@@ -104,6 +104,10 @@ local function officerPeer(target)
 end
 local function guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
+  if kind=="RHQ1" or kind=="RHD1" then
+    if dist~="WHISPER" or not BT.RaidProgress or not BT.RaidProgress.HistoryGuard then return function() return false end end
+    return BT.RaidProgress.HistoryGuard(target,kind)
+  end
   if kind=="BAC" then
     local guild,actor=BT.GuildName(),BT.me
     local id,rev,at=msg:match("^BAC%^[^^]*%^([^^]+)%^(%d+)%^(%d+)%^")
@@ -486,6 +490,7 @@ local COMMUNITY_KINDS = {
 -- addon messages accepted by whisper (one-to-one answers); everything else
 -- must come on the guild channel or one of the two channels above
 local WHISPER_KINDS = {
+  RHQ1=true, RHD1=true,
   BAC = true, -- private request for officer review
   RLG = true, -- read-only raid log for team leaders
   LDF = true, -- private draft delivery, never a publication

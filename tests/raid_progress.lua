@@ -34,6 +34,13 @@ linked=false
 start(1);finish(1,1,15)
 assert(not BT.db.raidProgress)
 linked=true
+BT.RaidTeams={Info=function() return {confirmed=true,leader="Alpha"} end}
+local crew,leader=P.VictoryTeam("Test")
+assert(crew=="red" and leader=="Alpha")
+BT.RaidTeams.Info=function() return {confirmed=false,leader="Alpha"} end
+assert(not select(2,P.VictoryTeam("Test")))
+BT.RaidTeams.Info=function() return {confirmed=true,leader="Bench"} end
+assert(not select(2,P.VictoryTeam("Test")) and not P.VictoryTeam("Other"))
 start(1);officer=false;finish(1,1,10)
 assert(not BT.db.raidProgress)
 officer=true
@@ -72,3 +79,62 @@ local saved=BT.db.raidProgress["A:test"]
 start(3);finish(3,1,9)
 assert(#P.Firsts()==1 and not saved["99:1"].bosses[3],"member observations never write the officer record")
 print("Raid Progress: mixed guilds, scope, permissions, wipes, records, roster, delayed totals, filters and retention OK")
+
+-- Public read model with actual compression, distinct private observations.
+local function verify(cond) assert(cond);passed=passed+1 end
+local function client(me,admin)
+  local handlers,out={},{}
+  local b={db={},roster={Chief={online=true},Viewer={online=true}},Comms={},RaidProgress={revision=0},
+    InGuild=function() return true end,Identity=BT.Identity,ExperimentalVisible=BT.ExperimentalVisible,
+    Now=BT.Now,GuildName=BT.GuildName,SameGuild=BT.SameGuild,IsSisterGuild=BT.IsSisterGuild,
+    IsOfficerName=function(n) return n=="Chief" end,RealOfficerSelf=function() return admin end,
+    IsMe=function(n) return me==n end,Short=function(n) return n end,WhisperTarget=function(n) return n end,
+    Security={Budget=function() return true end,CleanName=function(s,n) return s:sub(1,n) end},
+    Officers={CompanyOfficerGuild=function(n) if n=="Chief" then return guild end end},
+    Fleet={SisterOfficersOnline=function() return {} end,Vouch=function() end}}
+  b.Comms.On=function(k,fn) handlers[k]=fn end
+  b.Comms.Whisper=function(to,k,...)
+    local p={}
+    for i=1,select("#",...) do p[i]=tostring((select(i,...))) end
+    out[#out+1]={k=k,args=p}
+  end
+  b.Comms.Paced=function(to,_,...) b.Comms.Whisper(to,...) return true end
+  assert(loadfile("LibDeflate.lua"))("Test",b)
+  assert(loadfile("Compression.lua"))("Test",b)
+  setfenv(assert(loadfile("RaidHistory.lua")),env)("Test",b)
+  b.receive=function(who,p) handlers[p.k](who,"WHISPER","a",unpack(p.args)) end
+  b.out=out
+  return b
+end
+local sender=client("Chief",true)
+local viewer=client("Viewer",false)
+sender.db.raidProgress={["A:other"]=saved,["B:other"]={}}
+viewer.RaidProgress.RequestHistory()
+sender.receive("Viewer",viewer.out[1])
+verify(#sender.out>1)
+viewer.receive("Unknown",sender.out[1])
+for i=#sender.out,2,-1 do viewer.receive("Chief",sender.out[i]) end
+verify(not next(viewer.RaidProgress.PublicData()))
+viewer.receive("Chief",sender.out[1])
+local data=viewer.RaidProgress.PublicData()["99:1"]
+verify(data and data.clear and data.bosses[1].first.red and #data.bosses[1].first.red.people==2)
+verify(not viewer.db.raidProgress and not data.bosses[3])
+local guard=sender.RaidProgress.HistoryGuard("Viewer","RHD1")
+verify(guard())
+sender.roster.Viewer=nil
+verify(not guard())
+local loaded=client("Viewer",false)
+loaded.db=viewer.db
+verify(loaded.RaidProgress.PublicData()["99:1"].bosses[2].first.red)
+guild="B"
+verify(not next(loaded.RaidProgress.PublicData()))
+guild="A"
+BT.RaidPoints.View=function() return nil end
+BT.GoWBridge={Teams=function() return {{name="Blue",id=1}} end,
+  Members=function() return {{name="Alpha"},{name="Beta"}} end}
+verify(P.VictoryTeam("Test")=="Blue")
+BT.GoWBridge.Teams=function() return {{name="Blue",id=1},{name="Red",id=2}} end
+verify(not P.VictoryTeam("Test"))
+event(nil,"BOSS_KILL",4,"Boss4")
+event(nil,"BOSS_KILL",4,"Boss4")
+verify(#P.Data()["99:1"].bosses[4].tries==1)

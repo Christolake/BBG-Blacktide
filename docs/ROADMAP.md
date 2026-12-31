@@ -42,3 +42,20 @@ before each task; do not duplicate an implementation already present.
 Create a safe local Windows/VS Code deploy workflow using the existing
 sandbox builder, preserving test state and separating RC from DEV. See
 [DEVELOPMENT.md](DEVELOPMENT.md). This automation is not yet installed.
+
+## Updated planning baseline — 2026-12-27
+The following supersedes the earlier scheduling assumptions, not security or release constraints. Target: launch Bound Together as a separate addon before June 21, 2027, while migrating Blacktide internally to the shared architecture. Dates are planning targets; verify implementation against source and PRs. See [Backlog](BACKLOG.md), [Architecture](ARCHITECTURE.md), [Decisions](DECISIONS.md), [Handoff](HANDOFF.md).
+
+| Month | Theme | Scope |
+|---|---|---|
+| January | Foundations | Bug fixes, PR review, onboarding for members/officers/GM, What's New, modular Core/Reader/Engine, Kraken icons, Placed Notes and Deeds export design. |
+| February | Beyond Realms | Hardcore and memorials; cross-ruleset feasibility; BST compatibility; Deeds companion and signed publishing; separate Dad KP from loot engine. |
+| March | Legacy | Achievements, community talents and cosmetic rewards; Living Deeds and historical discovery; traditional/custom DKP rules; pixel avatar engine. |
+| April | A Living World | RP profiles (external preferred, native fallback), Houses/Kinship, Beckon feasibility, Musician Lite receiver, Kraken's Wrath real-time prototype, adventure notes. |
+| May | Unification | Company identity, granular permissions, module manager, dual-package build and migration rehearsals, private beta; external incident ledger and intelligence only with moderation safeguards. |
+| June | Bound Together 2.0 | Independent universal release; Blacktide exclusive release on shared architecture, preserving its existing update path and data; documentation. |
+
+Critical path: modular architecture, security, compatibility, migration and onboarding. External integrations and additional games must not block release. Game Pit prototype needs two/four-client latency tests and no valuable competitive rewards until integrity is established. Ocarina Battle Bard is a related optional project, not a release gate. Preserve earlier experiments below/above as candidates; verify status before work.
+
+### Product split (approved)
+Both products remain independently installable and distributable. Shared core/module fixes feed both builds; exclusive Blacktide assets and rules remain edition-specific. Validate separate packaging, updater identity and namespaces. Native organization provider is proposed: January shared provider interface, February native events, March crews/attendance/wishlists, April loot integration, May non-GoW beta, June release subject to validation.

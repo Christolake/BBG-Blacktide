@@ -31,3 +31,6 @@ a handoff, not a substitute for the current code or the developer's latest instr
   existing protocol, persistence and migration compatibility when renaming internal symbols.
 - Prefer small, reviewable changes and original, consistent UI art. Do not revert approved
   design or guild policy on the strength of an older audit or chat summary alone.
+
+## Planning and handoff
+Read [Backlog](docs/BACKLOG.md), [Architecture](docs/ARCHITECTURE.md), [Decisions](docs/DECISIONS.md) and [Handoff](docs/HANDOFF.md) before choosing work. Update affected documents with each authorized change. Use PROPOSED, APPROVED, IN PROGRESS, IMPLEMENTED, VERIFIED, DEFERRED (or REPORTED/REVIEW for unverified bugs). Never infer completion from a plan. Record branch, commit, tests, unresolved risks and next steps. Preserve existing security and release approval requirements.

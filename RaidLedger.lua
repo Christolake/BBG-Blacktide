@@ -185,9 +185,32 @@ local function wireHash()
   if cache and cache.raw == s.raw then cache.hash = h end
   return h
 end
-local function changed()
+-- Only a live, accepted revision can report a personal change. A practice
+-- session, pending draft or history download must never look like an award.
+local function personalNotice(previous, current)
+  if practice or not BT.Alerts or not BT.ExperimentalVisible("spoils") then return end
+  local mine
+  for id,m in pairs(current.members) do
+    if same(m.main,BT.me) or (BT.IsMe and BT.IsMe(m.main)) then
+      if mine then return end
+      mine=id
+    end
+  end
+  if not mine then return end
+  local old=previous.members[mine]
+  local balance=current.members[mine].balance
+  local delta=balance-(old and old.balance or 0)
+  if delta==0 then return end
+  BT.Alerts.Push(BT.Alerts.BalanceBanner(delta,balance))
+end
+
+local function changed(previous, current)
   if BT.RaidPoints and BT.RaidPoints.RefreshOpen then pcall(BT.RaidPoints.RefreshOpen) end
   if BT.RaidLog then pcall(BT.RaidLog.Saved) end
+  if previous and current then
+    local ok,err=pcall(personalNotice,previous,current)
+    if not ok then BT.Err("Dad KP",err) end
+  end
 end
 
 -- ---------------------------------------------------------------------------
@@ -424,7 +447,7 @@ function G.Commit(raw)
   local base = wireHash()
   s.raw, cache = raw, nil
   send("DKA", new.sequence, base, delta)
-  changed()
+  changed(state,new)
   return true
 end
 
@@ -569,7 +592,7 @@ BT.Comms.On("DKA", function(sender, dist, gk, ...)
   local new = R.Replay(raw, G.DOMAIN, G.EPOCH)
   if not new or not G.InScope(sender, text, new) then return end
   s.raw, cache = raw, nil
-  changed()
+  changed(state,new)
 end)
 
 -- someone's revision: an officer with a newer one answers with a full copy

@@ -31,7 +31,7 @@ BT.Network = { ChannelName = function() return "BBGArmada" end, Authenticate = f
 assert(loadfile("Security.lua"))("Blacktide", BT)
 assert(loadfile("Comms.lua"))("Blacktide", BT)
 BT.Fleet = { Id = function() return 7 end, ChannelName = function() return "BBGFleet1" end }
-assert(loadfile("Fleet.lua"))("Blacktide", BT)                  -- (the real Vouch)
+assert(loadfile("Company.lua"))("Blacktide", BT)                  -- (the real Vouch)
 BT.Fleet.Id, BT.Fleet.ChannelName = function() return 7 end, function() return "BBGFleet1" end
 BT.Crew = { SisterGuilds = function() return { "The Tide Rises" } end }
 BT.Officers = { GuildOf = function() return nil end }

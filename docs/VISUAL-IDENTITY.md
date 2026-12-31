@@ -340,12 +340,13 @@ each semantic hue at 16px. The role API and file names are unchanged.
 
 ## Deeds — campaign journal
 
-The left-hand page is ink on aged parchment; the right-hand chronicle index
-uses black cloth bookmarks and an oxblood selected state. Titles use the
+The left-hand page holds the chronicle index. The right-hand page pairs
+ink on aged parchment with native maps and creature cards. Two regions
+can alternate sides alongside their respective passages. Titles use the
 website's Cinzel and the journal text uses EB Garamond Italic (with native
 Skurri as the fallback; retain the localized client font for non-Latin scripts
 or when Skurri cannot load). The right stick scrolls the index without selecting a different
-entry; D-pad Right selects the index, Left or A reads, LB/RB turn pages.
+entry. D-pad Left selects the index, Right or A reads, LB/RB turn pages.
 The page transition is a short reversible paper sweep, not a 3D mesh; data
 changes and trust failures remain immediate. Native map tiles sit on a separate
 paper clipping with two translucent adhesive strips and a small shadow.

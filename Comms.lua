@@ -54,6 +54,10 @@ end
 local bstPriority={BTQ=true,BTQ2=true,BTA=true,BTA2=true,BTR=true,BTR2=true,BTD=true,BTD2=true,BTK=true}
 Comms.BSTTransportStats={submitted=0,confirmed=0,errors=0,retries=0,dropped=0}
 local bstBackoff=0
+local companyLines={GP=true,GP2=true,GP3=true,GH3=true,GR3=true}
+local function suspended(kind)
+  return companyLines[kind] and BT.CompanyChatPaused and BT.CompanyChatPaused()
+end
 local chatPriority={GP=true,GP2=true,GP3=true,GH3=true,GR3=true,CG2=true,CR2=true,FC2=true,FH2=true,FQ2=true,FS2=true}
 -- Guild banners (level, first epic, mount, member count, profession, exalted)
 -- and officer announcements (A guild, AP Company, AC allies): rare, small, rate
@@ -104,6 +108,31 @@ local function officerPeer(target)
 end
 local function guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
+  if kind=="NPQ1" or kind=="NPD1" or kind=="NGQ1" or kind=="NGD1" then
+    if dist~="WHISPER" or not BT.NativeRP then return function() return false end end
+    return BT.NativeRP.Guard(target,kind)
+  end
+  if kind=="GIQ1" or kind=="GID1" then
+    if dist~="WHISPER" or not BT.GuildLog then return function() return false end end
+    return BT.GuildLog.Guard(target)
+  end
+  if kind=="RHQ1" or kind=="RHD1" then
+    if dist~="WHISPER" or not BT.RaidProgress or not BT.RaidProgress.HistoryGuard then return function() return false end end
+    return BT.RaidProgress.HistoryGuard(target,kind)
+  end
+  if kind and kind:match("^Y[QORD]3$") then
+    if dist~="WHISPER" or not BT.Vault then return function() return false end end
+    return BT.Vault.AltGuard(target,kind,msg)
+  end
+  if kind and kind:match("^X[QORD]2$") then
+    if dist~="WHISPER" or not BT.Vault then return function() return false end end
+    return BT.Vault.CrossGuard(target,kind,msg)
+  end
+  if kind=="VQ1" or kind=="VO1" or kind=="VR1" or kind=="VD1" then
+    local tab=msg:match("^[^^]+%^[^^]+%^([1-8])%^")
+    if not BT.Vault or (kind=="VQ1")~=(dist=="GUILD") then return function() return false end end
+    return BT.Vault.Guard(dist,target,tab)
+  end
   if kind=="BAC" then
     local guild,actor=BT.GuildName(),BT.me
     local id,rev,at=msg:match("^BAC%^[^^]*%^([^^]+)%^(%d+)%^(%d+)%^")
@@ -205,10 +234,13 @@ end
 -- can be sent is limited"). One channel message a CHANNEL_GAP; when the game
 -- answers "throttled", everything waits THROTTLE_WAIT before trying again.
 local CHANNEL_GAP, THROTTLE_WAIT = 1.2, 3
-local channelNext=0
+local channelNext,loginUntil=0,0
+BT.On("PLAYER_LOGIN",function() loginUntil=GetTime()+20 end)
 local function pump()
   local n=0
-  while #queue>0 and n<2 do
+  -- Leave room for the other addons that announce themselves at login.
+  local limit=GetTime()<loginUntil and 1 or 2
+  while #queue>0 and n<limit do
     if GetTime()<bstBackoff then break end
     local index,best,normal
     local channelBusy=GetTime()<channelNext
@@ -229,7 +261,7 @@ local function pump()
       wireStats[k]=wireStats[k]+1
       if item.bst then stats[k]=stats[k]+1 end
     end
-    if GetTime()-item.at>(item.chat and 115 or 300) or (item.guard and not item.guard())
+    if suspended(item.kind) or GetTime()-item.at>(item.chat and 115 or 300) or (item.guard and not item.guard())
       or (item.dist=="WHISPER" and isGone(item.target)) then
       bump("dropped")
     else
@@ -324,7 +356,7 @@ local function enqueue(dist,target,msg,protected,guard)
     end
   end
   if #queue>=6000 then wireStats.dropped=wireStats.dropped+1;return end
-  queue[#queue+1]={dist=dist,target=target,msg=msg,guard=guard,bst=bstPriority[kind],chat=chatPriority[kind],
+  queue[#queue+1]={kind=kind,dist=dist,target=target,msg=msg,guard=guard,bst=bstPriority[kind],chat=chatPriority[kind],
     pitSnapshot=kind=="GPO",priority=priorityOf(kind),at=GetTime()}
   if not ticker then
     ticker = C_Timer.NewTicker(0.25, pump)
@@ -360,6 +392,13 @@ function Comms.Group(kind, ...)
   if not dist then return false end
   enqueue(dist, nil, build(kind, ...))
   return true
+end
+
+-- A credential response must remain authorized at actual send time.
+function Comms.PrivateChannelReply(target, guard, ...)
+  if not target or isGone(target) or not guard() then return end
+  local msg = build(bstEnabled() and "FC3" or "FM3", ...)
+  if #msg <= MAX_MSG then enqueue("WHISPER", target, msg, nil, guard) end
 end
 
 function Comms.Whisper(target, kind, ...)
@@ -486,10 +525,15 @@ local COMMUNITY_KINDS = {
 -- addon messages accepted by whisper (one-to-one answers); everything else
 -- must come on the guild channel or one of the two channels above
 local WHISPER_KINDS = {
+  GIQ1=true, GID1=true,
+  NPQ1=true, NPD1=true, NGQ1=true, NGD1=true,
+  RHQ1=true, RHD1=true,
+  YQ3=true, YO3=true, YR3=true, YD3=true,
+  VO1=true, VR1=true, VD1=true, XQ2=true, XO2=true, XR2=true, XD2=true,
   BAC = true, -- private request for officer review
   RLG = true, -- read-only raid log for team leaders
   LDF = true, -- private draft delivery, never a publication
-  FIA = true,                  -- aggregate activity history (FleetIntelligence.lua)
+  FIA = true,                  -- aggregate activity history (CompanyIntelligence.lua)
   Q = true, G = true,          -- gear request / answer
   P = true, N = true,          -- professions / note sent to whoever asked (PS)
   X = true, Y = true,          -- recipe materials request / answer
@@ -499,12 +543,12 @@ local WHISPER_KINDS = {
   XM = true,                   -- "these parts of your roster didn't arrive" (Crew.lua)
   XR = true,                   -- a guild's roster, officer to officer of the company's other guild (Crew.lua)
   RK = true, RDE = true,        -- my own kills / deaths, answering a guildmate's login (Rivals.lua, RQ)
-  FK = true,                   -- the Fleet channel, officer to officer of the other ship (Fleet.lua checks the signed list)
-  FC2 = true, FH2 = true, -- BST policy-bound officer recovery
+  FK = true,                   -- the Fleet channel, officer to officer of the other ship (Company.lua checks the signed list)
+  FM3 = true, FC2 = true, FH2 = true, FC3 = true, -- policy-bound recovery
 }
 for kind in pairs(pitWhispers) do WHISPER_KINDS[kind] = true end
--- the Fleet's own channel (Fleet.lua): only the Fleet's traffic
-local BST_KINDS = { CR2=true,BTK=true,BTM=true,BTQ=true,BTQ2=true,BTA2=true,BTR2=true,BTD2=true,LDF=true,RPA=true,RPR=true,RPD=true,RPA2=true,RPR2=true,RPD2=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true,GP3=true,GH3=true,GR3=true }
+-- the Fleet's own channel (Company.lua): only the Fleet's traffic
+local BST_KINDS = { FC3=true,FQ3=true,FN3=true,CR2=true,BTK=true,BTM=true,BTQ=true,BTQ2=true,BTA2=true,BTR2=true,BTD2=true,LDF=true,RPA=true,RPR=true,RPD=true,RPA2=true,RPR2=true,RPD2=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true,GP3=true,GH3=true,GR3=true }
 local FLEET_KINDS = {
   CHP=true, -- officer presence only; no credentials or authority
   BTM = true, -- non-authoritative status reports
@@ -514,6 +558,7 @@ local FLEET_KINDS = {
   GP2 = true, GP3=true,GH3=true,GR3=true,CZ1=true, -- BST chat and compact capability
   GP = true,                   -- guild chat shared across the Fleet
   PM = true,                   -- verified member profession milestone (not officer authority)
+  RBK = true,                  -- raid victory, display only (BossKills.lua)
   E = true, -- first epic or legendary, quality only
   L = true, M = true, XF = true, -- a member's own level milestone / riding / exalted, shown in the other guild (Alerts.lua)
   LR = true,                   -- a level milestone of a member without the addon, passed on by the guild's chat relay (Alerts.lua)
@@ -594,6 +639,7 @@ end
 
 -- the Fleet's own channel (members of the Fleet's guilds only)
 local function fleet(kind, relayGuard, ...)
+  if suspended(kind) then return end
   if not BT.InGuild() or not BT.db or not BT.HasSisterGuild() then return false end
   local id = Comms.FleetId()
   if not id then return false end
@@ -601,7 +647,17 @@ local function fleet(kind, relayGuard, ...)
   return true
 end
 
-function Comms.Fleet(kind, ...) return fleet(kind, nil, ...) end
+function Comms.Company(kind, ...) return fleet(kind, nil, ...) end
+Comms.Fleet = Comms.Company
+function Comms.RelaySender(author)
+  return function(kind, ...)
+    local guard = BT.ChatRelay and BT.ChatRelay.Guard()
+    if not guard then return false end
+    return fleet(kind, function()
+      return guard() and not BT.ChatAuthorBlocked(BT.GuildName(), author)
+    end, ...)
+  end
+end
 function Comms.FleetRelayed(kind, ...)
   local guard = BT.ChatRelay and BT.ChatRelay.Guard()
   if guard then return fleet(kind, guard, ...) end
@@ -711,6 +767,7 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
   end
   if RETIRED_RECRUIT[kind] then return end
   local fn = handlers[kind]
+  if suspended(kind) then return end
   if not fn then return end
   if BST_KINDS[kind] and (not bstEnabled() or not BT.Trust.Domain()) then return end
   if bstEnabled() and (kind=="FK" or kind=="FKQ" or kind=="FKS" or kind=="GP") then return end

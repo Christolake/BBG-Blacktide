@@ -551,7 +551,13 @@ function S.LiveState()
     BT.Fleet.ChatNotice(false)
   end
   if j==1 and old.j==1 and relay~=old.relay and BT.db.bstLiveRelay then
-    BT.Print(relay and BT.Lf("fleet_sharing",relay) or BT.L.fleet_paused)
+    if relay then
+      BT.Print(BT.Lf("fleet_sharing",relay))
+    elseif BT.Network.ChatPauseReason and BT.Network.CompanyChatStatus then
+      local _,_,outbound,inbound=BT.Network.CompanyChatStatus()
+      local reason=BT.Network.ChatPauseReason(outbound,inbound)
+      if reason then BT.Print(reason) end
+    end
   end
   monitor.live={p=p,b=b,t=t,j=j,relay=relay}
 end

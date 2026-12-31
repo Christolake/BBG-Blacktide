@@ -21,7 +21,7 @@ test(T.InstallPolicy(F.policy.raw,F.policy.sig,"gm"),"test GM policy accepted")
 BT.InGuild=function() return guild=="Blacktide" end
 BT.GuildName=function() return guild end
 BT.RealOfficerSelf=function() return false end
-test(BT.ExperimentalVisible("spoils") and not BT.ExperimentalVisible("deeds"),"members can access only the intended tab")
+test(BT.ExperimentalVisible("spoils") and BT.ExperimentalVisible("deeds"),"members can read both public tabs")
 test(R.ReadCopy(F.one.sig.."\n"..F.one.raw),"member can verify a public signed copy")
 local balances,temporary=R.MemberView()
 test(temporary and balances.members[1].balance==5 and not BT.db.raidPoints and not R.View(),"read-only copy has no accounting authority or saved state")

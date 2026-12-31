@@ -6,6 +6,7 @@ local ADDON, BT = ...
 -- an officer report wins over a member report. Not an authoritative attendance
 -- or merit ledger: a modified addon can misreport an aggregate.
 local I, UI, L = {}, BT.UI, BT.L
+BT.CompanyIntelligence = I
 BT.Intelligence = I
 local STEP, DAY, DAYS = 900, 86400, 90
 local alphabet = "0123456789abcdefghijklmnopqrstuvwxyz"

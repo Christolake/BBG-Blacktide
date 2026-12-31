@@ -28,6 +28,10 @@ local function protect(msg)
   msg = msg:gsub("|H.-|h.-|h", stash)
   msg = msg:gsub("|T.-|t", stash)
   msg = msg:gsub("|A.-|a", stash)
+  -- A bracketed guild label is metadata. Keep later prose eligible.
+  msg = msg:gsub("%[%s*%a+%s*%a*%s*%]", function(label)
+    if label:lower():gsub("%s+", "")=="[blacktide]" then return stash(label) end
+  end)
   return msg, saved
 end
 

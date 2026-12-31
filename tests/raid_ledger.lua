@@ -12,7 +12,10 @@ local function new(name, rank)
     After = function(_, f) queue[#queue + 1] = f end, Print = function() end,
     L = setmetatable({}, { __index = function(_, k) return k end }),
     ExperimentalVisible = function() return true end }
-  BT.Lf = function(k) return k end
+  BT.notices={}
+  BT.Alerts={Push=function(a) BT.notices[#BT.notices+1]=a end,
+    BalanceBanner=function(d,b) return {kind="dadkp",text=d.."/"..b,bannerOnly=true} end}
+  BT.Lf = function(k,d,b) if k=="raid_balance_notice" then return d.."/"..b end return k end
   assert(loadfile("Config.lua"))("Blacktide", BT)
   BT.Config.spoilsTeams = {}
   assert(loadfile("Security.lua"))("Blacktide", BT)
@@ -79,6 +82,9 @@ local function raidLines(id)
 end
 local draft = iron.RaidPoints.Draft(1, raidLines("raid-1"))
 test(draft and iron.RaidLedger.Commit(draft), "Iron Lord saves a raid")
+test(#raider.notices==1 and raider.notices[1].kind=="dadkp" and raider.notices[1].bannerOnly
+  and raider.notices[1].text=="5/5","personal balance banner on live raid close")
+test(#gm.notices==0 and #iron.notices==0,"no banner for someone else's points")
 for _, p in ipairs({ gm, raider, sneak }) do
   local pv = p.RaidPoints.View()
   local h = pv and pv.history[#pv.history]
@@ -119,6 +125,7 @@ raider.online = true
 raider.RaidLedger.Ask(true)
 flush()
 test(raider.RaidPoints.View().sequence == 3 and raider.RaidPoints.View().history[#raider.RaidPoints.View().history].by == "Gm", "back online: full copy from an officer")
+test(#raider.notices==1,"rejected changes and downloads never announce an award")
 
 -- a full copy from a raider is never taken
 local fresh = new("Fresh")
@@ -158,6 +165,8 @@ test(after == before + 10 and h.kind == "adjust" and h.reason == "bonus" and h.b
 test(iron.RaidLedger.Adjust(rid, -60, "penalty") and balanceOf(gm, "Raider") == 0
   and gm.RaidPoints.View().history[#gm.RaidPoints.View().history].delta == -after, "never below 0: the real change is recorded")
 test(gm.RaidLedger.Adjust(rid, 60, "fix") and balanceOf(raider, "Raider") == 40, "never above the phase's cap (40)")
+test(#raider.notices==4 and raider.notices[3].text=="-20/0" and raider.notices[4].text=="40/40",
+  "balance notices use actual changes after limits")
 test(not gm.RaidLedger.Adjust(rid, 5, "made-up") and not gm.RaidLedger.Adjust(rid, 0, "bonus")
   and not gm.RaidLedger.Adjust("nobody", 5, "bonus"), "a made-up reason, zero or an unknown raider is refused")
 test(not raider.RaidLedger.Adjust(rid, 5, "bonus"), "a raider can't adjust")
@@ -217,6 +226,12 @@ do
 end
 test(not R.Replay(G.Head(1) .. NL .. "M|a|t|A" .. NL .. "R|r|t" .. NL .. "J|a|+5|bonus|@" .. wall, "guild", 1), "no adjustment in the middle of a raid")
 
+do
+  local _, id=balanceOf(gm,"Gm")
+  local count=#gm.notices
+  test(G.Adjust(id,5,"bonus") and #gm.notices==count+1 and gm.notices[#gm.notices].text=="5/5",
+    "local save notifies the affected player too")
+end
 -- the GM-signed mode leaves the officers' journal alone
 gm.Config.raidPointsAuthority = "gm"
 test(not gm.RaidPoints.OfficerMode() and not gm.RaidLedger.CanEdit(), "GM-signed mode: no officers' journal")

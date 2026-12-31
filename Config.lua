@@ -26,7 +26,7 @@ end
 BT.Config = {
   version = tocVersion(),
   -- Experimental signed content is local-only until its release review.
-  experimental = { deeds = "officers", spoils = "members", sync = false },
+  experimental = { deeds = "members", spoils = "members", sync = false },
   addonPrefix = "BLKT",
   -- Images (Media folder; game copies, 256x256 or 128x128 - originals in Art/):
   --   logo  : round Blacktide shield with the name (Blacktide banners, chat)

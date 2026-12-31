@@ -279,7 +279,7 @@ function S.Debug()
   end
 end
 
-function S.QuickStart()
+local function quickStart(checkOnly)
   if current() then return false,"active" end
   if not R.OfficerMode() then return false,"authority" end
   local view,domain,epoch,key=authority()
@@ -305,6 +305,7 @@ function S.QuickStart()
   for _,m in ipairs(view.members) do if m.crew==crew then token=m.crewToken or crew;break end end
   local last=S.RecentQuick(token)
   if last then return false,"tonight",last end
+  if checkOnly then return true,crew,token end
   local t=BT.Now()
   local id="q"..t
   if view.raids[id] then return false,"event" end
@@ -336,8 +337,11 @@ function S.QuickStart()
   -- a leader still waiting for an officer: the raid is told its Dad KP stays pending
   if BT.RaidLog then pcall(BT.RaidLog.Start,s) end
   if BT.RaidLedger and BT.RaidLedger.WarnRaid then pcall(BT.RaidLedger.WarnRaid) end
-  return true,crew
+  return true,crew,token
 end
+-- Run exactly the same eligibility checks before offering a raid decision.
+function S.QuickCandidate() return quickStart(true) end
+function S.QuickStart() return quickStart(false) end
 -- someone of the team joined (or came back online) since: present now
 function S.QuickRefresh()
   local s=current()

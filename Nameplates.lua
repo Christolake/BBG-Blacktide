@@ -365,6 +365,7 @@ local function setEmblem(d, unit, guild)
       if not (t and t.ec) and ti.emblemColor then t = { ec = hex(ti.emblemColor) } end
     end
   end
+  if style and (style<0 or style>255 or style~=math.floor(style)) then style=nil end
   d.emblem:ClearAllPoints()
   local size,visible=crestValue(1),crestValue(2)
   -- Older clients showing a whole tabard originally displayed its top 60%.
@@ -385,18 +386,22 @@ local function setEmblem(d, unit, guild)
     local ok = pcall(SetLargeGuildTabardTextures, unit, d.emblem, d.bg, d.border)
     if ok and d.emblem:GetTexture() then return tintEmblem(d,t) end
   end
-  -- 3. last resort: the small ones (made for ~16 px: blurry this big)
+  -- Keep the small fallback close to native resolution while tabard data loads.
   if SetSmallGuildTabardTextures then
     local ok = pcall(SetSmallGuildTabardTextures, unit, d.emblem, d.bg, d.border)
-    if ok and d.emblem:GetTexture() then return tintEmblem(d,t) end
+    if ok and d.emblem:GetTexture() then
+      local small=math.min(size,24)
+      d.full:SetSize(small,small)
+      d.icon:SetSize(small,small*visible/100)
+      return tintEmblem(d,t)
+    end
   end
   return false                                       -- no tabard to show: no crest
 end
 
 function P.BuildPreview(parent)
   local sample=CreateFrame("Frame",nil,parent)
-  sample:SetSize(272,116)
-  sample:SetPoint("BOTTOMRIGHT",parent,"BOTTOMRIGHT",-24,2)
+  sample:SetClipsChildren(true)
   local bg=sample:CreateTexture(nil,"BACKGROUND")
   bg:SetAllPoints()
   bg:SetColorTexture(.06,.055,.075,.95)
@@ -404,7 +409,6 @@ function P.BuildPreview(parent)
   plate:SetSize(200,10)
   -- The crest is one level below the name. Keep both above the sample backdrop.
   plate:SetFrameLevel(sample:GetFrameLevel()+3)
-  plate:SetPoint("BOTTOM",sample,"BOTTOM",0,10)
   local bar=plate:CreateTexture(nil,"ARTWORK")
   bar:SetAllPoints()
   bar:SetColorTexture(.19,.59,.39,1)
@@ -414,7 +418,7 @@ function P.BuildPreview(parent)
   local d=build(preview)
   sample.deco=d
   function sample:Refresh()
-    local guild=BT.GuildName()
+    local guild=BT.db.plateTags and BT.GuildName()
     plate.name:SetText(BT.me or "?")
     d.tag:SetText(guild and ("<"..guild..">") or "")
     if guild then d.tag:SetTextColor(rgb(tagColor(guild))) end
@@ -423,10 +427,18 @@ function P.BuildPreview(parent)
     -- the PvP badges, as they'd show: beside the name when the game shows names only
     local namesOnly=GetCVar and (GetCVar("nameplateShowOnlyNames")=="1") or false
     bar:SetShown(not namesOnly)
-    if P.PreviewPvP then P.PreviewPvP(plate,plate,namesOnly and plate.name or nil) end
-    -- Fit the complete mock plate without changing the live crest dimensions.
-    local top=50+math.max(0,d.icon:GetHeight()+crestValue(4))
-    plate:SetScale(math.min(.70,104/top))
+    local low,high=P.PreviewPvP(plate,plate,namesOnly and plate.name or nil)
+    -- Fit both sides of the health bar. A stacked rank can extend below it.
+    local nameTop=30+plate.name:GetStringHeight()
+    local center=namesOnly and (30+nameTop)/2 or plate:GetHeight()/2
+    local top=math.max(nameTop,high and center+high or 0)
+    if d.icon:IsShown() then top=math.max(top,nameTop+d.icon:GetHeight()+crestValue(4)) end
+    local bottom=low and math.max(0,-center-low) or 0
+    local height=sample:GetHeight()
+    local scale=math.min(1,(height-16)/(top+bottom))
+    plate:SetScale(scale)
+    plate:ClearAllPoints()
+    plate:SetPoint("BOTTOM",sample,"BOTTOM",0,(height/scale-top+bottom)/2)
   end
   sample:Hide()
   return sample
@@ -672,7 +684,8 @@ local function placeBadges(p, plate, name, scale, atlas, faction, rank)
       p.rank:SetSize(NAME_RANK, NAME_RANK)
       p.rank:SetPoint(from, name, to, dir * x, dy)
     end
-    return
+    local half=(faction and NAME_FACTION or NAME_RANK)/2
+    return dy-half,dy+half
   end
   local fw, fh, rs = PVP_SIZE * scale * ratio, PVP_SIZE * scale, RANK_SIZE * scale
   local gap = between * scale
@@ -691,6 +704,7 @@ local function placeBadges(p, plate, name, scale, atlas, faction, rank)
     p.rank:SetSize(rs, rs)
     p.rank:SetPoint("CENTER", plate, edge, cx, top - rs / 2)
   end
+  return mid-h/2,mid+h/2
 end
 
 local function pvpParts(plate)
@@ -788,9 +802,10 @@ function P.PreviewPvP(host, plate, name)
   if atlas then p.badge:SetAtlas(atlas); p.atlas = atlas end
   if rank then p.rank:SetAtlas("UI-Character-Info-Honor-Icon-" .. rank); p.rankN = rank end
   p.layout = nil
-  placeBadges(p, plate, name, 1, atlas or PVP_BADGE[faction], atlas ~= nil, rank)
+  local low,high=placeBadges(p, plate, name, 1, atlas or PVP_BADGE[faction], atlas ~= nil, rank)
   p.badge:SetShown(atlas ~= nil); p.badge:SetAlpha(1)
   p.rank:SetShown(rank ~= nil); p.rank:SetAlpha(1)
+  return low,high
 end
 
 
@@ -805,7 +820,10 @@ end
 BT.On("UNIT_FACTION", function(_, unit)
   if type(unit) == "string" and unit:find("^nameplate") then pvpUpdate(unit) end
 end)
-BT.On("PLAYER_ENTERING_WORLD", function() BT.After(1, P.RefreshPvP) end)
+BT.On("PLAYER_ENTERING_WORLD", function()
+  BT.After(1, P.RefreshPvP)
+  BT.After(3, P.RefreshAll)
+end)
 -- plates change size (target, settings) and flags change without an event on
 -- some clients: a light pass over the visible plates
 if C_Timer and C_Timer.NewTicker then

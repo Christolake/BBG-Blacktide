@@ -152,7 +152,7 @@ do
   BT.GameFonts=function() return true end
   check(A.DiscordText("#valley-of-wisdom",true):find("Discord:12:12:0:2|t",1,true),"channel icon aligned to game font")
   BT.GameFonts=oldFonts
-  check(decorated:find("Discord:20:20:0:0|t",1,true),"chat retains original icon metrics")
+  check(decorated:find("Discord:0:0:0:0|t",1,true),"chat icon uses the line font size")
   local _,icons=decorated:gsub("|T","")
   check(icons==1 and decorated:find("5865f2Discord|r",1,true) and decorated:find("a5afff#valley-of-wisdom|r!",1,true),"Discord brand and channel share a single icon")
   check(A.DiscordText("#valley-of-wisdom"):find("Media\\Discord:",1,true),"standalone Discord channel gets its own icon")
@@ -356,6 +356,19 @@ do
   local before = #pushed
   BT.Config.guilds.tiderises.milestones = { levels = { 10, 60 } }
   BT.Comms.fromChannel, BT.Comms.fromOwn, BT.Comms.fromGuild, BT.Comms.fromVerified = "fleet", false, "The Tide Rises", true
+  check(BT.Alerts.BossSource("CHANNEL")=="The Tide Rises","verified linked guild can report a victory")
+  local sister,own=BT.IsSisterGuild,BT.GuildName
+  BT.GuildName=function() return "The Tide Rises" end
+  BT.IsSisterGuild=function(g) return g=="Blacktide" end
+  BT.Comms.fromGuild="Blacktide"
+  check(BT.Alerts.BossSource("CHANNEL")=="Blacktide","victory source works in the opposite direction")
+  BT.IsSisterGuild,BT.GuildName,BT.Comms.fromGuild=sister,own,"The Tide Rises"
+  BT.Comms.fromVerified=false
+  check(not BT.Alerts.BossSource("CHANNEL"),"unverified boss report ignored")
+  BT.Comms.fromVerified=true
+  BT.Comms.fromOwn=true
+  check(not BT.Alerts.BossSource("CHANNEL"),"own Company echo ignored")
+  BT.Comms.fromOwn=false
   handlers.L("TideMember", "CHANNEL", "x", 60)
   local p = pushed[#pushed]
   check(#pushed == before + 1 and not p.chatOnly and p.guild == "The Tide Rises" and p.kind == "level" and p.title == BT.Lf("alert_t_ding", 60)
@@ -416,6 +429,11 @@ do
   handlers.M("Nobody", "CHANNEL", "x", "epic")
   handlers.E("Nobody","CHANNEL","x",5)
   check(#pushed==before+5, "company milestones off: nothing shown")
+  check(not BT.Alerts.BossSource("CHANNEL"),"linked boss notices respect disabled Company alerts")
+  BT.db.companyAlerts="chat"
+  BT.Alerts.CompanyBoss("The Tide Rises",{kind="boss",text="Example"})
+  check(pushed[#pushed].chatOnly and pushed[#pushed].kind=="boss","chat-only boss report")
+  table.remove(pushed)
   BT.db.companyAlerts=nil
   -- a member of the other guild without the addon: passed on by their relay
   local oldTag,oldShort=BT.PlayerTag,BT.Short

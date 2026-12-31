@@ -47,6 +47,15 @@ local function noticeOptions(includeCouncil)
   return out
 end
 
+-- Officers: keep who invited whom apart from the guild log (GuildLog.lua), and show it.
+local function inviteOption()
+  return {
+    label=function() return L.opt_invite_record end,
+    value=function() return BT.db.inviteRecord~=false and L.on or L.off end,
+    change=function() BT.GuildLog.ToggleInvites() end,
+  }
+end
+
 local function cycle(key, labelKey, values, labelOf, after)
   return {
     label = function() return L[labelKey] end,
@@ -141,7 +150,13 @@ local function emblemSize(key,enabled,label)
   }
 end
 
+S.noticeEffects = { "glow", "off", "tentacles", "swirl" }
+function S.NoticeLabel(value)
+  return L["opt_notice_" .. (value or "glow")]
+end
+
 local function buildOptions()
+  local setupAction=action("setup_title",function() BT.Welcome.Open() end)
   local main = BT.Links and BT.Links.ChosenMain and BT.Links.ChosenMain()
   local chooseMain = action("opt_my_chars", function() BT.Links.OpenMine() end, true)
   if main then
@@ -162,14 +177,26 @@ local function buildOptions()
       BT.GamePad.Reapply()
       if BT.Main then BT.Main.UpdateHint() end
     end),
+    setupAction,
+    action("news_title",function() BT.News.Open() end),
+    action("tests_title", function() BT.Previews.Open() end),
     action("opt_bug", function() BT.BugReport.Open() end),
     action("opt_move", function() BT.Alerts.SetUnlocked(not BT.Alerts.unlocked) end),
     action("opt_bindings", function() BT.Print(L.gamepad_hint_bindings) end),
 
     header("opt_sec_notices"),
   }
-  local effect = cycle("noticeEffect", "opt_notice_effect", { "tentacles", "swirl", "glow", "off" },
-    function(v) return v=="off" and L.opt_hide or L["opt_notice_" .. (v or "tentacles")] or L.opt_notice_tentacles end)
+  local guideRole=BT.Welcome and BT.Welcome.Role and BT.Welcome.Role()
+  if guideRole then
+    for i,o in ipairs(options) do
+      if o==setupAction then
+        table.insert(options,i+1,action("setup_"..guideRole,BT.Welcome.Officer))
+        break
+      end
+    end
+  end
+  local effect = cycle("noticeEffect", "opt_notice_effect", S.noticeEffects,
+    S.NoticeLabel)
   effect.preview = function() BT.Main.PreviewNotice() end
   effect.noticeSample = true
   options[#options+1] = effect
@@ -209,6 +236,10 @@ local function buildOptions()
     slider("alertScale", "opt_alert_height", 50, 150, 5, 100, function() if BT.Alerts.ApplySize then BT.Alerts.ApplySize() end end),
     slider("alertWidth", "opt_alert_width", 50, 200, 5, 100, function() if BT.Alerts.ApplySize then BT.Alerts.ApplySize() end end),
     cycle("alertPos", "opt_alert_pos", { 1, 2, 3 }, function(v) return L["pos_" .. v] end, function() BT.Alerts.ResetPosition() end),
+    cycle("bossPosition", "opt_boss_position", { 0, 1, 2, 3 }, function(v)
+      return v and v~=0 and L["pos_"..v] or L.opt_alert_pos
+    end),
+    toggle("bossCompact", "opt_boss_compact"),
     cycle("alertDuration", "opt_alert_duration", { 4, 6, 8, 10 }, function(v) return v .. "s" end),
     cycle("joinBatch", "opt_join_batch", { 0, 5, 10, 20, 25 }, function(v) return (v or 0) == 0 and L.off or tostring(v) end),
 
@@ -248,11 +279,30 @@ local function buildOptions()
     toggle("guildMap", "opt_guild_map", function() BT.db.guildMapConsent = BT.db.guildMap == true; if BT.GuildMap then BT.GuildMap.Apply() end end),
     toggle("guildMapMini", "opt_guild_minimap", function() if BT.GuildMap then BT.GuildMap.RefreshMinimap() end end),
     mapPin,
+    {
+      label = function() return L.opt_nearby_notes end,
+      value = function() return BT.PlacedNotes.Enabled() and L.on or L.off end,
+      change = function() BT.PlacedNotes.SetEnabled(not BT.PlacedNotes.Enabled()) end,
+    },
+
+    {
+      label = function() return L.opt_note_world end,
+      value = function() return BT.db.noteWorldPin~=false and L.on or L.off end,
+      change = function()
+        BT.db.noteWorldPin=BT.db.noteWorldPin==false
+        BT.Relic.Sync(nil)
+        BT.PlacedNotesUI.RefreshDiscovery()
+      end,
+    },
+    toggle("noteMini", "opt_note_mini", function() BT.PlacedNotes.Refresh() end),
+    toggle("noteCompass", "opt_note_compass", function() BT.PlacedNotesUI.RefreshDiscovery() end),
+    toggle("noteAutoOpen", "opt_note_auto", function() BT.PlacedNotesUI.RefreshDiscovery() end),
+    toggle("noteDiscovery", "opt_note_discovery", function() BT.PlacedNotesUI.RefreshDiscovery() end),
 
     header("opt_sec_plates"),
-    toggle("plateTags", "opt_plate_tags", function() if BT.Plates then BT.Plates.RefreshAll() end end),
+    toggle("plateTags", "opt_plate_tags", function() if BT.Plates then refreshPlates() end end),
     cycle("plateGuilds", "opt_plate_guilds", { "all", "allies", "own" }, function(v) return L["plate_guilds_" .. (v or "allies")] end,
-      function() if BT.Plates then BT.Plates.RefreshAll() end end),
+      function() if BT.Plates then refreshPlates() end end),
     cycle("platePvPWho", "opt_plate_pvp", { "all", "enemy", "off" }, function(v) return L["plate_pvp_" .. (v or "all")] end,
       function() if BT.Plates then BT.Plates.RefreshPvP(); refreshPlates() end end),
     cycle("platePvPShow", "opt_plate_pvp_show", { "both", "faction", "rank" }, function(v) return L["plate_pvp_show_" .. (v or "both")] end,
@@ -279,7 +329,6 @@ local function buildOptions()
       BT.db.plateCrestColor=nil
       refreshPlates()
     end)
-    reset.besideSample=true
     options[#options+1]=reset
   end
   if BT.Plates and BT.Plates.pvpOptions then
@@ -294,7 +343,6 @@ local function buildOptions()
       BT.db.platePvPSide=nil
       moved()
     end)
-    reset.besideSample=true
     options[#options+1]=reset
   end
   local bounties = {
@@ -760,6 +808,11 @@ end
 
 local function showCategory(category, keepPosition)
   categoryKey = category.key
+  -- Reserve the last four rows for the mock plate, including its PvP badges.
+  -- SetData clamps scrolling and selection against the new viewport.
+  local plates = plateSample and categoryKey=="opt_sec_plates"
+  settingsList.nRows = #settingsList.rows - (plates and 4 or 0)
+  settingsList.frame:SetHeight(settingsList.rowH * settingsList.nRows)
   settingsList:SetData(category.options, keepPosition)
   -- Credits: its own page in place of the list
   local credits = categoryKey == CREDITS_KEY and creditsPage ~= nil
@@ -769,8 +822,8 @@ local function showCategory(category, keepPosition)
     if credits then creditsPage:Refresh() end
   end
   if plateSample then
-    plateSample:SetShown(categoryKey=="opt_sec_plates")
-    if categoryKey=="opt_sec_plates" then plateSample:Refresh() end
+    plateSample:SetShown(plates)
+    if plates then plateSample:Refresh() end
   end
 end
 
@@ -845,6 +898,10 @@ function S.Search(text)
   setSearch(text)
 end
 
+function S.RefreshPreferences()
+  if settingsList then settingsList:Refresh() end
+end
+
 function S.BuildSettings()
   buildOptions()
   settingsPanel = CreateFrame("Frame")
@@ -909,15 +966,23 @@ function S.BuildSettings()
   creditsPage = buildCredits(settingsPanel)
   creditsPage:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 200, 0)
   S.CreditsPage = creditsPage
-  if BT.Plates and BT.Plates.BuildPreview then plateSample=BT.Plates.BuildPreview(settingsList.frame) end
+  if BT.Plates and BT.Plates.BuildPreview then
+    plateSample=BT.Plates.BuildPreview(settingsPanel)
+    plateSample:SetSize(settingsList.frame:GetWidth(),4*settingsList.rowH-8)
+    plateSample:SetPoint("TOPLEFT",settingsList.frame,"BOTTOMLEFT",0,-8)
+  end
   local noticeSample = BT.Main and BT.Main.BuildNoticeSample and BT.Main.BuildNoticeSample(settingsList.frame)
-  if noticeSample then noticeSample:Hide() end
+  if noticeSample then
+    UI.AddAlert(noticeSample, noticeSample, 0, true)
+    noticeSample:SetAlert(3)
+    noticeSample:Hide()
+  end
   settingsList.render = function(row, o)
     row.cols[1]:SetText(o.label())
     row.cols[2]:SetText(o.value())
     row.cols[1]:ClearAllPoints()
     row.cols[1]:SetPoint("LEFT", 8, 0)
-    row.cols[1]:SetWidth(o.besideSample and 205 or (o.isHeader or o.isAction or o.isReadOnly) and 495 or o.slider and 205
+    row.cols[1]:SetWidth((o.isHeader or o.isAction or o.isReadOnly) and 495 or o.slider and 205
       or o.preview and not o.noticeSample and 282 or 297)
     row.cols[2]:ClearAllPoints()
     row.cols[2]:SetPoint("LEFT", o.slider and 216 or o.preview and not o.noticeSample and 302 or 316, 0)
@@ -946,7 +1011,8 @@ function S.BuildSettings()
       refresh(self)
       noticeSample:Hide()
       for _, row in ipairs(self.rows) do
-        if row.item and row.item.noticeSample and BT.db.noticeEffect~="off" then
+        if row.item and row.item.noticeSample then
+          noticeSample:SetEffect(BT.db.noticeEffect or "glow")
           noticeSample:ClearAllPoints()
           noticeSample:SetPoint("RIGHT", row, "RIGHT", -4, 0)
           noticeSample:Show()
@@ -1016,7 +1082,9 @@ local function annItems()
       items[#items + 1] = { kind = "chatrelay" }
     end
     items[#items + 1] = { kind = "glog", text = L.glog_item }
+    if BT.GuildLog and BT.GuildLog.CanView and BT.GuildLog.CanView() then items[#items + 1] = { kind = "notice", option = inviteOption() } end
     items[#items + 1] = { kind = "blacklist", text = L.bl_item }
+    if BT.GameCan and BT.GameCan("invite") and BT.Links.CanReview() then items[#items + 1] = { kind = "memberInvite", text = L.links_invite_member } end
     items[#items + 1] = { kind = "unlinked", text = L.links_unlinked_item }
     items[#items + 1] = { kind = "header", text = L.opt_sec_notices }
     for _,o in ipairs(noticeOptions(true)) do items[#items+1]={kind="notice",option=o} end
@@ -1114,15 +1182,16 @@ end
 local function refreshAnnounce()
   if not annPanel or not annPanel:IsVisible() then return end
   local officer = BT.IsOfficerSelf()
-  annNote:SetText(officer and "" or L.announce_officers_only)
-  annList.frame:SetShown(officer)
+  local visible = officer or (BT.CouncilObserver and BT.CouncilObserver()) or false
+  annNote:SetText(visible and "" or L.announce_officers_only)
+  annList.frame:SetShown(visible)
   -- the text box: the announcement, the message of the day, or "channel password"
   annBox:SetShown(officer and annSection ~= "bank")
   annTitle.labelKey = nil                -- (the section's name, not a fixed label)
   annTitle:SetText(L["qd_" .. annSection] or "")
-  annTitle:SetShown(officer)
+  annTitle:SetShown(visible)
   annInfo:SetShown(officer and (annSection == "announce" or annSection == "armada"))   -- linking guilds: officers only
-  if officer then annList:SetData(annItems(), true) end
+  annList:SetData(visible and annItems() or {}, true)
 end
 
 function S.RefreshAnnounce() refreshAnnounce() end
@@ -1213,23 +1282,22 @@ function S.BuildAnnounce()
   local render = annList.render
   annList.render = function(row, it)
     render(row, it)
-    if it.kind ~= "header" and it.kind ~= "dismiss" and BT.ObserverSelf and BT.ObserverSelf()
-      and not (it.kind == "howto" or (it.kind == "motd" and BT.GameCan("motd"))) then
+    if it.kind ~= "header" and BT.CouncilObserver and BT.CouncilObserver()
+      and not (BT.ObserverSelf() and (it.kind == "unlinked" or it.kind == "memberInvite" or it.kind == "howto")) then
       row.cols[1]:SetTextColor(.5, .48, .52)
     end
   end
   local function pick(it)
     if not it then return end
+    if it.kind == "memberInvite" then
+      if BT.Links.CanReview() and BT.GameCan("invite") and ChatFrame_OpenChat then ChatFrame_OpenChat("/ginvite ") end
+      return
+    end
     if not BT.IsOfficerSelf() then
       -- a view-only rank: what the game lets it do, the rest says why
       if not (BT.ObserverSelf and BT.ObserverSelf()) then return end
+      if it.kind == "unlinked" then BT.Links.OpenUnlinked() return end
       if it.kind == "howto" then printHowTo() return end
-      if it.kind == "motd" and BT.GameCan("motd") then
-        local text = BT.Clip(BT.Trim(annBox:GetText() or ""), 128)
-        if text == "" then annBox:SetText(BT.Alerts.CurrentMotd() or ""); BT.Print(L.qd_motd_help); return end
-        BT.Guild.RunCommands({ { cmd = "/gmotd " .. text } })
-        return
-      end
       if it.kind ~= "header" then BT.Print(L.observer_no_rank) end
       return
     end
@@ -1284,11 +1352,13 @@ function S.BuildAnnounce()
   end
   annList.onActivate = pick
   annList.onLeft = function(it)
+    if not BT.IsOfficerSelf() then return end
     if it and (it.kind == "target" or it.kind == "notice") then pick(it) end
     if it and it.kind == "gcolor" then BT.Network.CycleOwnColor(-1); annList:Refresh() end
     if it and it.kind == "orank" then BT.Network.CycleOfficerRank(-1); annList:Refresh() end
   end
   annList.onRight = function(it)
+    if not BT.IsOfficerSelf() then return end
     if it and (it.kind == "target" or it.kind == "notice") then pick(it) end
     if it and it.kind == "gcolor" then BT.Network.CycleOwnColor(1); annList:Refresh() end
     if it and it.kind == "orank" then BT.Network.CycleOfficerRank(1); annList:Refresh() end

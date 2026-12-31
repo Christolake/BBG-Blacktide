@@ -230,7 +230,7 @@ function O.Met(name) if type(name) == "string" then metAt[name] = GetTime() end 
 function O.SaidHello() helloAt = GetTime() end
 
 -- the other ship's signed officers heard from in the last `secs` (their hello,
--- or a whisper of theirs taken): names (Fleet.lua replaces its channel only
+-- or a whisper of theirs taken): names (Company.lua replaces its channel only
 -- when the new one can reach the other ship right away)
 function O.SisterInTouch(secs)
   local out, now = {}, GetTime()

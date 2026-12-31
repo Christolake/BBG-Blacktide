@@ -66,12 +66,14 @@ function T.CanAdminister() return BT.RealOfficerSelf() or T.IsIronLord() or T.Be
 -- the sister guild's), by rank name - the order differs between the guilds.
 local LEAD_RANKS={["guild master"]=true,gm=true,warchief=true,warlord=true,["blood guard"]=true,
   ["stone guard"]=true,["iron lord"]=true}
+function T.IsLeaderRank(rank,index)
+  return index==0 or (type(rank)=="string" and LEAD_RANKS[rank:lower()] or false)
+end
 function T.LeaderRank(name)
   if type(name)~="string" then return false end
   local same=BT.GoWShare and BT.GoWShare.SameCharacter
   local function rankOK(m)
-    if m.rankIndex==0 then return true end
-    return type(m.rank)=="string" and LEAD_RANKS[m.rank:lower()] or false
+    return T.IsLeaderRank(m.rank,m.rankIndex)
   end
   local function check(roster)
     if type(roster)~="table" then return nil end

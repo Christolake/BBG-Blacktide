@@ -48,7 +48,8 @@ do
   AddOn_TotalRP3.Player.static.CreateFromCharacterID=function(id)
     local p=create(id)
     if p then p.GetProfile=function()
-      return {characteristics={RA="Orc",FT="Captain"},about=about,notes="private"}
+      return {characteristics={RA="Orc",FT="Captain",EC="Blue",EH="12abEF"},about=about,notes="private",
+        misc={PE={["1"]={AC=false,TX="Hidden"},["2"]={AC=true,TX="Weathered"}}}}
     end end
     return p
   end
@@ -57,6 +58,7 @@ do
     and #fields.DE==1800 and not fields.notes,"TRP shared fields, long descriptions and no notes")
   check(b.RPName("Example")==rp and b.FullName("Example","|cffffffff")=="|cffabcdef"..rp.."|r",
     "shared display name and custom color")
+  check(fields.AE=="Blue" and fields.eyeHex=="12abEF" and fields.PE=="Weathered","TRP enabled glance and eye color")
   about.TE,about.T1=1,{TX="Single"}
   check(b.RPFields("Example").DE=="Single","TRP active template only")
   about.TE,about.T2=2,{{TX="First"},{TX="Next"}}
@@ -65,15 +67,29 @@ do
   TRP3_API.slash={openProfile=function(id)opened=id end}
   b.OpenTRPProfile("Example")
   check(opened=="Example-Realm","native profile opens by game identity")
-  KinshipRP={ProfileOf=function(_,n) if n=="Friend" then return {profile={rpName="Captain Ember",history="North",personality="Warm"}} end end,
+  KinshipRP={ProfileOf=function(_,n) if n=="Friend" then return {profile={rpName="Captain Ember",history="North",personality="Warm",eyes="Gold",glances={{active=false,text="omit"},{text="Cloak"}}}} end end,
     NameHexOf=function()return "fc9876" end}
   rp,hex=b.ChatProfile("Friend")
   check(rp=="Captain Ember" and hex=="fc9876","Messenger reads other Kinship profiles locally")
   fields=b.RPFields("Friend")
   check(fields.HI=="North" and fields.PS=="Warm" and fields.hex==hex,"Kinship roster profile")
-  msp={char={Guest={field={NA="|cffabc123Reader|r",HI="Guest story"}}}}
+  check(fields.AE=="Gold" and fields.PE=="Cloak","Kinship active glance and eye color")
+  msp={char={Guest={field={NA="|cffabc123Reader|r",HI="Guest story",AE="|cffaa1122Red|r",PE="|TIcon:12|t#Scarf"}}}}
   fields=b.RPFields("Guest")
   check(fields.HI=="Guest story" and fields.NA=="Reader" and fields.hex=="abc123","MSP without realm")
+  check(fields.AE=="Red" and fields.eyeHex=="aa1122" and fields.PE=="Scarf","MSP glance strips texture and retains color")
+  local oldRace,oldClass,oldInfo=UnitRace,UnitClass,GetPlayerInfoByGUID
+  UnitRace=function() return "Troll","Troll" end
+  UnitClass=function() return "Hunter","HUNTER" end
+  local actual=b.RPBase("Unknown","target")
+  check(actual.NA=="Unknown" and actual.RA=="Troll" and actual.RC=="Hunter" and not actual.AE,"real player defaults without invented eye color")
+  local backup=b.roster
+  b.roster={Unknown={guid="G"}}
+  GetPlayerInfoByGUID=function() return "Mage","MAGE","Orc","Orc" end
+  actual=b.RPBase("Unknown")
+  check(actual.RA=="Orc" and actual.RC=="Mage" and not actual.AE,"remote defaults from GUID")
+  b.roster=backup
+  UnitRace,UnitClass,GetPlayerInfoByGUID=oldRace,oldClass,oldInfo
   check(b.FullName("Unknown","|cff112233")=="|cff112233Unknown|r","class color and real name fallback")
   local oldMe=b.me
   b.me="Example"
@@ -89,6 +105,11 @@ do
   formatted="Justicar Example"
   check(b.ChatProfile("Example")==formatted,"already formatted title appears once")
   check(b.ChatProfile("Friend")=="Captain Ember","own title never applied to other players")
+  TRP3_API.profile.getPlayerCurrentProfile=function()
+    return {player={characteristics={FT="Keeper",EC="Amber"},about={TE=3,T3={HI={TX="Sailor"}}}}}
+  end
+  local self=b.RPFields("Example")
+  check(self.NT=="Keeper" and self.AE=="Amber" and self.HI=="Sailor","read active TRP profile directly")
   TRP3_API.profile=nil
   formatted="Example"
   KinshipRP.Profile=function()return {prefix="Keeper",rpName="Ember"} end
@@ -129,6 +150,7 @@ local db={guildMap=true,lang="esES",emblemChat=false,alerts=false,alertWidth=122
   authorityKey="obsolete fixture",prof={["Two Names-Realm"]={[171]={t=2,rank=85,ids={101}}},
     ["Two Names"]={[171]={t=1,rank=50,ids={100}}}},notes={["Two Names-Realm"]="test note"},
   favorites={[123]=true},recipes={[101]={out=201,r="301:2"}}}
+db.noticeEffect="tentacles"
 BlacktideDB=db
 local language,initializations
 initializations=0
@@ -138,6 +160,8 @@ local function load()
   for _,fn in ipairs(b.handlers.ADDON_LOADED) do fn("ADDON_LOADED","Blacktide") end
 end
 load()
+check(db.noticeEffect=="glow" and b.defaults.noticeEffect=="glow","old and new defaults show glow with the count")
+db.noticeEffect="tentacles"
 check(b.db==db and BlacktideDB==db,"migration keeps existing database")
 check(db.emblemChat==false and db.alerts==false and db.minimap==false and db.voyagesOn==false,"migration preserves disabled settings")
 check(db.alertWidth==122 and db.alertScale==88 and db.bgOpacity==92 and db.minimapAngle==42,"migration preserves custom layout")
@@ -152,6 +176,7 @@ check(not b.DevOfficer(),"production does not grant development access")
 check(type(db.roles)=="table" and type(db.versions)=="table","missing defaults added")
 db.guildMap=true; db.guildMapConsent=true
 load()
+check(db.noticeEffect=="tentacles","choosing tentacles after migration survives a reload")
 check(db.guildMap==true and db.guildMapConsent==true,"explicit map opt-in persists")
 check(b.db==db and db.bankLog==bank and db.fleetChan==channel and db.prof["Two Names"][171].rank==85 and initializations==2,"migration idempotent across reloads")
 CreateFrame,BlacktideDB=oldFrame,oldDB

@@ -44,6 +44,7 @@ local function notify() return on() and BT.db.wmNotify == true end
 local function mentionBadge() return on() and BT.db.wmMentions~=false end
 
 local function scope()
+  if BT.ChannelAccess and BT.ChannelAccess(BT.GuildName(),BT.me)~=true then return nil end
   return BT.Network.CompanyChatScope and BT.Network.CompanyChatScope()
 end
 
@@ -100,7 +101,8 @@ local function lineText(e,body)
     body = "|cff"..tint..body:gsub("|r", "|r|cff"..tint).."|r"
   end
   local when = date and date("%H:%M", e.at or 0) or ""
-  return "|cff978f9a" .. when .. "|r |cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name .. badge ..
+  local prefix=BT.Network.RulesetPrefix and BT.Network.RulesetPrefix(e.g) or ""
+  return "|cff978f9a" .. when .. "|r " .. prefix .. "|cff" .. color .. "[" .. tostring(tag) .. "]|r " .. name .. badge ..
     (e.via and BT.Network.RelayMarker(e.via) or "") ..
     (e.unverified and " |cffb89a62(?)|r" or "") .. ": " .. body, shade, not personal and kit or nil
 end
@@ -534,6 +536,7 @@ local function fill()
   if query then append(nil, ""); results = rows[#rows] end
   local found = 0
   local id = scope()
+  if not id then layout(true); return end
   local history
   if BT.db.wmHistory and id then
     pruneHistory(BT.Now())
@@ -587,7 +590,7 @@ end
 -- a new line of the Fleet's chat
 local function onLine(e)
   saveLine(e)
-  if not conn or not on() or e.scope~=scope() then return end
+  if not conn or not on() or not e.scope or e.scope~=scope() then return end
   if shown and viewport then
     if query and not matches(e) then return end
     if empty then rows = {}; empty = false end
@@ -678,6 +681,10 @@ function W.Setup()
   end
 end
 
+function W.AccessChanged()
+  if unreadScope~=scope() then markRead() end
+  W.Refresh()
+end
 BT.Network.OnFleetLog(onLine)
 BT.On("PLAYER_LOGIN", function() BT.After(6, W.Setup) end)
 BT.On("PLAYER_GUILD_UPDATE", function()

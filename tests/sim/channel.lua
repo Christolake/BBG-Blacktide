@@ -108,8 +108,9 @@ do
   local previous,ready=BT.Fleet,N.WorldChannelsReady
   local delayed,attempts={},0
   local fixture={L=BT.L,Security=BT.Security,Comms={On=noop},On=noop,After=noop,
+    GuildName=function() return "Blacktide" end,ChannelAccess=function() return true end,
     Network=N,db={fleetChan={name="BBGFexample01",pw="fixture"}},HasSisterGuild=function() return true end}
-  assert(loadfile("Fleet.lua"))("Blacktide",fixture)
+  assert(loadfile("Company.lua"))("Blacktide",fixture)
   BT.Fleet=fixture.Fleet
   JoinTemporaryChannel=function() attempts=attempts+1 end
   GetChannelName=function(n) return n=="BBGFexample01" and 10 or 0 end
@@ -147,6 +148,9 @@ events.PLAYER_LOGIN[#events.PLAYER_LOGIN]()
 local emblem = assert(filters.CHAT_MSG_CHANNEL)
 local hide, decorated, sender = emblem(nil, "CHAT_MSG_CHANNEL", "Blacktide!", "Player")
 check(not hide and decorated:find("|Tlogo:", 1, true) and sender == "Player", "emblems preserve message visibility and arguments")
+check(BT.Emblem.Process("[Blacktide] Player: hello")=="[Blacktide] Player: hello","guild tag stays plain")
+local tagged=BT.Emblem.Process("[ BLACK TIDE ] Player: Blacktide!")
+check(tagged:find("[ BLACK TIDE ] Player: Blacktide |Tlogo:",1,true)==1,"tag does not consume the emblem in ordinary prose")
 local originalProcess = BT.Emblem.Process
 BT.Emblem.Process = function() error("failed texture transformation") end
 check(emblem(nil, "CHAT_MSG_CHANNEL", "Blacktide!") == false, "failed emblem transformation keeps original")
@@ -225,6 +229,18 @@ check(gp("Tess", false, "x", "Tmem", true) == nil, "fleet chat: an unverified se
 roster = nil
 s = gp("Tess", true, "x", "Tmem", true)
 check(s and s.unverified == true, "fleet chat: relayed while the roster is unknown: marked unverified")
+-- a bridge's copy of our own line, passed back by a relayer that did not know the bridge: an echo
+check(gp("Tess", true, "[Blacktide] Scout Example: hello ", "Tmem", true) == nil, "fleet chat: a relayed line shaped like a bridge copy of my guild's chat is dropped")
+check(gp("Tess", true, "[The Tide Rises] Tess: hi ", "Tmem", true) == nil, "fleet chat: ... and one naming the other guild")
+roster = { Tess = true, Tmem = true }
+check(gp("Tess", true, "[blacktide]  Scout: x ", "Tmem", true) == nil, "fleet chat: ... whatever the case, and from a confirmed author too")
+s = gp("Tess", true, "[Notes] Scout: x ", "Tmem", true)
+check(s and s.author == "Tmem", "fleet chat: brackets that name no Company guild are an ordinary line")
+s = gp("Tess", true, "selling [Blacktide] tabard: cheap ", "Tmem", true)
+check(s and s.author == "Tmem", "fleet chat: a guild's name later in the line is an ordinary line")
+s = gp("Tess", true, "[Blacktide] Scout: typed by hand ")
+check(s and s.author == "Tess", "fleet chat: a member's own line is never taken for an echo")
+roster = nil
 -- A link can cross a transport fragment. Sanitize only after assembly.
 local previousClean = BT.Security.CleanChat
 local fragmented = "|cnIQ1:|Hitem:15846:::::::47:1485:::::::Player-7057-00AA9014:|h[Salt Shaker]|h|r"
@@ -276,10 +292,55 @@ check(shown and shown.text=="repeat","BST direct message shown")
 shown=nil
 gp2("Tess",true,"7",1,1,"Tess|MAGE||0|repeat")
 check(shown and shown.text=="repeat","BST distinct direct event with same text is not discarded")
+do
+  local function line(sender,id,body,expected,why)
+    shown=nil
+    gp2(sender,true,tostring(id),1,1,body)
+    check((shown~=nil)==expected,why)
+  end
+  local direct="Tmem|MAGE||0|welcome"
+  local relay="Tmem|MAGE||1|welcome"
+  line("Tmem",101,direct,true,"direct welcome is shown")
+  line("Tess",102,relay,false,"relay after direct is one welcome")
+  line("Other",103,relay,false,"a second relay does not add another welcome")
+  line("Tess",104,relay,true,"a distinct repeat from the same relay survives")
+  line("Tmem",105,direct,false,"direct copy after the second relay is suppressed")
+  line("Tmem",106,direct,true,"a third direct welcome survives")
+  line("Tess",107,"Tess|MAGE||0|welcome",true,"another author can welcome too")
+  line("Tess",108,relay.."!",true,"punctuation distinguishes messages")
+  line("Tmem",110,direct.." again",true,"original before fragment repair")
+  local earlier=clock
+  clock=clock+12
+  line("Tess",111,relay.." again",false,"delayed repair uses original send time")
+  clock=earlier
+  local old=NOW
+  NOW=NOW+5
+  line("Other",109,relay,true,"a later identical greeting is a new event")
+  NOW=old
+end
 gp2("Tess",true,"8",1,1,"Tmem|MAGE|R1:Orc:3|1|portrait")
 check(shown and shown.race=="Orc" and shown.sex==3 and shown.full=="","verified relay portrait separated from RP name")
 gp2("Tess",true,"9",1,1,"Tmem|MAGE|R1:Orc:9|1|invalid portrait")
 check(shown and shown.text=="invalid portrait" and not shown.race and not shown.sex and shown.full=="","invalid portrait ignored")
+do
+  local copy="[Blacktide] River Stone: meet at camp"
+  N.RememberGuildLine("River Stone","meet at camp")
+  shown=nil
+  gp2("Tess",true,"10",1,2,"Tmem|MAGE||1|[Blacktide] River ")
+  gp2("Tess",true,"10",2,2,"Stone: meet at camp")
+  check(not shown,"BST suppresses a returning guild message after reassembly")
+  gp2("Tess",true,"11",1,1,"Tess|MAGE||0|"..copy)
+  check(shown and shown.text==copy,"BST keeps a directly typed quote")
+  shown=nil
+  gp2("Tess",true,"12",1,1,"Tmem|MAGE||1|"..copy.." now")
+    check(not shown,"BST also rejects a bridge copy absent from local history")
+    gp2("Tess",true,"13",1,1,"Tmem|MAGE||1|meet at camp now")
+    check(shown and shown.text=="meet at camp now","BST keeps ordinary messages from the same author")
+  local oldClock=clock
+  clock=clock+31
+  check(not N.IsGuildEcho(copy),"guild echo matching expires")
+  clock=oldClock
+end
 BT.Trust=nil
 -- joining a channel: never a burst ("You are doing that too fast")
 local joins = 0
@@ -294,6 +355,20 @@ N.TryJoin("BBGFtest", "pw")
 check(joins == 2, "join: then it waits longer after each try that did not take (" .. joins .. ")")
 GetChannelName = function() return 7 end
 check(N.TryJoin("BBGFtest", "pw") == false, "join: nothing once joined")
+do
+  local after,channel=BT.After,GetChannelName
+  local delayed
+  GetChannelName=function() return 0 end
+  clock=clock+100
+  BT.After=function(sec,fn) if sec==1.5 then delayed=fn end end
+  N.TryJoin("BBGFfirst","fixture")
+  N.TryJoin("BBGFsecond","fixture")
+  check(joins==3 and delayed,"different channel joins are staggered too")
+  clock=clock+1.5
+  delayed()
+  check(joins==4,"second channel still joins")
+  BT.After,GetChannelName=after,channel
+end
 
 
 -- Guild membership changes should request credentials, even without a relog.

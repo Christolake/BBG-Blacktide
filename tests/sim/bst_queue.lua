@@ -28,6 +28,11 @@ local function drain()
   -- (time moves on between ticks: the Company channel is paced, Comms.lua)
   for _=1,5 do clock=clock+2; for _,t in ipairs(ticks) do if not t.dead then t.fn() end end end
 end
+local authorized=true
+C.PrivateChannelReply("Member",function() return authorized end,domain,1,1,"BBGFtest","fixture","nonce","1")
+authorized=false
+drain()
+check(#sent==0,"directed credential discarded when the link is revoked before send")
 C.Fleet("GP2","id",1,1,"text");stamp="generation-2";drain()
 check(#sent==0,"queued Company chat discarded after rotation")
 C.Fleet("GP2","id",1,1,"valid");drain()
@@ -121,4 +126,13 @@ check(#sent == before, "outbound relay policy is checked at real queue send time
 C.Fleet("GP", 1, 1, "", "", "direct", "Member", "0")
 drain()
 check(#sent == before + 1, "outbound relay policy does not gate direct chat")
+before = #sent
+C.Fleet("GP", 1, 1, "", "", "queued", "Member", "0")
+BT.CompanyChatPaused=function() return true end
+drain()
+check(#sent == before, "membership pause discards already queued direct chat")
+C.Fleet("GP2", "paused", 1, 1, "body")
+BT.CompanyChatPaused=nil
+drain()
+check(#sent == before, "traffic created during membership pause never replays")
 C_Timer,SendAddonMessage,C_ChatInfo,GetTime=oldTimer,oldSend,oldChat,oldTime

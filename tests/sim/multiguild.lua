@@ -48,7 +48,7 @@ for _,c in ipairs(all) do check(c.BT.db.fleetChan.name==name,"new channel conver
 -- Activity must be individually selectable, and the combined view must only
 -- count intervals observed by all participating guilds.
 B.Identity=function(g) return "US:RPPVP:Horde:"..g:lower() end
-assert(loadfile("FleetIntelligence.lua"))("Blacktide",B)
+assert(loadfile("CompanyIntelligence.lua"))("Blacktide",B)
 local slot=math.floor(B.Now()/900)
 B.db.fleetIntelligence={}
 for i,g in ipairs({"Blacktide","The Tide Rises","Blacktide 2","Tides Still Rises"}) do

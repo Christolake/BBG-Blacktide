@@ -24,6 +24,9 @@ local b={Config={guilds=configs},db={},me="Two Names",On=noop,ResolveLang=functi
   Fleet={TrustStamp=function()return channel and "stamp" or nil end,Id=function()return channel and 1 or nil end}}
 assert(loadfile("TrustSetup.lua"))("Blacktide",b)
 local w=b.TrustSetup
+b.L=setmetatable({},{__index=function(_,key) return key end})
+b.Lf=function(k,v) return k..v end
+b.Now=function() return 1000 end
 assert(w.Role()=="primary" and not w.ShouldAuto())
 rank=1;assert(w.Role()=="primary")
 rank=2;assert(w.Role()=="officer")
@@ -43,10 +46,20 @@ guild="The Tide Rises";assert(w.ShouldAuto())
 assert(not w.ImportPublic("private key") and not w.ImportPublic("K\nrecovery") and imported==0 and announced==0)
 assert(w.ImportPublic("P\npublic") and w.ImportPublic("R\npublic") and imported==2 and announced==2)
 assert(not w.State().ready)
+assert(select(2,w.Overview())=="setup_check_policy")
 policy=true;rosters.Blacktide=true;assert(not w.State().ready)
+assert(select(2,w.Overview())=="setup_check_rosterThe Tide Rises")
 rosters["The Tide Rises"]=true;assert(not w.State().ready)
+assert(select(2,w.Overview())=="setup_check_chat")
 channel=true;assert(w.State().ready and #w.State().guilds==2)
-b.me="Unlisted Officer";assert(not w.State().ready);b.me="Two Names"
+assert(select(2,w.Overview()):find("ready"))
+local oldStatus,oldDate=b.Trust.Status,date
+date=os.date
+b.Trust.Status=function() return {active=true,expires=2000} end
+assert(select(2,w.Overview())=="setup_check_renew")
+b.Trust.Status,date=oldStatus,oldDate
+assert(imported==2 and announced==2 and w.ShouldAuto() and b.db.bstSetupSeen["domain|Blacktide|Two Names"])
+b.me="Unlisted Officer";assert(not w.State().ready and select(2,w.Overview())=="setup_check_self");b.me="Two Names"
 rosters["Future Guild"]=true;assert(w.State().ready and #w.State().guilds==3)
 enabled=false;assert(not w.State().ready)
 print("BST setup role, reminder, import and readiness smoke OK")

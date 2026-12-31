@@ -79,6 +79,45 @@ do
   SendChatMessage = function() end
   assert(loadfile("LootRoll.lua"))("Blacktide",BT)
   local LR = BT.LootRoll
+  do
+    local info,ui,menu=GetInstanceInfo,BT.UI
+    local map=101
+    GetInstanceInfo=function() return "Raid","raid",1,nil,40,nil,nil,map end
+    BT.UI={Menu=function(_,items) menu=items end}
+    test(select(2,LR.StartRaid())=="decision" and menu and not S.View(),"automatic start asks before opening a session")
+    BT.RealOfficerSelf=function() return false end
+    menu[1].onClick()
+    menu[2].onClick()
+    test(not S.View() and not BT.db.skippedRaids,"recheck authority for both choices")
+    BT.RealOfficerSelf=officer
+    menu[2].onClick()
+    test(select(2,LR.Open(1,true))=="skipped" and not LR.Round() and not S.View(),"skip blocks managed loot and accounting")
+    menu=nil
+    online.Bo=false
+    test(select(2,LR.StartRaid())=="skipped" and not menu,"skip survives roster changes")
+    online.Bo=true
+    map=102
+    test(select(2,LR.StartRaid())=="decision","new instance asks again")
+    map=101
+    menu[1].onClick()
+    test(not S.View() and select(2,LR.StartRaid())=="skipped","stale choice cannot start another raid")
+    handlers.GROUP_LEFT()
+    test(select(2,LR.StartRaid())=="decision","a new group at the same map asks again")
+    menu[2].onClick()
+    local original=BT.LootRoll
+    local oldOn=BT.On
+    BT.On=function() end
+    assert(loadfile("LootRoll.lua"))("Blacktide",BT)
+    test(select(2,BT.LootRoll.StartRaid())=="skipped","skip survives a controller reload")
+    BT.LootRoll,BT.On=original,oldOn
+    test(LR.StartRaid(true) and S.Quick(),"explicit start overrides the skipped raid")
+    S.Abort()
+    test(select(2,LR.StartRaid())=="decision","explicit activation cleared that skip")
+    menu[1].onClick()
+    test(S.Quick(),"Start on the original menu starts only the checked team")
+    S.Abort()
+    GetInstanceInfo,BT.UI=info,ui
+  end
   test(G.StartPractice(1) and LR.StartRaid() and LR.Open(1), "practice opens a real controller round")
   local id = LR.Round().id
   local _, phase, crew = S.QuickPeople()

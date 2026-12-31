@@ -10,6 +10,8 @@ local T = { db = { emblemChat = false }, UI = { OnRefresh = noop }, On = noop, A
   Crew = { Open = function() called("members") end },
   Voyages = { Slash = function(sub) called("musters " .. sub) end },
 }
+T.Company=T.Fleet
+T.Company.Reconnect=function() called("reconnect") end
 local saved = { Blacktide = _G.Blacktide, CreateFrame = CreateFrame, SlashCmdList = SlashCmdList, DEFAULT_CHAT_FRAME = DEFAULT_CHAT_FRAME }
 CreateFrame = function() return { SetScript = noop } end
 SlashCmdList = {}
@@ -19,6 +21,7 @@ assert(loadfile("Locale_frCA.lua"))("Blacktide", T)
 assert(loadfile("Locale_ptBR.lua"))("Blacktide", T)
 assert(loadfile("Main.lua"))("Blacktide", T)
 local slash = SlashCmdList.BLACKTIDE
+slash("company reconnect"); check(calls[#calls]=="reconnect","Company reconnect")
 for _, pair in ipairs({{"chat","chat"},{"chat new","chat new"},{"members","members"},{"muster","musters "},{"musters gow","musters gow"},{"bst setup","bst setup"}}) do
   slash(pair[1]); check(calls[#calls] == pair[2], "renamed command: " .. pair[1])
 end

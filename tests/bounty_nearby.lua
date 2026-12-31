@@ -515,6 +515,24 @@ do
   clock=clock+4
   runTimers()
   check(shots==0,"loading cancels delayed screenshot")
+  for _,event in ipairs({"PLAYER_DEAD","PLAYER_ALIVE","PLAYER_UNGHOST"}) do
+    B.NoteDeath("Wanted")
+    fire(event)
+    runTimers()
+    check(shots==0,event.." cancels a pending picture even before the player flag changes")
+    clock=clock+4
+  end
+  local aliveCheck=UnitIsDeadOrGhost
+  B.NoteDeath("Wanted")
+  UnitIsDeadOrGhost=function() return nil end
+  runTimers()
+  check(shots==0,"unknown player state at capture time cancels the picture")
+  UnitIsDeadOrGhost=aliveCheck
+  B.NoteDeath("Wanted")
+  b.status,b.slainAt="slain",NOW-10
+  runTimers()
+  check(shots==0,"an older kill discovered during the delay cannot trigger a picture")
+  b.status,b.slainAt=nil,nil
   dead=false
   fire("UNIT_HEALTH","target")
   dead=true

@@ -132,6 +132,8 @@ local function install(guild, t, members, n, by, via)
   BT.db.crewRoster[key or guild]=entry
   if type(BT.Mentions)=="table" then BT.Mentions.Invalidate() end
   if Cr.Refresh then Cr.Refresh() end
+  if type(BT.Links) == "table" and BT.Links.Refresh then BT.Links.Refresh() end
+  if type(BT.Fleet)=="table" and BT.Fleet.ReviewAccess then BT.Fleet.ReviewAccess() end
   return true
 end
 
@@ -170,6 +172,9 @@ local sentSyncs = {}
 local function sendOwn(to)
   local tokens = {}
   for _, m in pairs(BT.roster) do tokens[#tokens + 1] = packMember(m) end
+  if type(BT.rosterCount) == "number" and (#tokens == 0 or #tokens ~= BT.rosterCount
+    or not BT.SameGuild(BT.rosterGuild, BT.GuildName())
+    or (GetNumGuildMembers and GetNumGuildMembers() ~= #tokens)) then return end
   table.sort(tokens)
   local sid, t = newSid(), BT.Now()
   local chunks = chunk(tokens)
@@ -335,6 +340,23 @@ function Cr.SyncedAt(g)
   return r and r.t, r and r.by, r and r.via
 end
 Cr.FRESH = FRESH
+
+function Cr.ChatRoster(g)
+  local r = BT.db and stored(g)
+  if not r or not r.t or not BT.Fleet or not BT.Fleet.SisterMembers then return end
+  local age = BT.Now() - r.t
+  if age > FRESH then return nil,nil,"stale" end
+  if age < -300 or BT.Fleet.SisterMembers(g) ~= r.members then return nil,nil,"unverified" end
+  return r.members, r.n
+end
+
+-- Presentation only. Quoted names never establish membership or identity.
+function Cr.ChatClass(guild,name)
+  if not BT.db or not BT.IsSisterGuild(guild) then return end
+  local roster=stored(guild)
+  local m=roster and roster.members and roster.members[BT.Short(name)]
+  return m and m.class
+end
 
 -- ---------------------------------------------------------------------------
 --  The list: characters of both guilds, grouped into players
@@ -511,6 +533,13 @@ end
 -- the menu: on a player row, every character that is online (a player may have
 -- several online - two accounts, a linked friend): whisper / invite each; on
 -- an alt row, that character
+-- officers: who invited a character of my guild (GuildLog.lua; nothing when
+-- that is off, or for anybody else)
+local function invitedLine(c)
+  if not (BT.GuildLog and BT.GuildLog.InvitedLine and BT.SameGuild(c.guild, BT.GuildName())) then return nil end
+  return BT.GuildLog.InvitedLine(c.name)
+end
+
 local function menu(it)
   local pl = it.pl
   local items = {}
@@ -521,6 +550,10 @@ local function menu(it)
   end
   if #pl.chars > 1 then
     items[#items + 1] = { text = expanded[pl.key] and L.crew_fold or L.crew_unfold, onClick = function() expanded[pl.key] = not expanded[pl.key]; Cr.Refresh() end }
+  end
+  for _, c in ipairs(it.c and { it.c } or pl.chars) do       -- (in the menu too: a controller has no tooltip)
+    local line = invitedLine(c)
+    if line then items[#items + 1] = { text = "|cff978f9a" .. line .. "|r" } end
   end
   items[#items + 1] = { text = L.cancel }
   UI.Menu(pl.main.name, items)
@@ -617,6 +650,10 @@ function Cr.Open()
       GameTooltip:ClearLines()                               -- (no title: the first line is the main itself)
       for _, ch in ipairs(pl.chars) do
         GameTooltip:AddDoubleLine(charLine(ch) .. "  " .. guildTag(ch.guild), stateText(charState(ch), ch.lastSeen, ch.rosterT), 1, 1, 1, 0.7, 0.7, 0.7)
+      end
+      for _, ch in ipairs(pl.chars) do
+        local line = invitedLine(ch)
+        if line then GameTooltip:AddLine(line, 0.7, 0.7, 0.7, true) end
       end
       if pl.link and not pl.link.direct then GameTooltip:AddLine(BT.Lf("links_tip_via", table.concat(pl.link.via, ", ")), 0.6, 0.6, 0.6, true) end
       if #pl.chars > 1 and not pl.isMainKnown then GameTooltip:AddLine(L.links_tip_nomain, 1, 0.6, 0.2, true) end

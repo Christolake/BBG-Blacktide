@@ -38,7 +38,7 @@ local function addOverlay(append, area, tw, th)
 end
 
 -- Compute a bounded map from the client's own map textures, not network data.
-function A.MapTiles(id,w,h)
+function A.MapTiles(id,w,h,crop,focus)
   if not number(id,1,1000000) or not C_Map then return nil end
   local ok,layers=global(C_Map.GetMapArtLayers,id)
   local layer=ok and type(layers)=="table" and layers[1]
@@ -50,12 +50,20 @@ function A.MapTiles(id,w,h)
   local got,files=global(C_Map.GetMapArtLayerTextures,id,1)
   if not got or type(files)~="table" then return nil end
   local scale=math.min(w/lw,h/lh)
+  if crop then scale=math.min(scale*1.14,math.max(w/lw,h/lh)) end
   local ox,oy=(w-lw*scale)/2,(h-lh*scale)/2
+  if focus and focus.x>=0 and focus.x<=1 and focus.y>=0 and focus.y<=1 then
+    scale=math.max(w/lw,h/lh)*3.6
+    ox=math.max(w-lw*scale,math.min(0,w/2-focus.x*lw*scale))
+    oy=math.max(h-lh*scale,math.min(0,h/2-focus.y*lh*scale))
+  end
   local out={}
   local function append(file,x,y,cw,ch,fw,fh,overlay)
     if #out>=256 or not number(file,1,2147483647) then return end
     local left,top=math.max(0,x),math.max(0,y)
     local right,bottom=math.min(lw,x+cw),math.min(lh,y+ch)
+    left,top=math.max(left,-ox/scale),math.max(top,-oy/scale)
+    right,bottom=math.min(right,(w-ox)/scale),math.min(bottom,(h-oy)/scale)
     if right<=left or bottom<=top then return end
     out[#out+1]={file=file,x=ox+left*scale,y=oy+top*scale,w=(right-left)*scale,h=(bottom-top)*scale,
       u0=(left-x)/fw,v0=(top-y)/fh,u=(right-x)/fw,v=(bottom-y)/fh,overlay=overlay}
@@ -140,8 +148,8 @@ local function showCreature(c,obj)
   end) end
 end
 function A.New(parent)
-  local f=CreateFrame("Frame",nil,parent);f:SetSize(460,308);f:Hide()
-  local map=CreateFrame("Frame",nil,f);map:SetSize(440,196);map:SetPoint("TOP",0,-9)
+  local f=CreateFrame("Frame",nil,parent);f:SetSize(312,360);f:Hide()
+  local map=CreateFrame("Frame",nil,f);map:SetSize(300,216);map:SetPoint("TOP",0,-9)
   -- Mount native map tiles on a separate aged clipping. The adhesive is
   -- static local art, not a network-supplied texture or external screenshot.
   local shadow=map:CreateTexture(nil,"BACKGROUND",nil,-2)
@@ -155,16 +163,27 @@ function A.New(parent)
     call(t,"SetRotation",i==1 and -.24 or .19)
     tapes[i]=t
   end
+  local corners={}
+  for i=1,4 do
+    local corner=map:CreateTexture(nil,"OVERLAY",nil,2)
+    corner:SetColorTexture(.24,.13,.06,.95);corner:SetSize(24,5)
+    call(corner,"SetRotation",(i==1 or i==4) and .78 or -.78)
+    corners[i]=corner
+  end
   local function mount(list)
-    local left,top,right,bottom=440,map:GetHeight(),0,0
+    local left,top,right,bottom=300,map:GetHeight(),0,0
     for _,p in ipairs(list or {}) do
       left=math.min(left,p.x);top=math.min(top,p.y)
       right=math.max(right,p.x+p.w);bottom=math.max(bottom,p.y+p.h)
     end
-    if not list then left,top,right,bottom=70,17,370,147 end
+    if not list then left,top,right,bottom=25,16,275,map:GetHeight()-16 end
     for _,t in ipairs({shadow,paper}) do t:ClearAllPoints() end
     shadow:SetPoint("TOPLEFT",left-3,-top+3);shadow:SetSize(right-left+14,bottom-top+14)
     paper:SetPoint("TOPLEFT",left-6,-top+6);paper:SetSize(right-left+12,bottom-top+12)
+    for i,t in ipairs(corners) do
+      t:ClearAllPoints()
+      t:SetPoint("CENTER",map,"TOPLEFT",i%2==1 and left+3 or right-3,i<=2 and -top-3 or -bottom+3)
+    end
     for i,t in ipairs(tapes) do
       t:ClearAllPoints();t:SetPoint("CENTER",map,"TOPLEFT",i==1 and left+18 or right-18,-top+3);t:Show()
     end
@@ -172,7 +191,12 @@ function A.New(parent)
   local note=BT.UI.Text(map,BT.Font("GameFontHighlightSmall"));note:SetPoint("CENTER");note:SetTextColor(.28,.17,.09);note:SetShadowColor(0,0,0,0)
   local tiles,cards={},{}
   for i=1,4 do
-    local panel=CreateFrame("Frame",nil,f);panel:SetSize(110,100);panel:SetPoint("TOPLEFT",(i-1)*115,-209)
+    local panel=CreateFrame("Frame",nil,f);panel:SetSize(110,100)
+    local backing=panel:CreateTexture(nil,"BACKGROUND")
+    backing:SetAllPoints();backing:SetTexture(MEDIA.."mapPaper")
+    local tab=panel:CreateTexture(nil,"OVERLAY")
+    tab:SetTexture(MEDIA.."tape");tab:SetSize(48,13);tab:SetPoint("TOPRIGHT",-5,6)
+    call(tab,"SetRotation",.12)
     local art=panel:CreateTexture(nil,"ARTWORK");art:SetSize(56,56);art:SetPoint("TOP",0,3);art:Hide()
     local label=BT.UI.Text(panel,BT.Font("GameFontHighlightSmall"));label:SetPoint("TOPLEFT",2,-65)
     label:SetWidth(106);label:SetHeight(32);label:SetWordWrap(true);label:SetTextColor(.24,.15,.09);label:SetShadowColor(0,0,0,0)
@@ -183,21 +207,43 @@ function A.New(parent)
     for _,c in ipairs(cards) do clear(c) end
     note:SetText("");self:Hide()
   end
-  function f:ShowEntry(r)
+  function f:ShowEntry(r,compact)
     self:Clear()
     if not r then return end
-    map:SetHeight(r.objectives and #r.objectives>0 and 196 or 252)
-    local list=A.MapTiles(r.mapID,440,map:GetHeight())
+    local count=#(r.objectives or {})
+    local withMap=(r.mapID or 0)>0
+    local side=compact and count>0 and withMap
+    map:SetShown(withMap)
+    map:ClearAllPoints()
+    map:SetScale(side and .64 or 1)
+    map:SetPoint(side and "LEFT" or "TOP",0,side and 0 or -9)
+    map:SetHeight(compact and 150 or count>0 and 214 or 288)
+    local list=A.MapTiles(r.mapID,300,map:GetHeight(),true,r.focus)
     mount(list)
     if list then
       for i,p in ipairs(list) do
         local t=tiles[i] or map:CreateTexture(nil,"ARTWORK");tiles[i]=t
         t:ClearAllPoints();t:SetPoint("TOPLEFT",p.x,-p.y);t:SetSize(p.w,p.h)
         t:SetDrawLayer("ARTWORK",p.overlay and 1 or 0)
-        t:SetTexture(p.file);t:SetTexCoord(p.u0,p.u,p.v0,p.v);t:SetVertexColor(.94,.84,.67);t:Show()
+        t:SetTexture(p.file);t:SetTexCoord(p.u0,p.u,p.v0,p.v);t:SetVertexColor(.88,.76,.55);t:Show()
       end
     else note:SetText(BT.L.lore_no_map) end
-    for i,c in ipairs(cards) do showCreature(c,(r.objectives or {})[i]) end
+    for i,c in ipairs(cards) do
+      local scale=count>2 and .68 or 1
+      local x,y=156+(i-(count+1)/2)*116*scale,(withMap and 251 or 106)
+      if compact then
+        scale=count==1 and 1 or count==2 and .72 or .5
+        local cols=count>2 and 2 or 1
+        local rows=math.ceil(count/cols)
+        x=(side and 254 or 156)+((i-1)%cols-(cols-1)/2)*116*scale
+        y=83+(math.floor((i-1)/cols)-rows/2)*108*scale
+      end
+      c.frame:ClearAllPoints();c.frame:SetScale(scale)
+      c.frame:SetPoint("TOP",self,"TOPLEFT",x/scale,-y/scale)
+      c.frame:SetShown(i<=count)
+      showCreature(c,(r.objectives or {})[i])
+    end
+    self:SetHeight(compact and 165 or 360)
     self:Show()
   end
   return f

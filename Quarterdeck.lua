@@ -210,11 +210,21 @@ local working = { joined=true, verified=true, self=true, peer=true, idle=true, a
 local uncertain = { unknown=true, unverified=true, joining=true, waiting=true, policy_wait=true }
 
 -- Shared read-only connection status for both members and officers.
-function Q.BuildChatStatus(parent)
+function Q.BuildChatStatus(parent, details)
   local status = CreateFrame("Frame", nil, parent)
   status:SetPoint("TOPLEFT", 0, 0)
   status:SetPoint("TOPRIGHT", 0, 0)
   status:SetHeight(STATUS_HEIGHT)
+  local reason, note
+  if details then
+    note=UI.Text(status,BT.Font("GameFontHighlightSmall"))
+    note:SetPoint("TOPLEFT",8,-17)
+    note:SetPoint("TOPRIGHT",-8,-17)
+    note:SetHeight(15)
+    note:SetJustifyH("LEFT")
+    note:SetTextColor(1,.79,.42)
+    note:SetWordWrap(false)
+  end
   local outline = status:CreateTexture(nil, "BACKGROUND")
   outline:SetPoint("TOPLEFT", 0, -1)
   outline:SetPoint("BOTTOMRIGHT", 0, 7)
@@ -243,6 +253,12 @@ function Q.BuildChatStatus(parent)
   local function refreshStatus()
     if not BT.Network or not BT.Network.CompanyChatStatus then return end
     local states = { BT.Network.CompanyChatStatus() }
+    reason=BT.Network.ChatPauseReason and BT.Network.ChatPauseReason(states[3],states[4])
+    local y = note and reason and -1 or -6
+    if note then
+      note:SetText(reason or "")
+      outline:SetPoint("BOTTOMRIGHT",0,reason and 0 or 7)
+    end
     local width = math.max(1, status:GetWidth() - 12) / #fields
     local window, remaining, officer
     if type(BT.ChatRelay) == "table" then
@@ -257,10 +273,10 @@ function Q.BuildChatStatus(parent)
     for i, state in ipairs(states) do
       local offset = (i - 1) * width + 8
       local labelWidth = math.min(width * .42, (labels[i].GetStringWidth and labels[i]:GetStringWidth() or 40) + 4)
-      labels[i]:SetPoint("TOPLEFT", offset, -6)
+      labels[i]:SetPoint("TOPLEFT", offset, y)
       labels[i]:SetWidth(math.max(1, labelWidth))
-      dots[i]:SetPoint("TOPLEFT", offset + labelWidth, -6)
-      values[i]:SetPoint("TOPLEFT", offset + labelWidth + 9, -6)
+      dots[i]:SetPoint("TOPLEFT", offset + labelWidth, y)
+      values[i]:SetPoint("TOPLEFT", offset + labelWidth + 9, y)
       values[i]:SetWidth(math.max(1, width - labelWidth - 15))
       values[i]:SetText(i == 5 and remaining and BT.Lf("company_status_minutes", math.ceil(remaining / 60))
         or ((state == "self" or state == "peer") and names[i] and BT.Short(names[i]))
@@ -278,6 +294,7 @@ function Q.BuildChatStatus(parent)
     for i, key in ipairs(fields) do
       GameTooltip:AddDoubleLine(L["company_status_" .. key], values[i]:GetText() or "")
     end
+    if reason then GameTooltip:AddLine(reason,1,.79,.42,true) end
     GameTooltip:Show()
   end)
   status:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -295,14 +312,14 @@ end
 function Q.Build()
   panel = CreateFrame("Frame")
   split=BT.Skins.Current().councilLayout=="list"
-  local status, refreshStatus = Q.BuildChatStatus(panel)
+  local status, refreshStatus = Q.BuildChatStatus(panel, true)
   local statusHeight = status:GetHeight()
   -- a view-only rank: say so at the top
   local observer = UI.Text(panel, BT.Font("GameFontHighlightSmall"), "observer_banner")
   observer:SetPoint("BOTTOMRIGHT", -8, 6)
   observer:SetJustifyH("RIGHT")
   observer:SetTextColor(.85, .26, .25)
-  local function refreshObserver() observer:SetShown(BT.ObserverSelf and BT.ObserverSelf() or false) end
+  local function refreshObserver() observer:SetShown(BT.CouncilObserver and BT.CouncilObserver() or false) end
   refreshObserver()
   BT.On("GUILD_ROSTER_UPDATE", refreshObserver)
   BT.On("PLAYER_GUILD_UPDATE", refreshObserver)
@@ -316,6 +333,18 @@ function Q.Build()
     BT.On("GUILD_ROSTER_UPDATE",refreshSetup)
     BT.On("PLAYER_GUILD_UPDATE",refreshSetup)
     statusHeight=statusHeight+28
+  end
+  if BT.Welcome and BT.Welcome.Role then
+    local guide=UI.Button(panel,270,24,nil,BT.Welcome.Officer)
+    guide:SetPoint("TOPRIGHT",0,actionY)
+    local function refreshGuide()
+      local role=BT.Welcome.Role()
+      guide:SetShown(role~=nil)
+      if role then guide:SetLabel(L["setup_"..role]) end
+    end
+    refreshGuide()
+    BT.On("GUILD_ROSTER_UPDATE",refreshGuide)
+    BT.On("PLAYER_GUILD_UPDATE",refreshGuide)
   end
   if BT.ModuleLabels then
     local names=UI.Button(panel,206,24,"module_names",function() BT.ModuleLabels.Open() end)

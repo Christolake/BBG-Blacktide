@@ -52,6 +52,7 @@ local THEME_OF_SOUND = {
   bounty_new = "BOUNTY", bounty_claimed = "CLAIMED",
 }
 local SOUNDS = {
+  hold_complete = { snd("IG_QUEST_LIST_COMPLETE", 878) },
   level = { 888 },                          -- the game's own level-up "ding"
   level_max = { 888 },                      -- the ding too, then the fanfare (FOLLOW)
   level_fanfare = { 12891, 8455 },
@@ -458,16 +459,19 @@ function A.BannerPoint()
 end
 function A.Busy() return current ~= nil end
 
-local function place()
+local function place(boss)
   f:ClearAllPoints()
   local cp = BT.db.alertPoint
-  if cp then
+  local bp = boss and POS[BT.db.bossPosition]
+  if bp then
+    f:SetPoint(bp[1],UIParent,bp[1],bp[2],bp[3])
+  elseif cp then
     f:SetPoint(cp[1], UIParent, cp[2], cp[3], cp[4])
   else
     local p = POS[BT.db.alertPos] or POS[1]
     f:SetPoint(p[1], UIParent, p[1], p[2], p[3])
   end
-  A.ApplySize()
+  A.ApplySize(boss)
 end
 
 local function themeFor(a)
@@ -514,7 +518,7 @@ end
 -- Display only. The wire, bridge and deduplication key retain the original text.
 -- White symbol and Blurple from https://discord.com/branding
 local discordPath="|TInterface\\AddOns\\"..ADDON.."\\Media\\Discord:"
-local chatDiscordIcon=discordPath.."20:20:0:0|t "
+local chatDiscordIcon=discordPath.."0:0:0:0|t "
 local function bannerDiscordIcon()
   -- Keep the square texture inside the body line and lift it to cap height.
   return discordPath..(BT.GameFonts() and "12:12:0:2" or "14:14:0:3").."|t "
@@ -658,9 +662,43 @@ local function typewriter()
   end,count
 end
 
+-- Only draw a native portrait from a matching non-player unit still in view.
+-- Boss frames may already be gone by the time combat releases a queued alert.
+local function portrait(name)
+  if not name or not SetPortraitTexture then return end
+  for _,unit in ipairs({"boss1","boss2","boss3","boss4","boss5","target"}) do
+    if BT.U(UnitName,unit)==name and BT.U(UnitIsPlayer,unit)==false and
+      (unit~="target" or BT.U(UnitClassification,unit)=="worldboss") then
+      f.icon:SetTexture(nil)
+      local ok,result=pcall(SetPortraitTexture,f.icon,unit)
+      if ok and result~=false and f.icon:GetTexture() then return true end
+    end
+  end
+end
+-- One reusable texture. Capture while the practice target is still visible.
+local samplePortrait, sampleId
+function A.CaptureSample(guid)
+  if not SetPortraitTexture or not guid or BT.U(UnitGUID,"target")~=guid then return end
+  if not f then build() end
+  if not samplePortrait then
+    samplePortrait=f.crest:CreateTexture(nil,"ARTWORK")
+    samplePortrait:SetAllPoints(f.icon)
+  end
+  samplePortrait:Hide()
+  samplePortrait:SetTexture(nil)
+  sampleId=nil
+  local ok,result=pcall(SetPortraitTexture,samplePortrait,"target")
+  if ok and result~=false and samplePortrait:GetTexture() then sampleId=guid end
+end
+
 local function layout(a)
   local theme = themeFor(a)
-  f.icon:SetTexture(a.icon or BT.BannerIcon())
+  local captured=a.localSample and sampleId and a.sampleId==sampleId
+  if samplePortrait then samplePortrait:SetShown(not not captured) end
+  f.icon:SetShown(not captured)
+  local native=captured or (a.kind=="boss" and portrait(a.portraitName))
+  if not native then f.icon:SetTexture(a.icon or BT.BannerIcon()) end
+  f.iconGlow:SetShown(not native)
   f.iconGlow:SetTexture(a.icon or BT.BannerIcon())
   f.title:SetText(A.BannerText(a.title or "BLACKTIDE",true))
   local text=a.text or ""
@@ -689,7 +727,9 @@ local function layout(a)
   f.textFrame:SetHeight(f:GetHeight())
   applyTheme(theme)
   f.updateBg:SetShown(a.update == true)
-  if a.update then
+  if a.kind=="boss" then
+    f.text:SetTextColor(1,.96,.85)
+  elseif a.update then
     f.title:SetTextColor(216/255,66/255,63/255)
     f.text:SetTextColor(1,1,0)
   else
@@ -733,10 +773,10 @@ function A.Next()
   if not a then return end
   if not f then build() end
   f:SetAlpha(0)
-  place()
+  place(a.kind=="boss")
   local theme = layout(a)
   local len = #(a.text or "")
-  current = { t = 0, test = a.test, update = a.update, big = theme.big, dur = (a.update and 9 or BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0),
+  current = { t = 0, test = a.test, localSample=a.localSample, update = a.update, big = theme.big, dur = (a.update and 9 or BT.db.alertDuration or 6) + math.min(6, math.floor(len / 70)) + (theme.big and 1 or 0),
               len = len, keep = (a.sound == "officer"), verified = a.verified and not a.test }
   if a.kind=="welcome" then
     local count=0
@@ -829,9 +869,18 @@ local function companyAlert(guild, a)
   A.Push(a)
 end
 
+-- Only verified sister-guild reports may use the raid victory template.
+function A.BossSource(dist)
+  if BT.Comms.fromVerified ~= true or A.CompanyMode()=="off" then return end
+  return sisterGuildOf(dist)
+end
+function A.CompanyBoss(guild, alert)
+  companyAlert(guild, alert)
+end
+
 -- a.chatOnly: only the chat line (no full-screen banner)
 -- Kinds of guild alerts, each can be turned off (Settings > Guild alerts).
-A.KINDS = { "level", "gear", "milestone", "mount", "crafting", "gathering", "secondary", "exalted", "joined", "welcome", "help", "boss", "streak" }
+A.KINDS = { "level", "gear", "milestone", "mount", "crafting", "gathering", "secondary", "exalted", "joined", "welcome", "help", "boss", "streak", "dadkp" }
 local professionExamples = { crafting=164, gathering=186, secondary=185 }
 function A.KindOn(kind)
   local prefs = BT.db and BT.db.alertKinds
@@ -897,6 +946,29 @@ function A.Push(a)
   hurry()                                       -- (a banner already showing: cut it short)
 end
 
+function A.StopRaidSample()
+  for i=#queue,1,-1 do if queue[i].localSample then table.remove(queue,i) end end
+  if current and current.localSample then f:Hide(); current=nil; A.Next() end
+end
+
+function A.RaidSample(a)
+  if not BT.db.alerts or not A.KindOn(a.kind) then BT.Print(BT.L.raid_test_disabled); return end
+  A.StopRaidSample()
+  if A.unlocked or #queue>=6 or (current and current.test) or (BT.db.alertHideCombat and InCombatLockdown()) then
+    BT.Print(BT.L.raid_test_busy)
+    return
+  end
+  for _,q in ipairs(queue) do if q.test then BT.Print(BT.L.raid_test_busy);return end end
+  a.test,a.bannerOnly,a.localSample=true,true,true
+  a.title=BT.L.raid_test_label.." · "..a.title
+  A.Push(a)
+end
+
+function A.BalanceBanner(delta,balance)
+  return {title=BT.L.spoils_dkp,text=BT.Lf("raid_balance_notice",delta,balance),
+    kind="dadkp",theme="GUILD",sound="milestone",bannerOnly=true}
+end
+
 -- Maintenance notices use a fixed local template, not arbitrary remote text.
 local updateShown,exactShown=false,false
 function A.UpdateNotice(version,preview)
@@ -914,6 +986,11 @@ function A.UpdateNotice(version,preview)
   end
   if not BT.db.alerts then return end
   if preview and BT.db.alertHideCombat and InCombatLockdown() then return end
+  if preview then
+    a.bannerOnly=true
+    if #queue<6 then A.Push(a) end
+    return
+  end
   for i=#queue,1,-1 do if queue[i].update then table.remove(queue,i) end end
   if #queue>=6 then
     for i=#queue,1,-1 do
@@ -1690,15 +1767,35 @@ end
 -- its banner right away; the ones that follow within WAVE seconds are collected
 -- and shown in ONE banner when the group reaches the size chosen in Rigging
 -- ("joinBatch": 0 off, 5 / 10 / 20 / 25) or when nobody new joined for WAVE seconds.
+do -- Scope the welcome handlers for Lua 5.1 test factories.
 local WAVE = 60
 local BANNER_NAMES = 8                    -- names shown in the banner; the chat line lists all
 local joinQueue, joinGen, waveUntil = {}, 0, 0
+local joinGuild, recentJoins, pendingJoins = nil, {}, {}
+
+local function syncJoinGuild()
+  local guild = BT.GuildName()
+  if guild ~= joinGuild then
+    joinGuild, recentJoins, joinQueue, pendingJoins = guild, {}, {}, {}
+    waveUntil, joinGen = 0, joinGen + 1
+  end
+  return guild
+end
+BT.On("PLAYER_GUILD_UPDATE", syncJoinGuild)
 
 local function pushJoined(names)
   local cfg = BT.MyGuildCfg()
   if not cfg or #names == 0 then return end
+  for _,name in ipairs(names) do pendingJoins[name] = names end
   BT.RequestRoster(true)
   BT.After(2, function()
+    if not syncJoinGuild() then return end
+    for i=#names,1,-1 do
+      local who = names[i]
+      if pendingJoins[who] == names then pendingJoins[who] = nil
+      else table.remove(names,i) end
+    end
+    if #names == 0 then return end
     local n = math.max(GetNumGuildMembers and GetNumGuildMembers() or 0, BT.rosterCount or 0)
     if #names == 1 then
       A.Push({
@@ -1725,6 +1822,7 @@ local function pushJoined(names)
 end
 
 local function flushJoins()
+  syncJoinGuild()
   if #joinQueue == 0 then return end
   local names = joinQueue
   joinQueue = {}
@@ -1736,6 +1834,12 @@ A.FlushJoins = flushJoins
 local function newMember(name)
   local limit = tonumber(BT.db and BT.db.joinBatch) or 0
   local now = GetTime()
+  -- Include the first, immediate banner. Repeated lines must not extend a wave.
+  for who, at in pairs(recentJoins) do
+    if now-at >= WAVE then recentJoins[who] = nil end
+  end
+  if recentJoins[name] then return end
+  recentJoins[name] = now
   local inWave = limit > 1 and now < waveUntil
   waveUntil = now + WAVE
   if not inWave and #joinQueue == 0 then
@@ -1750,14 +1854,27 @@ local function newMember(name)
   BT.After(WAVE, function() if joinGen == mine then flushJoins() end end)   -- nobody new: send what we have
 end
 
-local joinPattern
+local joinPattern, leavePattern
 BT.On("CHAT_MSG_SYSTEM", function(_, msg)
   if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
   joinPattern = joinPattern or fmtPattern(ERR_GUILD_JOIN_S)
   local name = joinPattern and msg:match(joinPattern)
-  if not name or not BT.MyGuildCfg() then return end
+  if not name then
+    leavePattern = leavePattern or fmtPattern(ERR_GUILD_LEAVE_S)
+    local left = leavePattern and msg:match(leavePattern)
+    if left then
+      left = BT.Short(left)
+      recentJoins[left], pendingJoins[left] = nil, nil
+      for i=#joinQueue,1,-1 do
+        if joinQueue[i]==left then table.remove(joinQueue,i) end
+      end
+    end
+    return
+  end
+  if not syncJoinGuild() or not BT.MyGuildCfg() then return end
   newMember(BT.Short(name))
 end)
+end
 
 -- --- Profession mastered (skill reaches the cap) ----------------------------
 -- Called by Professions.lua when a member's skill goes from below the cap to
@@ -2014,6 +2131,8 @@ function A.Preview(kind)
     BT.HelpCall.Preview()
   elseif kind == "boss" and BT.BossKills then
     BT.BossKills.Preview()
+  elseif kind == "dadkp" then
+    A.RaidSample(A.BalanceBanner(5,25))
   elseif kind == "streak" and BT.KillStreak then
     BT.KillStreak.Test()
   end
@@ -2062,10 +2181,11 @@ end)
 --   height % = the banner's overall size (icon, letters, height) - its scale
 --   width  % = its width alone (the frame is made wider / narrower under that scale)
 -- A change shows on the banner that is on screen now.
-function A.ApplySize()
+function A.ApplySize(boss)
   if not f then return end
   local hp = math.max(50, math.min(150, tonumber(BT.db.alertScale) or 100))
   local wp = math.max(50, math.min(200, tonumber(BT.db.alertWidth) or 100))
+  if boss==true and BT.db.bossCompact then hp=hp*.8; wp=wp*.85 end
   f:SetScale(hp / 100)
   curW = W * wp / hp
   f:SetWidth(curW)

@@ -379,6 +379,98 @@ local function hubItems()
   return items
 end
 
+-- A private notebook. This data never enters the roster, RP lookup or Company transport.
+local notebook
+function R.Personal()
+  local guid=UnitGUID("player")
+  if not guid or not BT.db then return end
+  if not notebook then
+    local w=UI.Window(ADDON.."PersonalJournal",930,620,"camp_journal")
+    notebook=w
+    local function heading(key,y)
+      local t=UI.Text(w.content,BT.Font("GameFontHighlight"),key)
+      t:SetPoint("TOPLEFT",12,y);t:SetWidth(854);t:SetJustifyH("LEFT")
+    end
+    heading("camp_private",-6)
+    heading("camp_identity",-48)
+    local identity=UI.EditBox(w.content,840,30)
+    identity:SetPoint("TOPLEFT",12,-75);identity:SetMaxLetters(140)
+    heading("camp_goal",-120)
+    local goal=UI.EditBox(w.content,840,30)
+    goal:SetPoint("TOPLEFT",12,-147);goal:SetMaxLetters(140)
+    heading("camp_memory",-194)
+    local entry,scroll=UI.ScrollEditBox(w.content,840,170)
+    scroll:SetPoint("TOPLEFT",12,-222);entry:SetMaxLetters(1200)
+    local stamp=UI.Text(w.content,BT.Font("GameFontHighlight"))
+    stamp:SetPoint("TOP",0,-405)
+    local record,index,owner,staged
+    local function leave()
+      identity:ClearFocus();goal:ClearFocus();entry:ClearFocus()
+    end
+    local function loadPage(n)
+      index=n
+      local leaf=staged[n] or record.pages[n]
+      entry:SetText(leaf and leaf.text or "")
+      scroll:SetVerticalScroll(0)
+      stamp:SetText((leaf and leaf.day or L.camp_new).."    "..BT.Lf("lore_page",n,#record.pages+1))
+    end
+    local function move(delta)
+      leave()
+      local leaf=record.pages[index]
+      staged[index]={day=leaf and leaf.day or date("%Y-%m-%d"),text=entry:GetText()}
+      loadPage(math.max(1,math.min(#record.pages+1,index+delta)))
+    end
+    local function save()
+      if not owner or owner~=UnitGUID("player") then return end
+      move(0)
+      local pages={}
+      for i=1,#record.pages+1 do
+        local p=staged[i] or record.pages[i]
+        if p and p.text:find("%S") then pages[#pages+1]=p end
+      end
+      if #pages>100 then BT.Print(L.camp_full);return end
+      BT.db.personalJournal=BT.db.personalJournal or {}
+      BT.db.personalJournal[owner]={identity=identity:GetText(),goal=goal:GetText(),pages=pages}
+      w:Hide()
+    end
+    local prev=UI.Button(w.content,175,28,"deed_prev",function()move(-1)end)
+    prev:SetPoint("TOPLEFT",12,-446)
+    local commit=UI.Button(w.content,200,28,"rk_save",save)
+    commit:SetPoint("TOP",0,-446)
+    local following=UI.Button(w.content,175,28,"deed_next",function()move(1)end)
+    following:SetPoint("TOPRIGHT",-20,-446)
+    w.ctx.onAction=function(a)
+      if a=="BACK" then w:Hide()
+      elseif a=="PREV" then move(-1)
+      elseif a=="NEXT" then move(1)
+      elseif a=="ACCEPT" then save()
+      elseif a=="ALT" then identity:SetFocus()
+      elseif a=="ALT2" then goal:SetFocus()
+      elseif a=="MENU" then entry:SetFocus() end
+    end
+    w.hintFn=function()return L.camp_keys end
+    w.openBook=function(id)
+      owner=id
+      record=BT.db.personalJournal and BT.db.personalJournal[id] or {pages={}}
+      staged={}
+      identity:SetText(record.identity or "");goal:SetText(record.goal or "")
+      loadPage(math.max(1,#record.pages))
+      w:Show()
+      if BT.Main and BT.Main.PlaceCampBook then BT.Main.PlaceCampBook(w) end
+    end
+    w:HookScript("OnHide",function()
+      leave()
+      if not UI.InFight() then owner=nil;record=nil;staged=nil end
+    end)
+  end
+  if not notebook:IsShown() then notebook.openBook(guid) end
+  return notebook
+end
+
+function R.OpenJournal()
+  if BT.Journal then BT.LoreUI.Open("journal") else R.Personal() end
+end
+
 local function buildHub()
   hub = CreateFrame("Frame", nil, panel)
   hub:SetAllPoints()
@@ -389,6 +481,14 @@ local function buildHub()
   crest:SetTexture(BT.GuildEmblem(BT.GuildName()))
   crest:SetAlpha(0.35)
 
+  local personal=UI.Button(hub,200,28,"camp_journal",function() R.OpenJournal() end)
+  personal:SetPoint("TOPRIGHT",-12,-24)
+  if BT.NativeRP then
+    local profile=UI.Button(hub,200,28,"native_edit",BT.NativeRP.Open)
+    profile:SetPoint("TOPLEFT",12,-24)
+    profile:SetPadKey("PAD4")
+    personal:SetPadKey("PAD3")
+  end
   local blurb = UI.Text(hub, BT.Font("GameFontHighlight"), "roleplay_blurb")
   blurb:SetPoint("TOP", crest, "BOTTOM", 0, -6)
   blurb:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
@@ -1435,7 +1535,7 @@ local function openCamp(key)
   elseif key == "voyages" then if BT.Voyages.On() then setView("voyages") else BT.Print(L.voy_soon_msg) end
   elseif key == "donors" then BT.Bank.OpenBoard(BT.RaidProgress and BT.ExperimentalVisible("spoils") and BT.RaidProgress.Firsts()[1] ~= nil)
   elseif key == "games" then BT.GamePit.OpenWindow()
-  elseif key == "deeds" and BT.LoreUI then BT.LoreUI.Open() end
+  elseif key == "deeds" and BT.LoreUI then setView("hub");BT.LoreUI.Open() end
 end
 local function buildCampBar()
   campBar = CreateFrame("Frame", nil, panel)
@@ -1580,7 +1680,8 @@ function R.Build()
     if view == "voyages" then
       BT.Voyages.OnAction(action)
     elseif view == "hub" then
-      hubList:HandleAction(action)
+      if action=="ALT2" and BT.NativeRP then BT.NativeRP.Open()
+      elseif action=="ALT" then R.OpenJournal() else hubList:HandleAction(action) end
     elseif view == "board" and boardZone == "bar" then
       if action == "LEFT" and barIdx == 1 then sideFocus = true; updateZones()
       elseif action == "LEFT" then barIdx = math.max(1, barIdx - 1); updateZones()

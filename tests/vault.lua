@@ -106,6 +106,22 @@ t(V.Summary("Blacktide"):find("Niknak Padiwak", 1, true) ~= nil, "says who saw i
 t(#V.Rows("Blacktide", nil, "CLOTH linen") == 1 and #V.Rows("Blacktide", nil, "mining") == 1 and #V.Rows("Blacktide", nil, "%a") == 0, "search: every word, item or tab, plain text")
 t(#V.Rows("blacktide") == 3 and #V.Rows("The Tide Rises") == 0, "each guild has its own")
 
+-- the same item, whatever the link says about this copy of it
+do
+  local keep = server[1].slots
+  local function link(s, name) return "|cff0070dd|Hitem:" .. s .. "|h[" .. name .. "]|h|r" end
+  server[1].slots = {
+    { link("7085::::::::20:::::", "Pattern"), 1 }, { link("7085:0:0:0:0:0:0:771:60:70::11", "Pattern"), 1 },
+    { link("7085::::::::20::::::Player-7057-00AA9014:", "Pattern"), 1 },
+    { link("9000::::::-5:771:60", "Belt"), 1 }, { link("9000::::::-5:772:60", "Belt"), 1 },
+    { link("9000:22:::::::60", "Belt"), 1 }, { link("9001::::::::60", "Belt"), 1 } }
+  handlers.GUILDBANKBAGSLOTS_CHANGED(); pass(3)
+  local got = V.Rows("Blacktide", 1)
+  t(find(got, "Pattern").n == 3, "copies of one item add up though their links differ")
+  t(#got == 5, "another suffix roll, enchantment or item stays apart: " .. #got)
+  server[1].slots = keep; handlers.GUILDBANKBAGSLOTS_CHANGED(); pass(3)
+end
+
 -- while I look
 server[1].slots[2] = nil; handlers.GUILDBANKBAGSLOTS_CHANGED(); pass(3)
 t(find(V.Rows("Blacktide"), "Linen Cloth").n == 20, "a withdrawal while the bank is open is seen")

@@ -75,6 +75,20 @@ local function tabInfo(tab)
   return BT.Clip(name:gsub("[|\r\n]", " "), 40), not secret(icon) and icon or nil
 end
 
+-- What makes two links the same item: not the copy's own number (it shapes the
+-- stats only with a random suffix), nor the viewer's level and specialization,
+-- where it came from, or who made it.
+local function sameItem(link)
+  local body = link:match("|H(item:[^|]*)|h")
+  if not body then return link end
+  local f = {}
+  for v in (body:gsub("Player%-%d+%-%x+", "") .. ":"):gmatch("([^:]*):") do f[#f + 1] = v == "0" and "" or v end
+  if (f[8] or "") == "" then f[9] = "" end
+  for i = 10, 11 do f[i] = "" end
+  f[13] = ""
+  return (table.concat(f, ":"):gsub(":+$", ""))
+end
+
 -- the items of a tab (stacks of the same item added up), and how many slots
 -- hold something the game has not named yet
 local function readTab(tab)
@@ -84,10 +98,11 @@ local function readTab(tab)
     if ok and (secret(icon) or icon) then
       local okLink, link = pcall(GetGuildBankItemLink, tab, slot)
       if okLink and not secret(link) and type(link) == "string" and link:find("|Hitem:%d") then
-        local it = byLink[link]
+        local key = sameItem(link)
+        local it = byLink[key]
         if not it then
           it = { link = link, n = 0, icon = not secret(icon) and icon or nil }
-          byLink[link] = it
+          byLink[key] = it
           items[#items + 1] = it
         end
         it.n = it.n + math.max(1, number(n) or 1)

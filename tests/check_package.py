@@ -31,7 +31,7 @@ def media_ok(p):
     if not p.startswith("Media/"):
         return False
     low = p.lower()
-    if low.endswith(".tga"):
+    if low.endswith(".tga") or p in {"Media/deeds/archaeologyparts.blp", "Media/deeds/trade_archaeology.blp"}:
         return True
     if p.startswith("Media/sounds/") and low.endswith(".ogg"):   # our own sounds (development/gamepit_sounds.py)
         return True

@@ -177,6 +177,10 @@ local function buildOptions()
       BT.GamePad.Reapply()
       if BT.Main then BT.Main.UpdateHint() end
     end),
+    cycle("skin", "opt_skin", BT.Skins.Ids(), BT.Skins.Name, function()
+      BT.db.hordeSkinOptIn = BT.db.skin=="horde" or nil
+      if BT.db.skin~=BT.Skins.Current().id then BT.Print(L.skin_reload) end
+    end),
     setupAction,
     action("news_title",function() BT.News.Open() end),
     action("tests_title", function() BT.Previews.Open() end),

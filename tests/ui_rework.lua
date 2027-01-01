@@ -1355,7 +1355,16 @@ do
   settings.OnShowTab()
   for _, option in ipairs(settingsList.data) do
     local label=option.label()
-    assert(label~="opt_skin" and label~="opt_fonts" and label~="opt_apply_appearance")
+    if label=="opt_skin" then
+      local old,printFn=BT.db.skin,BT.Print
+      BT.Print=noop
+      option.change(1)
+      assert(BT.db.skin~=old and (BT.db.hordeSkinOptIn==true)==(BT.db.skin=="horde"))
+      option.change(-1)
+      assert(BT.db.skin==old)
+      BT.Print=printFn
+    end
+    assert(label~="opt_fonts" and label~="opt_apply_appearance")
   end
   assert(settingsList.data[1].label():find("opt_sec_general",1,true))
   assert(settingsList.data[2].label()=="opt_crew_guide" and settingsList.rows[2].headBg:IsShown())
@@ -2508,13 +2517,17 @@ do
       BT.SetRoleIcon=oldRoleIcon
       assert(news:IsShown())
       news.OnWindowShow()
+      local started=0
+      BT.Welcome.Open=function() started=started+1 end
       news.ctx.onAction("ACCEPT")
+      assert(started==1)
       pending=nil
       handlers.PLAYER_LOGIN()
       assert(not news:IsShown() and not pending)
       SlashCmdList.BLACKTIDE("news")
       assert(news:IsShown())
       news.ctx.onAction("BACK")
+      assert(started==1 and not news:IsShown())
       BT.Config.version,InCombatLockdown,BT.Welcome=version,combat,welcome
     end
     BT.db,BT.Settings,BT.SOUND_CHANNELS,BT.On,BT.After,GetCVar=db,settings,channels,on,after,get
@@ -2730,9 +2743,10 @@ do
     local names={"warCouncil","roster","companyVault","campfire","workshop","spoilsOfWar","settings"}
     for i,name in ipairs(names) do
       local ico=buttons[i].icon
-      assert(ico.texture=="Interface\\AddOns\\Blacktide\\Media\\tabs\\"..name)
+      local path=i==3 and "Media/quarterdeck/warCouncil/coffers" or "Media/tabs/"..name
+      assert(ico.texture=="Interface\\AddOns\\Blacktide\\"..path:gsub("/","\\"))
       assert(ico.texCoord[1]==0 and ico.texCoord[2]==1 and ico.texCoord[3]==0 and ico.texCoord[4]==1,"the complete icon frame remains visible")
-      local f=assert(io.open("Media/tabs/"..name..".tga","rb"))
+      local f=assert(io.open(path..".tga","rb"))
       local hdr=f:read(18); f:close()
       assert(hdr:byte(3)==2 and hdr:byte(13)==0 and hdr:byte(14)==1 and hdr:byte(15)==0 and hdr:byte(16)==1 and hdr:byte(17)==32,"256x256 RGBA tab art")
     end

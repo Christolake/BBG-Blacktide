@@ -149,8 +149,8 @@ local function unindex(note)
 end
 
 -- Private snapshots survive expiration and edits. No references to live readers.
-local function remember(note,guid,at)
-  if not guid or guid==note.authorGUID or type(at)~="number" or not note.text
+local function remember(note,guid,at,explicit)
+  if not guid or (not explicit and guid==note.authorGUID) or type(at)~="number" or not note.text
     or not note.title or not note.author or not note.x or not note.y then return end
   guild.library=guild.library or {}
   local shelf=guild.library[guid] or {}
@@ -524,11 +524,16 @@ function PN.MarkRead(note)
   local guid=PN.Actor().guid
   if not guid or not note or PN.Get(note.id)~=note or not inside[note.id]
     or not PN.Live(note,api.Now()) or not PN.Enabled() or api.InInstance() then return end
+  if PN.Hidden(note,guid) then return end
   PN.RecordRead(note)
+  -- Authors can keep their own writing without earning a discovery.
+  remember(note,guid,api.Now(),true)
+  local saved=guild.library and guild.library[guid] and guild.library[guid][note.id]
   if type(note.hiddenBy)~="table" then note.hiddenBy={} end
   note.hiddenBy[guid]=true
   world[note.id]=nil
   changed()
+  return saved~=nil
 end
 function PN.Restore(note)
   local guid=PN.Actor().guid

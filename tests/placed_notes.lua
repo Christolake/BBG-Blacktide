@@ -380,11 +380,11 @@ check(board.sheet.mask and math.abs(board.sheet.mask.height*.65-board.height-28)
   "placed notes: native map silhouette clips the journal paper")
 check(top==board.ctx and top.passive and not board.halo[1].shown,"reader waits for View")
 focused=true;B.UI.padWatchers[1]()
-check(board.halo[3].shown and board.done.padKey=="PAD1" and board.del.padKey=="PADRSTICK","focused note highlights and labels controls")
+check(board.halo[3].shown and board.done.padKey=="PAD1" and board.close.padKey=="PAD2","focused note highlights and labels controls")
 focused=false;B.UI.padWatchers[1]()
 check(board.alpha == 1 and board.title.text == "Muster at dusk", "placed notes: the board fades in on the new note")
 check(board.sign.text == "Hack Hellfury\nBlood Guard, Blacktide", "placed notes: signed with name, rank and guild")
-check(board.edit.shown and board.del.shown and not board.prev.shown, "placed notes: the author may edit and take down; one note has no stepping")
+check(board.edit.shown and not board.like.shown and not board.prev.shown, "placed notes: the author may edit and take down; one note has no stepping")
 local first = PN.All(world.now)[1]
 local seal
 local button = B.UI.Button
@@ -573,7 +573,15 @@ do
   PN.Actor=function() return {guid="reader2", name="Rider"} end
   check(#PN.Library().entries==0,"private discoveries")
   check(B.Tidecoin.Balance()==0,"separate character wallets")
-  tick(); NU.Slash("read")
+  local sync,public=B.NoteSync,first.public
+  first.public=true
+  B.NoteSync={Like=function(n) return n==first end}
+  tick(); NU.Slash("read");settle()
+  check(board.like.shown and not board.edit.shown,"reader can like but cannot edit")
+  board.like:Click();settle()
+  check(PN.Hidden(first,"reader2") and #PN.Library().entries==1,"like archives and hides")
+  PN.Restore(first)
+  first.public,B.NoteSync=public,sync
   PN.Actor=actor
   NU.Slash("mine")
   check(chat[#chat]:find("Rider, Scout",1,true) and chat[#chat]:find("1m 12s",1,true), "compass: author sees local readers and first delay")
@@ -582,7 +590,12 @@ do
   world.x=.6; tick(); settle()
   world.x=.5; tick(); NU.Slash("read"); settle()
   check(not scan.shown, "compass remains hidden")
+  local originalSound,played=PlaySound
+  PlaySound=function(id) played=id end
   board.done:Click();settle()
+  PlaySound=originalSound
+  check(played==26905 and printed[#printed]==B.Lf("note_archived",first.title),"archive feedback")
+  check(#PN.Library().entries==1 and B.Tidecoin.Balance()==0,"own copy has no reward")
   check(not board.shown and not seal.shown and not PN.Nearest() and not PN.Running(),"read: remove active presentation and ticker")
   check(PN.Get(first.id)==first and PN.Hidden(first,actor().guid) and not PN.Hidden(first,"reader2"),"read: keep original and isolate characters")
   PN.Refresh()
@@ -616,7 +629,7 @@ B.db.noteDiscovery = nil
 NU.Slash("read");settle()
 B.UI.Button = button
 check(board.done.label==EN.note_mark_read and board.edit.label==EN.note_edit and
-  board.del.label==EN.note_delete and board.pin.label==EN.note_pin_here,
+  board.like.label==EN.note_like,
   "placed notes: reopening restores all action labels alongside controller icons")
 Minimap, GetPlayerFacing, GetCVar, CreateFrame = oldMini, oldFacing, oldCVar, oldFrame
 B.GuildMap=nil
@@ -652,7 +665,7 @@ StaticPopupDialogs = {}
 StaticPopup_Show = function(key, title, _, note)
   accept = function() StaticPopupDialogs[key].OnAccept(nil, note) end
 end
-board.del:Click()
+NU.Slash("delete 1")
 check(accept and #PN.All(world.now) == 2, "placed notes: Take down asks first")
 accept()
 accept = nil

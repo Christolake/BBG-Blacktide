@@ -28,27 +28,30 @@ local function build()
     mark:SetSize(28,28)
     BT.SetRoleIcon(mark,role)
   end
-  line(42, 24, "GameFontNormal", "vault_title")
-  line(67, 61, "GameFontHighlight", "news_vault")
-  line(136, 24, "GameFontNormal"):SetText("/bt note")
-  line(161, 61, "GameFontHighlight", "news_notes")
-  line(230, 24, "GameFontNormal", "rk_crew_title")
-  line(255, 52, "GameFontHighlight", "news_ranks")
-  for i, rank in ipairs({"Guild Master","Warchief","Warlord","Blood Guard","Stone Guard",
-                         "Iron Lord","Ravager","Warsworn","Grunt","Initiate"}) do
-    local badge = UI.RankIconFrame(w.content, 46)
-    badge:SetPoint("TOPLEFT", 18+(i-1)*53, -312)
-    UI.SetRankIcon(badge, rank)
+  line(42, 22, "GameFontNormal", "vault_title")
+  line(65, 49, "GameFontHighlight", "news_vault")
+  line(116, 22, "GameFontNormal", "lore_title")
+  line(139, 49, "GameFontHighlight", "news_diary")
+  line(190, 22, "GameFontNormal"):SetText("/bt discover  ·  Tidecoins")
+  line(213, 60, "GameFontHighlight", "news_notes")
+  line(276, 22, "GameFontNormal", "setup_title")
+  line(299, 69, "GameFontHighlight", "news_setup")
+  local function setup()
+    w:Hide()
+    BT.Welcome.Open()
   end
-  local close = UI.Button(w.content, 180, 30, "close", function() w:Hide() end)
-  close:SetPoint("BOTTOM", 0, 8)
-  UI.AddFocus(close, 2)
+  local start = UI.Button(w.content, 344, 32, "news_run", setup)
+  start:SetPoint("BOTTOMLEFT", 16, 8)
+  local close = UI.Button(w.content, 166, 32, "close", function() w:Hide() end)
+  close:SetPoint("BOTTOMRIGHT", -16, 8)
+  UI.AddFocus(start, 2)
   w.ctx.onAction = function(action)
-    if action=="ACCEPT" or action=="BACK" then w:Hide() end
+    if action=="ACCEPT" then setup()
+    elseif action=="BACK" then w:Hide() end
   end
   w.OnWindowShow = function()
     if w.StartIntro then w:StartIntro() end
-    close:SetFocused(true)
+    start:SetFocused(true)
     if BT.db and BT.Config.version==edition then BT.db.newsSeen=edition end
   end
   w:HookScript("OnHide",function() if w.FinishIntro then w:FinishIntro() end end)

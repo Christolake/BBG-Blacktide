@@ -83,6 +83,13 @@ local function inkFont(label,path,size,fallback)
   if not ok or not set then pcall(label.SetFont,label,fallback,size,"") end
 end
 
+local function titleFont(label)
+  inkFont(label,media.."fonts\\Goodmountain\\Goodmountain-Regular.otf",24,"Fonts\\MORPHEUS.TTF")
+end
+local function bodyFont(label)
+  inkFont(label,media.."fonts\\PfefferMediaeval.otf",18,"Fonts\\SKURRI.TTF")
+end
+
 local function paperButton(b)
   b.bgColor={.44,.22,.07,.21}
   b:SetBackdropColor(unpack(b.bgColor))
@@ -134,8 +141,8 @@ local function bindReader(f)
   local gp=BT.GamePad
   if not gp or not gp.Push then return end
   f.like:SetPadKey("PAD3")
-  local actions={ACCEPT=f.done,BACK=f.close,ALT=f.edit,ALT2=f.pin,MENU=f.del,PREV=f.prev,NEXT=f.next}
-  local keys={ACCEPT="PAD1",BACK="PAD2",ALT="PAD3",ALT2="PAD4",MENU="PADRSTICK",
+  local actions={ACCEPT=f.done,BACK=f.close,ALT=f.edit,PREV=f.prev,NEXT=f.next}
+  local keys={ACCEPT="PAD1",BACK="PAD2",ALT="PAD3",
     PREV="PADLSHOULDER",NEXT="PADRSHOULDER"}
   for action,b in pairs(actions) do b:SetPadKey(keys[action]) end
   local function scroll(rows)
@@ -172,11 +179,6 @@ local function buildBoard()
   f:SetSize(454, 466)
   f:SetClampRectInsets(-24,24,32,-34)
   boardPaper(f)
-  f.rule=f:CreateTexture(nil,"ARTWORK")
-  f.rule:SetPoint("TOPLEFT",14,-36)
-  f.rule:SetPoint("TOPRIGHT",-14,-36)
-  f.rule:SetHeight(1)
-  f.rule:SetColorTexture(.36,.18,.07,.45)
   f:SetFrameStrata("MEDIUM")
   f:SetClampedToScreen(true)
   f:SetAlpha(0)
@@ -200,38 +202,40 @@ local function buildBoard()
     BT.db.placedNotesBoard = { point, rel, x, y }
   end)
 
-  f.heading = UI.Text(f, BT.Font("GameFontNormal"), "note_board")
-  f.heading:SetPoint("TOPLEFT", 14, -12)
-  f.heading:SetWidth(118);f.heading:SetWordWrap(false);f.heading:SetJustifyH("LEFT")
-  f.heading:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   f.count = UI.Text(f, BT.Font("GameFontHighlightSmall"))
-  f.count:SetPoint("LEFT", f.heading, "RIGHT", 3, 0)
+
   f.count:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
   f.close = UI.Button(f, 58, 32, nil, function() NU.Close() end)
   f.close:SetLabel("×")
   f.close:SetPoint("TOPRIGHT", -10, -3)
 
   f.title = UI.Text(f, BT.Font("GameFontNormalLarge"))
-  f.title:SetPoint("TOPLEFT", 16, -44)
+  f.title:SetPoint("TOPLEFT", 16, -6)
+  titleFont(f.title)
   f.title:SetWidth(360)
   f.title:SetJustifyH("LEFT")
   f.title:SetWordWrap(true)
   f.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   f.meta = UI.Text(f, BT.Font("GameFontHighlightSmall"))
-  f.meta:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -4)
-  f.meta:SetWidth(360)
+  f.meta:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -12)
+  f.rule=f:CreateTexture(nil,"ARTWORK")
+  f.rule:SetPoint("TOPLEFT",f.title,"BOTTOMLEFT",0,-5)
+  f.rule:SetSize(426,1)
+  f.rule:SetColorTexture(.36,.18,.07,.45)
+  f.count:SetPoint("TOPRIGHT",f.meta,"TOPLEFT",420,0)
+  f.meta:SetWidth(300)
   f.meta:SetJustifyH("LEFT")
   f.meta:SetWordWrap(true)
   f.meta:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
   f.sign = UI.Text(f, BT.Font("GameFontHighlight"))
-  f.sign:SetPoint("BOTTOMRIGHT", -18, 118)
+  f.sign:SetPoint("BOTTOMRIGHT", -18, 82)
   f.sign:SetJustifyH("RIGHT")
   f.sign:SetTextColor(C.text[1], C.text[2], C.text[3])
 
   f.scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
   f.scroll:SetPoint("TOPLEFT", f.meta, "BOTTOMLEFT", 0, -12)
-  f.scroll:SetPoint("BOTTOMRIGHT", -34, 164)
+  f.scroll:SetPoint("BOTTOMRIGHT", -34, 132)
   f.page = CreateFrame("Frame", nil, f.scroll)
   f.page:SetSize(390, 10)
   f.scroll:SetScrollChild(f.page)
@@ -242,46 +246,38 @@ local function buildBoard()
   f.text:SetJustifyV("TOP")
   f.text:SetWordWrap(true)
   f.text:SetSpacing(4)
-  for _,label in ipairs({f.heading,f.count,f.title,f.meta,f.sign,f.text}) do
+  for _,label in ipairs({f.count,f.title,f.meta,f.sign,f.text}) do
     label:SetShadowOffset(0,0)
     label:SetTextColor(.19,.10,.045)
   end
   f.meta:SetTextColor(.33,.19,.10)
   f.title:SetTextColor(.32,.095,.035)
 
-  f.like=UI.Button(f,236,36,"note_like",function()
-    if UI.InFight() or not BT.NoteSync then return end
-    if BT.NoteSync.Like(notes[at]) then
-      f.like:SetLabel(L.note_liked)
-      f.like:SetEnabled(false)
+  local function keep(like)
+    local n=notes[at]
+    if not n or UI.InFight() then return end
+    if like and (not BT.NoteSync or not BT.NoteSync.Like(n)) then return end
+    if PN.MarkRead(n) then
+      if PlaySound then PlaySound(26905,"SFX") end
+      BT.Print(BT.Lf("note_archived",PN.Display(n.title)))
     end
-  end)
+  end
+  f.like=UI.Button(f,112,36,"note_like",function() keep(true) end)
   f.like:SetPoint("BOTTOMLEFT",14,28)
-  paperButton(f.like)
-  f.done = UI.Button(f, 426, 36, "note_mark_read", function()
-    if not UI.InFight() then PN.MarkRead(notes[at]) end
-  end)
-  f.done:SetPoint("BOTTOM",0,70)
+  f.done=UI.Button(f,308,36,"note_mark_read",function() keep(false) end)
+  f.done:SetPoint("BOTTOMRIGHT",-14,28)
   f.prev = UI.Button(f, 58, 32, nil, function() NU.Step(-1) end)
   f.prev:SetLabel("<")
   f.prev:SetPoint("TOPRIGHT", -136, -3)
   f.next = UI.Button(f, 58, 32, nil, function() NU.Step(1) end)
   f.next:SetLabel(">")
   f.next:SetPoint("LEFT", f.prev, "RIGHT", 4, 0)
-  f.edit = UI.Button(f, 98, 36, "note_edit", function()
+  f.edit = UI.Button(f, 112, 36, "note_edit", function()
     if notes[at] then NU.Open(notes[at]) end
   end)
   f.edit:SetPoint("BOTTOMLEFT",14,28)
-  f.del = UI.Button(f, 132, 36, nil, function()
-    local note = notes[at]
-    if not note then return end
-    askDelete(note)
-  end)
-  f.del:SetPoint("LEFT", f.edit, "RIGHT", 6, 0)
-  f.pin = UI.Button(f, 184, 36, "note_pin_here", function() NU.Open() end)
-  f.pin:SetPoint("BOTTOMRIGHT", -14, 28)
-  for _,b in ipairs({f.close,f.done,f.prev,f.next,f.edit,f.del,f.pin}) do paperButton(b) end
-  inkFont(f.text,media.."fonts\\PfefferMediaeval.otf",18,"Fonts\\SKURRI.TTF")
+  for _,b in ipairs({f.close,f.done,f.prev,f.next,f.edit,f.like}) do paperButton(b) end
+  bodyFont(f.text)
   f.sign:SetWidth(348)
   bindReader(f)
 end
@@ -300,6 +296,7 @@ local function render()
     f.sheet:SetVertexColor(1,1,1)
   end
   local now = PN.api.Now()
+  f.title:SetWidth(#notes>1 and 230 or 360)
   f.count:SetText(#notes > 1 and BT.Lf("note_count", at, #notes) or "")
   f.title:SetText(PN.Display(note.title))
   local meta
@@ -328,7 +325,7 @@ local function render()
 
   f.prev:SetShown(#notes > 1)
   f.next:SetShown(#notes > 1)
-  local mine = PN.CanModify(note, PN.Actor())
+  local mine = note.authorGUID==PN.Actor().guid
   local guid=PN.Actor().guid
   local receipt=note.readers and note.readers[guid]
   local liked=receipt and receipt.liked
@@ -336,13 +333,8 @@ local function render()
   f.like:SetEnabled(not liked)
   f.like:SetLabel(liked and L.note_liked or L.note_like)
   f.edit:SetShown(mine)
-  local remove=PN.CanRemove(note,PN.Actor())
-  f.del:SetShown(not not remove)
-  f.like:SetWidth(remove and 98 or 236)
-  f.del:SetLabel(L.note_delete)
-  -- Refresh after pad bindings and localization, including a reused reader.
+  f.done:SetWidth((mine or f.like:IsShown()) and 308 or 426)
   f.edit:SetLabel(L.note_edit)
-  f.pin:SetLabel(L.note_pin_here)
   f.done:SetLabel(L.note_mark_read)
 end
 
@@ -444,7 +436,7 @@ function NU.Survey(testing)
     f.spark:SetSize(16,36);f.spark:SetBlendMode("ADD");f.spark:SetPoint("CENTER",f.fill,"RIGHT")
     f.castIcon=f:CreateTexture(nil,"ARTWORK")
     f.castIcon:SetSize(26,26);f.castIcon:SetPoint("RIGHT",f,"LEFT",-4,0)
-    f.castIcon:SetTexture("Interface\\Icons\\INV_Misc_EngGizmos_20")
+    f.castIcon:SetTexture("Interface\\AddOns\\Blacktide\\Media\\deeds\\trade_archaeology")
     f.arrow=f:CreateTexture(nil,"ARTWORK")
     f.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
     f.arrow:SetSize(34,34);f.arrow:SetPoint("LEFT",6,0)
@@ -476,7 +468,7 @@ local function onKinshipUse(self,slot)
   if def and not def.consume then useRPItem(def.name) end
 end
 -- Use the inventory APIs only. A full bag never drops an item or replaces a slot.
-local compassIcon="INV_Misc_EngGizmos_20"
+local compassIcon="trade_archaeology"
 local function isCompass(name)
   return name=="Blacktide Compass" or name==L.note_compass_item
 end
@@ -494,7 +486,7 @@ local function giveKinship(k)
   else
     -- Kinship requires a use field. Its Use handler strips pipe separators
     -- before sending an emote and skips the send when nothing remains.
-    local def=items:SaveDesign({name="Blacktide Compass",icon=compassIcon,quality=2,
+    local def=items:SaveDesign({name=L.note_compass_item,icon=compassIcon,quality=2,
       description=L.note_discover.." (/bt discover)",stack=1,useText="|",copies="off"})
     if not def or not def.id then return end
     id=def.id
@@ -529,7 +521,7 @@ local function giveTRP(api)
     local tools=ex.tools
     if not tools or not tools.createItem or not tools.getBlankItemData then return end
     local item=tools.getBlankItemData()
-    item.BA={NA="Blacktide Compass",IC=compassIcon,QA=2,US=true,UN=1,WE=0,VA=0,DE="/bt discover"}
+    item.BA={NA=L.note_compass_item,IC=compassIcon,QA=2,US=true,UN=1,WE=0,VA=0,DE="/bt discover"}
     item.US={AC=L.note_discover,SC="onUse"}
     item.SC={onUse={ST={}}}
     id=tools.createItem(item)
@@ -772,7 +764,7 @@ local function refreshForm()
   local tl, xl = PN.MAX_TITLE - PN.Length(title), PN.MAX_TEXT - PN.Length(text)
   w.titleLeft:SetText(tostring(tl))
   w.textLeft:SetText(tostring(xl))
-  local bad, dim = C.blood or C.border, C.dim
+  local bad, dim = {.65,.05,.01}, {.33,.19,.10}
   local a, b = tl < 0 and bad or dim, xl < 0 and bad or dim
   w.titleLeft:SetTextColor(a[1], a[2], a[3])
   w.textLeft:SetTextColor(b[1], b[2], b[3])
@@ -815,7 +807,7 @@ local function save()
 end
 
 local function buildForm()
-  local w = UI.Window("BlacktideNoteFrame", 480, 430, "note_form_new", { plaqueW = 240 })
+  local w = UI.Window("BlacktideNoteFrame", 480, 466, "note_form_new", { paper=boardPaper, contentTop=44 })
   form = w
   w.hintFn = function() return "" end
   local c = w.content
@@ -825,7 +817,7 @@ local function buildForm()
   tl:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   w.titleLeft = UI.Text(c, BT.Font("GameFontHighlightSmall"))
   w.titleLeft:SetPoint("TOPRIGHT", 0, 0)
-  w.titleBox = UI.EditBox(c, 440, 26)
+  w.titleBox = UI.EditBox(c, 440, 34)
   w.titleBox:SetPoint("TOPLEFT", 0, -18)
   w.titleBox:SetScript("OnEnterPressed", function() w.text:SetFocus() end)
   w.titleBox:SetScript("OnTabPressed", function() w.text:SetFocus() end)
@@ -878,6 +870,19 @@ local function buildForm()
   w.cancel = UI.Button(c, 100, 26, "note_f_cancel", function() w:Hide() end)
   w.cancel:SetPoint("RIGHT", w.save, "LEFT", -8, 0)
 
+  titleFont(w.title)
+  titleFont(w.titleBox)
+  bodyFont(w.text)
+  for _,field in ipairs({w.titleBox,w.text}) do
+    field:SetBackdropColor(.98,.86,.65,.25)
+    field:SetBackdropBorderColor(.37,.17,.045,.45)
+    field:SetTextColor(.19,.085,.025)
+  end
+  for _,label in ipairs({w.title,tl,xl,rl,el,w.status,w.radiusValue,w.titleLeft,w.textLeft}) do
+    label:SetShadowOffset(0,0)
+    label:SetTextColor(.24,.10,.04)
+  end
+  for _,b in ipairs({w.less,w.more,w.expiry,w.save,w.cancel}) do paperButton(b) end
   w.ctx.onAction = function(action)
     if action == "BACK" then
       local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()

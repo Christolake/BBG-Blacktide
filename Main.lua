@@ -23,7 +23,7 @@ local function notOfficer() return not (BT.CanSeeWarCouncil and BT.CanSeeWarCoun
 local TAB_DEFS = {
   { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\warCouncil", locked = notOfficer },
   { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\roster" },
-  { key = "vault", build = function() return BT.Vault.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\companyVault" },
+  { key = "vault", build = function() return BT.Vault.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\quarterdeck\\warCouncil\\coffers" },
   { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\campfire" },
   { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
   { key = "spoils",      build = function() return BT.RaidPoints.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\spoilsOfWar", locked = function() return not BT.ExperimentalVisible("spoils") end },

@@ -1918,7 +1918,12 @@ function UI.Window(name, w, h, titleKey, opts)
   f:SetClampedToScreen(true)
   local skin=BT.Skins.Current()
   f.sectionTitle = false
-  if skin.chrome=="classic" then
+  if opts.paper then
+    f:Hide()
+    opts.paper(f)
+    f.title=UI.Text(f,BT.Font("GameFontNormalLarge"),titleKey)
+    f.title:SetPoint("TOPLEFT",20,-6)
+  elseif skin.chrome=="classic" then
     -- the game's classic dialog frame (thick carved border), tinted with the
     -- guild colors: border = tabard border color, background = tabard color
     f:SetBackdrop({

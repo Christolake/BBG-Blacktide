@@ -389,6 +389,16 @@ local function build(kind, ...)
   return table.concat(parts, SEP)
 end
 
+-- Pinned notes belong only to the actual guild. Never fan out to Company channels.
+function Comms.NoteGuild(identity,kind,...)
+  if not BT.InGuild() or BT.Identity()~=identity then return end
+  local msg=build(kind,...)
+  if #msg>MAX_MSG then return end
+  enqueue("GUILD",nil,msg,nil,function()
+    return BT.InGuild() and BT.Identity()==identity and BT.PlacedNotes.Enabled()
+  end)
+end
+
 function Comms.Broadcast(kind, ...)
   if not BT.InGuild() then return end
   local msg = build(kind, ...)

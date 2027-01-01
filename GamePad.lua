@@ -91,7 +91,7 @@ local function changed()
   if BT.UI and BT.UI.PadChanged then BT.UI.PadChanged() end
 end
 
-local apply, clear, gameFocus
+local apply, clear, gameFocus, hadGame
 local searchBound=false
 local function activeSearch()
   local top=GP.Top()
@@ -144,9 +144,16 @@ end
 gameFocus=function()
   if not GP.NativeOn() then return nil end
   local m = GamepadMode and GamepadMode.FrameControlsManager
-  if not (m and m.GetActiveFrame) then return nil end
-  local ok, f = pcall(m.GetActiveFrame, m)
-  if ok and f and f.IsShown and f:IsShown() and f.GetCenter then return f end
+  if m and m.GetActiveFrame then
+    local ok, f = pcall(m.GetActiveFrame, m)
+    if ok and f and f.GetCenter and f.IsShown and f:IsShown()
+      and (not f.IsVisible or f:IsVisible()) then return f end
+  end
+  -- The combined backpack can be visible before the focus manager reports it.
+  local bag=ContainerFrameCombinedBags
+  if bag and bag.GetCenter and bag.IsVisible and bag:IsVisible() then return bag end
+  bag=ContainerFrame1
+  if bag and bag.GetCenter and bag.IsVisible and bag:IsVisible() then return bag end
   return nil
 end
 
@@ -280,8 +287,11 @@ function GP.Push(ctx)
     changed()
     return
   end
+  local native=gameFocus()
+  local keepNative=native and (#stack==0 or yielded or native~=hadGame)
   stack[#stack + 1] = ctx
-  yielded = ctx.passive and true or false   -- a window just opened: it takes the controller (a passive one waits)
+  hadGame=native
+  yielded = not not (ctx.passive or keepNative)
   apply()
   changed()
 end
@@ -293,6 +303,7 @@ function GP.Pop(ctx)
   end
   if #stack == 0 then
     clear()
+    hadGame = nil
     yielded = false
   else
     if wasTop and GP.Top().waitForView then yielded=true end
@@ -353,7 +364,7 @@ end
 
 local function rightStickY() return sticks.ry end
 
-local hadGame = false
+
 local lastActive = nil
 local lastSide = nil
 local lastBack = false
@@ -452,8 +463,8 @@ watch:SetScript("OnUpdate", function(_, elapsed)
       apply()
       changed()
     end
-    local game = GP.NativeOn() and gameFocus() ~= nil
-    if game and not hadGame and not yielded then        -- a game window just took it
+    local game = gameFocus()
+    if game and game~=hadGame and not yielded then        -- a game window just took it
       yielded = true
       apply()
       changed()
@@ -471,7 +482,7 @@ watch:SetScript("OnUpdate", function(_, elapsed)
     local side = game and gameSide() or nil
     local search=active and not yielded and activeSearch()
     local bindFilter=not not (search and not search.edit:HasFocus())
-    if side ~= lastSide or (not yielded and bindFilter~=searchBound) then                             -- re-aim LT / RT
+    if game~=hadGame or side ~= lastSide or (not yielded and bindFilter~=searchBound) then                             -- re-aim LT / RT
       lastSide = side
       apply()
       changed()

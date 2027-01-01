@@ -164,11 +164,15 @@ local request
 function P.HistoryStatus()
   local q=request
   if not q or q.key~=scope() then return end
-  local parts,total=0,0
+  local parts,total,failed=0,0,false
+  local now=GetTime()
   for _,p in pairs(q.peers) do
-    if p.n then parts=parts+p.got;total=total+p.n end
+    -- A valid completed batch is replaced by a receipt before we get here.
+    if p.n and p.got==p.n then failed=true
+    elseif p.n and now<p.untilTime then parts=parts+p.got;total=total+p.n end
   end
   if total>0 then return "rp_sync_parts",parts,total end
+  if failed then return "rp_sync_invalid",0,0 end
   if q.asked==0 then return "rp_sync_none",0,0 end
   if q.empty==q.asked then return "rp_sync_empty",q.empty,q.asked end
   if q.received>0 then return end
@@ -257,6 +261,7 @@ C.On("RHD1",function(who,dist,_,id,size,i,n,part,...)
     if not d or #batch>=300 then return end
     batch[#batch+1]=d
   end
+  if #batch==0 then return end
   local rows=records()
   q.peers[who]={received=true,untilTime=p.untilTime,refreshAt=GetTime()+600}
   q.received=q.received+1

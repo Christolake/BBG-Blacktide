@@ -3,8 +3,7 @@ local UI,L=BT.UI,BT.L
 local T={}
 BT.Tidecoin=T
 
--- Local collection only. Item uses and previews can inspect but never award.
-local goals={{1,1},{5,3},{10,5}}
+-- Wallets stay local. Never accept a balance or reward amount from the wire.
 local window
 local function wallet(guild,guid,create)
   if not guild or not guid or not BT.db then return end
@@ -23,26 +22,38 @@ function T.Balance()
   return w and w.balance or 0,w and w.found or 0
 end
 
--- Called only when the reader creates a new receipt for another author's note.
-function T.Discovered(guild,guid)
+local function award(guild,guid,likes)
   local w=wallet(guild,guid,true)
   if not w then return end
-  w.found=w.found+1
-  for _,goal in ipairs(goals) do
-    if w.found==goal[1] then
-      w.balance=w.balance+goal[2]
-      BT.Print(BT.Lf("tidecoin_earned",goal[2],w.balance))
-      break
-    end
-  end
+  local amount=likes and 3 or 1
+  if likes then w.likes=(w.likes or 0)+1 else w.found=w.found+1 end
+  w.balance=w.balance+amount
+  BT.Print(BT.Lf("tidecoin_earned",amount,w.balance))
+  if T.Refresh then T.Refresh() end
   if window and window:IsShown() and not window.preview then T.Open() end
+end
+function T.Discovered(guild,guid) award(guild,guid,false) end
+function T.Liked(guild,guid) award(guild,guid,true) end
+
+function T.Attach(parent,anchor)
+  local b=CreateFrame("Button",nil,parent)
+  b:SetSize(200,36);b:SetPoint("TOP",anchor,"BOTTOM",0,-6)
+  local icon=b:CreateTexture(nil,"ARTWORK")
+  icon:SetSize(34,34);icon:SetPoint("LEFT",12,0)
+  icon:SetTexture("Interface\\AddOns\\"..ADDON.."\\Media\\games\\tidecoin")
+  local balance=UI.Text(b,BT.Font("GameFontNormalLarge"))
+  balance:SetPoint("LEFT",52,0);balance:SetTextColor(1,.79,.32)
+  T.Refresh=function() balance:SetText(T.Balance().."  Tidecoin") end
+  b:SetScript("OnShow",T.Refresh)
+  b:SetScript("OnClick",function() T.Open() end)
+  T.Refresh()
 end
 
 local function build()
   local w=UI.Window(ADDON.."Tidecoin",422,322,"tidecoin_title")
   local c=w.content
   local coin=c:CreateTexture(nil,"ARTWORK")
-  coin:SetTexture("Interface\\AddOns\\"..ADDON.."\\Media\\games\\coin")
+  coin:SetTexture("Interface\\AddOns\\"..ADDON.."\\Media\\games\\tidecoin")
   coin:SetSize(76,76);coin:SetPoint("TOPLEFT",8,-4)
   local function label(x,y,width,big)
     local t=UI.Text(c,BT.Font(big and "GameFontNormalLarge" or "GameFontHighlight"))
@@ -54,7 +65,7 @@ local function build()
   w.scope=label(99,43,265)
   w.caption=label(10,94,360)
   w.rows={}
-  for i=1,#goals do
+  for i=1,2 do
     local y=132+(i-1)*34
     w.rows[i]={label(10,y,222),label(235,y,130)}
   end
@@ -68,18 +79,16 @@ function T.Open(preview)
   local w=window
   w.preview=preview==true
   local amount,found=T.Balance()
-  if w.preview then amount,found=4,5 end
+  if w.preview then amount,found=4,1 end
   w.amount:SetText(amount.."  Tidecoin")
   w.scope:SetText(w.preview and L.tidecoin_preview or (BT.me or "").." · "..(BT.GuildName() or ""))
   w.caption:SetText(L.tidecoin_notes)
-  for i,goal in ipairs(goals) do
-    local row=w.rows[i]
-    row[1]:SetText(math.min(found,goal[1]).." / "..goal[1])
-    row[1]:SetTextColor(1,.91,.74)
-    row[2]:SetText("+"..goal[2].." Tidecoin")
-    if found>=goal[1] then row[2]:SetTextColor(.43,.89,.51)
-    else row[2]:SetTextColor(.70,.64,.58) end
-  end
+  local account=wallet(BT.GuildName(),BT.PlacedNotes.Actor().guid)
+  local likes=w.preview and 1 or account and account.likes or 0
+  w.rows[1][1]:SetText(L.tidecoin_found.." ("..found..")")
+  w.rows[1][2]:SetText("+1 Tidecoin")
+  w.rows[2][1]:SetText(L.tidecoin_likes.." ("..likes..")")
+  w.rows[2][2]:SetText("+3 Tidecoin")
   w:Show()
   return w
 end

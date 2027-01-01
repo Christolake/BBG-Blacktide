@@ -9,4 +9,7 @@
     BlacktideOpenTab("professions")
   </Binding>
   <Binding name="CLICK BlacktideRankApplyKey:LeftButton" category="ADDONS"/>
+  <Binding name="BLACKTIDE_DISCOVER_NOTE" category="ADDONS">
+    BlacktideDiscoverNote()
+  </Binding>
 </Bindings>

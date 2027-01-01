@@ -59,6 +59,16 @@ update();assert(not bindings.PADFORWARD)
 -- Native focus takes priority, then View returns to the addon's own bindings.
 activeFrame=nativeFrame;update();assert(gp.Yielded() and not bindings.PAD1 and bindings.PADBACK)
 gp.Dispatch("VIEW");assert(not gp.Yielded() and bindings.PAD1)
+local oldBag=ContainerFrameCombinedBags
+ContainerFrameCombinedBags=setmetatable({IsVisible=function() return true end},{__index=nativeFrame})
+activeFrame=nil;update()
+assert(gp.Yielded() and not bindings.PAD1 and gp.ReturnKey()=="PADLTRIGGER")
+gp.Pop(ctx);gp.Push(ctx)
+assert(gp.Yielded() and not gp.HasFocus(ctx.frame))
+gp.Dispatch("VIEW");update();assert(gp.HasFocus(ctx.frame))
+ContainerFrameCombinedBags=oldBag;activeFrame=nativeFrame;update()
+assert(gp.Yielded())
+gp.Dispatch("VIEW")
 -- Never change the native pointer, glow or legend (forbid() would fail apply).
 -- A combat transition drops our bindings using the secure state driver in-game.
 combat=true;bindings={};events.PLAYER_REGEN_DISABLED();gp.Dispatch("ACCEPT");assert(dispatches==1)

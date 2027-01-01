@@ -97,6 +97,7 @@ Quarterdeck.lua
 BugReport.lua
 Tidecoin.lua
 PlacedNotes.lua
+NoteSync.lua
 PlacedNotesUI.lua
 RaidPoints.lua
 RaidLedger.lua

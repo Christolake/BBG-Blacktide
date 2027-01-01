@@ -483,6 +483,7 @@ local function buildHub()
 
   local personal=UI.Button(hub,200,28,"camp_journal",function() R.OpenJournal() end)
   personal:SetPoint("TOPRIGHT",-12,-24)
+  if BT.Tidecoin and BT.Tidecoin.Attach then BT.Tidecoin.Attach(hub,personal) end
   if BT.NativeRP then
     local profile=UI.Button(hub,200,28,"native_edit",BT.NativeRP.Open)
     profile:SetPoint("TOPLEFT",12,-24)

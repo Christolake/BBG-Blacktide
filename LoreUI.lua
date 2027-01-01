@@ -289,7 +289,7 @@ function P.Open(showSamples)
     for i,color in ipairs({{.14,.36,.18},{.55,.10,.08},{.2,.29,.56}}) do
       local b=CreateFrame("Button",nil,c)
       local width=math.floor((fold-18)/3)
-      b:SetPoint("TOPLEFT",9+(i-1)*width,-465);b:SetSize(width,56)
+      b:SetPoint("TOPLEFT",9+(i-1)*width,-474);b:SetSize(width,65)
       local function bookmark(x,y,w,h)
         strip(b,x,y,w,h,"ARTWORK",unpack(color))
         for j=1,w/2-1 do
@@ -297,11 +297,19 @@ function P.Open(showSamples)
           strip(b,x+w/2+j,y+h+j-1,w/2-j,1,"ARTWORK",unpack(color))
         end
       end
-      bookmark(math.floor(width/2)-9,0,18,24)
-      b.gold=strip(b,math.floor(width/2)-9,3,18,2,"OVERLAY",1,.78,.34)
-      bookmark(2,38,8,10)
+      local ribbon=CreateFrame("Frame",nil,b)
+      ribbon:SetSize(18,32);ribbon:EnableMouse(false)
+      strip(ribbon,0,0,18,24,"ARTWORK",unpack(color))
+      for j=1,8 do
+        strip(ribbon,0,23+j,9-j,1,"ARTWORK",unpack(color))
+        strip(ribbon,9+j,23+j,9-j,1,"ARTWORK",unpack(color))
+      end
+      b.ribbon=ribbon
+      b.tail=strip(b,math.floor(width/2)-9,0,18,9,"ARTWORK",unpack(color))
+      b.gold=strip(ribbon,0,3,18,2,"OVERLAY",1,.78,.34)
+      bookmark(2,45,8,10)
       local label=UI.Text(b,BT.Font("GameFontHighlightSmall"),labels[i])
-      label:SetPoint("LEFT",14,-15);label:SetWidth(width-16);label:SetTextColor(1,.91,.70)
+      label:SetPoint("LEFT",14,-18);label:SetWidth(width-16);label:SetTextColor(1,.91,.70)
       b:SetScript("OnEnter",function() b:SetAlpha(1) end)
       b:SetScript("OnLeave",function() b:SetAlpha(b.chosen and 1 or .78) end)
       local mode=modes[i]
@@ -781,6 +789,24 @@ function P.Open(showSamples)
       refresh(true)
     end)
     import:SetPoint("TOPLEFT",fold+5,-493);import:SetWidth(159)
+    local function discover()
+      if not library or not BT.Modules then return end
+      local ok,scan=BT.Modules.Call("deeds","Engine","Notes","compass")
+      if ok and scan then win:Hide() end
+    end
+    local compass=UI.Button(win.content,245,30,"note_discover",discover)
+    compass:SetPoint("TOPLEFT",fold+5,-493)
+    compass:SetPadKey("PAD3")
+    local icon=compass:CreateTexture(nil,"ARTWORK")
+    icon:SetPoint("RIGHT",-4,0);icon:SetSize(24,24)
+    icon:SetTexture("Interface\\Icons\\INV_Misc_EngGizmos_20")
+    compass:HookScript("OnEnter",function(self)
+      GameTooltip:SetOwner(self,"ANCHOR_TOP")
+      GameTooltip:SetText(L.note_compass_item)
+      GameTooltip:AddLine("/bt discover",1,.86,.58)
+      GameTooltip:Show()
+    end)
+    compass:HookScript("OnLeave",function() GameTooltip:Hide() end)
     local function switchBook()
       if samples then
         samples=false;website=BT.WebDeeds~=nil
@@ -818,6 +844,9 @@ function P.Open(showSamples)
       win.title:SetText(library and L.lore_found or diary and L.lore_diary or L.lore_title)
       for i,b in ipairs(ribbons) do
         b.chosen=i==(library and 3 or diary and 1 or 2)
+        b.ribbon:ClearAllPoints()
+        b.ribbon:SetPoint("TOP",b,"TOP",0,b.chosen and -8 or 0)
+        b.tail:SetShown(b.chosen)
         b.gold:SetShown(b.chosen);b:SetAlpha(b.chosen and 1 or .78)
         b:SetShown(not samples and (i==2 or i==1 and BT.Journal~=nil or i==3 and BT.PlacedNotes and BT.PlacedNotes.Library~=nil))
       end
@@ -834,6 +863,7 @@ function P.Open(showSamples)
       end
       local canImport=not library and not diary and not samples and not website and BT.RealOfficerSelf()
       area:SetShown(canImport);import:SetShown(diary or canImport)
+      compass:SetShown(library and true or false)
       erase:SetShown(diary)
       import:SetLabel(diary and (v.paused and L.journal_resume or L.journal_pause) or L.lore_import)
       journal:SetShown(diary);journal:SetLabel(L.journal_notes)
@@ -855,6 +885,7 @@ function P.Open(showSamples)
         return
       end
       if action=="BACK" then win:Hide()
+      elseif library and action=="ALT" then discover()
       elseif diary and action=="ALT2" then erase:Click()
       elseif action=="MENU" or action=="PAGEUP" then switchBook()
       elseif reading and action=="RIGHT" and mapIndex==1 and maps(2) then
@@ -875,7 +906,7 @@ function P.Open(showSamples)
       elseif reading and action=="DOWN" then turn(1)
       else list:HandleAction(action) end
     end
-    win.hintFn=function() if diary then return L.journal_hint.."  "..L.lore_switch_hint end;return ((library or samples or website or not BT.RealOfficerSelf()) and L.lore_sample_hint or L.lore_hint).."  "..L.lore_switch_hint end
+    win.hintFn=function() if library then return L.lore_sample_hint.."  [X] "..L.note_discover.."  "..L.lore_switch_hint end;if diary then return L.journal_hint.."  "..L.lore_switch_hint end;return ((library or samples or website or not BT.RealOfficerSelf()) and L.lore_sample_hint or L.lore_hint).."  "..L.lore_switch_hint end
     win:HookScript("OnHide",function() putAway();paste:SetText("");paste:ClearFocus();clear();stopSweep() end)
     local elapsed=0
     win:SetScript("OnUpdate",function(_,dt)

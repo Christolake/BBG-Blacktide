@@ -38,7 +38,7 @@ local definitions={
       Drafts={"LoreDraftsUI","Open"},
       Inbox={"LoreInboxUI","Open"},
     },
-    -- Placed notes remain local. This is the existing Deeds protocol only.
+    -- Pinned notes use guild-only NoteSync separately from signed Deeds.
     Protocol={WantsDocument={"Lore","WantsDocument"}},
   },
 }

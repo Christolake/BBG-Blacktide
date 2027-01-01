@@ -508,7 +508,7 @@ function V.Search(query,category)
     for key,item in pairs(index(snapshot)) do
       local text=(item.name.." "..location.." "..item.id):lower()
       if category and not item.category then item.category=classify(item.id) end
-      local fits=not category or (item.category or "other")==category
+      local fits=not category or (type(category)=="table" and category[item.category or "other"]) or (item.category or "other")==category
       for _,word in ipairs(words) do if not text:find(word,1,true) then fits=false;break end end
       if fits then
         local row=groups[key]
@@ -585,6 +585,21 @@ local function createSlot(parent,i)
   local shade=cell:CreateTexture(nil,"OVERLAY")
   shade:SetPoint("BOTTOMLEFT",1,1);shade:SetPoint("BOTTOMRIGHT",-1,1)
   shade:SetHeight(2);shade:SetColorTexture(0,0,0,.32)
+  -- The rim and icon need separate masks to preserve a one-pixel inset.
+  if cell.CreateMaskTexture and cell.icon.AddMaskTexture then
+    local path="Interface\\AddOns\\"..ADDON.."\\Media\\vaultSlotMask"
+    local function rounded(texture,anchor)
+      local mask=cell:CreateMaskTexture()
+      if mask and mask:SetTexture(path,"CLAMPTOBLACKADDITIVE","CLAMPTOBLACKADDITIVE")~=false then
+        mask:SetAllPoints(anchor)
+        texture:AddMaskTexture(mask)
+      end
+    end
+    rounded(bg,cell)
+    rounded(cell.border,cell)
+    rounded(cell.icon,cell.icon)
+    shade:Hide()
+  end
   cell.count=UI.Text(cell,"NumberFontNormal")
   cell.count:SetPoint("BOTTOMRIGHT",-3,2)
   cell.count:SetShadowColor(0,0,0,1);cell.count:SetShadowOffset(1,-1)
@@ -622,7 +637,11 @@ function V.Refresh(reset)
     pageCount=math.max(1,math.ceil(#results/98))
     resultPage=math.min(resultPage,pageCount)
     title:SetText(resultPage.." / "..pageCount)
-    status:SetText((category and L["vault_"..category].."  ·  " or "")..BT.Lf("vault_results",#results))
+    local names={}
+    for _,key in ipairs(categories) do
+      if category and category[key] then names[#names+1]=L["vault_"..key] end
+    end
+    status:SetText(BT.Lf("vault_results",#results)..(#names>0 and "  -  "..table.concat(names,", ") or ""))
     bank:SetLabel(L.clear)
   end
   if reset or (not results and shown~=snapshot) then
@@ -645,10 +664,10 @@ function V.Refresh(reset)
     if item then
       local _,_,quality=safe(C_Item and C_Item.GetItemInfo or GetItemInfo,item.id)
       local color=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
-      if color then r,g,b=color.r,color.g,color.b end
+      if color and quality~=1 then r,g,b=color.r,color.g,color.b else r,g,b=.62,.56,.49 end
       cell.icon:SetTexture(safe(C_Item and C_Item.GetItemIconByID or GetItemIcon,item.id) or 134400)
     end
-    cell.border:SetColorTexture(r,g,b,item and .72 or .24)
+    cell.border:SetColorTexture(r,g,b,item and .48 or .18)
   end
   if results and GameTooltip:IsOwned(cells[focus]) then inspect(focus) end
 end
@@ -702,21 +721,28 @@ function V.Build()
     search=UI.EditBox(c,614,26)
     search:SetPoint("TOPLEFT",6,-384)
     search:SetMaxLetters(80)
-    local function selectCategory(key)
-      category=key
+    local function toggle(key)
+      if not key or key=="all" then
+        category=nil
+      else
+        category=category or {}
+        if category[key] then category[key]=nil else category[key]=true end
+        local n=0
+        for _ in pairs(category) do n=n+1 end
+        if n==0 or n==#categories-1 then category=nil end
+      end
       resultPage=1
       V.Refresh(true)
     end
     UI.Placeholder(search,"vault_search",function()
       local options={}
       for _,key in ipairs(categories) do
-        local choice
-        if key~="all" then choice=key end
-        options[#options+1]={text=(category==choice and "> " or "")..L["vault_"..key],
-          onClick=function() selectCategory(choice) end}
+        options[#options+1]={text=L["vault_"..key],keepOpen=true,
+          isChecked=function() return (category==nil and key=="all") or (category~=nil and category[key]==true) end,
+          onClick=function() toggle(key) end}
       end
       return options
-    end,nil,function() selectCategory(nil) end)
+    end,nil,function() toggle(nil) end)
     local generation=0
     search:SetScript("OnTextChanged",function()
       generation=generation+1

@@ -40,7 +40,12 @@ Verify both skins, the configured audio levels and mute indicators, location
 consent, gamepad navigation and the optional effects on square minimaps in
 WoW Forever. BT-01 now has local square-edge placement and effect scaling.
 Verify clipping and layering with the default UI, ElvUI and SexyMap before closing it.
-PR #65 remains account-local. Settings under Map and the note commands use the same switch.
+New pinned notes are shared with the current guild. Existing private notes require
+explicit publication by the author with /bt note publish <number> after /bt note list.
+Check /bt note sync with two clients, including reconnect, withdrawals and delayed likes.
+The author and reader must overlap online to exchange updates. Discovery grants one
+Tidecoin and each unique character like grants the author three. Wallets are local
+and unsuitable for trades or raid accounting.
 
 ## Stabilization
 

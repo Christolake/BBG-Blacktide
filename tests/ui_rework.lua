@@ -3700,6 +3700,14 @@ do
     BT.PlacedNotes={Library=function() return {entries={{id="note:test",at=10,title="Message",subtitle="Scout",story="Saved words"}}} end}
     w.ctx.onAction("MENU")
     assert(list.data[1].id=="note:test" and hasText("Saved words"))
+    local previousModules,used=BT.Modules,false
+    BT.Modules={Call=function(id,layer,op,arg)
+      used=id=="deeds" and layer=="Engine" and op=="Notes" and arg=="compass"
+      return true,nil
+    end}
+    w.ctx.onAction("ALT")
+    assert(used and w:IsShown(),"X uses the compass without a satchel and keeps the book on failure")
+    BT.Modules=previousModules
     w.ctx.onAction("MENU")
     assert(list.data[1]==row)
     BT.PlacedNotes=priorNotes

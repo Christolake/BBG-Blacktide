@@ -119,7 +119,10 @@ function M.RefreshModuleLabels()
   if not win or not BT.ModuleLabels then return end
   for i,t in ipairs(tabs) do
     local key="tab_"..TAB_DEFS[i].key
-    if rawget(t.button,"label") then t.button.label:SetText(BT.ModuleLabels.Get(key) or L[key]) end
+    if rawget(t.button,"label") then
+      local compact=key=="tab_vault" and BT.Skins.Current().navigation=="horizontal"
+      t.button.label:SetText(BT.ModuleLabels.Get(key) or (compact and L.vault_short or L[key]))
+    end
   end
   M.UpdateTitle()
 end
@@ -483,7 +486,7 @@ local function build()
     local b
     if horizontal then
       local width = i == 1 and councilWidth or regularWidth
-      b = UI.TopTab(tabBar, x, width, "tab_" .. d.key, "tab_tip_" .. d.key, d.key=="announce", click, d.topIcon and d.icon)
+      b = UI.TopTab(tabBar, x, width, d.key=="vault" and "vault_short" or "tab_" .. d.key, "tab_tip_" .. d.key, d.key=="announce", click, d.topIcon and d.icon)
       x = x + width
     else
       b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, click)
@@ -536,12 +539,7 @@ local function build()
           local width = i == 1 and councilWidth or normalWidth
           b:SetLayout(left, width)
           if TAB_DEFS[i].key=="vault" then
-            b.label:SetText(L.tab_vault)
-            b.label:SetFontObject(BT.Font("GameFontNormal"))
-            if b.label.IsTruncated and b.label:IsTruncated() then
-              b.label:SetFontObject(BT.Font("GameFontNormalSmall"))
-            end
-            if b.label.IsTruncated and b.label:IsTruncated() then b.label:SetText(L.vault_short) end
+            b.label:SetText(BT.ModuleLabels and BT.ModuleLabels.Get("tab_vault") or L.vault_short)
           end
           left = left + width
         else
@@ -660,6 +658,10 @@ end
 
 function _G.BlacktideToggle() M.Toggle() end
 -- Legacy numeric shortcuts predate the move of Company Vault.
+function _G.BlacktideDiscoverNote()
+  BT.Modules.Call("deeds","Engine","Notes","compass")
+end
+
 function _G.BlacktideOpenTab(i)
   if type(i)=="string" then M.OpenTab(i) else M.Open(({[3]=4,[4]=5,[5]=6,[6]=7,[7]=3})[i] or i) end
 end
@@ -1021,6 +1023,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.RecordsUI.Open()                -- guild totals and biggest catches (Records.lua)
   elseif cmd == "bug" or cmd == "report" then
     BT.BugReport.Open()
+  elseif cmd=="discover" or cmd=="compass" then
+    BT.Modules.Call("deeds","Engine","Notes","compass")
   elseif cmd == "note" or cmd == "notes" then
     BT.Modules.Call("deeds","Engine","Notes",rest or "")
   elseif cmd == "channel" then

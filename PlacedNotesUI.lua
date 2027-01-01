@@ -18,15 +18,16 @@ local board, form
 local notes, at = {}, 1
 local closed = false      -- closed with the X: away until the player leaves and returns
 local function askDelete(note)
-  if not PN.CanModify(note, PN.Actor()) then BT.Print(L.note_err_not_allowed) return end
+  if not PN.CanRemove(note, PN.Actor()) then BT.Print(L.note_err_not_allowed) return end
   local key = ADDON .. "_DELETE_PLACED_NOTE"
   StaticPopupDialogs[key] = {
     text = L.note_delete_sure, button1 = ACCEPT, button2 = CANCEL,
     timeout = 0, whileDead = true, hideOnEscape = true,
     OnAccept = function(_, selected)
       if not selected or PN.Get(selected.id) ~= selected then BT.Print(L.note_err_not_found) return end
+      local title=PN.Display(selected.title)
       local ok, err, n = PN.Delete(selected.id, PN.Actor(), PN.api.Now())
-      if ok then BT.Print(BT.Lf("note_taken_down", PN.Display(selected.title))) else BT.Print(PN.Reason(err, n)) end
+      if ok then BT.Print(BT.Lf("note_taken_down",title)) else BT.Print(PN.Reason(err, n)) end
     end,
   }
   StaticPopup_Show(key, PN.Display(note.title), nil, note)
@@ -132,6 +133,7 @@ end
 local function bindReader(f)
   local gp=BT.GamePad
   if not gp or not gp.Push then return end
+  f.like:SetPadKey("PAD3")
   local actions={ACCEPT=f.done,BACK=f.close,ALT=f.edit,ALT2=f.pin,MENU=f.del,PREV=f.prev,NEXT=f.next}
   local keys={ACCEPT="PAD1",BACK="PAD2",ALT="PAD3",ALT2="PAD4",MENU="PADRSTICK",
     PREV="PADLSHOULDER",NEXT="PADRSHOULDER"}
@@ -144,6 +146,7 @@ local function bindReader(f)
   f.ctx={frame=f,passive=true,waitForView=true,onAction=function(action)
     if not f.padOpen or UI.InFight() then return end
     if action=="UP" or action=="DOWN" then scroll(action=="UP" and -1 or 1);return end
+    if action=="ALT" and f.like:IsShown() then f.like:Click();return end
     local button=actions[action]
     if button and button:IsShown() then button:Click() end
   end}
@@ -246,6 +249,15 @@ local function buildBoard()
   f.meta:SetTextColor(.33,.19,.10)
   f.title:SetTextColor(.32,.095,.035)
 
+  f.like=UI.Button(f,236,36,"note_like",function()
+    if UI.InFight() or not BT.NoteSync then return end
+    if BT.NoteSync.Like(notes[at]) then
+      f.like:SetLabel(L.note_liked)
+      f.like:SetEnabled(false)
+    end
+  end)
+  f.like:SetPoint("BOTTOMLEFT",14,28)
+  paperButton(f.like)
   f.done = UI.Button(f, 426, 36, "note_mark_read", function()
     if not UI.InFight() then PN.MarkRead(notes[at]) end
   end)
@@ -317,8 +329,16 @@ local function render()
   f.prev:SetShown(#notes > 1)
   f.next:SetShown(#notes > 1)
   local mine = PN.CanModify(note, PN.Actor())
+  local guid=PN.Actor().guid
+  local receipt=note.readers and note.readers[guid]
+  local liked=receipt and receipt.liked
+  f.like:SetShown(not mine and note.public and BT.NoteSync~=nil or false)
+  f.like:SetEnabled(not liked)
+  f.like:SetLabel(liked and L.note_liked or L.note_like)
   f.edit:SetShown(mine)
-  f.del:SetShown(mine)
+  local remove=PN.CanRemove(note,PN.Actor())
+  f.del:SetShown(not not remove)
+  f.like:SetWidth(remove and 98 or 236)
   f.del:SetLabel(L.note_delete)
   -- Refresh after pad bindings and localization, including a reused reader.
   f.edit:SetLabel(L.note_edit)
@@ -327,65 +347,74 @@ local function render()
 end
 
 -- A HUD prompt and a minimap pin, never a simulated camera projection.
-local compassFrame,survey,zoneState
-function PN.OnCompass(state)
-  zoneState=state
-  if survey and survey:IsShown() then
-    if compassFrame then compassFrame:Hide() end
-    return
-  end
-  if not state or UI.InFight() then
-    if compassFrame then compassFrame:Hide() end
-    return
-  end
-  if not compassFrame then
-    local f = CreateFrame("Frame", nil, UIParent)
-    compassFrame = f
-    f:SetSize(258, 32)
-    f:SetPoint("TOP", UIParent, "TOP", 0, -95)
-    f:EnableMouse(false)
-    local bg = f:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints(); bg:SetColorTexture(.055,.033,.025,.8)
-    f.icon = f:CreateTexture(nil, "ARTWORK")
-    f.icon:SetTexture("Interface\\AddOns\\Blacktide\\Media\\pins\\kraken")
-    f.icon:SetSize(26,26); f.icon:SetPoint("LEFT",4,0)
-    f.label = UI.Text(f, BT.Font("GameFontHighlightSmall"))
-    f.label:SetPoint("LEFT",34,0); f.label:SetWidth(218)
-  end
-  local pending = state=="note_unfound"
-  compassFrame.icon:SetVertexColor(1,pending and .55 or .9,pending and .15 or .73)
-  compassFrame.label:SetText(L[state])
-  compassFrame:Show()
-end
-
+local survey
 -- A local survey never sends an emote, awards a discovery or opens a note.
+-- Copy the cast bar geometry, never its scripts, events or protected state.
+local function positionCast(f)
+  local pad=InputUtil and BT.U(InputUtil.IsGamepadUIEnabled)
+  local bar=OpulentCastingBarsFrame or (pad and GamepadPlayerCastingBarFrame)
+    or PlayerCastingBarFrame or CastingBarFrame
+  local width,height=260,24
+  f:ClearAllPoints()
+  local x,y
+  if bar and bar.GetCenter and bar.GetEffectiveScale then
+    local ok,cx,cy=pcall(bar.GetCenter,bar)
+    if ok and cx and cy and not (issecretvalue and (issecretvalue(cx) or issecretvalue(cy))) then
+      local ratio=bar:GetEffectiveScale()/UIParent:GetEffectiveScale()
+      x,y=cx*ratio,cy*ratio
+      width=math.max(160,math.min(650,bar:GetWidth()*ratio))
+      height=math.max(22,math.min(54,bar:GetHeight()*ratio))
+    end
+  end
+  if x then f:SetPoint("CENTER",UIParent,"BOTTOMLEFT",x,y)
+  else f:SetPoint("BOTTOM",UIParent,"BOTTOM",0,185) end
+  f:SetSize(width,height)
+  f.castWidth=width-4
+  f.label:ClearAllPoints();f.label:SetPoint("CENTER");f.label:SetWidth(width-8)
+  f.label:SetShadowOffset(1,-1)
+  f.fill:ClearAllPoints();f.fill:SetPoint("LEFT",2,0);f.fill:SetHeight(height-4)
+  f.fill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  f.fill:SetVertexColor(.94,.55,.11)
+  f.spark:Show();f.castIcon:Show()
+end
 local function endSurvey()
   if not survey then return end
   survey:SetScript("OnUpdate",nil)
   survey:Hide()
   PN.surveying=nil
-  PN.OnCompass(zoneState)
+  survey.bearing=nil
 end
+local function moving()
+  local speed=GetUnitSpeed and GetUnitSpeed("player")
+  return speed and not (issecretvalue and issecretvalue(speed)) and speed>0
+end
+BT.On("PLAYER_STARTED_MOVING",function()
+  if survey and survey:IsShown() and not PN.surveying then endSurvey() end
+end)
 local function updateSurvey(f,dt)
   f.age=f.age+dt
-  if UI.InFight() or not PN.Enabled() or f.age>=63 then endSurvey();return end
-  if f.age<3 then f.fill:SetWidth(math.max(1,250*f.age/3));return end
-  if not PN.surveying then
-    if PN.api.PlayerMapPosition()~=f.map then endSurvey();return end
-    PN.surveying=f.testing and "test" or true
-    PN.Refresh()
-    f.fill:Hide()
+  if UI.InFight() or not PN.Enabled() or f.age>=8 then endSurvey();return end
+  -- The result is a snapshot. Only the expiry clock runs after casting.
+  if PN.surveying then return end
+  if moving() then endSurvey();return end
+  if (UnitCastingInfo and BT.U(UnitCastingInfo,"player")) or (UnitChannelInfo and BT.U(UnitChannelInfo,"player")) then endSurvey();return end
+  if f.age<3 then f.fill:SetWidth(math.max(1,f.castWidth*f.age/3));return end
+  local map,x,y=PN.api.PlayerMapPosition()
+  if map and (map~=f.map or math.abs(x-f.x)>.00001 or math.abs(y-f.y)>.00001) then
+    endSurvey();return
   end
-  if f.age<f.nextTick then return end
-  f.nextTick=f.age+.08
-  local b=PN.Bearing()
+  PN.surveying=true
+  f.fill:Hide();f.spark:Hide();f.castIcon:Hide()
+  f:ClearAllPoints();f:SetSize(314,48);f:SetPoint("TOP",UIParent,"TOP",0,-95)
+  f.label:ClearAllPoints();f.label:SetPoint("CENTER",17,1);f.label:SetWidth(264)
+  local b,reason=PN.Bearing(f.map,f.testing)
+  f.bearing=b or false
+  if reason=="stop" then endSurvey();return end
   if not b then
-    f.arrow:Hide();f.label:SetText(L.note_survey_clear)
-    f.finished=f.finished or f.age+2
-    if f.age>=f.finished then endSurvey() end
+    f.arrow:Hide();f.label:SetTextColor(1,.86,.58)
+    f.label:SetText(reason=="empty" and L.note_survey_clear or L.note_survey_unknown)
     return
   end
-  f.finished=nil
   local facing=GetPlayerFacing and GetPlayerFacing()
   if issecretvalue and issecretvalue(facing) then facing=nil end
   f.arrow:SetShown(facing~=nil and b.yards>.5)
@@ -394,34 +423,40 @@ local function updateSurvey(f,dt)
   local red,green=math.min(1,2.2-2*hot),math.min(1,.18+hot*2)
   f.arrow:SetVertexColor(red,green,.16)
   f.label:SetTextColor(red,green,.23)
-  f.label:SetText(BT.Lf("note_yards",math.floor(b.yards+.5)))
+  local range="~"..BT.Lf("note_yards",math.floor(b.yards+.5))
+  f.label:SetText(b.mine and (L.note_survey_own.." - "..range) or range)
 end
 function NU.Survey(testing)
-  if not BT.db or UI.InFight() or (survey and survey:IsShown()) then return end
+  if not BT.db or UI.InFight() or moving() or (survey and survey:IsShown()) then return end
   if not PN.Enabled() then BT.Print(L.note_off);return end
   if not PN.Ready() then BT.Print(L.note_err_no_guild);return end
-  local map=PN.Here()
+  local map,x,y=PN.Here()
   if not map then BT.Print(L.note_err_position);return end
   if not survey then
     local f=CreateFrame("Frame",nil,UIParent)
     survey=f
-    f:SetSize(258,42);f:SetPoint("TOP",UIParent,"TOP",0,-95);f:EnableMouse(false)
+    f:SetSize(314,48);f:SetPoint("TOP",UIParent,"TOP",0,-95);f:EnableMouse(false)
     local bg=f:CreateTexture(nil,"BACKGROUND")
     bg:SetAllPoints();bg:SetColorTexture(.06,.028,.02,.92)
     f.fill=f:CreateTexture(nil,"BORDER")
-    f.fill:SetPoint("BOTTOMLEFT",4,3);f.fill:SetHeight(4);f.fill:SetColorTexture(.98,.71,.28)
+    f.spark=f:CreateTexture(nil,"ARTWORK")
+    f.spark:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
+    f.spark:SetSize(16,36);f.spark:SetBlendMode("ADD");f.spark:SetPoint("CENTER",f.fill,"RIGHT")
+    f.castIcon=f:CreateTexture(nil,"ARTWORK")
+    f.castIcon:SetSize(26,26);f.castIcon:SetPoint("RIGHT",f,"LEFT",-4,0)
+    f.castIcon:SetTexture("Interface\\Icons\\INV_Misc_EngGizmos_20")
     f.arrow=f:CreateTexture(nil,"ARTWORK")
     f.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
     f.arrow:SetSize(34,34);f.arrow:SetPoint("LEFT",6,0)
     f.label=UI.Text(f,BT.Font("GameFontHighlight"))
-    f.label:SetPoint("CENTER",10,1);f.label:SetWidth(215)
+    f.label:SetPoint("CENTER",17,1);f.label:SetWidth(264)
   end
+  positionCast(survey)
   survey.testing=testing==true
-  survey.map,survey.age,survey.nextTick,survey.finished=map,0,0,nil
-  survey.label:SetTextColor(1,.86,.58);survey.label:SetText(L.note_survey)
+  survey.map,survey.x,survey.y,survey.age,survey.bearing=map,x,y,0,false
+  survey.label:SetTextColor(1,.86,.58);survey.label:SetText(L.note_discover)
   survey.arrow:Hide();survey.fill:SetWidth(1);survey.fill:Show()
   survey:Show();survey:SetScript("OnUpdate",updateSurvey)
-  if compassFrame then compassFrame:Hide() end
   return survey
 end
 BT.On("PLAYER_REGEN_DISABLED",endSurvey)
@@ -440,6 +475,89 @@ local function onKinshipUse(self,slot)
   local def=row and self:Get(row.def)
   if def and not def.consume then useRPItem(def.name) end
 end
+-- Use the inventory APIs only. A full bag never drops an item or replaces a slot.
+local compassIcon="INV_Misc_EngGizmos_20"
+local function isCompass(name)
+  return name=="Blacktide Compass" or name==L.note_compass_item
+end
+local function giveKinship(k)
+  local items=k.Items
+  if not k.db or not k:ExtOn("inventory") or items:FreeSlots()<1 then return end
+  for _,row in pairs(items:Bag()) do
+    local def=items:Get(row.def)
+    if def and isCompass(def.name) then return end
+  end
+  local id=BT.db.compassKinshipDesign
+  if id then
+    local def=items:Get(id)
+    if not def or def.consume or not isCompass(def.name) or def.useText~="|" then return end
+  else
+    -- Kinship requires a use field. Its Use handler strips pipe separators
+    -- before sending an emote and skips the send when nothing remains.
+    local def=items:SaveDesign({name="Blacktide Compass",icon=compassIcon,quality=2,
+      description=L.note_discover.." (/bt discover)",stack=1,useText="|",copies="off"})
+    if not def or not def.id then return end
+    id=def.id
+    BT.db.compassKinshipDesign=id
+  end
+  return items:Add(id,1)==0
+end
+
+local function giveTRP(api)
+  local ex,inv=api.extended,api.inventory
+  if not inv or not inv.getInventory or not inv.addItem or not inv.getItemCount then return end
+  local bag=inv.getInventory()
+  if not bag or bag.id~="main" or not bag.content then return end
+  local co=ex.getClass(bag.id).CO
+  if not co or co.OI then return end
+  local slot
+  -- Main has 16 regular slots. Slot 17 is reserved for quick access.
+  for i=1,math.min(16,(co.SR or 5)*(co.SC or 4)) do
+    if not bag.content[tostring(i)] then slot=tostring(i);break end
+  end
+  if not slot then return end
+  for _,row in pairs(bag.content) do
+    local def=ex.getClass(row.id)
+    if def and def.BA and isCompass(def.BA.NA) then return end
+  end
+  local id=BT.db.compassTRPDesign
+  if id then
+    if not ex.classExists(id) or inv.getItemCount(id,bag)>0 then return end
+    local item=ex.getClass(id)
+    if not item.BA or not isCompass(item.BA.NA) or not item.BA.US then return end
+  else
+    local tools=ex.tools
+    if not tools or not tools.createItem or not tools.getBlankItemData then return end
+    local item=tools.getBlankItemData()
+    item.BA={NA="Blacktide Compass",IC=compassIcon,QA=2,US=true,UN=1,WE=0,VA=0,DE="/bt discover"}
+    item.US={AC=L.note_discover,SC="onUse"}
+    item.SC={onUse={ST={}}}
+    id=tools.createItem(item)
+    if not id then return end
+    BT.db.compassTRPDesign=id
+  end
+  local code,count=inv.addItem(bag,id,{count=1},false,slot)
+  return code==0 and count==1
+end
+
+local function provision()
+  if ADDON~="Blacktide" or not BT.db or UI.InFight() or not PN.Enabled() or not PN.Ready() then return end
+  local guid=PN.Actor().guid
+  if not guid then return end
+  -- Respect deliberate removal. Retry a full bag on the next world entry.
+  local given=BT.db.compassIssued or {}
+  local function issue(kind,fn,addon)
+    local key=kind..guid
+    if not addon or given[key] then return end
+    local ok,added=pcall(fn,addon)
+    if ok and added then
+      given[key]=true
+      BT.db.compassIssued=given
+    end
+  end
+  if kinBound then issue("kin:",giveKinship,KinshipRP) end
+  if trpBound then issue("trp:",giveTRP,TRP3_API) end
+end
 local function bindRPItems()
   local api,ext=TRP3_API,TRP3_Extended
   if not trpBound and api and api.RegisterCallback and api.extended and api.extended.getClass
@@ -457,7 +575,10 @@ local function bindRPItems()
   end
 end
 BT.On("PLAYER_LOGIN",bindRPItems)
-BT.On("PLAYER_ENTERING_WORLD",bindRPItems)
+BT.On("PLAYER_ENTERING_WORLD",function()
+  bindRPItems()
+  if kinBound or trpBound then BT.After(4,provision,"Discover Note") end
+end)
 
 local seal
 local function hideSeal()
@@ -624,7 +745,7 @@ end, function()
 end)
 
 -- a fight: the board steps aside and returns when it is over
-BT.On("PLAYER_REGEN_DISABLED", function() PN.OnCompass(nil); PN.OnMarkers(nil); hideSeal(); if board and NU.Showing() then fadeTo(0) end end)
+BT.On("PLAYER_REGEN_DISABLED", function() PN.OnMarkers(nil); hideSeal(); if board and NU.Showing() then fadeTo(0) end end)
 BT.On("PLAYER_REGEN_ENABLED", function() BT.After(0.5, function() PN.Refresh(); show() end) end)
 
 -- ---------------------------------------------------------------------------
@@ -781,7 +902,7 @@ function NU.Open(note)
   editing = note
   radius = nil                                           -- (quiet while the boxes are filled)
   w.title:SetText(note and L.note_form_edit or L.note_form_new)
-  w.status:SetText(L.note_f_local)
+  w.status:SetText(note and not note.public and L.note_f_local or L.note_public)
   w.titleBox:SetText(note and note.title or "")
   w.text:SetText(note and note.text or "")
   radius = math.max(PN.MIN_RADIUS, math.min(PN.MAX_RADIUS, note and note.radius or PN.DEFAULT_RADIUS))
@@ -799,7 +920,11 @@ function NU.Slash(rest)
   cmd = (cmd or ""):lower()
   if cmd == "" or cmd == "pin" or cmd == "new" then
     NU.Open()
-  elseif cmd=="compass" then return NU.Survey(arg=="test")
+  elseif cmd=="compass" or cmd=="discover" then return NU.Survey(arg=="test")
+  elseif cmd=="publish" then
+    local n=PN.All(PN.api.Now())[tonumber(arg) or 0]
+    if PN.Publish(n) then BT.Print(L.note_public) else BT.Print(L.note_err_not_allowed) end
+  elseif cmd=="sync" and BT.NoteSync then BT.NoteSync.Sync()
   elseif cmd == "read" then
     NU.Read()
   elseif cmd == "unread" then

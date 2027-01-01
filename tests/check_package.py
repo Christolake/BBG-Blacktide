@@ -70,6 +70,7 @@ retired = {
 }
 assert not retired & packaged, "Retired nautical / legacy artwork"
 required_art = {
+    "Media/vaultSlotMask.tga", "Media/games/tidecoin.tga",
     "Media/campfire/gamePit.tga", "Media/campfire/gamePitFill.tga",
     "Media/Discord.tga",
     *("Media/tabs/" + name + ".tga" for name in (

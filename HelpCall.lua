@@ -185,8 +185,8 @@ local function actions(c,test)
   local sender=c.sender or c.name
   calls[id]={test=test,home=BT.GuildName(),sender=sender,guild=c.guild,
     target=(test or c.guild) and sender or BT.WhisperTarget(sender),expires=GetTime()+PIN_FOR}
-  return " |cff72d9ff|H"..prefix.."w:"..id.."|h["..L.sos_link_reply.."]|h|r"
-    .." |cff89eb9a|H"..prefix.."j:"..id.."|h["..L.sos_link_join.."]|h|r"
+  return " |cff71d5ff|H"..prefix.."w:"..id.."|h["..L.sos_link_reply.."]|h|r"
+    .." |cff6fae8f|H"..prefix.."j:"..id.."|h["..L.sos_link_join.."]|h|r"
 end
 
 -- c = { name, zone, map, x, y, killer, kcls, klvl, cls, lvl, guild (other guild's name or nil) }

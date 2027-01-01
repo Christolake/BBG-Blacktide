@@ -443,23 +443,61 @@ B.db.noteMini=true
 world.x=.5; tick(); NU.Slash("read"); settle()
 check(board.shown and not seal.shown, "discovery: read command opens the note")
 do
-  local actor, original, state = PN.Actor, PN.OnCompass
-  PN.OnCompass = function(s) state=s; original(s) end
+  local actor = PN.Actor
   B.db.noteCompass=true
   NU.RefreshDiscovery(); settle()
-  check(state=="note_complete" and not first.readers, "compass: author cannot inflate discoveries")
+  check(not PN.OnCompass and not PN.surveying, "no passive zone banner")
+  local oldCast,oldScale=OpulentCastingBarsFrame,UIParent.GetEffectiveScale
+  UIParent.GetEffectiveScale=function()return 1 end
+  OpulentCastingBarsFrame={GetEffectiveScale=function()return 1 end,GetCenter=function()return 300,200 end,
+    GetWidth=function()return 322 end,GetHeight=function()return 30 end}
+  local own=NU.Slash("discover")
+  check(own.castWidth==318,"use the installed cast bar width")
+  OpulentCastingBarsFrame,UIParent.GetEffectiveScale=oldCast,oldScale
+  local step=own.scripts.OnUpdate
+  step(own,3)
+  check(own.bearing and own.bearing.mine and not first.readers,"own pin is a fallback without credit")
+  local guest={guid="guest-scan",name="Visitor"}
+  local pending=note({x=.1},guest)
+  world.x=.6
+  fire("PLAYER_STARTED_MOVING")
+  step(own,4.9)
+  check(own.shown and own.bearing.mine and own.bearing.yards==0,"walking does not update the reading")
+  step(own,.11)
+  check(not own.shown,"reading expires after five seconds")
+  world.x=.5
+  NU.Slash("discover");step(own,1);fire("PLAYER_STARTED_MOVING")
+  check(not own.shown,"movement interrupts the cast")
+  NU.Slash("discover");step(own,1);fight=true;fire("PLAYER_REGEN_DISABLED")
+  check(not own.shown and not NU.Slash("discover"),"combat interrupts and blocks discovery")
+  fight=false;fire("PLAYER_REGEN_ENABLED")
+  local speed=GetUnitSpeed
+  GetUnitSpeed=function() return 7 end
+  check(not NU.Slash("discover"),"cannot cast while running")
+  GetUnitSpeed=speed
+  NU.Slash("discover");step(own,3)
+  check(own.bearing and not own.bearing.mine and math.abs(own.bearing.yards-400)<.01,"unread note takes priority over nearby own pin")
+  PN.Delete(pending.id,guest,world.now)
+  step(own,.5)
+  check(own.bearing and not own.bearing.mine,"changes after resolution do not redirect the compass")
+  fire("ZONE_CHANGED_NEW_AREA")
+  check(not own.shown and not PN.surveying,"leaving zone stops compass")
   PN.Actor=function() return {guid="reader1", name="Scout"} end
   world.x=.6; tick(); settle()
-  check(state=="note_unfound" and not seal.shown and not first.readers, "compass: zone presence without proximity")
+  check(not own.shown and not seal.shown and not first.readers, "compass: zone presence without proximity")
   local demo=B.Tidecoin.Open(true)
   check(demo.preview and not B.db.tidecoins and B.Tidecoin.Balance()==0,"preview cannot mint coins")
   demo:Hide()
+  world.x=.95
+  local far=PN.Bearing(world.map)
+  check(far and math.abs(far.yards-450)<.01,"scan beyond minimap radius")
+  world.x=.6
   local scan=NU.Slash("compass")
   local pulse=scan.scripts.OnUpdate
   pulse(scan,2)
   check(not PN.surveying and not first.readers,"scan needs three seconds and grants no credit")
   pulse(scan,1)
-  check(PN.Bearing() and math.abs(PN.Bearing().yards-100)<.01 and PN.Bearing().north<0 and not PN.Bearing().note,"survey gives a relative bearing only")
+  check(scan.bearing and math.abs(scan.bearing.yards-100)<.01 and scan.bearing.north<0 and not scan.bearing.note,"survey gives a relative bearing only")
   pulse(scan,61)
   check(not PN.surveying and not scan.shown,"survey ends without retaining the display")
   do
@@ -480,6 +518,37 @@ do
     kinUse(KinshipRP.Items,1)
     check(scan.shown and not PN.surveying,"Kinship item starts the survey")
     pulse(scan,64)
+    local bag,created,added={id="main",content={}},0,0
+    for i=1,16 do bag.content[tostring(i)]={id="old"} end
+    local trp=TRP3_API.extended
+    trp.getClass=function(id) return id=="main" and {CO={}} or {BA={NA=id}} end
+    trp.tools={getBlankItemData=function() return {} end,createItem=function(item)
+      created=created+1
+      assert(item.BA.US and item.BA.UN==1 and item.SC[item.US.SC])
+      return "compass"
+    end}
+    TRP3_API.inventory={getInventory=function() return bag end,getItemCount=function() return 0 end,
+      addItem=function(dest,id,data,drop,slot)
+        assert(dest==bag and not drop and slot=="8" and not bag.content[slot])
+        added=added+1;bag.content[slot]={id=id};return 0,1
+      end}
+    local free,designs,copies=0,0,0
+    KinshipRP.db={};KinshipRP.ExtOn=function() return true end
+    local items=KinshipRP.Items
+    items.FreeSlots=function() return free end
+    items.Bag=function() return {} end
+    items.SaveDesign=function(_,data)
+      designs=designs+1
+      assert(not data.consume and data.useText:gsub("[|%s]","")=="")
+      return {id="compass"}
+    end
+    items.Add=function(_,id,count) assert(id=="compass" and count==1);copies=copies+1;return 0 end
+    local enter=events.PLAYER_ENTERING_WORLD[#events.PLAYER_ENTERING_WORLD]
+    enter()
+    check(created==0 and designs==0 and not bag.content["17"],"no designs or quick slot when both bags full")
+    bag.content["8"]=nil;free=1
+    enter();enter()
+    check(created==1 and added==1 and designs==1 and copies==1,"one reusable compass per available RP bag")
     TRP3_API,TRP3_Extended,KinshipRP,hooksecurefunc=api,ext,k,hook
   end
   NU.Slash("list")
@@ -487,7 +556,14 @@ do
   world.x=.51; world.now=world.now+72; tick()
   check(seal.shown and seal.label==EN.note_read and dot.shown and not first.readers, "compass: no range and no automatic receipt, pin independently visible")
   NU.Slash("read"); settle()
-  check(state=="note_complete" and board.shown, "compass: explicit reading completes zone")
+  check(board.shown and not scan.shown,"reading does not trigger the compass")
+  NU.Slash("compass");pulse(scan,3)
+  check(scan.label.text==EN.note_survey_clear and not scan.bearing,"explicit scan reports completed zone")
+  pulse(scan,5.1)
+  check(not scan.shown and not PN.surveying,"empty result disappears")
+  NU.Slash("compass");world.noWorld=true;pulse(scan,3)
+  check(scan.label.text==EN.note_survey_unknown,"missing position never reports an empty zone")
+  world.noWorld=false;pulse(scan,64)
   world.now=world.now+10; NU.Slash("read")
   local saved=PN.Library().entries
   check(#saved==1 and saved[1].subtitle==first.author and saved[1].story:find(PN.Display(first.text),1,true),"one private snapshot per discovery")
@@ -505,7 +581,7 @@ do
   B.db.noteCompass=nil
   world.x=.6; tick(); settle()
   world.x=.5; tick(); NU.Slash("read"); settle()
-  check(state==nil, "compass: switching off hides zone status")
+  check(not scan.shown, "compass remains hidden")
   board.done:Click();settle()
   check(not board.shown and not seal.shown and not PN.Nearest() and not PN.Running(),"read: remove active presentation and ticker")
   check(PN.Get(first.id)==first and PN.Hidden(first,actor().guid) and not PN.Hidden(first,"reader2"),"read: keep original and isolate characters")
@@ -517,7 +593,6 @@ do
   NU.Slash("unread 1")
   check(PN.Nearest()==first and not first.hiddenBy and seal.shown,"read: restore a hidden note")
   NU.Slash("read");settle()
-  PN.OnCompass=original
 end
 B.db.noteAutoOpen=true
 B.db.noteCompass=true

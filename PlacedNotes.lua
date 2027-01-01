@@ -7,10 +7,8 @@ local ADDON, BT = ...
 --  Stand near the spot and a notice board appears (PlacedNotesUI.lua); walk
 --  away and it fades.
 --
---  This first step is LOCAL ONLY: a note is saved on the account and shown
---  to the account's own characters in the same guild. Nothing is sent to the
---  guild yet. The note records are already shaped for sharing ("edited" is
---  the key a newer copy wins by, a taken-down note stays as a tombstone).
+--  New notes are guild publications. Pre-existing private notes require
+--  explicit publication by their author. Reader receipts stay local.
 --
 --  Saved as  BT.db.placedNotes = { guilds = { [guild] = { notes = { [id] = note } } },
 --                                  counters = { [player GUID] = n } }
@@ -203,6 +201,14 @@ function PN.Open(db, key, now)
   PN.libraryRevision=(PN.libraryRevision or 0)+1
   byMap = {}
   if not key then guild = nil return end
+  -- Claim the legacy name-keyed collection once, without publishing it.
+  if BT.Identity then
+    local scoped=BT.Identity(key)
+    if scoped~=key and not store.guilds[scoped] and store.guilds[key] then
+      store.guilds[scoped],store.guilds[key]=store.guilds[key],nil
+    end
+    key=scoped
+  end
   store.guilds[key] = type(store.guilds[key]) == "table" and store.guilds[key] or {}
   guild = store.guilds[key]
   guild.notes = type(guild.notes) == "table" and guild.notes or {}
@@ -220,6 +226,8 @@ function PN.Open(db, key, now)
   for _, note in pairs(guild.notes) do index(note) end
 end
 function PN.Ready() return guild ~= nil end
+function PN.CurrentGuild() return guildKey end
+function PN.Publications() return guild and guild.notes end
 
 function PN.Live(note, now)
   return note ~= nil and not note.deleted and not (note.expires and note.expires <= now)
@@ -262,6 +270,7 @@ end
 function PN.CanModify(note, actor)
   if not note or not actor then return false end
   if actor.guid and note.authorGUID == actor.guid then return true end
+  if note.public then return false end
   return actor.officer == true
 end
 
@@ -308,10 +317,12 @@ function PN.Create(f, actor, now)
     mapID = f.mapID, x = f.x, y = f.y, radius = radius,
     title = title, text = text,
     created = now, edited = now, expires = f.expires, deleted = false,
+    public = BT.NoteSync~=nil,
   }
   guild.notes[id] = note
   index(note)
   changed()
+  if note.public and BT.NoteSync then BT.NoteSync.Send(note) end
   return note
 end
 
@@ -337,7 +348,12 @@ function PN.Edit(id, f, actor, now)
   -- "edited" decides which copy wins once notes are shared: it never goes back
   note.edited = math.max(now, (note.edited or 0) + 1)
   changed()
+  if note.public and BT.NoteSync then BT.NoteSync.Send(note) end
   return note
+end
+
+function PN.CanRemove(note,actor)
+  return PN.CanModify(note,actor) or (note and note.public and BT.RealOfficerSelf and BT.RealOfficerSelf())
 end
 
 -- A taken-down note stays as a tombstone (no words) so that, once notes are
@@ -345,14 +361,47 @@ end
 function PN.Delete(id, actor, now)
   local note = PN.Get(id)
   if not note or note.deleted then return nil, "note_err_not_found" end
-  if not PN.CanModify(note, actor) then return nil, "note_err_not_allowed" end
+  if not PN.CanRemove(note, actor) then return nil, "note_err_not_allowed" end
   unindex(note)
   note.deleted = true
   note.readers, note.hiddenBy = nil, nil
   note.title, note.text = "", ""
   note.edited = math.max(now, (note.edited or 0) + 1)
   changed()
+  if note.public and BT.NoteSync then BT.NoteSync.Send(note) end
   return note
+end
+
+-- Only NoteSync supplies validated, guild-authored records here.
+function PN.Receive(n)
+  if not guild or not n.public then return end
+  local old=guild.notes[n.id]
+  if old and (old.authorGUID~=n.authorGUID or not old.public or old.deleted or old.edited>=n.edited) then return end
+  if n.deleted then
+    if not old then return end
+    n.mapID,n.x,n.y,n.radius=old.mapID,old.x,old.y,old.radius
+    n.title,n.text="",""
+  else
+    if not unit(n.x) or not unit(n.y) or checkRadius(n.radius) then return end
+    n.title,n.text=PN.Clean(n.title,false),PN.Clean(n.text,true)
+    if checkWords(n.title,n.text) then return end
+    if not old and (PN.Count(api.Now())>=PN.CAP_GUILD or PN.Count(api.Now(),n.authorGUID)>=PN.CAP_AUTHOR) then return end
+  end
+  if old then
+    unindex(old)
+    n.readers,n.hiddenBy,n.votes=old.readers,old.hiddenBy,old.votes
+  end
+  guild.notes[n.id]=n
+  index(n)
+  changed()
+end
+
+function PN.Publish(n)
+  if not n or n.public or PN.Get(n.id)~=n or not BT.NoteSync or not PN.Live(n,api.Now())
+    or PN.Actor().guid~=n.authorGUID then return end
+  n.public=true
+  BT.NoteSync.Send(n)
+  return true
 end
 
 -- the reason a write was refused, in words
@@ -445,10 +494,11 @@ function PN.RecordRead(note)
   if not actor.guid or not actor.name or not note or PN.Get(note.id) ~= note
     or not inside[note.id] or not PN.Live(note, now) or PN.Known(note, actor.guid)
     or not PN.Enabled() or api.InInstance() then return false end
+  local archived=guild.library and guild.library[actor.guid] and guild.library[actor.guid][note.id]
   if type(note.readers) ~= "table" then note.readers = {} end
   note.readers[actor.guid] = {name=actor.name, at=now}
   remember(note,actor.guid,now)
-  if BT.Tidecoin then BT.Tidecoin.Discovered(guildKey,actor.guid) end
+  if not archived and BT.Tidecoin then BT.Tidecoin.Discovered(guildKey,actor.guid) end
   return true
 end
 
@@ -489,33 +539,47 @@ function PN.Restore(note)
   return true
 end
 
-local function compass(notes)
-  local state
-  if BT.db and BT.db.noteCompass and notes then
-    local guid = PN.Actor().guid
-    for _, n in ipairs(notes) do
-      if not PN.Known(n, guid) then state="note_unfound"; break end
-      state="note_complete"
+-- Active surveys only. Never use proximity or open a reader to find a bearing.
+-- Search every live note on this map, independently of the 3D/minimap range.
+function PN.Bearing(map,testing)
+  if not guild or not PN.Enabled() or api.InInstance() then return nil,"stop" end
+  local here,x,y=api.PlayerMapPosition()
+  if here and here~=map then return nil,"stop" end
+  local guid=PN.Actor().guid
+  if not here or not guid then return nil,"unknown" end
+  local cont,px,py=api.WorldPosition(here,x,y)
+  if not cont then return nil,"unknown" end
+  local now,best,own,missing=api.Now()
+  for _,n in pairs(byMap[map] or {}) do
+    local mine=n.authorGUID==guid
+    if PN.Live(n,now) and not PN.Hidden(n,guid) and (testing or mine or not PN.Known(n,guid)) then
+      local w=notePos(n)
+      if w and w.cont==cont then
+        local east,north=py-w.wy,w.wx-px
+        local d=east*east+north*north
+        local fallback=mine and not testing
+        if fallback and (not own or d<own.squared) then
+          own={east=east,north=north,squared=d,mine=true}
+        elseif not fallback and (not best or d<best.squared) then
+          best={east=east,north=north,squared=d,mine=mine}
+        end
+      else missing=true end
     end
   end
-  if PN.OnCompass then PN.OnCompass(state) end
+  local target=best or own
+  if target then target.yards=math.sqrt(target.squared);return target end
+  return nil,missing and "unknown" or "empty"
 end
 
--- Only the direction and range of the closest undiscovered story leave
--- this pass. Reuse the proximity ticker and the same world coordinates.
-local bearing
-function PN.Bearing() return bearing end
 function PN.Check()
-  bearing=nil
-  if not guild or not PN.Enabled() or api.InInstance() then compass(); leave() return false end
+  if not guild or not PN.Enabled() or api.InInstance() then leave() return false end
   local map, x, y = api.PlayerMapPosition()
-  if not map then compass(); leave() return next(byMap)~=nil end
+  if not map then leave() return next(byMap)~=nil end
   local notes = PN.ForMap(map, api.Now())
-  if #notes == 0 then compass(); leave() return false end
+  if #notes == 0 then leave() return false end
   local cont, px, py = api.WorldPosition(map, x, y)
-  if not cont then compass(notes); leave() return true end
+  if not cont then leave() return true end
 
-  compass(notes)
   local guid=PN.Actor().guid
   local rows, candidate, live = {}, nil, false
   nearest = nil
@@ -527,13 +591,7 @@ function PN.Check()
       local reach = note.radius + (inside[note.id] and PN.HYSTERESIS or 0)
       local squared = dx * dx + dy * dy
       local hidden=PN.Hidden(note,guid)
-      if not hidden then
-        live=true
-        if PN.surveying and guid and (PN.surveying=="test" or not PN.Known(note,guid))
-          and (not bearing or squared<bearing.squared) then
-          bearing={east=-dy,north=dx,squared=squared,yards=math.sqrt(squared)}
-        end
-      end
+      if not hidden then live=true end
       if squared<=300*300 then
         local row={note=note,east=-dy,north=dx,yards=math.sqrt(squared)}
         if not hidden then rows[#rows+1]=row end
@@ -623,6 +681,7 @@ end
 function PN.SetEnabled(on)
   BT.db.placedNotesOff = (not on) or nil
   changed()
+  if on and BT.NoteSync then BT.NoteSync.Sync() end
 end
 
 -- ---------------------------------------------------------------------------

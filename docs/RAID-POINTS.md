@@ -256,3 +256,53 @@ Real session preparation remains independent and requires original authority.
 - `/bt spoils ejemplo` adds two fictional teams (Black and Red) in memory.
 - New role icons: `ranged` (bow), `dps_tank`, `dps_heal`, `tank_heal`, built
   with `development/role_variant_assets.py`.
+
+## Pasted wishlists
+
+When no client has current wishlists from the GoW desktop app, an officer or an
+Iron Lord can paste them in Spoils of War > Administration:
+
+```sh
+python tools/gow_wishlist.py wishlist.json --out wishlist-paste.txt
+```
+
+`wishlist.json` is the guild's wishlist JSON saved from the Guilds of WoW
+website. The line (`BTWISH1;time;characters;items;Name:1.2.3;...`) holds only
+character names and the item IDs still wanted. It is refused when incomplete,
+dated in the future or more than eight days old, and only characters on the
+guild's roster are taken; the rest are named in chat. It is kept on that client
+alone and never sent on, so whoever runs a raid pastes it themselves. The
+planner and rosters show it unless a member's own shared list is newer; it is
+kept apart from those lists and leaves every view when it expires. The line is
+dated with when the JSON file was saved, not when it was converted, so an old
+export does not outrank what members shared since. A raid
+session reads this client's own GoW first and falls back on the pasted import
+only when GoW holds no current list for the guild; it then says so in chat. A
+raider who is not in the import has no wishlist and the session does not start.
+The GoW API key never goes into the game or this repository.
+
+## Raid report for Discord
+
+The session's Actions menu has **Copy Raid Report for Discord** whenever no
+round is open, while the session runs and after it is closed. It fills the
+session's text box with plain text the raid leader copies and pastes in the
+guild's Discord log channel; the addon itself cannot reach Discord.
+
+The report holds the raid's title, team and date, who ran it, attendance and
+standby, raiders in the group not credited, each item with who received it,
+their tier and winning roll, the Dad KP used by raider, and every roll. It is
+the operator's own unsigned record, like the review: it is never sent over the
+addon's channels and changes nothing in the session. Names and titles are
+escaped so nothing in them reads as Discord markup, a mention or a link. One
+Discord message holds 2,000 characters, so a longer report (a full raid's
+usually is) comes as several numbered messages of whole lines, at most 1,900
+bytes each: the action puts the first in the box, and choosing it again the
+next. Nothing is left out.
+
+## Raid wishes
+
+Spoils of War groups wanted items by raider in the raid wishlist view.
+Outside a group it uses the team roster. Quick sessions use any available
+lists for their crew and can start when some raiders have no list.
+Existing session and ledger permissions apply. Copy reports before saving
+and clearing an officer session.

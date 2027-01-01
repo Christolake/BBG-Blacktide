@@ -824,6 +824,10 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
     elseif which == "fleet" then
       -- the Fleet: my roster, the other ship's roster from the signed officers,
       -- the signed officer list - never the guild a message claims (Fleet.Vouch)
+      -- (a guildmate's addon sending its own chat: evidence for my relay only,
+      -- taken before Vouch so that a name the roster spells differently counts)
+      if (kind == "GP2" or kind == "GP3") and BT.SameGuild(gname, BT.GuildName())
+        and BT.Network and BT.Network.HeardDirect then BT.Network.HeardDirect(who) end
       local g, verified = BT.Fleet.Vouch(who, gname)
       if not g then Comms.Note("fleet", "sender not of the Company (" .. tostring(gname) .. ")") return end
       gname, own, vouched = g, BT.SameGuild(g, BT.GuildName()), verified
@@ -858,6 +862,9 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
       fields[#fields + 1] = rest:sub(pos, s - 1)
       pos = s + 1
     end
+  end
+  if own and which=="fleet" and BT.Network and BT.Network.DirectFrame and (kind=="GP2" or kind=="GP3") then
+    BT.Network.DirectFrame(who,fields[1],fields[2],fields[3],fields[kind=="GP3" and 5 or 4],kind=="GP3" and fields[4] or nil)
   end
   Comms.fromGuild, Comms.fromOwn, Comms.fromChannel, Comms.fromVerified = gname, own, which, vouched
   local ok, err = pcall(fn, who, dist, gk, unpack(fields))

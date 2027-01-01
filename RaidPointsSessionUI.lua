@@ -3,6 +3,7 @@ local S,R,UI,L=BT.RaidPointsSession,BT.RaidPoints,BT.UI,BT.L
 local P={}
 BT.RaidPointsSessionUI=P
 local win,refresh
+local reportPart              -- which message of the raid report is in the box
 local reasons={authority=true,event=true,group=true,identity=true,master=true,spec=true,wishlist=true,
   attendance=true,item=true,tier=true,pending=true}
 local function result(ok,reason)
@@ -77,7 +78,7 @@ local function member(p)
   UI.Menu(p.name,items)
 end
 function P.Open()
-  if not BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then return end
+  if not (BT.RealOfficerSelf() or (BT.RaidPoints.OfficerMode() and BT.RaidLedger and BT.RaidLedger.CanEdit())) or not BT.ExperimentalVisible("spoils") then return end
   if not win then
     win=UI.Window(ADDON.."RaidPointsSession",930,580,"raid_session_title")
     local status=UI.Text(win.content,BT.Font("GameFontHighlight"))
@@ -129,7 +130,13 @@ function P.Open()
       if not v then prepare();return end
       if v.stage=="prepare" then
         items[#items+1]={text=L.raid_session_start,onClick=function()
-          confirm(L.raid_session_start_q,function() return S.Start(true) end)
+          confirm(L.raid_session_start_q,function()
+            local ok,why=S.Start(true)
+            local v=ok and S.View()
+            -- the wishlists came from an officer's pasted import, not from GoW itself: say from when
+            if v and v.wishlistImported then BT.Print(BT.Lf("gs_import_session",date("%d/%m %H:%M",v.wishlistImported))) end
+            return ok,why
+          end)
         end}
       elseif not v.round then
         if v.stage=="running" then
@@ -154,6 +161,17 @@ function P.Open()
           entry:SetText("RP-DRAFT:"..draft:gsub(".",function(c) return string.format("%02x",c:byte()) end));entry:HighlightText();entry:SetFocus()
           return true
         end) end}
+        -- the raid's results as text for the Discord log channel; changes nothing
+        -- one Discord message at a time: choosing it again gives the next one
+        add(L.raid_session_report,function()
+          local report=S.Report()
+          if not report then return false end
+          reportPart=(reportPart or 0)%#report+1
+          entry:SetText(report[reportPart]);entry:HighlightText();entry:SetFocus()
+          BT.Print(#report==1 and L.raid_session_report_done
+            or BT.Lf(reportPart<#report and "raid_session_report_part" or "raid_session_report_last",reportPart,#report))
+          return true
+        end)
         if v.stage=="closed" then add(L.raid_session_review,function()
           local review=S.Review()
           if not review then return false end
@@ -173,7 +191,7 @@ function P.Open()
         end}
       end
       items[#items+1]={text=L.raid_session_abort,onClick=function()
-        confirm(L.raid_session_abort_q,function() S.Abort();entry:SetText("");return true end)
+        confirm(L.raid_session_abort_q,function() S.Abort();entry:SetText("");reportPart=nil;return true end)
       end}
       items[#items+1]={text=L.cancel}
       UI.Menu(L.raid_session_title,items)
@@ -185,7 +203,7 @@ function P.Open()
     end)
     approve:SetPoint("LEFT",button,"RIGHT",10,0)
     local master=UI.Button(win.content,235,26,"loot_roll_master_title",function()
-      if BT.RealOfficerSelf() and BT.LootRollUI then BT.LootRollUI.Slash() end
+      if (BT.RealOfficerSelf() or (BT.RaidPoints.OfficerMode() and BT.RaidLedger and BT.RaidLedger.CanEdit())) and BT.LootRollUI then BT.LootRollUI.Slash() end
     end)
     master:SetPoint("LEFT",approve,"RIGHT",10,0)
     local note=UI.Text(win.content,BT.Font("GameFontHighlightSmall"),"raid_session_note")
@@ -198,7 +216,7 @@ function P.Open()
       if not v then
         status:SetText(R.View() and L.raid_session_empty or L.raid_error_authority)
         if last then list:SetData({},true);last=nil end
-        entry:SetText("");entry:ClearFocus();return
+        entry:SetText("");entry:ClearFocus();reportPart=nil;return
       end
       local line=v.title.." / "..v.crew.." / Dad KP "..v.phase..".0 / "..L["raid_session_"..v.stage]
       if v.round then
@@ -229,9 +247,9 @@ function P.Open()
       else list:HandleAction(action) end
     end
     win.hintFn=function() return L.raid_session_hint end
-    win:HookScript("OnHide",function() entry:SetText("");entry:ClearFocus();item:ClearFocus() end)
+    win:HookScript("OnHide",function() reportPart=nil;entry:SetText("");entry:ClearFocus();item:ClearFocus() end)
     local elapsed=0
-    win:SetScript("OnUpdate",function(_,dt) if not BT.RealOfficerSelf() or not BT.ExperimentalVisible("spoils") then win:Hide();return end;elapsed=elapsed+dt;if elapsed>=1 then elapsed=0;refresh() end end)
+    win:SetScript("OnUpdate",function(_,dt) if not (BT.RealOfficerSelf() or (BT.RaidPoints.OfficerMode() and BT.RaidLedger and BT.RaidLedger.CanEdit())) or not BT.ExperimentalVisible("spoils") then win:Hide();return end;elapsed=elapsed+dt;if elapsed>=1 then elapsed=0;refresh() end end)
   end
   refresh();win:Show()
 end

@@ -1223,10 +1223,17 @@ BT.Comms.On("CG2",function(sender,dist,gk,stamp)
   readyPeers[sender]={stamp=stamp,at=GetTime(),guild=BT.GuildName()}
   BT.Security.Cap(readyPeers,1000,"at")
 end)
+-- A client that just logged in or reloaded has heard nobody's heartbeat yet
+-- and would take itself for the relay and the bridge beside the real ones.
+-- It stands aside until it has listened for longer than one heartbeat round.
+local LISTEN_FIRST = 20
+function N.Listening() return GetTime() - (readiness.since or N.loadedAt or 0) < LISTEN_FIRST end
+function N.Arrived() readiness.since = GetTime() end       -- (logged in, reloaded, or joined this guild)
 local function relayReady(name,stamp,localReady)
   if stamp==nil then stamp=readyStamp() or false end
   if not readyPeer(name,stamp) then return false end
   if BT.IsMe(name) then
+    if N.Listening() then return false end
     if localReady~=nil then return localReady end
     local state=type(BT.ChatRelay)=="table" and BT.ChatRelay.State()
     return state=="active" or state=="forever"
@@ -1250,6 +1257,7 @@ local function announceReady()
 end
 BT.On("PLAYER_LOGIN",function()
   readiness.guild=BT.GuildName()
+  N.Arrived()
   BT.After(15,announceReady)
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(15,announceReady) end
 end)
@@ -1259,6 +1267,7 @@ BT.On("PLAYER_GUILD_UPDATE",function()
     readyPeers={}
     readiness.relayPeers={}
     readiness.guild=guild
+    N.Arrived()
     BT.After(2,announceReady)
   end
 end)
@@ -1330,7 +1339,119 @@ local function relayPortrait(author,guid)
   return ""
 end
 
-local function sendCompany(text, author, class, full, relayed, guid)
+-- One speaker, however the game spelled the name on each route. Forever
+-- characters have two names, and a name can arrive as "First Last",
+-- "First Last-Realm", "First-Last" (the surname in the realm field) or
+-- "First". Split into the first name and whatever follows; two spellings are
+-- the same speaker when the first names match and the rest matches or one of
+-- them has none. "First-Other" and "First Last" stay two people, and so do
+-- "First Last" and "First Last-Other" (the same names on another realm; my
+-- own realm never reaches here, BT.Short and Officers.Full drop it).
+local function nameParts(name)
+  if type(name) ~= "string" then return "", "" end
+  local s = name:match("^%s*(.-)%s*$"):lower()            -- (plain string work only: also runs in the test sandboxes)
+  local first, rest = s:match("^([^%s%-]+)[%s%-]*(.*)$")
+  if not first then return s, "" end
+  local last, tail = rest:match("^([^%s%-]+)%-([^%s%-]+)$")
+  if last and last == tail then rest = last end          -- ("First Last-Last")
+  return first, (rest:gsub("[%s%-]", ""))
+end
+local function sameSpeaker(a, b) return a == b or a == "" or b == "" end
+N.NameParts, N.SameSpeaker = nameParts, sameSpeaker
+
+-- A guildmate's own addon heard sending chat on the Company channel: proof,
+-- stronger than a heartbeat or a remembered version, that it sends its own
+-- lines there. Evidence only, taken before the sender is authenticated
+-- (Comms): it can delay or cancel my relay of that member's line, nothing
+-- else, and never takes part in choosing the relay or the bridge (every
+-- client must agree on those).
+local EVIDENCE_FOR, RELAY_HOLD = 600, 2
+local heardDirect, directFrames, directLines = {}, {}, {}
+-- Only a complete direct message can cancel one corresponding relay.
+function N.DirectFrame(who,id,part,total,payload,size)
+  part,total=tonumber(part),tonumber(total)
+  if type(id)~="string" or #id>36 or not id:match("^%d+%-%d%d%d%d%d%d%-%d+$")
+    or not part or not total or part<1 or part>total or total>6 or part%1~=0 or total%1~=0
+    or type(payload)~="string" or #payload>180 then return end
+  if size and (not tonumber(size) or tonumber(size)<1 or tonumber(size)>600 or not BT.Compression) then return end
+  local key=who.."|"..id.."|"..tostring(size)
+  local now=GetTime()
+  local f=directFrames[key]
+  if not f then
+    f={at=now,parts={},n=0,total=total}
+    directFrames[key]=f
+    BT.Security.Cap(directFrames,64,"at")
+  end
+  if now-f.at>4 or f.total~=total or f.parts[part] then return end
+  f.parts[part],f.n=payload,f.n+1
+  if f.n==total then
+    local body=table.concat(f.parts)
+    if size then
+      if not BT.Security.Budget("chat_inflate:"..who,40,60) then return end
+      body=BT.Compression.Unpack(body,tonumber(size))
+      if type(body)~="string" then return end
+    end
+    local author,text=body:match("^([^|]+)|[^|]*|[^|]*|0|(.+)$")
+    if author and BT.Officers.Full(who)==author then N.HeardDirect(who,text) end
+  end
+end
+function N.HeardDirect(who,text)
+  if type(who) ~= "string" or BT.IsMe(who) then return end
+  local first, rest = nameParts(who)
+  if first == "" then return end
+  local now = GetTime()
+  if text then
+    directLines[#directLines+1]={first=first,rest=rest,text=text,at=now,guild=BT.GuildName()}
+    if #directLines>64 then table.remove(directLines,1) end
+  end
+  local b = heardDirect[first]
+  if not b then
+    b = { rests = {}, n = 0 }
+    heardDirect[first] = b
+  end
+  if b.rests[rest] == nil then
+    if b.n >= 8 then b.rests, b.n = {}, 0 end
+    b.n = b.n + 1
+  end
+  b.rests[rest], b.at = now, now
+  BT.Security.Cap(heardDirect, 1000, "at")
+end
+-- Cancelling a relay can lose a line, so this is stricter than matching two
+-- copies for display: a spelling with the first name alone counts only when
+-- one guildmate has that first name.
+local function directSince(who, t, text)
+  local first, rest = nameParts(who)
+  local b = heardDirect[first]
+  if not b then return false end
+  local alone
+  for r, at in pairs(b.rests) do
+    if at >= t then
+      local function matches()
+        if not text then return true end
+        for i,line in ipairs(directLines) do
+          if line.at>=t and line.guild==BT.GuildName() and line.first==first and line.rest==r and line.text==text then
+            table.remove(directLines,i)
+            return true
+          end
+        end
+      end
+      if r == rest and matches() then return true end
+      if r == "" or rest == "" then
+        if alone == nil then
+          local n = 0
+          for name in pairs(BT.roster) do
+            if nameParts(name) == first then n = n + 1 end
+          end
+          alone = n == 1
+        end
+        if alone and matches() then return true end
+      end
+    end
+  end
+  return false
+end
+
+local function sendCompany(text, author, class, full, relayed, guid, at)
   if N.RelayPaused() then return end
   if BT.CompanyChatPaused and BT.CompanyChatPaused() then return end
   if BT.ChatAuthorBlocked and BT.ChatAuthorBlocked(BT.GuildName(), author) then return end
@@ -1352,7 +1473,8 @@ local function sendCompany(text, author, class, full, relayed, guid)
     end
     if #parts>6 then return end
     msgSeq=msgSeq+1
-    local id=tostring(BT.Now()).."-"..tostring(math.random(100000,999999)).."-"..tostring(msgSeq)
+    -- (a held relay keeps the time the line was said: receivers match copies on it)
+    local id=tostring(at or BT.Now()).."-"..tostring(math.random(100000,999999)).."-"..tostring(msgSeq)
     if type(BT.ChatTransport)=="table" and BT.ChatTransport.Send(id,parts,relayed,author) then return end
     for i,p in ipairs(parts) do send("GP2",id,i,#parts,p) end
     return
@@ -1394,24 +1516,48 @@ BT.On("CHAT_MSG_GUILD", function(_, text, author, ...)
   end
   -- a guildmate without a 1.3 addon: passed on to my company's other guild by one of us
   if BT.roster[who] and not sendsOwnGP(who) and iRelay() then
-    if type(BT.ChatRelay) == "table" and not BT.ChatRelay.Guard() then return end
+    local guard=type(BT.ChatRelay)=="table" and BT.ChatRelay.Guard()
+    if type(BT.ChatRelay)=="table" and not guard then return end
     local guid=select(10,...) -- CHAT_MSG_GUILD argument 12
     if issecretvalue and issecretvalue(guid) then guid=nil end
-    sendCompany(text, who, BT.roster[who].class, "", true, guid or BT.roster[who].guid)
-    N.relayStats.sent, N.relayStats.at = N.relayStats.sent + 1, GetTime()
+    local class = BT.roster[who].class
+    guid = guid or BT.roster[who].guid
+    local function pass(at)
+      sendCompany(text, who, class, "", true, guid, at)
+      N.relayStats.sent, N.relayStats.at = N.relayStats.sent + 1, GetTime()
+    end
+    -- I am missing this member's heartbeat, yet it has the addon (a version on
+    -- record, or its addon heard on the Company channel lately): it just
+    -- logged in, I did, or a heartbeat was lost, and it most likely sends
+    -- this line itself. Wait for that copy and pass the line on only if none
+    -- comes. Allow one second of reordering between channel and guild events.
+    local heard = GetTime()
+    if bstChat() and (BT.HasAddon(who) or directSince(who, heard - EVIDENCE_FOR)) then
+      local said,guild,stamp = BT.Now(),BT.GuildName(),BT.Fleet.TrustStamp()
+      local expected=BT.Clip(text,450):gsub("%^"," ")
+      BT.After(RELAY_HOLD, function()
+        if guild~=BT.GuildName() or stamp~=BT.Fleet.TrustStamp() or not BT.roster[who]
+          or not bstChat() or not relayReady(BT.me) or (guard and not guard())
+          or directSince(who, heard - 1, expected) then return end
+        pass(said)
+      end)
+      return
+    end
+    pass()
   end
 end)
 
 -- one line shown once: (guild, author, text) within 30 s
 local seenLines = {}
 local function firstTime(g, author, text)
-  local key = (g or "") .. "|" .. (author or "") .. "|" .. (text or "")
+  local first, rest = nameParts(author or "")
+  local key = (g or "") .. "|" .. first .. "|" .. (text or "")
   local now = GetTime()
-  if seenLines[key] and now - seenLines[key] < 30 then return false end
-  seenLines[key] = now
-  local n = 0
-  for k, t in pairs(seenLines) do
-    if now - t > 60 then seenLines[k] = nil else n = n + 1 end
+  local seen = seenLines[key]
+  if seen and now - seen.t < 30 and sameSpeaker(seen.rest, rest) then return false end
+  seenLines[key] = { t = now, rest = rest }
+  for k, v in pairs(seenLines) do
+    if now - v.t > 60 then seenLines[k] = nil end
   end
   return true
 end
@@ -1448,7 +1594,7 @@ BT.Comms.On("GP", function(sender, dist, gk, part, total, class, full, text, aut
     all = BT.Security.CleanChat(all)
     -- (a relayer on an older version passed a bridge's copy back: an echo)
     if relayed == "1" and N.LooksBridged(all) then return end
-    if firstTime(g, BT.Short(author), all) then
+    if firstTime(g, author, all) then
       if all ~= "" then N.lastRemoteChat = {guild = BT.GuildName(), at = GetTime(), verified = verified} end
       if verified then N.gpStats.verified = N.gpStats.verified + 1 else N.gpStats.unverified = N.gpStats.unverified + 1 end
       N.ShowChat(g, author, class, full, all, relayed == "1" and sender or nil, not verified)
@@ -1474,7 +1620,8 @@ local bstStamp
 -- unrelated IDs. Match one copy per route to each original occurrence.
 -- Compare send times because fragment repair can delay arrival considerably.
 local function firstCompanyCopy(g,author,text,via,stamp,now,verified)
-  local key=g:lower().."|"..(BT.Officers.Full(author) or author):lower().."|"..text
+  local first,rest=nameParts(author)
+  local key=g:lower().."|"..first.."|"..text
   local route=via or false
   local copies=bstLines[key]
   if not copies then
@@ -1488,12 +1635,12 @@ local function firstCompanyCopy(g,author,text,via,stamp,now,verified)
   end
   for _,line in ipairs(copies) do
     if math.abs(line.stamp-stamp)<3 and not line.routes[route]
-      and (line.verified or not verified) then
+      and sameSpeaker(line.rest,rest) and (line.verified or not verified) then
       line.routes[route]=true
       return false
     end
   end
-  copies[#copies+1]={stamp=stamp,at=now,verified=verified,routes={[route]=true}}
+  copies[#copies+1]={stamp=stamp,at=now,verified=verified,rest=rest,routes={[route]=true}}
   return true
 end
 function N.ReceiveCompanyFrame(sender,dist,gk,id,part,total,payload,...)

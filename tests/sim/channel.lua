@@ -229,6 +229,18 @@ check(gp("Tess", false, "x", "Tmem", true) == nil, "fleet chat: an unverified se
 roster = nil
 s = gp("Tess", true, "x", "Tmem", true)
 check(s and s.unverified == true, "fleet chat: relayed while the roster is unknown: marked unverified")
+do
+  local function legacy(sender, text, author, relayed)
+    shown = nil
+    BT.Comms.fromChannel, BT.Comms.fromGuild, BT.Comms.fromOwn, BT.Comms.fromVerified = "fleet", "The Tide Rises", false, true
+    handlers.GP(sender, "CHANNEL", "x", 1, 1, "MAGE", "", text, author or "", relayed and "1" or "")
+    BT.Comms.fromChannel, BT.Comms.fromGuild, BT.Comms.fromOwn, BT.Comms.fromVerified = nil, nil, true, true
+    return shown
+  end
+  check(legacy("Throk-Ironjaw", "welcome aboard") ~= nil, "fleet chat: a direct line under a two-part name is shown")
+  check(legacy("Tess", "welcome aboard", "Throk Ironjaw", true) == nil, "fleet chat: its relayed copy under the spaced name is not shown again")
+  check(legacy("Tess", "welcome aboard", "Throk Stonefist", true) ~= nil, "fleet chat: the same words from a member who shares the first name are shown")
+end
 -- a bridge's copy of our own line, passed back by a relayer that did not know the bridge: an echo
 check(gp("Tess", true, "[Blacktide] Scout Example: hello ", "Tmem", true) == nil, "fleet chat: a relayed line shaped like a bridge copy of my guild's chat is dropped")
 check(gp("Tess", true, "[The Tide Rises] Tess: hi ", "Tmem", true) == nil, "fleet chat: ... and one naming the other guild")
@@ -317,6 +329,41 @@ do
   NOW=NOW+5
   line("Other",109,relay,true,"a later identical greeting is a new event")
   NOW=old
+end
+-- Forever's two names: the channel sender and the guild chat author of one
+-- speaker are not always spelled alike.
+do
+  local function line(sender,id,body,expected,why)
+    shown=nil
+    gp2(sender,true,tostring(id),1,1,body)
+    check((shown~=nil)==expected,why)
+  end
+  roster["Throk Ironjaw"]=true
+  roster["Throk Stonefist"]=true
+  roster["Throk Ironjaw-Other"]=true
+  line("Throk-Ironjaw",201,"x|MAGE||0|welcome all",true,"two names: the direct line is shown")
+  line("Tess",202,"Throk Ironjaw|MAGE||1|welcome all",false,"two names: its relayed copy under the spaced name is the same line")
+  line("Tess",203,"Throk Ironjaw|MAGE||1|hail",true,"two names: a relayed line is shown")
+  line("Throk",204,"x|MAGE||0|hail",false,"two names: its direct copy under the first name alone is the same line")
+  line("Throk Ironjaw",205,"x|MAGE||0|hail",true,"two names: a repeat by the same route still appears")
+  line("Tess",211,"Throk Ironjaw-Other|MAGE||1|hail",true,"two names: the same names on another realm are another speaker")
+  line("Throkk",206,"x|MAGE||0|welcome all",true,"two names: a longer first name is someone else")
+  -- two members who share a first name are two speakers
+  line("Throk-Ironjaw",207,"x|MAGE||0|same words",true,"shared first name: one member's direct line")
+  line("Tess",208,"Throk Stonefist|MAGE||1|same words",true,"shared first name: another member's relayed line is not taken for its copy")
+  line("Tess",209,"Throk Ironjaw|MAGE||1|same words",false,"shared first name: the first member's own relayed copy still is")
+  line("Throk-Otherrealm",210,"x|MAGE||0|same words",true,"a same-named player of another realm is someone else")
+  roster["Throk Ironjaw"],roster["Throk Stonefist"],roster["Throk Ironjaw-Other"]=nil,nil,nil
+end
+do
+  local function parts(n) local a,b=N.NameParts(n); return a.."|"..b end
+  check(parts("Throk Ironjaw")=="throk|ironjaw" and parts("Throk Ironjaw-Ironjaw")=="throk|ironjaw"
+    and parts("Throk-Ironjaw")=="throk|ironjaw" and parts(" THROK ")=="throk|" and parts("")=="|" and parts(nil)=="|",
+    "every spelling of a name splits into the same first name and rest")
+  check(parts("Throk Ironjaw-Other")=="throk|ironjawother" and not N.SameSpeaker("ironjaw","ironjawother"),
+    "the same two names on another realm are someone else")
+  check(N.SameSpeaker("ironjaw","ironjaw") and N.SameSpeaker("","ironjaw") and N.SameSpeaker("ironjaw","") and not N.SameSpeaker("ironjaw","stonefist"),
+    "the rest must match unless one spelling has none")
 end
 gp2("Tess",true,"8",1,1,"Tmem|MAGE|R1:Orc:3|1|portrait")
 check(shown and shown.race=="Orc" and shown.sex==3 and shown.full=="","verified relay portrait separated from RP name")

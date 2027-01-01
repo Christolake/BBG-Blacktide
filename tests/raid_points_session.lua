@@ -4,7 +4,7 @@ local now=1800000000
 local domain="US:RPPVP:Horde:blacktide"
 local officer=true
 local events={}
-local BT={db={},Config={},Now=function()return now end,Identity=function()return domain end,
+local BT={Clip=function(text,n) return text:sub(1,n) end,db={},Config={},Now=function()return now end,Identity=function()return domain end,
   Trim=function(s)return s:match("^%s*(.-)%s*$")end,On=function(k,f)events[k]=f end,After=function()end,
   GuildName=function()return "Blacktide" end,RealOfficerSelf=function()return officer end}
 assert(loadfile("Config.lua"))("Blacktide",BT)
@@ -48,7 +48,19 @@ test(not S.Start(false),"explicit approval required")
 d.guild="Other";test(not S.Start(true),"wrong guild wishlist rejected");d.guild="Blacktide"
 local first=d.wishlists[1]
 d.wishlists[1]=d.wishlists[2];test(not S.Start(true),"duplicate and missing wishlist rejected");d.wishlists[1]=first
-test(S.Start(true),"approved wishlists frozen")
+-- no current list in this client's own GoW: the import an officer pasted here, and only that
+local liveGoW=GuildsOfWow
+local pasted={["demo one"]={123},["demo two"]={123,456}}
+local importAt=now-3600
+GuildsOfWow=nil
+test(not S.Start(true),"no GoW list and no pasted import: refused")
+BT.GoWShare={Imported=function() return importAt and {at=importAt,guild="Blacktide"} or nil end,
+  ImportedItems=function(name) return importAt and pasted[name:lower()] or nil end}
+pasted["demo two"]=nil;test(not S.Start(true),"a raider missing from the pasted import: refused");pasted["demo two"]={123,456}
+importAt=nil;test(not S.Start(true),"an import that is too old is not used");importAt=now-3600
+GuildsOfWow=liveGoW
+test(S.Start(true) and not S.View().wishlistImported,"this client's own GoW list comes first: approved wishlists frozen")
+BT.GoWShare=nil
 d.wishlists[1].wishlist[1].itemId=999
 test(not S.Declare("one","healer",false),"spec immutable during raid")
 test(not S.Draft() and S.View().stage=="running","empty raid cannot be closed")
@@ -79,6 +91,26 @@ test(S.CloseRoll() and S.View().round.winners[1]=="Demo One","winner determined"
 test(not S.ConfirmDelivery(false),"delivery requires confirmation")
 test(S.ConfirmDelivery(true),"no-charge receipt")
 test(not S.Attendance("one","clear",true),"delivered receipts retain approved attendance")
+-- the raid report for the Discord log channel
+BT.me="Demo One"
+local keepInfo=GetItemInfo
+GetItemInfo=function(id) return id==123 and "Blade of *Tests* |cffff0000@everyone http://x.example" or nil end
+local before=S.View().people[1].balance
+local function reportText() local r=S.Report();return r and table.concat(r,"\n"),r end
+local report,parts=reportText()
+test(report and #parts==1 and report:find("**Raid report: Demo raid**",1,true) and report:find("run by Demo One",1,true)
+  and report:find("session still open",1,true),"report names the raid and who ran it")
+test(report:find("**Attendance (2)**: Demo One, Demo Two",1,true),"report lists attendance")
+test(report:find("to **Demo One** (wishlist, won the tie-break with 80)",1,true),"report lists the loot won and how it was won")
+test(report:find("**Loot won (1)**",1,true) and report:find("everyone passed",1,true),"passed rounds are listed and not counted as loot")
+test(report:find("(tie-break)",1,true) and report:find("Demo Two 70",1,true),"report keeps tie-breaks and every roll")
+test(report:find("**Dad KP used**: none",1,true),"report says when no Dad KP was used")
+test(not report:find("|",1,true) and not report:find("@everyone",1,true) and not report:find("://",1,true)
+  and report:find("\\*Tests\\*",1,true),"report carries no markup, pipes, mentions or links from names")
+test(S.View().people[1].balance==before and S.View().stage=="running","report changes nothing")
+GetItemInfo=nil
+test(reportText():find("item #123",1,true),"report falls back to the item number")
+GetItemInfo=keepInfo
 local raw=S.Draft()
 local parsed=raw and R.Replay(raw,domain,0)
 test(parsed and parsed.history[#parsed.history].at==now and parsed.history[#parsed.history].balance==parsed.members[parsed.history[#parsed.history].member].balance and parsed.history[#parsed.history-2].at==now,"signed attendance records closing time and resulting balance")
@@ -88,6 +120,7 @@ test(not R.Replay((raw:gsub(":90:0",":101:0",1)),domain,0),"reject out-of-range 
 test(parsed and parsed.members.one.balance==10 and parsed.raids[eventID],"valid extension and full occurrence hash")
 test(R.View().members[1].balance==5 and R.View().sequence==1,"unsigned draft never changes signed balance")
 test(not S.OpenRound(123),"closed draft immutable")
+test(reportText() and not reportText():find("session still open",1,true),"report after closing")
 test(S.Review():find("PASS",1,true),"operator can audit no-award rounds")
 test(S.Review() and S.Review():find("abc%-long") and S.Review():find("Demo One",1,true),"review retains event provenance and rolls")
 test(not R.Import(raw,string.rep("0",512)),"draft cannot bypass signature")
@@ -136,6 +169,26 @@ events.CHAT_MSG_SYSTEM("CHAT_MSG_SYSTEM","Demo Two rolls 90 (1-100)")
 test(S.View().round.pending==1 and S.ResumeTiebreak(),"expired tie can collect missing rolls")
 test(pair(100,40) and S.View().round.winners[1]=="Demo Two" and S.ConfirmDelivery(true),"previous tied player's roll remains locked")
 now=now-121
+test(reportText():find("Dad KP used 10",1,true) and reportText():find("**Dad KP used**: Demo One 10",1,true),"report gives the Dad KP used, by raider")
+do
+  -- too long for one message: several, each whole lines under the limit, nothing left out
+  local whole=reportText()
+  local keep=S.ReportMax;S.ReportMax=260
+  local joined,several=reportText()
+  local fits,numbered,lines=true,true,0
+  for i,m in ipairs(several) do
+    fits=fits and #m<=S.ReportMax
+    numbered=numbered and m:find("**Raid report: Demo raid** ("..i.."/"..#several..")",1,true)==1
+  end
+  for line in whole:gmatch("[^\n]+") do
+    if not line:find("**Raid report",1,true) then
+      lines=lines+1
+      if not joined:find(line,1,true) then fits=false end
+    end
+  end
+  test(#several>1 and fits and numbered and lines>5,"a long report is split into numbered messages that each fit, with every line kept")
+  S.ReportMax=keep
+end
 test(S.Draft() and S.Review():find("reroll",1,true) and R.View().members[1].balance==10,"tiebreak audit is provisional")
 S.Abort()
 test(S.Prepare(eventID,"crew-a"),"session can be prepared anew before signing")
@@ -148,7 +201,7 @@ test(S.CloseRoll() and S.ConfirmDelivery(true),"inactive winner confirmed withou
 test(S.View().people[1].balance==10 and S.View().people[2].balance==10,"loser and inactive winner retain points")
 raw=S.Draft();parsed=raw and R.Replay(raw,domain,0)
 test(parsed and parsed.members.one.balance==20 and parsed.members.two.balance==20,"no debit for inactive winner in signed draft")
-officer=false;test(not S.View(),"rank revocation invalidates session")
+officer=false;test(not S.View() and not S.Report(),"rank revocation invalidates session")
 local parse=S.RollParser("%2$d (%3$d-%4$d) : %1$s")
 local name,roll=parse("75 (1-100) : Demo One")
 test(name=="Demo One" and roll==75 and not parse("75 (1-99) : Demo One"),"localized positional format")
@@ -158,4 +211,15 @@ test(doc and not R.WantsDocument("-",doc.policy,doc.sequence,BT.Security.SHA256(
 test(not R.ImportDocument(doc.raw,"-",doc.policy,doc.sequence+1),"sequence mismatch")
 test(not R.ImportDocument(doc.raw:gsub("drop1","drop2"),"-",doc.policy,doc.sequence),"tampered relay rejected")
 test(R.ImportDocument(doc.raw,"-",doc.policy,doc.sequence),"authentic public document idempotent")
+-- a whole session on the pasted import
+officer=true;GuildsOfWow=nil
+BT.GoWShare={Imported=function() return {at=now-3600,guild="Blacktide"} end,ImportedItems=function(name) return pasted[name:lower()] end}
+local again=S.Prepare(eventID,"crew-a") and S.Declare("one","tank",false) and S.Declare("two","dps",false) and S.Start(true)
+test(again and S.View().wishlistImported==now-3600,"a session starts on the pasted import and says so")
+test(again and S.OpenRound(456) and not S.Classify("one","wish") and S.Classify("two","wish") and S.Classify("one","main"),"its items decide who may roll as a wish")
+BT.GoWShare=nil;officer=false
+test(not S.View(),"the session ends on loss of authority")
+BT.RaidTeams={IsIronLord=function() return true end}
+test(not S.Prepare(eventID,"crew-a"),"a raid rank alone cannot run a GM-signed session")
+BT.RaidTeams=nil
 for k,v in pairs(previous) do _G[k]=v[1] end

@@ -308,7 +308,7 @@ local function groupNames()
   local raid = IsInRaid and IsInRaid()
   for i = 1, n do
     local unit = raid and ("raid" .. i) or (i == n and "player" or ("party" .. i))
-    local name = UnitName and UnitName(unit)
+    local name = BT.UnitFullName and BT.UnitFullName(unit) or (UnitName and UnitName(unit))
     if type(name) == "string" and not (issecretvalue and issecretvalue(name)) then out[#out + 1] = name end
   end
   return out

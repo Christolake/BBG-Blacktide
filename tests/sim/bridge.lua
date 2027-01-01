@@ -940,6 +940,8 @@ local oldInfo=GetPlayerInfoByGUID
 GetPlayerInfoByGUID=function(id) if id=="test-guid" then return nil,nil,nil,"Orc",3 end end
 BT.roster.Aaron.guid="test-guid"
 events.CHAT_MSG_GUILD(nil,"legacy member message","Aaron")
+check(#fleetSent==before,"BST: a member known to have the addon is not relayed at once: its own copy may be coming")
+run(2)
 GetPlayerInfoByGUID=oldInfo
 check(fleetSent[#fleetSent][5]:find("|R1:Orc:3|1|",1,true),"GP2 sends portrait token for original author")
 check(#fleetSent>before and fleetSent[#fleetSent][1]=="GP2","BST old-version client is relayed")
@@ -959,7 +961,110 @@ check(#N.fleetLog==logSize,"BST peer without a recorded version does not duplica
 BT.db.versions.Aaron="1.3.0-beta4"
 run(46)
 events.CHAT_MSG_GUILD(nil,"stale member is relayed","Aaron")
+run(2)
 check(#fleetSent>before and N.IBridge(),"BST expired readiness fails over")
+-- the member's own addon is heard sending chat on the Company channel
+do
+  local n = #fleetSent
+  events.CHAT_MSG_GUILD(nil, "welcome", "Aaron")
+  run(1)
+  N.HeardDirect("Aaron","welcome")
+  run(3)
+  check(#fleetSent == n, "BST: the member's own copy arrived while I waited: no relayed copy")
+  -- only a frame after the line cancels: one heard before it proves nothing about this line
+  events.CHAT_MSG_GUILD(nil, "its addon stopped sending", "Aaron")
+  check(#fleetSent == n, "BST: still waited for")
+  run(2)
+  check(#fleetSent == n + 1 and fleetSent[#fleetSent][1] == "GP2" and fleetSent[#fleetSent][5]:match("its addon stopped sending$"),
+    "BST: no copy of its own came after the line: it is passed on, however lately the addon was heard")
+  -- the relayed copy carries the time the line was said, not the time I stopped waiting
+  local realNow = BT.Now
+  local said = realNow()
+  events.CHAT_MSG_GUILD(nil, "timed line", "Aaron")
+  BT.Now = function() return said + 2 end
+  run(2)
+  BT.Now = realNow
+  check(#fleetSent == n + 2 and fleetSent[#fleetSent][2]:match("^(%d+)%-") == tostring(said), "BST: a held relay is stamped with the time the line was said")
+  -- every spelling of the member's name counts; another member's addon does not
+  events.CHAT_MSG_GUILD(nil, "spelled another way", "Aaron")
+  N.HeardDirect("Aaron-Realm","spelled another way")
+  run(2)
+  check(#fleetSent == n + 2, "BST: the member's addon under another spelling of its name cancels too")
+  events.CHAT_MSG_GUILD(nil, "another line", "Aaron")
+  N.HeardDirect("Aaronson"); N.HeardDirect("Tess"); N.HeardDirect(me); N.HeardDirect(nil)
+  run(2)
+  check(#fleetSent == n + 3, "BST: only the member's own addon cancels its relay")
+  -- a member with no version on record whose addon was heard: waited for from then on
+  BT.roster.Fresh = { rankIndex = 7, online = true }
+  events.CHAT_MSG_GUILD(nil, "first line", "Fresh")
+  check(#fleetSent == n + 4, "BST: a member never seen with the addon is relayed without waiting")
+  N.HeardDirect("Fresh")
+  events.CHAT_MSG_GUILD(nil, "second line", "Fresh")
+  check(#fleetSent == n + 4, "BST: once its addon was heard, the next line is waited for")
+  run(1); N.HeardDirect("Fresh","second line"); run(2)
+  check(#fleetSent == n + 4, "BST: ... and its own copy cancels the relay")
+  -- the election changing while I wait loses nothing: the line still goes
+  events.CHAT_MSG_GUILD(nil, "during a change", "Aaron")
+  BT.roster.Aaa = { rankIndex = 7, online = true }
+  handlers.CG2("Aaa", "GUILD", "x", BT.Security.SHA256(stamp))
+  handlers.CR2("Aaa", "GUILD", "x", BT.Security.SHA256(stamp))
+  run(2)
+  check(#fleetSent == n + 5, "BST: a line I held is passed on even if the relay changed hands meanwhile")
+  BT.roster.Aaa, BT.roster.Fresh = nil, nil
+  -- cancelling can lose a line: a first name alone counts only when one guildmate has it
+  BT.roster["Throk Ironjaw"] = { rankIndex = 7, online = true }
+  BT.db.versions["Throk Ironjaw"] = "1.3.0-beta4"
+  n = #fleetSent
+  events.CHAT_MSG_GUILD(nil, "one Throk", "Throk Ironjaw")
+  N.HeardDirect("Throk","one Throk")
+  run(2)
+  check(#fleetSent == n, "BST: the first name alone is that member when nobody shares it")
+  BT.roster["Throk Stonefist"] = { rankIndex = 7, online = true }
+  events.CHAT_MSG_GUILD(nil, "two Throks", "Throk Ironjaw")
+  N.HeardDirect("Throk","two Throks")
+  run(2)
+  check(#fleetSent == n + 1, "BST: with two members of that first name, it cancels neither's relay")
+  events.CHAT_MSG_GUILD(nil, "exact spelling", "Throk Ironjaw")
+  N.HeardDirect("Throk-Ironjaw","exact spelling")
+  run(2)
+  check(#fleetSent == n + 1, "BST: the full name, however joined, still cancels")
+  events.CHAT_MSG_GUILD(nil, "another realm", "Throk Ironjaw")
+  N.HeardDirect("Throk Ironjaw-Other","another realm")
+  run(2)
+  check(#fleetSent == n + 2, "BST: the same names on another realm cancel nothing")
+  BT.roster["Throk Ironjaw"], BT.roster["Throk Stonefist"], BT.db.versions["Throk Ironjaw"] = nil, nil, nil
+  n=#fleetSent
+  events.CHAT_MSG_GUILD(nil,"first of two","Aaron")
+  events.CHAT_MSG_GUILD(nil,"second of two","Aaron")
+  N.DirectFrame("Aaron","123-123456-1",1,2,BT.Officers.Full("Aaron").."|MAGE||0|second ")
+  N.DirectFrame("Aaron","123-123456-1",2,2,"of two")
+  run(2)
+  check(#fleetSent==n+1 and fleetSent[#fleetSent][5]:match("first of two$"),"BST: direct copy cancels only its matching line")
+  n=#fleetSent
+  local oldGuard=BT.ChatRelay.Guard
+  local allowed=true
+  BT.ChatRelay.Guard=function() return function() return allowed end end
+  events.CHAT_MSG_GUILD(nil,"revoked during delay","Aaron")
+  allowed=false
+  run(2)
+  check(#fleetSent==n,"BST: losing relay authority while waiting cancels delivery")
+  BT.ChatRelay.Guard=oldGuard
+  -- a client that just arrived has heard nobody yet: it stands aside for a heartbeat round
+  BT.roster.Plain = { rankIndex = 7, online = true }
+  n = #fleetSent
+  check(not N.Listening() and N.IBridge(), "BST: settled, I bridge")
+  N.Arrived()                                             -- (logged in, reloaded, or joined this guild)
+  check(N.Listening() and not N.IBridge(), "BST: just arrived: not the bridge yet")
+  events.CHAT_MSG_GUILD(nil, "said while I listen", "Plain")
+  check(#fleetSent == n, "BST: just arrived: not the relay yet")
+  run(19)
+  check(N.Listening(), "BST: still listening before a heartbeat round has passed")
+  run(1)
+  events.CHAT_MSG_GUILD(nil, "said after", "Plain")
+  check(not N.Listening() and #fleetSent == n + 1 and N.IBridge(), "BST: having heard no other relay, I take it up")
+  BT.roster.Plain = nil
+  run(46)
+end
 do -- a line with its own ID is written whatever another bridge wrote; its second copy is not
   local oldSpell,oldLink,oldInfo=C_Spell,GetSpellLink,GetSpellInfo
   local gameRecipe="|cffffd000|Henchant:2018|h[Blacksmithing: Rough Sharpening Stone]|h|r"

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Company chat waits for the original before relaying messages from known addon users. Thanks to Karl (CyberM00) for the startup delay and name matching in [PR #71](https://github.com/Christolake/BBG-Blacktide/pull/71).
+- Copy raid reports for Discord from session actions. Import Guilds of WoW wishlists in Spoils of War when live lists are unavailable. Adapted from the wishlist-import branch.
+
 - Guild Vault reads tabs one at a time and retries empty or incomplete reads. Search saved bank tabs with /bt vault and check client support with /bt vault check. Credit to Hack Hellfury for the snapshot queue, item matching, search and diagnostics in [PR #74](https://github.com/Christolake/BBG-Blacktide/pull/74).
 
 - Hold X until the gold ring lights up. A brief pulse and an optional sound signal when to release.

@@ -67,7 +67,8 @@ local officerRanks = {
 function UI.RankColor(rank,index,guildKey)
   local key=(rank or ""):lower()
   local order=officerRanks[guildKey]
-  local k = index==0 and RANK_KIT.gm or RANK_KIT[key] or (order and RANK_KIT[order[index]])
+  local chief=guildKey=="tiderises" and key=="warchief"
+  local k = index==0 and not chief and RANK_KIT.gm or RANK_KIT[key] or (order and RANK_KIT[order[index]])
   if k and not k.labelOnly then return k.hex, true, k end
   return nil, false
 end
@@ -83,7 +84,9 @@ local RANK_MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\ranks\\"
 -- a rank's icon: { id, bars, emblem, hex }, or nil
 function UI.RankKit(rank, index, guild)
   if type(rank) ~= "string" or rank == "" then return nil end
-  local k = RANK_KIT[index == 0 and "guild master" or rank:lower()]
+  local key=rank:lower()
+  local cfg=index==0 and key=="warchief" and BT.GuildCfgByName and BT.GuildCfgByName(guild or BT.GuildName())
+  local k = RANK_KIT[index == 0 and not (cfg and cfg.key=="tiderises") and "guild master" or key]
   -- my own guild: its last rank (the game says how many it has)
   if not k and type(index) == "number" and (guild == nil or guild == BT.GuildName()) and GuildControlGetNumRanks then
     local ok, count = pcall(GuildControlGetNumRanks)
@@ -170,11 +173,12 @@ function UI.RankReflection(parent, tint, file, layer)
   end
 end
 
-function UI.RankIconFrame(parent, size)
+function UI.RankIconFrame(parent, size, standalone)
   local f = CreateFrame("Frame", nil, parent)
   f:SetSize(size or 12, size or 12)
   f.large = (size or 12) > 20                        -- (the 128 px art: Media/ranks/large)
-  if f.large then
+  f.standalone = standalone or false
+  if f.large and not standalone then
     -- The Kraken carries a smaller rank seal. Keep the inline kit at full size.
     f.kraken = f:CreateTexture(nil,"BACKGROUND")
     f.kraken:SetTexture("Interface\\AddOns\\"..ADDON.."\\Media\\pins\\kraken")
@@ -201,8 +205,9 @@ function UI.SetRankIcon(f, rank, index, guild)
   if not files then f:Hide(); return false end
   local base = hex(k.hex,1)
   local edge = k.gradient and hex(k.gradient,1)
-  local canvas = f.large and f.seal or f
-  if f.large then f.kraken:SetVertexColor(unpack(base)) end
+  local canvas = f.large and not f.standalone and f.seal or f
+  if f.large and not f.standalone then f.kraken:SetVertexColor(unpack(base)) end
+  local shine=k.shine or (f.standalone and k.id=="ravager" and "e3f5ff")
   for i, file in ipairs(files) do
     local t = f.layers[i]
     if not t then
@@ -222,20 +227,20 @@ function UI.SetRankIcon(f, rank, index, guild)
     else
       t:SetVertexColor(unpack(base))
     end
-    if f.large and k.shine and CreateColor and t.SetGradient then
+    if f.large and shine and CreateColor and t.SetGradient then
       local key=k.id..i
       if not f.reflections[key] then
-        f.reflections[key]=UI.RankReflection(canvas,k.shine,RANK_MEDIA.."large\\"..file,i+1)
+        f.reflections[key]=UI.RankReflection(canvas,shine,RANK_MEDIA.."large\\"..file,i+1)
       end
     end
     t:Show()
   end
   for i = #files + 1, #f.layers do f.layers[i]:Hide() end
-  if f.large and k.shine and f.reflections[k.id..1] then
+  if f.large and shine and f.reflections[k.id..1] then
     local first,second=f.reflections[k.id..1],f.reflections[k.id..2]
     local clock=0
     f:SetScript("OnUpdate",function(_,dt)
-      clock=(clock+dt)%8
+      clock=(clock+dt)%(f.standalone and 3 or 8)
       first(clock)
       if second then second(clock) end
     end)

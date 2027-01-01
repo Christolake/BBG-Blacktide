@@ -1134,6 +1134,14 @@ local function relayMenu()
       end
     end }
   end
+  for _,key in ipairs(relay.options or {}) do
+    local option=key
+    items[#items+1]={text=L["chat_option_"..option].."  "..(relay.Option(option) and L.on or L.off),onClick=function()
+      if BT.Identity()~=identity then return end
+      if relay.Toggle(option) then annList:Refresh(); relayMenu()
+      else BT.Print(L.chat_option_policy) end
+    end}
+  end
   UI.Menu(L.chat_relay_menu, items)
 end
 

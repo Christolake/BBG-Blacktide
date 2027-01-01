@@ -155,6 +155,10 @@ v.receive(u.out[1])
 u.receive(v.out[2])
 for i=2,#u.out do v.receive(u.out[i]) end
 verify(v.v.Remote(1).by=="Alice")
+v.rules="HC"
+verify(not v.v.Remote(1) and not v.v.Sister())
+v.rules="RPPVP"
+verify(v.v.Remote(1).by=="Alice")
 v.GetGuildInfo=function() return "Guild","Member",5 end
 verify(not v.v.Remote(1))
 u.bt.roster.Bob={index=1,full="Bob",online=true,rankIndex=3}
@@ -184,6 +188,14 @@ y.bt.UI.Window=function()
   window.content=widget()
   return window
 end
+local searchBox
+y.bt.UI.EditBox=function()
+  searchBox=widget()
+  searchBox.text=""
+  searchBox.GetText=function(self) return self.text end
+  return searchBox
+end
+y.bt.UI.Placeholder=noop
 y.bt.UI.Button=widget
 y.bt.UI.Text=widget
 y.bt.Lf=function(k) return k end
@@ -204,9 +216,18 @@ window.ctx.onAction("ALT")
 verify(not cells[7].item and cells[8].count.text=="12" and cells[8].item.id==108)
 window.ctx.onAction("RIGHT")
 verify(y.tip=="item:108")
+searchBox:SetText("108")
+y.v.Refresh(true)
+verify(cells[1].item.count==12 and cells[1].item.sources[1].location:find("Blacktide"))
+y.rules="HC"
+y.v.Refresh()
+verify(not cells[1].item)
+y.rules="RPPVP"
+y.v.Refresh()
+verify(cells[1].item.count==12)
 y.officer=false
 y.v.Refresh()
-verify(not cells[8].item and not cells[8].icon.visible)
+verify(not cells[1].item and not cells[8].item and not cells[8].icon.visible)
 
 -- Two characters share only account SavedVariables. No source-guild
 -- character is online when the receiving guild requests the snapshot.
@@ -234,6 +255,15 @@ verify(not carrier.v.Remote(1))
 carrier.officer=true
 carrier.rules="HC"
 verify(not carrier.v.Remote(1))
+carrier.rules="RPPVP"
+carrier.GetGuildInfo=function() return "The Tide Rises","Iron Lord",1 end
+carrier.bt.Lf=function(_,i) return "Tab "..i end
+carrier.events.GUILDBANKFRAME_OPENED()
+local both=carrier.v.Search("101")
+verify(#both==1 and both[1].count==2 and #both[1].sources==2)
+verify(both[1].bankTotals["The Tide Rises"]==1 and both[1].bankTotals.Blacktide==1)
+carrier.rules="HC"
+verify(#carrier.v.Search("101")==0)
 carrier.rules="RPPVP"
 local function localRoster(c,who)
   c.remoteKey="tiderises"
@@ -265,3 +295,58 @@ now=now+10
 source.size=0
 source.events.GUILDBANKBAGSLOTS_CHANGED(nil,1)
 verify(not checkAlt() and #carrier.v.Remote(1).slots==0)
+
+-- Regression cases from Hack Hellfury's PR #74, including Forever's
+-- unnumbered bank callbacks and different links for the same consumable.
+do
+  local c=client("Alice","Bob")
+  local order={}
+  c.GetNumGuildBankTabs=function() return 4 end
+  c.GetCurrentGuildBankTab=function() return 3 end
+  c.GetGuildBankTabInfo=function(t) return "Raid",1,t~=2 and c.visible end
+  c.bt.Lf=function(_,i) return "Tab "..i end
+  c.GetItemInfo=function() return "Greater Flask" end
+  c.GetGuildBankItemInfo=function(t,i) if i<=2 then return 1,t,false end end
+  c.GetGuildBankItemLink=function(t,i)
+    if i>2 then return end
+    return "|Hitem:400:0:0:0:0:0:0:"..i..":60:1:0:0|h[Greater Flask]|h"
+  end
+  c.QueryGuildBankTab=function(t)
+    order[#order+1]=t
+    c.events.GUILDBANKBAGSLOTS_CHANGED()
+  end
+  c.events.GUILDBANKFRAME_OPENED()
+  verify(table.concat(order,",")=="3,1,4")
+  verify(c.v.Latest(1) and c.v.Latest(3) and c.v.Latest(4) and not c.v.Latest(2))
+  local rows=c.v.Search("FLASK raid")
+  verify(#rows==1 and rows[1].count==16 and #rows[1].sources==3)
+  verify(#c.v.Search("400")==1 and #c.v.Search("flask ore")==0)
+  c.visible=false
+  verify(#c.v.Search("flask")==0)
+  c.visible=true
+  local key=c.v.ItemKey
+  verify(key("item:3:1")~=key("item:3:2") and key("item:3:0:1")~=key("item:3:0:2"))
+  verify(key("item:3::::::5:1")~=key("item:3::::::5:2"))
+  local old=c.v.Latest(4)
+  c.events.GUILDBANKFRAME_CLOSED()
+  c.QueryGuildBankTab=function() end
+  c.events.GUILDBANKFRAME_OPENED()
+  verify(c.v.Latest(4)==old)
+  local links=c.GetGuildBankItemLink
+  local reads=0
+  c.GetGuildBankItemLink=function(t,i) if reads>1 then return links(t,i) end end
+  c.GetGuildBankItemInfo=function(_,i)
+    if i==1 then reads=reads+1 end
+    if reads>1 and i<=2 then return 1,2,false end
+  end
+  c.events.GUILDBANKBAGSLOTS_CHANGED(nil,4)
+  verify(reads==2 and c.v.Latest(4).slots[1].count==2)
+  c.events.GUILDBANKFRAME_CLOSED()
+  local later={}
+  c.bt.After=function(_,fn) later[#later+1]=fn end
+  c.events.GUILDBANKFRAME_OPENED()
+  c.events.GUILDBANKFRAME_CLOSED()
+  c.QueryGuildBankTab=function() error("closed bank") end
+  later[1]()
+  verify(#later==1)
+end

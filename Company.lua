@@ -925,11 +925,13 @@ function F.WaitingOther() local d = data(); return d ~= nil and d.due ~= nil and
 -- who is on my guild's roster now (nil while the roster is not loaded: no Guild Master in it)
 local function rosterSet()
   local set, master = {}, false
+  local secure=bst()
+  local limit=secure and BT.OfficerLimit and BT.OfficerLimit()
   for name, m in pairs(BT.roster or {}) do
     -- Old saves use true for everyone. Only an observed non-officer rank
     -- qualifies for a delayed change.
-    set[name] = bst() and type(m.rankIndex)=="number" and m.rankIndex>=0
-      and not BT.IsOfficerName(name) and "member" or true
+    set[name] = secure and type(m.rankIndex)=="number" and m.rankIndex>=0
+      and ((limit and m.rankIndex>limit) or (not limit and not BT.IsOfficerName(name))) and "member" or true
     if m.rankIndex == 0 then master = true end
   end
   if not master then return nil end
@@ -1068,7 +1070,7 @@ local crewCheckPending, rosterCheckPending = false, false
 BT.On("GUILD_ROSTER_UPDATE", function()
   if not crewCheckPending then
     crewCheckPending = true
-    BT.After(4, function() crewCheckPending=false; F.ReviewAccess(); F.CheckCrew() end)
+    BT.After(4, function() crewCheckPending=false; F.ReviewAccess(); F.CheckCrew() end,"Company.CheckCrew")
   end
   if not rosterCheckPending then
     rosterCheckPending = true

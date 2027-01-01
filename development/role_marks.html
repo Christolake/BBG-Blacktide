@@ -1,0 +1,107 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Blacktide · Healer / Hybrid</title>
+<style>
+body{background:#1b1921;color:#efe5ce;font:18px Georgia;margin:40px}
+div{display:flex;gap:32px;align-items:center;margin:20px}
+canvas{width:128px;height:128px}
+</style>
+<body>
+<script>
+// Original vector masters. Render at 8x and average in premultiplied alpha.
+const data={}
+for(const minimal of [false,true]) for(const role of ['heal','hybrid']){
+  const row=document.createElement('div')
+  document.body.append(row)
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=512
+  const ctx=canvas.getContext('2d')
+  ctx.scale(8,8)
+  ctx.lineJoin='round'
+  const bone='#f4e9d3',ink='#271814'
+  function gradient(colors,x=64,y=0){
+    const g=ctx.createLinearGradient(0,0,x,y)
+    colors.forEach((c,i)=>g.addColorStop(i/(colors.length-1),c))
+    return g
+  }
+  const steel=gradient(['#806956','#ffebce','#998576','#fff0d7','#645245','#efe1cb','#907660'])
+  const gold=gradient(['#c67709','#ffda4b','#ed9d08','#ffe391','#c07607','#ffd438','#af6208'])
+  function draw(d,fill,edge,w=1.5){
+    const p=new Path2D(d)
+    if(fill){ctx.fillStyle=fill;ctx.fill(p,'evenodd')}
+    if(edge){ctx.strokeStyle=edge;ctx.lineWidth=w;ctx.stroke(p)}
+  }
+  if(role==='heal'){
+    const cup='M13 5Q32 1 51 5C64 35 54 44 35 46V53H44L48 60H16L20 53H29V46C10 44 0 35 13 5Z'
+    const bowl='M16 9Q32 6 48 9C57 31 53 42 32 42S7 31 16 9Z'
+    const cross='M27 11H37V20H46V30H37V39H27V30H18V20H27Z'
+    if(minimal) draw(cup+bowl+cross,bone)
+    else{
+      draw(cup,gradient(['#734321','#ffeab1','#bc8b47','#ffdfa1','#77471f']),ink,2)
+      draw(bowl,gradient(['#57fb46','#0aa724','#04751d','#00391c'],0,44),'#563915',1)
+      draw('M16 10Q32 5 48 10Q36 15 16 10','#91ff54')
+      draw(cross,gradient(['#fff8ca','#fbd896','#b88241'],22,44),ink,1.5)
+      draw('M28 19V12H36L34 14H30V19ZM19 29V21H28L26 23H21Z','#fff8da')
+      draw('M24 47H40L43 51L40 54H24L21 51Z',steel,ink)
+      draw('M20 55H44L46 58H18Z','#ffe2a3')
+    }
+  }else{
+    if(minimal){
+      draw('M32 2L37 8L35 12H57L61 16L57 19H35V27L39 31L35 34V54L32 62L29 54V34L25 31L29 27V19H7L3 16L7 12H29L27 8Z',bone)
+    }else{
+      draw('M32 3L36 7L35 13V34L32 39L29 34V13L28 7Z',steel,ink)
+      draw('M28 16H36V32H28Z','#9d2a14',ink)
+      draw('M28 34H36V53L32 61L28 53Z',steel,ink)
+      draw('M29 36H32V58L29 52Z','#fff2d9')
+      draw('M26 29H38L41 33L38 36H26L23 33Z',steel,ink)
+      draw('M4 15L8 11H56L60 15L56 19H8Z',steel,ink)
+      draw('M32 8L39 15L32 23L25 15Z',gold,ink)
+      draw('M32 11V16L28 15Z','#fff8a8')
+    }
+    for(const x of [13.5,50.5]){
+      ctx.save();ctx.translate(x,0)
+      const ropes='M-9 35L0 17L9 35'
+      if(!minimal)draw(ropes,null,ink,4)
+      draw(ropes,null,minimal?bone:'#ddc8a7',minimal?3.2:2)
+      draw('M-11 34H11Q10 44 3 46L0 52L-3 46Q-10 44 -11 34Z',minimal?bone:gold,minimal?null:ink)
+      if(!minimal){
+        draw('M-11 33H11V37H-11Z',steel,ink,1.2)
+        draw('M-8 38H7L-5 41Z','#fff09c')
+        draw('M-3 15L0 12L3 15L0 18Z',steel,ink,1)
+      }
+      ctx.restore()
+    }
+  }
+  row.append(canvas)
+  const icon=document.createElement('canvas')
+  icon.width=icon.height=64
+  const c=icon.getContext('2d')
+  c.imageSmoothingQuality='high'
+  c.drawImage(canvas,0,0,64,64)
+  // Keep a transparent two-pixel gutter even with a wide downsampling kernel.
+  for(const x of [0,62]){
+    c.clearRect(x,0,2,64)
+    c.clearRect(0,x,64,2)
+  }
+  for(const n of [64,32,16,14]){
+    const copy=document.createElement('canvas')
+    copy.width=copy.height=n
+    copy.style.width=copy.style.height=n+'px'
+    copy.getContext('2d').drawImage(icon,0,0,n,n)
+    row.append(copy)
+  }
+  const pixels=c.getImageData(0,0,64,64).data
+  const tga=new Uint8Array(18+pixels.length)
+  tga.set([0,0,2,0,0,0,0,0,0,0,0,0,64,0,64,0,32,8])
+  for(let y=0;y<64;y++)for(let x=0;x<64;x++){
+    const i=((63-y)*64+x)*4
+    tga.set([pixels[i+2],pixels[i+1],pixels[i],pixels[i+3]],18+(y*64+x)*4)
+  }
+  const key=(minimal?'minimal/':'')+role+'.tga'
+  data[key]=btoa(String.fromCharCode(...tga))
+  const link=document.createElement('a')
+  link.href='data:image/x-tga;base64,'+data[key];link.download=role+'.tga'
+  link.textContent=key;link.style.color='#edd49e';row.append(link)
+}
+if(location.hash==='#export')document.body.textContent=JSON.stringify(data)
+</script>

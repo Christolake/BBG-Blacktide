@@ -335,7 +335,7 @@ do
   local pit=BT.GamePit.OpenWindow()
   assert(pit:IsShown(),"the Game Pit card opens the guild's table games")
   assert(pit:GetParent()==board and board.titleKey=="gp_title" and board.canBack())
-  assert(#BT.GamePit.GAMES==5 and BT.GamePit.GAME.deadhand and BT.GamePit.GAME.bluff and not BT.GamePit.GAME.truco,"five games: Bluff is the simple Truco")
+  assert(#BT.GamePit.GAMES==5 and BT.GamePit.GAME.bluffhard and BT.GamePit.GAME.deadhand and BT.GamePit.GAME.bluff and not BT.GamePit.GAME.truco,"Both Bluff modes share a lobby entry")
   assert(board.hintFn()==BT.L.gp_hint_lobby and button("tr_games"))
   do -- a Bluff hand on the table: my cards, the round, a raise to answer
     local G=BT.GamePit
@@ -424,7 +424,8 @@ do
     board.onAction("DOWN")
     BT.PlayerTag,BT.IsMe=oldTag,oldIsMe
   end
-  board.onAction("UP"); board.onAction("UP"); board.onAction("UP")      -- (the list stops at its ends: back from the last game)
+  assert(hasText("gp_desc_deadhand"))
+  for i=1,3 do board.onAction("UP") end
   assert(hasText("gp_desc_highlow"))
   board.onAction("DOWN")
   assert(hasText("gp_desc_ttt"))
@@ -1936,6 +1937,9 @@ do
     assert(layers("Grunt",8)=="regular_bar_1,regular_bar_2" and layers("Initiate",9)=="regular_bar_1")
     assert(BT.UI.RankKit("Custom",3,"Elsewhere")==nil and BT.UI.RankInline("Custom",3,"Elsewhere")=="")
     assert(BT.UI.RankInline("Warsworn",6)=="|TInterface\\AddOns\\Blacktide\\Media\\ranks\\flat\\warsworn:12:12:0:0:16:16:2:14:2:14|t")
+    local rankOnly=BT.UI.RankIconFrame(row,116,true)
+    assert(BT.UI.SetRankIcon(rankOnly,"Ravager") and not rawget(rankOnly,"kraken") and not rawget(rankOnly,"seal"))
+    rankOnly:GetScript("OnUpdate")(rankOnly,.6)
     local badge=BT.UI.RankIconFrame(row,64)
     for _,rank in ipairs({"Guild Master","Warchief","Warlord"}) do
       BT.UI.SetRankIcon(badge,rank)
@@ -1947,6 +1951,9 @@ do
     assert(badge.kraken and badge.seal and not row.rankIcon.large)
     assert(not badge:GetScript("OnUpdate"),"a recycled badge stops reflecting")
     assert(BT.UI.RankKit("Ravager").gradient=="84bcff" and BT.UI.RankKit("Warchief").shine=="fff1c1")
+    assert(BT.UI.RankColor("Warchief",0,"tiderises")=="f7d978")
+    assert(BT.UI.RankColor("Warchief",0,"blacktide")=="4caed0")
+    assert(BT.UI.RankColor("Warchief",1,"blacktide")=="f7d978")
     BT.UI.SetRankIcon(row.rankIcon,"Grunt",8)
     assert(row.rankIcon.layers[1]:IsShown() and row.rankIcon.layers[2]:IsShown())
     BT.UI.SetRankIcon(row.rankIcon,"Warsworn",6)
@@ -2111,14 +2118,42 @@ do
       return "1"
     end
     BT.db={skin=db.skin, lang="auto", gamepad="auto", minimap=true, guildMap=false, noticeEffect="off"}
+    local priorRoleIcon,priorPlayers=BT.SetRoleIcon,BT.Players
+    BT.SetRoleIcon=noop
+    local savedRoles
+    BT.Players={SetMyRoles=function(roles) savedRoles=roles end}
     assert(loadfile("Welcome.lua"))("Blacktide",BT)
     handlers.PLAYER_LOGIN()
     assert(not pending, "upgrades do not launch setup")
     BT.db.setupPending=true
     handlers.PLAYER_LOGIN()
     assert(pending)
+    local savedRoot=UIParent
+    UIParent=make("Frame")
+    UIParent:SetSize(1440,900)
     local w=BT.Welcome.Open()
     w.OnWindowShow()
+    assert(w.intro:IsShown() and w.rows[12]:IsShown() and not w.rows[13]:IsShown())
+    w.ctx.onAction("ACCEPT")
+    assert(not w.intro:IsShown() and not w.intro.scripts.OnUpdate and w:GetAlpha()==1)
+    local links,voice=BT.Links,BT.Voice
+    local opened
+    BT.Links={OpenMine=function() opened="main" end}
+    BT.Voice={Open=function() opened="voice" end}
+    w.rows[12]:Click()
+    assert(opened=="main")
+    w.rows[10]:Click()
+    assert(w.rows[13]:IsShown() and not w.rows[12]:IsShown())
+    w.rows[13]:Click()
+    assert(w.invite:IsShown() and w.invite:GetText()=="https://discord.gg/JSdTSmZdA")
+    w.invite:SetText("test")
+    w.invite.scripts.OnTextChanged(w.invite,true)
+    assert(w.invite:GetText()=="https://discord.gg/JSdTSmZdA")
+    w.rows[14]:Click()
+    assert(opened=="voice")
+    BT.Links,BT.Voice=links,voice
+    w.tabs[4]:Click()
+    assert(not w.invite:IsShown())
     assert(w.rows[6].label:GetText()=="opt_notice_off" and w.channels[3]:GetText():find("45%%"))
     music="0"
     handlers.CVAR_UPDATE()
@@ -2127,14 +2162,29 @@ do
     w.rows[6]:Click()
     assert(w.rows[6].label:GetText()=="opt_notice_tentacles" and BT.db.noticeEffect=="off" and not BT.db.guildMap)
     w.ctx.onAction("BACK")
+    assert(w.rows[2]:IsShown())
+    w.rows[11]:Click()
     assert(not w:IsShown() and BT.db.setupPending)
     pending()
     w.OnWindowShow()
     assert(w.rows[6].label:GetText()=="opt_notice_off")
-    for i=1,5 do w.ctx.onAction("DOWN") end
+    w.intro.scripts.OnUpdate(w.intro,.9)
+    assert(not w.intro:IsShown() and not w.intro.scripts.OnUpdate and w:GetAlpha()==1)
+    w.tabs[4]:Click()
+    for i=1,2 do w.ctx.onAction("DOWN") end
     w.ctx.onAction("LEFT")
     w.rows[10]:Click()
+    assert(w.rows[9]:IsShown() and BT.db.setupPending)
+    w.rows[10]:Click()
+    assert(w.rows[16]:IsShown())
+    w.ctx.onAction("ACCEPT")
+    w.rows[17]:Click()
+    assert(not savedRoles)
+    w.rows[10]:Click()
+    assert(savedRoles=="TH")
+    BT.SetRoleIcon,BT.Players=priorRoleIcon,priorPlayers
     assert(not BT.db.setupPending and BT.db.noticeEffect=="glow" and not BT.db.guildMap)
+    UIParent=savedRoot
     do
       local saved={GetGuildInfo,BT.MyGuildCfg,BT.RealOfficerSelf,BT.TrustSetup,BT.UI.Menu,BT.Print,BT.Quarterdeck}
       local rank,opened=0,nil
@@ -2279,6 +2329,9 @@ do
           SlashCmdList.BLACKTIDE("test relic")
           assert(point and point.uiMapID==12 and math.abs(point.position.y-.21)<.0001)
           driver:GetScript("OnUpdate")(driver,.1)
+          assert(not orb:IsShown(),"a waypoint behind the player is hidden")
+          UIParent.GetCenter=function()return 1060,450 end
+          driver:GetScript("OnUpdate")(driver,.1)
           assert(orb:IsShown() and axis,"parent waypoint projects to screen")
           local x,y=axis[1],axis[2]
           driver:GetScript("OnUpdate")(driver,.4)
@@ -2291,6 +2344,58 @@ do
           local function advance(dt)
             now=now+dt
             driver:GetScript("OnUpdate")(driver,dt)
+          end
+          do
+            do
+              local calls=0
+              local point={map=0,n=10,w=20,studio={Terrain=function(world,n,w)
+                calls=calls+1
+                return n+2*w
+              end}}
+              local dz=BT.Relic.StudioDelta
+              assert(dz(point,4,3)==-5 and dz(point,4,3)==-5 and calls==2)
+              assert(dz(point,-4,-3)==5 and calls==3)
+              point.studio.Terrain=function() error("unavailable") end
+              assert(not dz(point,1,1) and not dz(nil,1,1))
+              local clarity=BT.Relic.Clarity
+              assert(clarity(40)==0 and clarity(27.5)==.5 and clarity(15)==1 and clarity(5)==1)
+              local hill={map=0,n=0,w=0,studio={Terrain=function(_,n,w)
+                return w>8 and w<12 and 4 or 0
+              end}}
+              assert(BT.Relic.HillBlocks(hill,20,0,20))
+              assert(not BT.Relic.HillBlocks(hill,0,20,20))
+              assert(not BT.Relic.HillBlocks(nil,20,0,20))
+              local delta=BT.Relic.TerrainDelta
+              local low={mapID=1427,x=.352,y=.296}
+              local high={mapID=1427,x=.346,y=.284}
+              local drop=delta(low,1427,high.x,high.y)
+              assert(drop< -2 and drop== -delta(high,1427,low.x,low.y))
+              assert(delta(high,1427,high.x,high.y)==0)
+              assert(delta(low,1427,.35,.289)>drop and delta(low,1427,.35,.289)<0)
+              assert(delta(low,1427,.36,.296)==0 and delta(low,1428,high.x,high.y)==0)
+            end
+            local db,nowFn=BT.db.relicRelief,BT.Now
+            BT.Now=function()return now end
+            local function height() return orb.point[5]*orb.scale end
+            local baseline=height()
+            SlashCmdList.BLACKTIDE("test relic down")
+            advance(.5)
+            assert(height()<baseline-12,"uphill calibration lowers the projected scroll")
+            for i=1,4 do orb:GetScript("OnMouseWheel")(orb,-1) end
+            advance(.5)
+            local lowered=height()
+            local _,patch=next(BT.db.relicRelief)
+            assert(#patch==1 and lowered<baseline-50,"wheel updates one sample")
+            east,north=-10,0
+            advance(.5)
+            assert(math.abs(height()-baseline)<10,"opposite slope stays independent")
+            east=10
+            advance(.5)
+            assert(math.abs(height()-lowered)<10,"returning restores the local slope")
+            SlashCmdList.BLACKTIDE("test relic reset")
+            advance(.5)
+            assert(math.abs(height()-baseline)<10 and next(BT.db.relicRelief)==nil,"reset clears only this patch")
+            BT.db.relicRelief,BT.Now=db,nowFn
           end
           tracking=false;advance(.1);assert(not orb:IsShown())
           tracking=true;advance(.1)
@@ -2322,7 +2427,7 @@ do
           local closeScale=orb.scale
           GetCameraZoom=function()return 30 end
           advance(.1)
-          assert(orb.scale<closeScale and orb.alpha<1,"zoom and centre fade reduce obstruction")
+          assert(orb.scale<closeScale and orb.alpha>0,"zoom reduces apparent size away from the player")
           distance=58;advance(.1)
           assert(orb.scale>=.38 and closeScale>=.75,"enlarged world scroll at both ends of the range")
           distance=6
@@ -2356,7 +2461,7 @@ do
           BT.PlacedNotes.Nearest=function() return nil end
           C_Map.CanSetUserWaypointOnMap=function()return true end
           SlashCmdList.BLACKTIDE("test relic pin")
-          assert(last==BT.L.relic_wait and tracking and BT.Relic.Follows(note))
+          assert(last==BT.L.relic_calibrate and tracking and BT.Relic.Follows(note))
           BT.Relic.Sync(nil)
           C_Map,UiMapPoint,BT.PlacedNotes,BT.PlacedNotesUI=oldMap,oldPoint,pn,nu
           C_SuperTrack={IsSuperTrackingUserWaypoint=function()return true end}
@@ -2379,6 +2484,8 @@ do
     do
       local version, combat, welcome = BT.Config.version, InCombatLockdown, BT.Welcome
       BT.Welcome={IsOpen=function() return false end}
+      local oldRoleIcon=BT.SetRoleIcon
+      BT.SetRoleIcon=noop
       BT.Config.version="1.14.0-beta1"
       assert(loadfile("WhatsNew.lua"))("Blacktide",BT)
       pending=nil
@@ -2396,6 +2503,7 @@ do
       BT.News.Open=function() news=open() end
       pending()
       BT.News.Open=open
+      BT.SetRoleIcon=oldRoleIcon
       assert(news:IsShown())
       news.OnWindowShow()
       news.ctx.onAction("ACCEPT")
@@ -3111,6 +3219,16 @@ do
     assert(#list.data==1 and list.data[1].main=="Test","GoW team roster")
     window.ctx.onAction("ALT")
     assert(list.data[1].health==100,"team breakdown")
+    local personal
+    for _,entry in ipairs(R.NavVisible()) do if entry.key=="spoils_my_team" then personal=entry end end
+    personal.go()
+    assert(#list.data==0,"My Team must not select the first team for a nonmember")
+    local isMe=BT.IsMe
+    BT.IsMe=function(n) return n=="Demo One" end
+    BT.GoWBridge.Members=function() return {{name="Demo One"}} end
+    personal.go()
+    assert(#list.data==1 and list.data[1].main=="Demo One","My Team requires a roster match")
+    BT.IsMe=isMe
     BT.GoWBridge={Teams=function() return {} end}
     window:GetScript("OnUpdate")(window,2)
     assert(#list.data==0,"no team from GoW: an empty list, never a made-up roster")
@@ -3239,6 +3357,13 @@ do
   BT.UI.VList=function(...)list=oldList(...);return list end
   BT.Lore={MaxBytes=25024,View=function()return view end,ImportPasted=function()return false end}
   assert(loadfile("LoreArt.lua"))("BlacktideDev",BT)
+  do
+    local segments={}
+    BT.LoreArt.TrailDashes({{x=0},{x=2},{x=4},{x=8},{x=18},{x=100,move=true},{x=104}},
+      function(v)return v.x,0 end,false,function(x,_,a)segments[#segments+1]={x,a} end)
+    assert(#segments==3 and segments[1][2]>5 and segments[2][1]==9 and segments[3][1]==100,
+      "dashes span short samples and restart after breaks")
+  end
   local oldMap,oldVector=C_Map,CreateVector3D
   C_Map={GetMapArtLayers=function()return {{layerWidth=400,layerHeight=300,tileWidth=256,tileHeight=256}}end,
     GetMapArtLayerTextures=function()return {10,11,12,13}end}
@@ -3247,6 +3372,30 @@ do
   methods.SetLight=function(self,enabled,light)self.ink=enabled and light.ambientIntensity==0 and light.diffuseIntensity==0 end
   methods.SetDisplayInfo=function(self,id)self.display=id end
   methods.FreezeAnimation=function(self)self.frozen=true end
+  do
+    local sizes={}
+    for i=0,2 do
+      local w,h=BT.LoreArt.DeedSize({variant=i,events={}},450)
+      sizes[i+1]=w/h
+    end
+    assert(sizes[1]==1 and sizes[2]>1 and sizes[3]>sizes[2],"varied guild page formats")
+    local preview=BT.LoreArt.TravelMap(UIParent)
+    preview:Draw({mapID=1440,deed=true,events={},variant=1},140,140,false)
+    local left=preview.project({x=0,y=.5})
+    local right=preview.project({x=1,y=.5})
+    assert(left<0 and right>140,"square preview fills paper without stretching")
+    local redraw=0
+    preview.links[1]=function()redraw=redraw+1 end
+    for _,event in ipairs({"OnEnter","OnLeave"}) do
+      preview:GetScript(event)(preview)
+      preview:GetScript("OnUpdate")(preview,.15)
+      local x=preview.project({x=1,y=.5})
+      assert(not preview:GetScript("OnUpdate") and not rawget(preview,"scale"))
+      assert(math.abs(x-70-(right-70)*(event=="OnEnter" and 1.04 or 1))<.01,"only map contents zoom")
+    end
+    assert(redraw==2,"hover redraws ink then stops")
+    preview:Hide()
+  end
   local tiles=BT.LoreArt.MapTiles(1440,402,126)
   assert(#tiles==4 and tiles[4].u==144/256 and tiles[4].v==44/256)
   C_Map.GetMapArtID=function() return 123 end
@@ -3256,6 +3405,36 @@ do
   assert(tiles[5].u0==10/128 and tiles[5].u==90/128,"full overlays preserve the visible tile coordinates")
   BT.LoreMapData=nil
   assert(not BT.LoreArt.MapTiles(-1,402,126))
+  do
+    local old=OneForAll
+    OneForAll=nil
+    assert(not BT.LoreArt.InstanceTiles(900,300,160,{},{}))
+    OneForAll={DUNGEON_MAPS={Vault={map=900,bounds={100,200,400,400},bosses={{"Watcher",250,300}}}},
+      DUNGEON_MAP_DATA={[900]={tiles={{11,250,300,100,60,.5,1}},art={{"a_1",120,200,320,400}}}},
+      DungeonLocator={C=500,InstanceMap=function()return 900 end,FixAge=function()return 1 end,
+        Fix=function()return {x=200,y=250} end}}
+    local e={kind="boss",mapID=-900,value="Watcher"}
+    local marks={}
+    local images,area=BT.LoreArt.InstanceTiles(900,300,160,{e},marks)
+    assert(#images==2 and images[2].angle==.5 and area.w==240 and area.h==160)
+    assert(#marks==1 and marks[1].landmark and marks[1].x==.5 and not e.x)
+    local u,v=BT.LoreArt.InstancePosition(900)
+    assert(u==.5 and v==.5 and not BT.LoreArt.InstancePosition(901))
+    OneForAll.DungeonLocator.FixAge=function()return 12 end
+    assert(not BT.LoreArt.InstancePosition(900))
+    OneForAll=old
+    local saved=ForeverDungeonJournal_NS
+    ForeverDungeonJournal_NS={DUNGEON_MAPS={["Hyjal Summit"]={
+      floors={{texture="Interface\\AddOns\\ForeverDungeonJournal\\Media\\Test.blp"},
+        {texture="Interface\\AddOns\\ForeverDungeonJournal\\Media\\Test2.blp",texBottom=.67}},
+      bosses={{floor=2,name="Watcher",x=.3,y=.6}}}}}
+    local event={mapID=-2981,kind="boss",value="Watcher"}
+    local art,info,points=BT.LoreArt.JournalFloor(2981,300,250,{event})
+    assert(info.index==2 and info.total==2 and art[1].v==.67 and points[1].event==event)
+    art,info,points=BT.LoreArt.JournalFloor(2981,300,250,{event},1)
+    assert(info.index==1 and #points==0,"do not draw another floor's boss")
+    ForeverDungeonJournal_NS=saved
+  end
   local getFiles=C_Map.GetMapArtLayerTextures
   C_Map.GetMapArtLayerTextures=function()return {"Interface\\bad",11,12,13}end
   assert(not BT.LoreArt.MapTiles(1440,402,126))
@@ -3264,8 +3443,13 @@ do
   assert(loadfile(sandbox and sandbox.."/DeedsSamples.lua" or "DeedsSamples.lua"))("BlacktideDev",BT)
   assert(loadfile(sandbox and sandbox.."/LoreUI.lua" or "LoreUI.lua"))("BlacktideDev",BT)
   local savedFont=methods.SetFont
-  local skurri=0
+  local skurri,caveat=0,0
   methods.SetFont=function(self,path,...)
+    assert(not (type(path)=="string" and path:find("PfefferMediaeval.otf",1,true)))
+    if type(path)=="string" and path:find("Caveat-Medium.ttf",1,true) then
+      caveat=caveat+1
+      return false
+    end
     if type(path)=="string" and path:find("EBGaramond-Italic.ttf",1,true) then return false end
     if path=="Fonts\\SKURRI.TTF" then skurri=skurri+1 end
     return savedFont(self,path,...)
@@ -3275,7 +3459,7 @@ do
   BT.LoreUI.Open()
   methods.SetFont=savedFont
   assert(w:GetWidth()==(useHorde and 780 or 892) and w:GetHeight()==600)
-  assert(skurri>=3,"journal falls back to native Skurri")
+  assert(caveat>=3 and skurri>=caveat,"Deeds and journal fall back to native Skurri")
   assert(w:IsShown() and #list.data==0)
   assert(list.frame.point[2]==23,"chronicle index on the narrow left page")
   view={grant=1,revision=1,entries={{id="first",year=25,month=11,day=0,title="Fictional chronicle",story="Sample text",mapID=1440,objectives={{displayID=123,label="Enemy"}}}}}
@@ -3283,6 +3467,15 @@ do
   local example=view.entries[1]
   local inferred,auto=BT.LoreUI.Context({title="Goldshire"},"Hogger")
   assert(auto and inferred.mapID==1429 and inferred.objectives[1].displayID==384)
+  do
+    local march=BT.LoreUI.March("From Goldshire the company ","hunts down Hogger.")
+    assert(march and march.route[2].label=="Hogger" and march.objectives[1].displayID==384)
+    assert(BT.LoreUI.March("","Splintertree Post. The party marched on Astranaar.").mapID==1440)
+    assert(BT.LoreUI.March("","Tarren Mill. They take the road south toward Southshore.").mapID==1424)
+    assert(not BT.LoreUI.March("","Goldshire and Hogger."))
+    assert(not BT.LoreUI.March("","From the Crossroads to Goldshire."))
+    assert(not BT.LoreUI.March("","Splintertree Post did not march on Astranaar."))
+  end
   assert(BT.LoreUI.Context(example,"Hogger")==example)
   local north=BT.LoreUI.Context({title=""},"A tower north of the Crossroads")
   local town=BT.LoreUI.Context({title=""},"Crossroads")
@@ -3417,10 +3610,37 @@ do
     w.ctx.onAction("ALT");assert(imports==0)
     w.ctx.onAction("MENU");assert(list.data[1]==example)
     local oldJournal=BT.Journal
-    local row={id="day",title="day",subtitle="Zone",events={{place="Zone",mapID=1413,x=.52,y=.26}}}
-    BT.Journal={revision=1,View=function()return {entries={row}} end,Line=function()return "Visited town" end}
+    local row={id="day",title="day",subtitle="Zone",events={{at=10,kind="place",place="Zone",mapID=1413,x=.52,y=.26}}}
+    local register=BT.On
+    BT.On=noop
+    assert(loadfile("Journal.lua"))("BlacktideDev",BT)
+    BT.On=register
+    BT.Journal.View=function()return {entries={row}} end
+    BT.Journal.Line=function()return "Visited town" end
+    local savedU=BT.U
+    BT.U=function(fn,...) if fn then return fn(...) end end
+    C_Map={GetMapInfo=function()return {name="Test region"} end,
+      GetMapArtLayers=function()return {{layerWidth=256,layerHeight=256,tileWidth=256,tileHeight=256}} end,
+      GetMapArtLayerTextures=function()return {10} end}
     BT.LoreUI.Open("journal")
     assert(list.data[1]==row and hasText("Visited town") and hasText("journal_notes"))
+    local zoom
+    for _,f in ipairs(frames) do
+      if f.parent==w.content and rawget(f,"Draw") and f.kind=="Button" then zoom=f end
+    end
+    w.ctx.onAction("RIGHT");w.ctx.onAction("ACCEPT")
+    assert(zoom and zoom:IsShown() and zoom:GetHeight()==388 and zoom:GetWidth()<=588,"full map leaves room for the paper margins")
+    assert(hasText("Test region"),"the unfolded sheet names the place")
+    C_Map,BT.U=oldMap,savedU
+    do
+      local _,left=zoom.project({x=.25,y=.5})
+      local _,right=zoom.project({x=.75,y=.5})
+      assert(right>left,"route and markers follow the paper tilt")
+    end
+    zoom.scripts.OnUpdate(zoom,.4)
+    assert(not zoom.scripts.OnUpdate and zoom.alpha==1,"paper finishes unfolding")
+    w.ctx.onAction("BACK")
+    assert(not zoom:IsShown() and w:IsShown(),"close the map without leaving the book")
     w.ctx.onAction("MENU")
     assert(list.data[1]==BT.WebDeeds.entries[1])
     BT.Journal=oldJournal

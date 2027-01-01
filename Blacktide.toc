@@ -95,6 +95,7 @@ Ranks.lua
 CompanyIntelligence.lua
 Quarterdeck.lua
 BugReport.lua
+Tidecoin.lua
 PlacedNotes.lua
 PlacedNotesUI.lua
 RaidPoints.lua

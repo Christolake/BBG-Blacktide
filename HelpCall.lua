@@ -146,6 +146,49 @@ local function fromWhom(sender, dist)
   return nil
 end
 
+-- Links refer only to recent, locally accepted calls. Never take a whisper
+-- target or message from a hyperlink, including a pasted or replayed one.
+local calls,sequence={},0
+local prefix="addon:"..ADDON..":help:"..math.floor(GetTime()*1000)..":"
+local function answer(_,link)
+  if secret(link) or type(link)~="string" or link:sub(1,#prefix)~=prefix then return end
+  local action,id=link:sub(#prefix+1):match("^([wj]):(%d+)$")
+  local c=id and calls[id]
+  if not c or GetTime()>=c.expires or c.home~=BT.GuildName() then
+    BT.Print(L.sos_link_expired);return
+  end
+  if c.test then BT.Print(action=="w" and L.sos_link_coming or L.sos_link_join);return end
+  if c[action] then return end
+  if c.guild then
+    if not BT.IsSisterGuild(c.guild) or BT.CompanyChatPaused() then return end
+    local guild,verified=BT.Fleet.Vouch(c.sender,c.guild)
+    if not verified or not BT.SameGuild(guild,c.guild) then return end
+  elseif not BT.roster[c.sender] or BT.WhisperTarget(c.sender)~=c.target then return end
+  c[action]=true
+  local ok
+  if action=="j" and C_PartyInfo and C_PartyInfo.RequestInviteFromUnit then
+    ok=pcall(C_PartyInfo.RequestInviteFromUnit,c.target)
+  end
+  if not ok then
+    local send=C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+    if send then ok=pcall(send,action=="w" and L.sos_link_coming or L.sos_link_ask,"WHISPER",nil,c.target) end
+  end
+  if not ok then c[action]=nil;BT.Print(L.sos_link_failed) end
+end
+local clickable=EventRegistry and EventRegistry.RegisterCallback
+if clickable then EventRegistry:RegisterCallback("SetItemRef",answer,H) end
+local function actions(c,test)
+  if not clickable then return "" end
+  sequence=sequence+1
+  local id=tostring(sequence)
+  calls[tostring(sequence-64)]=nil
+  local sender=c.sender or c.name
+  calls[id]={test=test,home=BT.GuildName(),sender=sender,guild=c.guild,
+    target=(test or c.guild) and sender or BT.WhisperTarget(sender),expires=GetTime()+PIN_FOR}
+  return " |cff72d9ff|H"..prefix.."w:"..id.."|h["..L.sos_link_reply.."]|h|r"
+    .." |cff89eb9a|H"..prefix.."j:"..id.."|h["..L.sos_link_join.."]|h|r"
+end
+
 -- c = { name, zone, map, x, y, killer, kcls, klvl, cls, lvl, guild (other guild's name or nil) }
 function H.Show(c, test)
   local who = BT.PlayerTag(c.name, { class = c.cls, level = c.lvl > 0 and c.lvl or nil })
@@ -153,7 +196,7 @@ function H.Show(c, test)
   local where = (c.zone ~= "" and c.zone) or L.help_somewhere
   local text = by and BT.Lf("help_text", who, where, by) or BT.Lf("help_text_nokiller", who, where)
   local pin = c.map > 0 and c.x >= 0 and H.PinLink(c.map, c.x, c.y)
-  BT.Alerts.Push({ title = L.help_call_title, text = text, chat = pin and (text .. " " .. pin) or nil,
+  BT.Alerts.Push({ title = L.help_call_title, text = text, chat = text .. (pin and " "..pin or "") .. actions(c,test),
     kind = "help", sound = "help", guild = c.guild, test = test })
   if c.map > 0 and c.x >= 0 and BT.GuildMap and BT.GuildMap.SetHelp then
     BT.GuildMap.SetHelp(c.name, c.map, c.x / 10000, c.y / 10000, {
@@ -171,7 +214,7 @@ BT.Comms.On("HLP", function(sender, dist, gk, zone, map, x, y, killer, kcls, klv
   if map < 0 or map >= 100000 or map ~= math.floor(map) then map = 0 end
   if x < 0 or x > 10000 or y < 0 or y > 10000 then x, y = -1, -1 end
   H.Show({
-    name = BT.Short(sender), zone = clean(zone, 60), map = map, x = x, y = y,
+    name = BT.Short(sender), sender=sender, zone = clean(zone, 60), map = map, x = x, y = y,
     killer = BT.Security.CleanName(killer or "", 40), kcls = classToken(kcls), klvl = level(klvl),
     cls = classToken(cls), lvl = level(lvl), guild = other and guild or nil,
   })

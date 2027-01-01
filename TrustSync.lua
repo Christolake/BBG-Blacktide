@@ -133,7 +133,13 @@ end
 
 local function advertise(d,r)
   if #d.raw>MAX_BYTES then return end
-  local hash=BT.Security.SHA256(d.raw)
+  -- The same immutable payload is advertised over several transports.
+  -- Reuse only live offers, never a verification or permission decision.
+  local hash
+  for id,o in pairs(offers) do
+    if o.doc.raw==d.raw then hash=id;break end
+  end
+  hash=hash or BT.Security.SHA256(d.raw)
   local offer=offers[hash]
   if not offer or offer.doc.raw~=d.raw then
     offer={doc=d,wire=BT.Compression and BT.Compression.Pack(d.raw)}
@@ -147,13 +153,20 @@ local function advertise(d,r)
   send(r,auxiliary(d.kind) and "RPA" or "BTA",d.kind,d.guild,d.policy,d.sequence,hash,#d.raw)
 end
 
-function S.Announce()
+function S.Announce(paced)
   if not ready() or now()-lastAnnounce<45 then return end
   lastAnnounce=now()
-  for _,d in ipairs(documents()) do
+  local generation=offers
+  local function publish(d)
+    if not ready() or generation~=offers then return end
     advertise(d,"GUILD")
     advertise(d,"FLEET")
     if not auxiliary(d.kind) then advertise(d,"RECOVERY") end
+  end
+  for i,d in ipairs(documents()) do
+    if paced==true then
+      BT.After(.15*i,function() publish(d) end,"TrustSync.Publish."..d.kind)
+    else publish(d) end
   end
 end
 
@@ -223,7 +236,7 @@ function S.AnnounceSoon()
   local delay=math.max(0,45-(now()-lastAnnounce))
   if delay==0 then S.Announce();return end
   announceDue=true
-  BT.After(delay+0.1,function() announceDue=false;S.Announce() end)
+  BT.After(delay+0.1,function() announceDue=false;S.Announce(true) end,"TrustSync.Announce")
 end
 
 local function offer(raid,packed,sender,dist,gk,kind,guild,policy,seq,hash,size,wireSize,...)
@@ -455,12 +468,12 @@ C.On("RPD2",function(...) chunk(true,true,...) end)
 -- Diagnostic self-reports only: no authority, credentials, or policy changes.
 -- Local guild transport also works before policy installation. Remote reports
 -- are visible only from the authenticated, already connected Fleet route.
-local function snapshot()
+local function snapshot(skipRelay)
   local state=T.Status()
   local b=T.RosterStatus("Blacktide")
   local t=T.RosterStatus("The Tide Rises")
   local joined=BT.Fleet and BT.Fleet.Id() and true or false
-  local relay=type(BT.ChatRelay)=="table" and BT.ChatRelay.State() or "unavailable"
+  local relay=not skipRelay and type(BT.ChatRelay)=="table" and BT.ChatRelay.State() or "unavailable"
   return state.active and 1 or 0,b.active and 1 or 0,t.active and 1 or 0,joined and 1 or 0,
     (relay=="active" or relay=="forever") and 1 or 0
 end
@@ -538,8 +551,11 @@ end
 
 function S.LiveState()
   if not ready() then return end
-  local p,b,t,j=snapshot()
-  local relay=BT.Network and BT.Network.RelayCandidateName and BT.Network.RelayCandidateName()
+  local timer=BT.PerfStart and BT.PerfStart()
+  local p,b,t,j=snapshot(true)
+  if timer then BT.PerfEnd("TrustSync.Snapshot",timer);timer=BT.PerfStart() end
+  local relay=j==1 and BT.Network and BT.Network.RelayCandidateName and BT.Network.RelayCandidateName() or nil
+  if timer then BT.PerfEnd("TrustSync.Relay",timer) end
   local old=monitor.live or {}
   if p==1 and old.p~=1 then live("bstLiveConfirm","Company Policy active; membership authorization available.") end
   if b==1 and old.b~=1 then live("bstLiveConfirm","Blacktide Officer Roster active.") end
@@ -565,12 +581,21 @@ end
 BT.On("PLAYER_LOGIN",function()
   BT.After(12+math.random()*5,S.Pull)
   BT.After(18+math.random()*5,S.ReportPresence)
-  BT.After(30+math.random()*10,S.Announce)
+  local function announce() S.Announce(true) end
+  BT.After(30+math.random()*10,announce,"TrustSync.Announce")
   BT.After(90,T.CheckRenewal)
-  C_Timer.NewTicker(90,function() S.Announce() end)
+  C_Timer.NewTicker(90,function()
+    local start=BT.PerfStart and BT.PerfStart()
+    announce()
+    if start then BT.PerfEnd("TrustSync.Announce",start) end
+  end)
   C_Timer.NewTicker(30,function() S.Pull() end)
   C_Timer.NewTicker(45,function() S.ReportPresence() end)
-  C_Timer.NewTicker(5,function() S.LiveState() end)
+  C_Timer.NewTicker(5,function()
+    local start=BT.PerfStart and BT.PerfStart()
+    S.LiveState()
+    if start then BT.PerfEnd("TrustSync.LiveState",start) end
+  end)
   C_Timer.NewTicker(1800,T.CheckRenewal)
 end)
 BT.On("PLAYER_GUILD_UPDATE",function() ready() end)

@@ -49,11 +49,17 @@ local function myRoles()
   return BT.db.roles[BT.me] or ""
 end
 
+function P.SetMyRoles(roles)
+  if roles==myRoles() then return end
+  BT.db.roles[BT.me]=roles
+  BT.Comms.Broadcast("R",roles)
+  P.Refresh()
+end
+
 local function setMyRole(code, on)
   local cur = myRoles():gsub(code, "")
   if on then cur = cur .. code end
-  BT.db.roles[BT.me] = cur
-  BT.Comms.Broadcast("R", cur)
+  P.SetMyRoles(cur)
 end
 
 local function toggleMyRole(code)
@@ -299,7 +305,7 @@ function P.Build()
   -- row 1: my role (several allowed, Hybrid included)
   label(panel, "my_role_label", 0, -6)
   for i, code in ipairs(ROLE_CODES) do
-    local chk = UI.Check(panel, ROLE_KEY[code], ROLE_ICON[code], function(on) setMyRole(code, on); P.Refresh() end, 100)
+    local chk = UI.Check(panel, ROLE_KEY[code], ROLE_ICON[code], function(on) setMyRole(code, on) end, 100)
     if chk.icon then BT.SetRoleIcon(chk.icon, code) end
     chk:SetPoint("TOPLEFT", 80 + (i - 1) * 104, -3)
     myChecks[code] = chk

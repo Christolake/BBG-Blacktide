@@ -26,7 +26,9 @@ local function examples(index)
     add("alertkind_boss","test boss",function() BT.Alerts.Preview("boss") end)
   elseif index==2 then
     add("alertkind_welcome","test welcome",function() BT.Alerts.Test() end)
+    add("tidecoin_title","test coin",function() BT.Tidecoin.Open(true) end)
     add("opt_test_announce","test announce",function() BT.Alerts.TestAnnouncements() end)
+    add("alert_ravager_title","test ravager",function() BT.Alerts.Preview("ravager") end)
     add("opt_test_bounty","test bounty",function() BT.Bounty.TestBanners() end)
     add("opt_preview_update","test update",function() BT.Alerts.UpdateNotice("1.3.99",true) end)
     for _,kind in ipairs(BT.Alerts.KINDS) do
@@ -46,6 +48,12 @@ local function examples(index)
       BT.Print(BT.Lf("tests_rules_info",BT.Ruleset() or "?",version or "?",tostring(toc or "?")))
     end)
   else
+    for _,v in ipairs({"up","down","reset"}) do
+      local opt=v
+      add("relic_"..opt,"test relic "..opt,function()
+        BT.Relic.Adjust(opt=="up" and 1 or opt=="down" and -1 or 0)
+      end)
+    end
     add("relic_title","test relic",function() if window then window:Hide() end; BT.Relic.Toggle(false) end)
     add("alertkind_streak","streak",function() BT.KillStreak.Test() end)
     for _,value in ipairs({70,90,110,130,155}) do

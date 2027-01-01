@@ -108,12 +108,28 @@ local function client(me,admin)
 end
 local sender=client("Chief",true)
 local viewer=client("Viewer",false)
+viewer.roster.Chief.online=false
+viewer.RaidProgress.RequestHistory()
+verify(viewer.RaidProgress.HistoryStatus()=="rp_sync_none")
+viewer.roster.Chief.online=true
+now=now+6
 sender.db.raidProgress={["A:other"]=saved,["B:other"]={}}
 viewer.RaidProgress.RequestHistory()
+verify(viewer.RaidProgress.HistoryStatus()=="rp_sync_wait")
+local empty=client("Chief",true)
+local other=client("Viewer",false)
+other.RaidProgress.RequestHistory()
+empty.receive("Viewer",other.out[1])
+other.receive("Chief",empty.out[1])
+verify(other.RaidProgress.HistoryStatus()=="rp_sync_empty")
 sender.receive("Viewer",viewer.out[1])
 verify(#sender.out>1)
 viewer.receive("Unknown",sender.out[1])
 for i=#sender.out,2,-1 do viewer.receive("Chief",sender.out[i]) end
+verify(viewer.RaidProgress.HistoryStatus()=="rp_sync_parts")
+now=now+95
+viewer.RaidProgress.RequestHistory()
+verify(#viewer.out==1)
 verify(not next(viewer.RaidProgress.PublicData()))
 viewer.receive("Chief",sender.out[1])
 local data=viewer.RaidProgress.PublicData()["99:1"]

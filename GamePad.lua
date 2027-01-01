@@ -274,6 +274,12 @@ function GP.Push(ctx)
   for i = #stack, 1, -1 do
     if stack[i] == ctx then table.remove(stack, i) end
   end
+  -- A proximity reader must never take focus from an open addon window.
+  if ctx.waitForView and #stack>0 then
+    table.insert(stack,1,ctx)
+    changed()
+    return
+  end
   stack[#stack + 1] = ctx
   yielded = ctx.passive and true or false   -- a window just opened: it takes the controller (a passive one waits)
   apply()
@@ -281,6 +287,7 @@ function GP.Push(ctx)
 end
 
 function GP.Pop(ctx)
+  local wasTop=GP.Top()==ctx
   for i = #stack, 1, -1 do
     if stack[i] == ctx then table.remove(stack, i) end
   end
@@ -288,6 +295,7 @@ function GP.Pop(ctx)
     clear()
     yielded = false
   else
+    if wasTop and GP.Top().waitForView then yielded=true end
     apply()
   end
   changed()

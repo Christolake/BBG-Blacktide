@@ -656,7 +656,7 @@ end)
 -- on login (once the roster is in), ask for anything newer
 local function start()
   if not R.OfficerMode() then return end
-  BT.After(20 + math.random() * 20, function() G.Ask(true) end)
+  BT.After(20 + math.random() * 20, function() G.Ask(true) end,"RaidLedger.Ask")
 end
 BT.On("PLAYER_ENTERING_WORLD", function(_, login, reload)
   if login or reload then start() end

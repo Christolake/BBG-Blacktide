@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="es-AR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blacktide · Insignias de rol</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#2c242b,transparent 65%),#100f14;color:#f4e7cc;font:15px/1.5 system-ui}
+main{max-width:1120px;margin:auto;padding:32px 4% 60px}
+header,.bar,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #6e5241;padding-bottom:14px}
+small,header,b{font:bold 11px/1.5 system-ui;text-transform:uppercase;letter-spacing:.18em;color:#d2ab71}
+h1,h2,h3{font:normal 32px Georgia,serif;margin:0}
+h1{font-size:clamp(34px,5vw,54px);margin-top:26px}
+h2{font-size:26px}h3{font-size:22px}
+p{color:#c3b8b5;margin:6px 0 20px;max-width:76ch}
+button{cursor:pointer;background:#242027;border:1px solid #51464b;color:inherit;padding:9px 15px;font:inherit;border-radius:4px}
+button:hover,button:focus-visible{border-color:#ffe3a7}
+button[aria-pressed=true]{background:#42252a;border-color:#d5a968;color:#ffe4ad;box-shadow:inset 0 -3px #b78a4c}
+.grid,.pair,.choices{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.pair{grid-template-columns:1fr 1fr;margin:24px 0;gap:24px}
+.choices{grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+.choices button{padding:12px 3px 10px;font-size:13px}
+.choices svg{display:block;margin:0 auto 8px}
+.sample{text-align:center;background:linear-gradient(#29252d,#17161d);border:1px solid #493e43;border-top:2px solid var(--c);padding:15px 0 12px}
+.sample h3{color:var(--c)}
+.sample>svg{margin:14px auto;filter:drop-shadow(0 4px 2px #0009)}
+.sizes{display:flex;align-items:end;justify-content:space-evenly;border-top:1px solid #463c41;padding-top:12px;font:12px monospace;color:#b6a9ae}
+.sizes svg{display:block;margin:0 auto 7px}
+.bar{margin:32px 0 14px}
+.line{padding:12px 18px;background:#1d1a23;border-left:3px solid #9c3638}
+.line span{display:flex;gap:8px;align-items:center}
+input{accent-color:#cfaa72;vertical-align:middle}
+.card{position:relative;aspect-ratio:5/7;border-radius:10px;color:var(--ink);background:radial-gradient(ellipse,#fff2cd,#e6c797 80%,#b48856);box-shadow:0 5px 10px #0006,inset 0 0 0 3px #fbe3b2;display:grid;place-items:center}
+.card:before,.card:after{content:"";position:absolute;inset:5%;border:1px solid currentColor;border-radius:4px}
+.card:after{inset:7%;opacity:.4}
+.corner{position:absolute;top:9%;left:9%;text-align:center;font:bold clamp(16px,2.6vw,28px)/1 Georgia}
+.corner svg{display:block;margin-top:3px}
+.corner.last{transform:rotate(180deg);inset:auto 9% 9% auto}
+.seal{width:63%;aspect-ratio:1;border:3px double currentColor;border-radius:50%;display:grid;place-items:center;background:#fff3d044}
+.seal svg{width:78%;height:auto}
+.suit{position:absolute;bottom:22%;font:bold clamp(11px,1.4vw,16px) Georgia}
+footer{margin-top:28px;border-top:1px solid #635043;padding-top:18px;color:#baacaa}
+@media(max-width:760px){.grid{grid-template-columns:1fr 1fr}.pair{grid-template-columns:1fr}.choices button{font-size:12px}.corner svg{width:15px;height:15px}}
+</style>
+<main>
+<header>◆ &nbsp; Blacktide &nbsp; / &nbsp; Taller de insignias <button id="reset">Restaurar selección</button></header>
+<h1>Cuatro roles, cuatro palos</h1>
+<p>Elegí una insignia por rol. La misma silueta aparece en el roster, en el emblema grande y en las cartas de Bluff.</p>
+<div class="bar"><h2>Insignias</h2><div id="modes"><button aria-pressed="true">Color</button> <button aria-pressed="false">Minimal</button></div></div>
+<div class="grid" id="samples"></div>
+<div class="pair" id="options"></div>
+<div class="bar"><h2>Roster</h2><label>Tamaño &nbsp; <input type="range" min="14" max="32" step="2" value="16" id="size"> <output id="px"></output></label></div>
+<div class="line" id="roster"></div>
+<div class="bar"><h2>Bluff</h2><label><input type="checkbox" id="ink"> Una sola tinta</label></div>
+<p>Probá distinguir los palos por las esquinas. En una mano de cartas, a veces es lo único que queda a la vista.</p>
+<div class="grid" id="deck"></div>
+<footer id="summary" aria-live="polite"></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const roles=[
+ ['Tank','Escudos','#79b9ff','#224876',['Bastión','Rodela','Torre']],
+ ['DPS','Espadas','#ff7869','#942c27',['Espada','Doble filo','Sable']],
+ ['Healer','Cálices','#81d8a0','#205d46',['Cáliz','Cruz alta','Cruz alada']],
+ ['Hybrid','Balanzas','#efbf58','#805215',['Balanza','Filo central','Equilibrio']]
+]
+const picked=[0,0,0,0]
+let mono=false,serial=0
+const path=d=>'<path fill-rule="evenodd" d="'+d+'"/>'
+function shape(i,k,tiny){
+ if(i===0)return path([
+ 'M32 2L59 11V29Q58 48 32 62Q6 48 5 29V11Z M32 10L13 17V29Q14 43 32 53Q50 43 51 29V17Z M32 15L46 20V30Q44 40 32 47Z',
+ 'M32 2A30 30 0 1 1 31.99 2Z M32 10A22 22 0 1 0 32.01 10Z M32 14L38 26L50 32L38 38L32 50L26 38L14 32L26 26Z',
+ 'M8 5H56V46L32 61L8 46Z M15 12V42L28 50V12Z M36 12V50L49 42V12Z'
+ ][k])
+ if(i===1)return path([
+ 'M60 3L56 21L28 43L36 51L29 55L21 47L13 55L14 60L5 59L4 50L9 51L17 43L9 35L13 28L21 36L43 8Z',
+ 'M32 1L42 16L37 40L54 36L50 46H37V55L41 59L32 63L23 59L27 55V46H14L10 36L27 40L22 16Z',
+ 'M59 2Q61 29 28 45L35 54L27 57L20 49L9 62L3 56L15 44L6 36L11 30L21 39Q46 25 59 2Z'
+ ][k])
+ if(i===2)return path([
+ 'M6 7H58Q56 38 37 41V51L50 55V60H14V55L27 51V41Q8 38 6 7Z M28 12V19H20V27H28V35H36V27H44V19H36V12Z',
+ 'M27 2H37V10H46V19H37V27H27V19H18V10H27Z M5 30H59Q55 44 37 46V52L49 56V61H15V56L27 52V46Q9 44 5 30Z',
+ 'M25 4H39V19H54V33H39V54L32 62L25 54V33H10V19H25Z M3 37L20 40V52L9 47Z M61 37L44 40V52L55 47Z'
+ ][k])
+ const pans='<path d="M2 37H26Q25 49 14 49Q3 49 2 37ZM38 37H62Q61 49 50 49Q39 49 38 37Z"/><path d="M5 37L14 16L23 37M41 37L50 16L59 37" fill="none" stroke="currentColor" stroke-width="'+(tiny?4:3)+'"/>'
+ return pans+path([
+ 'M32 1L39 9L36 12H58V18H36V51L46 55V60H18V55L28 51V18H6V12H28L25 9Z',
+ 'M32 1L38 8L36 12L59 9L55 18H37L36 51L32 63L28 51L27 18H9L5 9L28 12L26 8Z',
+ 'M5 11H59V18H5Z M32 22L39 33L32 44L25 33Z M32 46L44 59H20Z'
+ ][k])
+}
+function icon(i,n,k=picked[i],paper=false){
+ const r=roles[i],id='metal'+serial++,flat=paper||mono||n<32
+ const color=paper?($('ink').checked?'#392725':r[3]):mono?'#f0e5ce':r[2]
+ const metal=flat?'':'<defs><linearGradient id="'+id+'" x2=".32" y2="1"><stop stop-color="#fff2ce"/><stop offset=".28" stop-color="'+r[2]+'"/><stop offset=".52" stop-color="'+r[2]+'"/><stop offset=".54" stop-color="'+r[3]+'"/><stop offset="1" stop-color="'+r[2]+'"/></linearGradient></defs>'
+ const art=shape(i,k,n<=24)
+ return '<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 64 64" style="color:'+color+'">'+metal+
+ (flat?'':'<g transform="translate(0 1)" fill="'+r[3]+'" stroke="#20171a" stroke-width="2">'+art+'</g>')+
+ '<g fill="'+(flat?'currentColor':'url(#'+id+')')+'">'+art+'</g></svg>'
+}
+function render(){
+ serial=0
+ $('samples').innerHTML=roles.map(([role,,, ,names],i)=>'<div class="sample" style="--c:'+(mono?'#efe3cd':roles[i][2])+'"><h3>'+role+'</h3>'+icon(i,96)+'<div class="sizes">'+[14,16,24,40].map(n=>'<div>'+icon(i,n)+n+' px</div>').join('')+'</div></div>').join('')
+ $('options').innerHTML=[2,3,0,1].map(i=>'<section><small>'+roles[i][0]+'</small><div class="choices">'+roles[i][4].map((s,k)=>'<button data-role="'+i+'" data-k="'+k+'" aria-pressed="'+(picked[i]===k)+'">'+icon(i,44,k)+s+'</button>').join('')+'</div></section>').join('')
+ const n=Number($('size').value)
+ $('px').value=n+' px'
+ $('roster').innerHTML=['Korga','Varek','Selyra','Nim'].map((s,i)=>'<span>'+icon(i,n)+s+'</span>').join('')+'<span>'+roles.map((r,i)=>icon(i,n)).join('')+'</span>'
+ $('deck').innerHTML=roles.map((r,i)=>{
+ const corner='7'+icon(i,20,picked[i],true)
+ const name=i===2&&picked[i]===2?'Cruces':r[1]
+ return '<div class="card" style="--ink:'+($('ink').checked?'#392725':r[3])+'"><div class="corner">'+corner+'</div><div class="seal">'+icon(i,100,picked[i],true)+'</div><div class="suit">'+name+'</div><div class="corner last">'+corner+'</div></div>'
+ }).join('')
+ $('summary').textContent='Tu selección · '+roles.map((r,i)=>r[4][picked[i]]).join('  /  ')
+ Array.from($('modes').children).forEach((b,i)=>b.setAttribute('aria-pressed',i===Number(mono)))
+}
+$('options').onclick=e=>{
+ const b=e.target.closest('button')
+ if(!b)return
+ const {role,k}=b.dataset
+ picked[role]=Number(k);render()
+ $('options').querySelector('[data-role="'+role+'"][data-k="'+k+'"]').focus({preventScroll:true})
+}
+$('modes').onclick=e=>{if(e.target.tagName==='BUTTON'){mono=e.target===e.currentTarget.lastElementChild;render()}}
+$('size').oninput=$('ink').onchange=render
+$('reset').onclick=()=>{picked.fill(0);mono=false;$('size').value=16;$('ink').checked=false;render()}
+render()
+</script>
+</html>

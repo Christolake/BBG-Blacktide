@@ -258,6 +258,7 @@ end
 
 local function build()
   local groupOf = {}
+  local mainGuilds={}
   for k in pairs(claims()) do
     if not groupOf[k] then
       local members, queue, seen = {}, { k }, { [k] = true }
@@ -288,7 +289,10 @@ local function build()
       for _, cx in ipairs(byRev) do
         local m = cx.main:lower()
         local cm = claims()[m]
-        if groupOf[m] == g and cm and mainGuild(cm.guild) then g.main = cm.who break end
+        if groupOf[m] == g and cm and cm.guild then
+          if mainGuilds[cm.guild]==nil then mainGuilds[cm.guild]=not not mainGuild(cm.guild) end
+          if mainGuilds[cm.guild] then g.main = cm.who break end
+        end
       end
       table.sort(g.members, function(a, b) return a:lower() < b:lower() end)
     end
@@ -425,8 +429,9 @@ local function snapshotMainGuild()
   -- (a roster still loading would make half the guild "leave": wait for a whole one)
   if r.n and n < r.n * 0.8 and r.n - n > 5 then return end
   local now = BT.Now()
+  local canonical=BT.Officers.RosterNormalizer and BT.Officers.RosterNormalizer() or full
   for short, m in pairs(BT.roster) do
-    local f = full(m.full or short)
+    local f = canonical(m.full or short)
     if f then r.members[f:lower()] = { name = f, rank = m.rank, rankIndex = m.rankIndex, seen = now } end
   end
   for k, e in pairs(r.members) do
@@ -732,16 +737,23 @@ function Lk.CanReview()
 end
 
 local audit
-local function complete(roster, expected)
+local function relayOption(k)
+  return type(BT.ChatRelay)=="table" and BT.ChatRelay.Option and BT.ChatRelay.Option(k)
+end
+local function complete(roster, expected, index)
   local n = 0
+  local normalize=BT.Officers.RosterNormalizer and BT.Officers.RosterNormalizer() or full
   for name, m in pairs(roster) do
-    if type(m) ~= "table" or not key(m.full or name) then return false end
+    if type(m) ~= "table" then return false end
+    local canonical=normalize(m.full or name)
+    if not canonical then return false end
+    if index then index[name]=canonical end
     n = n + 1
   end
   return n > 0 and n == expected
 end
 
-function Lk.ChatAudit(review, accessOnly)
+function Lk.ChatAudit(review, accessOnly, personal)
   local guild = BT.GuildName()
   local cfg = BT.Config.guilds
   local home, alt = cfg.blacktide.displayName, cfg.tiderises.displayName
@@ -750,7 +762,7 @@ function Lk.ChatAudit(review, accessOnly)
   if not BT.db or not (here or BT.SameGuild(guild, home)) or not BT.IsSisterGuild(other)
     or not BT.SameGuild(BT.rosterGuild, guild) or not BT.Crew or not BT.Crew.ChatRoster
     or (GetNumGuildMembers and GetNumGuildMembers() ~= BT.rosterCount) then return {}, "missing", "incomplete", guild end
-  local remote, n, reason = BT.Crew.ChatRoster(other)
+  local remote, n, reason = BT.Crew.ChatRoster(other,personal or (not accessOnly and not review and not relayOption("fresh")))
   if not BT.roster then return {}, "missing", "incomplete", guild end
   if not remote then
     -- Local TTR members without a mutual link can still be reviewed offline.
@@ -771,18 +783,21 @@ function Lk.ChatAudit(review, accessOnly)
   local links = groups()
   if not audit or audit.links ~= links or audit.guild ~= guild or audit.remote ~= remote
     or audit.localRoster ~= BT.roster or audit.n ~= n or audit.count ~= BT.rosterCount then
-    if not complete(BT.roster, BT.rosterCount) then return {}, "missing", "incomplete", guild end
-    if not complete(remote, n) then return {}, "missing", "incomplete", other end
+    local ownNames,otherNames={},{}
+    if not complete(BT.roster, BT.rosterCount,ownNames) then return {}, "missing", "incomplete", guild end
+    if not complete(remote, n,otherNames) then return {}, "missing", "incomplete", other end
     local mains, rows, eligible = {}, {}, {}
-    for name, m in pairs(here and remote or BT.roster) do mains[key(m.full or name)] = true end
+    for _,name in pairs(here and otherNames or ownNames) do mains[name:lower()] = true end
+    local alts=here and ownNames or otherNames
     for short, m in pairs(here and BT.roster or remote) do
-      local name = full(m.full or short)
-      local k = key(name)
+      local name = alts[short]
+      local k = name:lower()
       local group = links[k]
       local main = group and key(group.main)
       local claim = claims()[k]
       if not main or main == k or not mains[main] or not claim or not BT.SameGuild(claim.guild, alt) then
-        rows[#rows + 1] = { name = name, short = short, m = m }
+        rows[#rows + 1] = { name = name, short = short, m = m,
+          missingMain=main and main~=k and not mains[main] and claim and BT.SameGuild(claim.guild,alt) }
       else
         eligible[k] = true
       end
@@ -815,19 +830,24 @@ end
 
 function Lk.UsesLocalMain()
   if not BT.db or not BT.db.localChatMain or not isAltGuild(BT.GuildName()) then return false end
-  local _,status,reason,other=Lk.ChatAudit(false,true)
+  local _,status,reason,other=Lk.ChatAudit(false,true,not relayOption("fresh"))
   return status=="missing" and localMainAccess(BT.GuildName(),BT.me,reason,other)==true
 end
 
 function Lk.ChannelAccess(guild, name)
   if not isAltGuild(guild) then return true end
-  local _, status, reason, other = Lk.ChatAudit(false, true)
+  local self=BT.SameGuild(guild,BT.GuildName()) and name==BT.me
+  local _, status, reason, other = Lk.ChatAudit(false,true,self and not relayOption("fresh"))
   if status == "missing" then return localMainAccess(guild,name,reason,other) end
   local m = BT.SameGuild(guild, BT.GuildName()) and BT.roster[name]
   return audit.eligible[key(m and m.full or name)] == true
 end
 
 function Lk.ChatAuthorAllowed(guild, name)
+  if isAltGuild(guild) and (mainGuild(BT.GuildName()) or not relayOption("fresh")) then
+    local _,state=Lk.ChatAudit(false,true,true)
+    if state~="missing" then return audit.eligible[key(name)]==true end
+  end
   return Lk.ChannelAccess(guild, name) == true
 end
 
@@ -837,24 +857,52 @@ function Lk.ChatAllowed()
     if type(BT.ChatRelay)=="table" and BT.ChatRelay.Mode and BT.ChatRelay.Mode() == "off" then return false end
     return Lk.ChatAuthorAllowed(guild, BT.me)
   end
-  local _, status = Lk.ChatAudit()
+  local _, status = Lk.ChatAudit(false,false,true)
   return status == "ready" or status == "blocked"
+end
+
+-- Review and credential checks still include offline characters. Only the
+-- audience of a live broadcast is filtered by current online status.
+function Lk.RelayAllowed()
+  local rows,status=Lk.ChatAudit()
+  if status=="ready" then return true end
+  if status~="blocked" then return false end
+  local pending=0
+  local strict=relayOption("strict")
+  local remote=not isAltGuild(BT.GuildName())
+  local guild=BT.Config.guilds.tiderises.displayName
+  local at=remote and BT.Crew.SyncedAt and BT.Crew.SyncedAt(guild)
+  for _,row in ipairs(rows) do
+    if (strict or row.missingMain) and (row.m.online~=false or (not remote and row.short==BT.me)
+      or (at and BT.Now()-at>1800) or (remote and BT.Crew.RecentLogin and BT.Crew.RecentLogin(guild,row.short,at))) then
+      pending=pending+1
+    end
+  end
+  return pending==0,pending
 end
 
 -- A native guild message has no per-recipient filter.
 function Lk.PublicCopyAllowed()
-  if not isAltGuild(BT.GuildName()) then return true end
-  local _, status = Lk.ChatAudit()
-  return status == "ready"
+  if not isAltGuild(BT.GuildName()) then
+    local _,status=Lk.ChatAudit()
+    return status=="ready" or status=="blocked"
+  end
+  return Lk.ChatAllowed() and Lk.RelayAllowed()
 end
 
 function Lk.ChatSummary()
   local rows, status, reason, guild = Lk.ChatAudit()
   if reason and guild then
     if isAltGuild(BT.GuildName()) and Lk.ChatAllowed() then return L.chat_local_main end
+    if reason=="stale" and Lk.ChatAllowed() then return BT.Lf("chat_read_only",guild) end
     return BT.Lf("chat_roster_"..reason,guild)
   end
   if status == "blocked" and not Lk.ChatAllowed() then return L.links_chat_personal end
+  if status=="blocked" then
+    local allowed,n=Lk.RelayAllowed()
+    if allowed then return L.links_chat_ready end
+    return BT.Lf("chat_online_pause",n)
+  end
   return BT.Lf("links_chat_" .. status, #rows)
 end
 
@@ -1089,5 +1137,5 @@ BT.On("GUILD_ROSTER_UPDATE", function()
   refreshUnlinked()
   if snapPending then return end                     -- (the main guild's roster: once the update settles)
   snapPending = true
-  BT.After(3, function() snapPending = false; snapshotMainGuild() end)
+  BT.After(3, function() snapPending = false; snapshotMainGuild() end,"Links.Snapshot")
 end)

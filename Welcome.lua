@@ -1,6 +1,7 @@
 local ADDON, BT = ...
 local UI, L = BT.UI, BT.L
 local W = {}
+local discordInvite = "https://discord.gg/JSdTSmZdA"
 BT.Welcome = W
 
 -- The local guide follows the game's rank. The Company wizard independently
@@ -182,23 +183,142 @@ local function audio()
 end
 BT.On("CVAR_UPDATE", audio)
 
-local function refresh()
-  for i, row in ipairs(window.rows) do
-    row:SetFocused(i == selected)
-    local option = choices[i]
-    if option then row:SetLabel(option[4](draft[option[1]])) end
+-- Rise from the lower edge and settle into the window's emblem.
+function W.AttachKraken(w,logo,size)
+  local stage=CreateFrame("Frame",nil,w.content)
+  stage:SetAllPoints(w.content)
+  stage:EnableMouse(false)
+  stage:Hide()
+  local beast=stage:CreateTexture(nil,"OVERLAY")
+  beast:SetTexture(BT.Config.logo)
+  beast:SetSize(size,size)
+  local elapsed,distance=0,0
+  function w:FinishIntro()
+    if not stage:IsShown() then return end
+    stage:SetScript("OnUpdate",nil)
+    stage:Hide()
+    logo:SetAlpha(.86)
+    return true
   end
-  window.sample:SetEffect(draft.noticeEffect)
-  window.sample:SetShown(draft.minimap)
-  window.reload:SetShown(draft.skin ~= BT.Skins.Current().id)
+  local function step(_,dt)
+    elapsed=elapsed+dt
+    if elapsed>=.86 then w:FinishIntro();return end
+    local u=elapsed/.86
+    beast:ClearAllPoints()
+    beast:SetPoint("CENTER",logo,"CENTER",0,-distance*(1-u)^3)
+    beast:SetAlpha(.86*math.min(1,u*3))
+  end
+  function w:StartIntro()
+    elapsed=0
+    if GetCVarBool and GetCVarBool("reducedMotion") then return end
+    local y=logo.GetBottom and logo:GetBottom()
+    distance=(y or w.content:GetHeight())+size
+    logo:SetAlpha(0)
+    stage:Show()
+    step(stage,0)
+    stage:SetScript("OnUpdate",step)
+  end
+  w.intro=stage
+end
+
+local roleCodes={"T","H","D","Y"}
+local roleKeys={"tank","healer","dps","hybrid"}
+local roleDraft,rolesChanged
+local pages={
+  {title="setup_link",body="setup_link_body",options={1,12}},
+  {title="setup_community",body="setup_community_body",options={13,14}},
+  {title="setup_controls",body="setup_controls_body",options={2,3}},
+  {title="setup_notices",body="setup_notices_body",options={4,5,6}},
+  {title="setup_sounds",body="setup_sounds_body",options={7,8,9}},
+  {title="setup_roles",body="setup_roles_body",options={16,17,18,19}},
+}
+local page,order
+local function status()
+  local w=window
+  if page==1 then
+    local links=BT.Links
+    local main,chosen
+    if links and links.MyMain then main,chosen=links.MyMain() end
+    local confirmed=0
+    if chosen then
+      for _,char in ipairs(links.MyChars()) do
+        local m,state=links.MainOf(char.name)
+        if state=="confirmed" and m==main then confirmed=confirmed+1 end
+      end
+    end
+    w.detail:SetText(chosen and BT.Lf("setup_link_status",main,confirmed) or L.setup_link_pending)
+  elseif page==2 then
+    local mode=({"vc_talk","vc_listen","vc_text","vc_none"})[BT.db.voiceMode or 4]
+    w.detail:SetText(L.vc_title.."  ·  "..L[mode or "vc_none"])
+  else
+    w.detail:SetText("")
+  end
+end
+
+local function refresh()
+  local w,p=window,pages[page]
+  w.heading:SetText(L[p.title])
+  w.description:SetText(L[p.body])
+  w.counter:SetText(("%02d   /   %02d"):format(page,#pages))
+  for i,tab in ipairs(w.tabs) do
+    tab:SetLabel((i==page and "|cffe3d8c4" or "|cff978f9a")..i.."    "..L[pages[i].title].."|r")
+  end
+  for i,row in ipairs(w.rows) do
+    row:Hide()
+    if w.labels[i] then w.labels[i]:Hide() end
+    if roleCodes[i-15] then
+      local n=i-15
+      local on=roleDraft:find(roleCodes[n],1,true)
+      row:SetLabel(L[roleKeys[n]].."   ·   "..(on and L.on or L.off))
+      row:SetActive(on~=nil)
+    end
+    if choices[i] then row:SetLabel(choices[i][4](draft[choices[i][1]])) end
+  end
+  order={}
+  local function show(i,x,y)
+    local row=w.rows[i]
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT",x,-y)
+    row:Show()
+    order[#order+1]=i
+  end
+  for k,i in ipairs(p.options) do
+    local y=138+(k-1)*64
+    if choices[i] then
+      local label=w.labels[i]
+      label:ClearAllPoints()
+      label:SetPoint("TOPLEFT",302,-y)
+      label:Show()
+      show(i,520,y)
+    else show(i,302,y) end
+  end
+  if page>1 then show(15,302,397) end
+  w.rows[10]:SetLabel(page==#pages and L.setup_save or L.setup_next)
+  show(10,520,397)
+  show(11,414,438)
+  for i,row in ipairs(w.rows) do row:SetFocused(i==selected) end
+  w.sample:SetEffect(draft.noticeEffect)
+  w.sample:SetShown(page==4 and draft.minimap)
+  w.reload:SetShown(page==3 and draft.skin~=BT.Skins.Current().id)
+  w.audio:SetShown(page==5)
+  for _,cell in ipairs(w.channels) do cell:SetShown(page==5) end
+  w.discord:SetShown(page==2)
+  w.invite:SetShown(page==2)
+  status()
   audio()
 end
 
+local function go(i)
+  page=i
+  selected=pages[i].options[1]
+  refresh()
+end
 local function save()
   local db = BT.db
   local mapChanged = draft.guildMap ~= db.guildMap
   local padChanged = draft.gamepad ~= db.gamepad
   for k,v in pairs(draft) do db[k] = v end
+  if rolesChanged then BT.Players.SetMyRoles(roleDraft) end
   db.setupPending = nil
   db.hordeSkinOptIn = db.skin == "horde" or nil
   if mapChanged then db.guildMapConsent = db.guildMap == true end
@@ -215,7 +335,22 @@ local function change(i, dir)
   selected = i
   local option = choices[i]
   if not option then
-    if i == #choices+1 then save() else window:Hide() end
+    if i==10 then
+      if page==#pages then save() else go(page+1) end
+    elseif i==11 then window:Hide()
+    elseif i==12 then BT.Links.OpenMine()
+    elseif i==13 then
+      window.invite:SetFocus()
+      window.invite:HighlightText()
+    elseif i==14 then BT.Voice.Open()
+    elseif i==15 and page>1 then go(page-1)
+    elseif roleCodes[i-15] then
+      local code=roleCodes[i-15]
+      if roleDraft:find(code,1,true) then roleDraft=roleDraft:gsub(code,"")
+      else roleDraft=roleDraft..code end
+      rolesChanged=true
+      refresh()
+    end
     return
   end
   local key, values = option[1], option[3]
@@ -230,67 +365,122 @@ local function change(i, dir)
 end
 
 local function build()
-  local w = UI.Window(ADDON.."WelcomeFrame", 600, 558, "setup_title")
-  window = w
-  local c = w.content
-  local function text(key, font, x, y, width)
-    local label = UI.Text(c, BT.Font(font), key)
-    label:SetPoint("TOPLEFT", x, -y)
-    label:SetWidth(width)
-    label:SetJustifyH("CENTER")
+  local w=UI.Window(ADDON.."WelcomeFrame",760,550,"setup_title")
+  window=w
+  local c=w.content
+  local function text(key,font,x,y,width,height,align)
+    local label=UI.Text(c,BT.Font(font),key)
+    label:SetPoint("TOPLEFT",x,-y)
+    label:SetSize(width,height)
+    label:SetJustifyH(align or "LEFT")
+    label:SetJustifyV("MIDDLE")
     return label
   end
-  text("setup_intro", "GameFontNormalLarge", 0, 6, 560)
-  w.reload = text("skin_reload", "GameFontHighlightSmall", 0, 30, 560)
-  w.rows = {}
-  local function button(i, key, x, y)
-    local b = UI.Button(c, 202, 28, key, function() change(i, 1) end)
-    b:SetPoint("TOPLEFT", x, -y)
-    UI.AddFocus(b, 2)
-    w.rows[i] = b
+  local panel=c:CreateTexture(nil,"BACKGROUND")
+  panel:SetPoint("TOPLEFT")
+  panel:SetSize(278,480)
+  panel:SetColorTexture(.08,.015,.033,.84)
+  local logo=c:CreateTexture(nil,"ARTWORK")
+  logo:SetTexture(BT.Config.logo)
+  logo:SetSize(254,254)
+  logo:SetPoint("TOPLEFT",12,-2)
+  logo:SetAlpha(.86)
+  w.tabs={}
+  for i=1,#pages do
+    local index=i
+    local tab=UI.Button(c,254,32,nil,function() go(index) end)
+    tab:SetPoint("TOPLEFT",12,-(260+36*(i-1)))
+    w.tabs[i]=tab
   end
-  for i, option in ipairs(choices) do
-    local y = 54+(i-1)*35
-    local label = text(option[2], "GameFontHighlight", 8, y, 275)
-    label:SetJustifyH("LEFT")
-    label:SetHeight(28)
-    button(i, nil, 348, y)
+  w.counter=text(nil,"GameFontHighlightSmall",302,2,408,20)
+  w.heading=text(nil,"GameFontNormalLarge",302,23,408,36)
+  w.description=text(nil,"GameFontHighlight",302,60,408,72)
+  w.detail=text(nil,"GameFontNormal",302,278,408,92,"CENTER")
+  w.discord=c:CreateTexture(nil,"ARTWORK")
+  w.discord:SetTexture("Interface\\AddOns\\"..ADDON.."\\Media\\Discord")
+  w.discord:SetPoint("TOPRIGHT",-10,-2)
+  w.discord:SetSize(38,38)
+  w.invite=UI.EditBox(c,408,32)
+  w.invite:SetPoint("TOPLEFT",302,-253)
+  w.invite:SetText(discordInvite)
+  w.invite:SetScript("OnEditFocusGained",function(s) s:HighlightText() end)
+  w.invite:SetScript("OnTextChanged",function(s,user)
+    if user then s:SetText(discordInvite); s:HighlightText() end
+  end)
+  w.invite:SetScript("OnHide",function(s) s:ClearFocus() end)
+  w.reload=text("skin_reload","GameFontHighlightSmall",302,288,408,70)
+  w.rows,w.labels={},{}
+  local function button(i,key,width)
+    local b=UI.Button(c,width or 190,36,key,function() change(i,1) end)
+    UI.AddFocus(b,2)
+    w.rows[i]=b
   end
-  w.sample = BT.Main.BuildNoticeSample(c)
-  w.sample:SetPoint("RIGHT", w.rows[6], "LEFT", -10, 0)
-  UI.AddAlert(w.sample, w.sample, 0, true)
+  for i,option in ipairs(choices) do
+    w.labels[i]=text(option[2],"GameFontHighlight",302,0,i==6 and 158 or 208,52)
+    button(i)
+  end
+  button(10)
+  button(11,"setup_later")
+  button(12,"setup_pick_main",408)
+  button(13,"setup_discord",408)
+  button(14,"setup_voice",408)
+  button(15,"setup_prev")
+  for n,code in ipairs(roleCodes) do
+    button(15+n,nil,408)
+    local icon=w.rows[15+n]:CreateTexture(nil,"ARTWORK")
+    icon:SetPoint("LEFT",16,0)
+    icon:SetSize(22,22)
+    BT.SetRoleIcon(icon,code)
+  end
+  w.sample=BT.Main.BuildNoticeSample(c)
+  w.sample:SetPoint("RIGHT",w.rows[6],"LEFT",-7,0)
+  UI.AddAlert(w.sample,w.sample,0,true)
   w.sample:SetAlert(3)
-  text("setup_audio", "GameFontNormal", 0, 374, 560)
-  w.channels = {}
+  w.audio=text("setup_audio","GameFontNormal",302,321,408,22)
+  w.channels={}
   for i=1,#BT.SOUND_CHANNELS do
-    w.channels[i] = text(nil, "GameFontHighlightSmall", (i-1)*112, 397, 112)
+    w.channels[i]=text(nil,"GameFontHighlightSmall",302+(i-1)*82,345,82,58,"CENTER")
   end
-  button(#choices+1, "setup_save", 70, 453)
-  button(#choices+2, "setup_later", 288, 453)
-  w.ctx.onAction = function(action)
-    if action == "BACK" then w:Hide()
-    elseif action == "ACCEPT" then change(selected, 1)
-    elseif action == "UP" or action == "DOWN" then
-      selected = (selected-1+(action=="UP" and -1 or 1))%#w.rows+1
+  W.AttachKraken(w,logo,254)
+  w.hintFn=function() return L.setup_nav end
+  w.ctx.onAction=function(action)
+    if w:FinishIntro() then return end
+    if action=="BACK" then
+      if page>1 then go(page-1) else w:Hide() end
+    elseif action=="ACCEPT" then change(selected,1)
+    elseif action=="UP" or action=="DOWN" then
+      for i,id in ipairs(order) do
+        if selected==id then selected=order[(i-1+(action=="UP" and -1 or 1))%#order+1];break end
+      end
       refresh()
-    elseif action == "LEFT" or action == "RIGHT" then
-      if choices[selected] then change(selected, action=="LEFT" and -1 or 1)
-      else selected = selected == #choices+1 and #choices+2 or #choices+1; refresh() end
+    elseif action=="LEFT" or action=="RIGHT" then
+      local dir=action=="LEFT" and -1 or 1
+      if choices[selected] then change(selected,dir)
+      elseif pages[page+dir] then go(page+dir) end
     end
   end
-  w.OnWindowShow = function()
-    if draft.lang ~= BT.db.lang then BT.SetLanguage(draft.lang) end
+  local elapsed=0
+  w:HookScript("OnUpdate",function(_,dt)
+    elapsed=elapsed+dt
+    if elapsed>=.6 then elapsed=0; status() end
+  end)
+  w.OnWindowShow=function()
+    if draft.lang~=BT.db.lang then BT.SetLanguage(draft.lang) end
     refresh()
+    if w.playIntro then w.playIntro=false; w:StartIntro() end
   end
-  w:HookScript("OnHide", function()
-    if draft.lang ~= BT.db.lang then BT.SetLanguage(BT.db.lang) end
+  w:HookScript("OnHide",function()
+    w:FinishIntro()
+    if draft.lang~=BT.db.lang then BT.SetLanguage(BT.db.lang) end
   end)
 end
 
 function W.Open()
   if not BT.db or (window and window:IsShown()) then return end
   if not window then build() end
-  draft, selected = {}, 1
+  draft, selected, page = {}, 1, 1
+  roleDraft,rolesChanged=(BT.db.roles and BT.db.roles[BT.me]) or "",false
+  window.playIntro=true
   for _, option in ipairs(choices) do
     local key, values = option[1], option[3]
     draft[key] = values[1]

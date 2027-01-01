@@ -1,6 +1,8 @@
 local ADDON,BT=...
 local V,C,L,UI={},BT.Comms,BT.L,BT.UI
 BT.Vault=V
+-- Sequential tab reads, variant normalization and word search adapted
+-- from Hack Hellfury's Guild Vault contribution (PR #74).
 local function number(s,limit)
   if type(s)=="string" and #s<=10 and s:match("^%d+$") then
     local n=tonumber(s)
@@ -55,7 +57,7 @@ local function save(tab,stamp,by,slots,direct)
   -- Only the game can originate an account-portable copy. The destination
   -- identity records both the authorization at capture and the ruleset.
   local other=direct and V.Sister()
-  data[tab]={at=stamp,by=by,slots=slots,direct=direct,
+  data[tab]={at=stamp,by=by,slots=slots,direct=direct,name=direct and safe(GetGuildBankTabInfo,tab) or nil,
     destination=other and BT.Identity(other.displayName) or nil}
   if V.Refresh then V.Refresh() end
 end
@@ -63,6 +65,20 @@ end
 -- Only commit a full response for a tab the game has loaded. A missing
 -- link for an occupied slot means the item cache is still warming up.
 local opened,epoch,reads=nil,0,{}
+-- Keep only the item payload, never a player-supplied label or markup.
+local function payload(link)
+  return link:match("|H(item:[^|]+)|h") or link:match("^(item:[^|]+)$")
+end
+function V.ItemKey(body)
+  local fields={}
+  for part in (body:gsub("Player%-%d+%-%x+","")..":"):gmatch("([^:]*):") do
+    fields[#fields+1]=part=="0" and "" or part
+  end
+  if #fields<8 then return (table.concat(fields,":"):gsub(":+$","")) end
+  if fields[8]=="" and fields[9] then fields[9]="" end
+  for _,i in ipairs({10,11,13}) do if fields[i] then fields[i]="" end end
+  return (table.concat(fields,":"):gsub(":+$",""))
+end
 local function scan(tab)
   local name,_,visible=safe(GetGuildBankTabInfo,tab)
   if not name or not (visible==true or visible==1) then return end
@@ -71,43 +87,75 @@ local function scan(tab)
     local icon,n,locked=GetGuildBankItemInfo(tab,i)
     if locked or (issecretvalue and (issecretvalue(icon) or issecretvalue(n))) then return end
     local link=GetGuildBankItemLink(tab,i)
+    if issecretvalue and issecretvalue(link) then return end
     if icon or link or (n and n>0) then
-      local id=type(link)=="string" and number(link:match("item:(%d+)"),99999999)
+      local body=type(link)=="string" and payload(link)
+      local id=body and number(body:match("^item:(%d+)"),99999999)
       if not id or not n or n<1 or n>999999 or n~=math.floor(n) then return end
-      out[#out+1]={slot=i,id=id,count=n}
+      out[#out+1]={slot=i,id=id,count=n,link=body}
     end
   end
   return out
 end
+-- Forever can omit the tab argument. Only one query may await an answer.
+local pending
 local function changed(_,tab)
   if not opened or not GetGuildBankItemInfo or not GetGuildBankItemLink then return end
-  tab=tab or safe(GetCurrentGuildBankTab)
+  local q=pending
+  tab=tab or (q and q.tab) or safe(GetCurrentGuildBankTab)
   if type(tab)~="number" or tab<1 or tab>8 or tab~=math.floor(tab) then return end
+  if q and q.tab==tab then q.answered=true else q=nil end
   local ticket,session={},epoch
   reads[tab]=ticket
-  local function read(attempt)
+  local function read(attempt,empty)
     if session~=epoch or not opened or reads[tab]~=ticket or scope()~=opened then return end
     local ok,slots=pcall(scan,tab)
-    if ok and slots then save(tab,BT.Now(),BT.me,slots,true)
-    elseif attempt<3 then BT.After(.45,function() read(attempt+1) end) end
+    if ok and slots and (#slots>0 or empty) then
+      save(tab,BT.Now(),BT.me,slots,true)
+    elseif attempt<3 then
+      BT.After(.45,function() read(attempt+1,ok and slots and #slots==0) end)
+      return
+    end
+    if q and pending==q then
+      pending=nil
+      BT.After(.12,q.advance)
+    end
   end
   BT.After(.15,function() read(1) end)
 end
 local function close()
-  opened,reads,epoch=nil,{},epoch+1
+  opened,reads,epoch,pending=nil,{},epoch+1,nil
 end
 local function open()
   if opened then return end
   opened=scope()
   local session=epoch
   if not opened then return end
-  BT.After(.35,function()
-    if session~=epoch or not opened or scope()~=opened then return end
+  local queue={}
+  local function valid() return session==epoch and opened and scope()==opened end
+  local function advance()
+    if not valid() then return end
+    local tab=table.remove(queue,1)
+    if not tab then return end
+    if not allowed(tab) then return advance() end
+    local q={tab=tab,advance=advance}
+    pending=q
+    safe(QueryGuildBankTab,tab)
+    BT.After(1.5,function()
+      if pending==q and not q.answered then pending=nil;advance() end
+    end)
+  end
+  local function begin(attempt)
+    if not valid() then return end
     local n=safe(GetNumGuildBankTabs) or 0
+    local current=safe(GetCurrentGuildBankTab)
     for tab=1,math.min(8,n) do
-      if allowed(tab) then safe(QueryGuildBankTab,tab) end
+      if allowed(tab) then table.insert(queue,tab==current and 1 or #queue+1,tab) end
     end
-  end)
+    if #queue==0 and attempt<3 then BT.After(.45,function() begin(attempt+1) end)
+    else advance() end
+  end
+  BT.After(.35,function() begin(1) end)
 end
 BT.On("GUILDBANKFRAME_OPENED",open)
 BT.On("GUILDBANKFRAME_CLOSED",close)
@@ -187,14 +235,15 @@ local function remoteTabs()
 end
 -- Look up the original character's slots in account SavedVariables.
 -- Never promote a received or relayed snapshot into a new source.
-local function carried(tab)
-  local cfg=sister()
+local function carried(tab,cfg,knownMembers)
+  cfg=cfg or sister()
   if not cfg then return end
   local prefix=BT.Identity(cfg.displayName)..":"
   local destination=BT.Identity()
   if prefix:find("?",1,true) or prefix==destination..":" then return end
   local best
-  local members=leaders(cfg)
+  local members=knownMembers
+  if members==nil then members=leaders(cfg) end
   for key,record in pairs(BT.db.vaultTabs or {}) do
     if key:sub(1,#prefix)==prefix then
       local d=record.tabs[tab]
@@ -208,12 +257,14 @@ local function carried(tab)
   end
   return best
 end
-function V.Remote(tab)
-  local tabs=remoteTabs()
+local function remoteSnapshot(tab,tabs,cfg,members)
   if not tabs then return end
-  local own=carried(tab)
+  local own=carried(tab,cfg,members)
   if own and (not tabs[tab] or own.at>=tabs[tab].at) then return own end
   return tabs[tab]
+end
+function V.Remote(tab)
+  return remoteSnapshot(tab,remoteTabs())
 end
 
 -- An alt answers a fellow leader in its current guild about the OTHER
@@ -390,7 +441,82 @@ listen("D",function(cross,who,dist,t,id,stamp,i,total,body,...)
   else save(q.tab,at,who,slots,false) end
 end)
 
-local win,title,status,bank
+function V.Check()
+  local missing={}
+  for _,name in ipairs({"GetNumGuildBankTabs","GetGuildBankTabInfo","QueryGuildBankTab",
+      "GetGuildBankItemInfo","GetGuildBankItemLink","GetCurrentGuildBankTab"}) do
+    if type(_G[name])~="function" then missing[#missing+1]=name end
+  end
+  BT.Print(L.vault_title.." · "..(#missing==0 and "API OK" or BT.Lf("vault_api",table.concat(missing,", "))))
+end
+
+-- Cache only local item metadata. Ownership, rank and tab access are
+-- checked afresh on every search. Never broadcast searches or item links.
+local indexes=setmetatable({},{__mode="k"})
+local function index(snapshot)
+  local items=indexes[snapshot]
+  if items then return items end
+  items={}
+  local complete=true
+  for _,slot in ipairs(snapshot.slots) do
+    local key=slot.link and V.ItemKey(slot.link) or "id:"..slot.id
+    local row=items[key]
+    if not row then
+      local name=safe(C_Item and C_Item.GetItemInfo or GetItemInfo,slot.link or slot.id)
+      if not name then complete=false end
+      row={key=key,id=slot.id,link=slot.link,name=name or tostring(slot.id),count=0}
+      items[key]=row
+    end
+    row.count=row.count+slot.count
+  end
+  if complete then indexes[snapshot]=items end
+  return items
+end
+function V.Search(query)
+  local words,rows,groups,totals={},{},{},{}
+  for word in query:lower():gmatch("%S+") do words[#words+1]=word end
+  local cfg=sister()
+  local function collect(snapshot,guild,t)
+    if not snapshot then return end
+    local location=guild.." · "..BT.Lf("vault_tab",t)..(snapshot.name and " "..snapshot.name or "")
+    for key,item in pairs(index(snapshot)) do
+      local text=(item.name.." "..location.." "..item.id):lower()
+      local fits=true
+      for _,word in ipairs(words) do if not text:find(word,1,true) then fits=false;break end end
+      if fits then
+        local row=groups[key]
+        if not row then
+          row={id=item.id,link=item.link,name=item.name,count=0,sources={},key=key}
+          rows[#rows+1]=row
+          groups[key]=row
+        end
+        local totalsForID=totals[item.id] or {}
+        totals[item.id]=totalsForID
+        totalsForID[guild]=(totalsForID[guild] or 0)+item.count
+        row.bankTotals=totalsForID
+        row.count=row.count+item.count
+        row.sources[#row.sources+1]={location=location,count=item.count,at=snapshot.at,by=snapshot.by}
+      end
+    end
+  end
+  local guild=safe(GetGuildInfo,"player")
+  if not guild then return rows end
+  local tabs=store()
+  if not tabs then return rows end
+  local members=cfg and leaders(cfg) or false
+  for t=1,8 do
+    if tabs[t] and allowed(t) then collect(tabs[t],guild,t) end
+    if cfg then collect(remoteSnapshot(t,tabs.company or {},cfg,members),cfg.displayName,t) end
+  end
+  table.sort(rows,function(a,b)
+    if a.name==b.name then return a.key<b.key end
+    return a.name<b.name
+  end)
+  return rows
+end
+
+local win,title,status,bank,search
+local resultPage,pageCount=1,1
 local cells,tab,cross,focus={},1,false,1
 local function inspect(i)
   local cell=cells[i]
@@ -400,7 +526,19 @@ local function inspect(i)
   GameTooltip:Hide()
   if cell.item then
     GameTooltip:SetOwner(cell,"ANCHOR_RIGHT")
-    GameTooltip:SetHyperlink("item:"..cell.item.id)
+    local item=cell.item
+    GameTooltip:SetHyperlink(item.link or "item:"..item.id)
+    if item.sources then
+      if not item.link then GameTooltip:AddLine(L.vault_id_only,1,.75,.32) end
+      for guild,total in pairs(item.bankTotals) do
+        GameTooltip:AddDoubleLine(guild.." · ID "..item.id,tostring(total),1,.84,.48,1,1,1)
+      end
+      for _,source in ipairs(item.sources) do
+        GameTooltip:AddDoubleLine(source.location,tostring(source.count),1,.84,.48,1,1,1)
+        GameTooltip:AddLine(BT.Lf("vault_from",date("%Y-%m-%d %H:%M",source.at),source.by),.8,.8,.8)
+      end
+      GameTooltip:Show()
+    end
   end
 end
 local function createSlot(parent,i)
@@ -446,13 +584,26 @@ function V.Refresh(reset)
     if #snapshot.slots==0 then caption=caption.."   "..L.vault_empty end
   end
   status:SetText(caption)
-  if reset or shown~=snapshot then
+  local query=search:GetText()
+  local results=query:find("%S") and V.Search(query)
+  if results then
+    pageCount=math.max(1,math.ceil(#results/98))
+    resultPage=math.min(resultPage,pageCount)
+    title:SetText(resultPage.." / "..pageCount)
+    status:SetText(BT.Lf("vault_results",#results))
+    bank:SetLabel(L.clear)
+  end
+  if reset or (not results and shown~=snapshot) then
     if GameTooltip:IsOwned(cells[focus]) then GameTooltip:Hide() end
     cells[focus].ring:Hide()
     focus,shown=1,snapshot
   end
   local slots={}
-  if snapshot then for _,item in ipairs(snapshot.slots) do slots[item.slot]=item end end
+  if results then
+    for i=1,98 do slots[i]=results[(resultPage-1)*98+i] end
+  elseif snapshot then
+    for _,item in ipairs(snapshot.slots) do slots[item.slot]=item end
+  end
   for i,cell in ipairs(cells) do
     local item=slots[i]
     cell.item=item
@@ -467,21 +618,28 @@ function V.Refresh(reset)
     end
     cell.border:SetColorTexture(r,g,b,item and .95 or .45)
   end
+  if results and GameTooltip:IsOwned(cells[focus]) then inspect(focus) end
 end
 local function switch(step)
+  if search:GetText():find("%S") then
+    resultPage=(resultPage-1+step)%pageCount+1
+    V.Refresh(step~=0)
+    return
+  end
   local n=not cross and safe(GetNumGuildBankTabs) or 0
   tab=(tab-1+step)%(n>0 and math.min(8,n) or 8)+1
   V.Refresh(step~=0)
   V.Request(tab,cross)
 end
 local function changeBank()
+  if search:GetText():find("%S") then search:SetText("");search:ClearFocus();return end
   if not sister() then return end
   cross,tab=not cross,1
   switch(0)
 end
 function V.Open()
   if not win then
-    win=UI.Window(ADDON.."Vault",690,495,"vault_title")
+    win=UI.Window(ADDON.."Vault",690,532,"vault_title")
     local c=win.content
     bank=UI.Button(c,194,26,nil,changeBank)
     bank:SetPoint("TOPLEFT",6,0)
@@ -497,6 +655,18 @@ function V.Open()
       button:SetLabel(step==-1 and "<" or step==1 and ">" or L.vault_refresh)
     end
     for i=1,98 do createSlot(c,i) end
+    search=UI.EditBox(c,614,26)
+    search:SetPoint("TOPLEFT",6,-384)
+    search:SetMaxLetters(80)
+    UI.Placeholder(search,"vault_search",function() return {} end)
+    local generation=0
+    search:SetScript("OnTextChanged",function()
+      generation=generation+1
+      local token=generation
+      resultPage=1
+      if search:GetText()=="" then V.Refresh(true);return end
+      BT.After(.18,function() if token==generation then V.Refresh(true) end end)
+    end)
     win.ctx.onAction=function(action)
       if action=="BACK" then win:Hide()
       elseif action=="PREV" then switch(-1)
@@ -510,6 +680,7 @@ function V.Open()
     end
     win.hintFn=function() return L.vault_hint end
     win:HookScript("OnHide",function()
+      search:ClearFocus();search:SetText("")
       if GameTooltip:IsOwned(cells[focus]) then GameTooltip:Hide() end
     end)
     local elapsed=0

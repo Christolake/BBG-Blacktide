@@ -145,18 +145,37 @@ do
       b.roster = {Ali={}, Quiet=old.Quiet}
       local rows, state = b.Links.ChatAudit()
       check(state=="blocked" and #rows==1 and rows[1].short=="Quiet", "a note alone cannot unlock chat")
-      check(b.Links.ChatAllowed() and not b.Links.PublicCopyAllowed(), "a linked alt keeps direct chat without exposing public copies")
+      check(b.Links.ChatAllowed() and b.Links.PublicCopyAllowed(), "unconfirmed alone does not stop sharing")
+      b.ChatRelay.Option=function(k) return k=="strict" end
+      b.roster.Quiet.online=false
+      check(b.Links.PublicCopyAllowed() and not b.Links.ChannelAccess(b.GuildName(),"Quiet"),"offline pending alt does not block copies or gain access")
+      b.roster.Quiet.online=true
+      check(not b.Links.PublicCopyAllowed() and not b.Links.RelayAllowed(),"pending login stops broadcast")
       b.me="Quiet"
       check(not b.Links.ChatAllowed(), "only the unconfirmed alt loses direct access")
       b.me="Ali"
       b.roster, b.rosterCount, remote = alt, 1, {Former={}}
+      b.ChatRelay.Option=nil
       check(not b.Links.ChatAllowed(), "departed main pauses chat")
+      check(not b.Links.RelayAllowed(),"departed main blocks even with default policy")
     else
       b.rosterCount=1
       remote={Ali={},Quiet={}}
       b.Crew.ChatRoster=function() return remote, 2 end
       check(b.Links.ChatAllowed() and b.Links.PublicCopyAllowed(), "Blacktide keeps direct and guild chat")
       check(b.Links.ChatAuthorAllowed("The Tide Rises","Ali") and not b.Links.ChatAuthorAllowed("The Tide Rises","Quiet"), "check each TTR author independently")
+      remote.Quiet.online=false
+      check(b.Links.RelayAllowed(),"all online confirmed")
+      remote.Quiet.online=true
+      check(b.Links.RelayAllowed(),"unconfirmed online allowed by default")
+      b.ChatRelay.Option=function(k) return k=="strict" end
+      check(not b.Links.RelayAllowed() and b.Links.ChatAllowed(),"pending login stops outbound but keeps personal reading")
+      b.Crew.ChatRoster=function(_,personal) if personal then return remote,2 end return nil,nil,"stale" end
+      b.ChatRelay.Option=nil
+      check(b.Links.RelayAllowed() and b.Links.PublicCopyAllowed(),"verified prior roster keeps relay active by default")
+      b.ChatRelay.Option=function(k) return k=="fresh" end
+      check(b.Links.ChatAllowed() and not b.Links.PublicCopyAllowed() and not b.Links.RelayAllowed(),"personal evidence cannot enable broadcast")
+      check(b.Links.ChatAuthorAllowed("The Tide Rises","Ali") and not b.Links.ChannelAccess("The Tide Rises","Ali"),"personal evidence cannot grant channel credentials")
     end
     b.me=me
     b.roster, b.Crew, b.ChatRelay, b.rosterCount, b.rosterGuild = old, crew, relay, count, guild

@@ -29,7 +29,7 @@ PN.MAX_TITLE = 60          -- characters
 PN.MAX_TEXT = 600
 PN.MIN_RADIUS = 5          -- yards
 PN.MAX_RADIUS = 40
-PN.VISUAL_RADIUS = 60  -- yards, independent of the authored reading radius
+PN.VISUAL_RADIUS = 40  -- yards, independent of the authored reading radius
 PN.DEFAULT_RADIUS = 15
 PN.CAP_AUTHOR = 20         -- notes up at once, per character
 PN.CAP_GUILD = 500
@@ -406,6 +406,7 @@ function PN.RecordRead(note)
     or not PN.Enabled() or api.InInstance() then return false end
   if type(note.readers) ~= "table" then note.readers = {} end
   note.readers[actor.guid] = {name=actor.name, at=now}
+  if BT.Tidecoin then BT.Tidecoin.Discovered(guildKey,actor.guid) end
   return true
 end
 
@@ -458,7 +459,12 @@ local function compass(notes)
   if PN.OnCompass then PN.OnCompass(state) end
 end
 
+-- Only the direction and range of the closest undiscovered story leave
+-- this pass. Reuse the proximity ticker and the same world coordinates.
+local bearing
+function PN.Bearing() return bearing end
 function PN.Check()
+  bearing=nil
   if not guild or not PN.Enabled() or api.InInstance() then compass(); leave() return false end
   local map, x, y = api.PlayerMapPosition()
   if not map then compass(); leave() return next(byMap)~=nil end
@@ -479,7 +485,13 @@ function PN.Check()
       local reach = note.radius + (inside[note.id] and PN.HYSTERESIS or 0)
       local squared = dx * dx + dy * dy
       local hidden=PN.Hidden(note,guid)
-      if not hidden then live=true end
+      if not hidden then
+        live=true
+        if PN.surveying and guid and (PN.surveying=="test" or not PN.Known(note,guid))
+          and (not bearing or squared<bearing.squared) then
+          bearing={east=-dy,north=dx,squared=squared,yards=math.sqrt(squared)}
+        end
+      end
       if squared<=300*300 then
         local row={note=note,east=-dy,north=dx,yards=math.sqrt(squared)}
         if not hidden then rows[#rows+1]=row end

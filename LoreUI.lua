@@ -4,9 +4,10 @@ local P={}
 BT.LoreUI=P
 local win, samples, website, diary
 local MEDIA="Interface\\AddOns\\"..ADDON.."\\Media\\deeds\\"
+local fonts="Interface\\AddOns\\"..ADDON.."\\Media\\fonts\\"
 local function manuscript(fs,kind,size)
-  -- Use the client's own Skurri face if the manuscript face cannot load.
-  -- Retain the localized game font for scripts that Skurri may not cover.
+  -- Optional local manuscript face. Measure and draw each passage with the same font.
+  -- Keep the game font for scripts outside the manuscript's coverage.
   local locale=GetLocale and GetLocale() or "enUS"
   local localized=locale=="koKR" or locale=="zhCN" or locale=="zhTW" or locale=="ruRU"
   local function try(path)
@@ -14,8 +15,21 @@ local function manuscript(fs,kind,size)
     local ok,result=pcall(fs.SetFont,fs,path,size,"")
     return ok and result
   end
-  if not localized and not try(not BT.GameFonts() and BT.FontFiles[kind]) then
-    try("Fonts\\SKURRI.TTF")
+  if not localized then
+    local journal=kind=="journal"
+    local face=not BT.GameFonts() and BT.FontFiles[journal and "italic" or kind]
+    if journal then size=size+2 end
+    if kind=="journalTitle" then
+      if not try(fonts.."Goodmountain\\Goodmountain-Regular.otf") then try("Fonts\\MORPHEUS.TTF") end
+    elseif kind=="webBody" then
+      if not try(fonts.."Caveat-Medium.ttf") then try(BT.FontFiles.body) end
+    elseif kind=="webHand" then
+      if not try(fonts.."HomemadeApple-Regular.ttf") then try(BT.FontFiles.italic) end
+    elseif journal then
+      if not try(fonts.."Caveat-Medium.ttf") and not try("Fonts\\SKURRI.TTF") then try(face) end
+    elseif not try(face) then
+      try("Fonts\\SKURRI.TTF")
+    end
   end
   fs:SetTextColor(.23,.13,.075)
   if fs.SetShadowColor then fs:SetShadowColor(0,0,0,0) end
@@ -101,6 +115,39 @@ function P.Context(r,text)
   return {mapID=map,objectives=objects},map>0 or #objects>0
 end
 
+-- Only illustrate a journey when its destination occurs on this leaf.
+-- A short look-back lets a sentence or march cross a page boundary.
+function P.March(before,text)
+  local prefix=normalize(before:sub(-360))
+  local source=prefix..normalize(text)
+  local hits={}
+  for _,p in ipairs(landmarks) do
+    local key="%f[%a]"..p[2]:lower().."%f[%A]"
+    for a,b in source:gmatch("()"..key.."()") do
+      hits[#hits+1]={start=a,stop=b,mapID=p[1],label=p[2],x=p[3]/100,y=p[4]/100}
+    end
+  end
+  table.sort(hits,function(a,b)return a.start<b.start end)
+  local first,last
+  for i=2,#hits do
+    local a,b=hits[i-1],hits[i]
+    if b.start>#prefix and a.mapID==b.mapID and a.label~=b.label and b.start-a.stop<360 then
+      local between=source:sub(a.stop,b.start-1)
+      local tail=between:sub(-85):gsub(" the%s+$"," ")
+      if (tail:match("towards?%s+$") or tail:match("%f[%a]to%s+$") or tail:match("march%a* on%s+$")
+          or tail:match("into%s+$") or tail:match("hunt%a* down%s+$"))
+        and not tail:find("%f[%a]not%f[%A]") and not tail:find("%f[%a]never%f[%A]") then
+        first,last=a,b
+        if b.label=="Hogger" then break end
+      end
+    end
+  end
+  if not first then return end
+  local route={first,last}
+  return {mapID=first.mapID,focus={label=first.label.." - "..last.label},route=route,
+    objectives=last.label=="Hogger" and {{displayID=384,label="Hogger"}} or {}}
+end
+
 -- Measure one leaf at a time. Keep byte offsets at UTF-8 boundaries.
 function P.Leaf(text,start,fits)
   local lo,hi=start-1,#text
@@ -144,17 +191,49 @@ function P.Open(showSamples)
     end
     -- Leather boards, brass rules, stacked paper edges and a recessed gutter.
     local c=win.content
-    strip(c,-5,-3,span+10,490,"BACKGROUND",.12,.055,.024)
-    strip(c,-3,-1,span+6,486,"BACKGROUND",.67,.43,.18)
-    strip(c,-2,0,span+4,484,"BACKGROUND",.25,.107,.047)
-    for i=1,3 do
-      strip(c,i*2,3+i*2,span-i*4,478-i*4,"BACKGROUND",.50+i*.065,.34+i*.06,.18+i*.04)
+    -- Two separate boards leave the rounded binding visible in the gap.
+    local function board(x,w)
+      strip(c,x,-6,w,496,"BACKGROUND",.085,.026,.021)
+      strip(c,x+1,-5,w-2,494,"BACKGROUND",.36,.073,.086)
+      strip(c,x+3,-3,w-6,490,"BACKGROUND",.21,.037,.049)
+      for _,y in ipairs({-4,485}) do
+        strip(c,x+2,y,w-4,3,"BORDER",.43,.23,.08)
+        strip(c,x+2,y,w-4,1,"BORDER",.94,.74,.39)
+        strip(c,x+6,y== -4 and 5 or 478,w-12,1,"BORDER",.69,.44,.18)
+      end
+      for _,edge in ipairs({x+3,x+w-5}) do
+        strip(c,edge,-3,2,490,"BORDER",.55,.32,.11)
+        strip(c,edge,-3,1,490,"BORDER",.99,.81,.47)
+      end
     end
-    for _,x in ipairs({-4,span-14}) do
-      for _,y in ipairs({-2,468}) do
-        strip(c,x,y,18,18,"BORDER",.31,.15,.05)
-        strip(c,x+2,y+2,14,14,"BORDER",.75,.53,.23)
-        strip(c,x+6,y+6,6,6,"ARTWORK",.31,.15,.05)
+    board(-7,fold-15)
+    board(fold+22,span-fold-15)
+    for i=0,15 do
+      local d=math.abs(i-7.5)/7.5
+      local y=math.floor(7*(1-d*d))
+      strip(c,fold-24+i*3,y-5,3,494-y*2,"BACKGROUND",.16+.16*d,.029+.027*d,.035+.026*d)
+      for _,edge in ipairs({y-5,488-y}) do
+        strip(c,fold-24+i*3,edge,3,1,"BORDER",.55,.31,.14)
+      end
+    end
+    for _,x in ipairs({-7,span-17}) do
+      for _,y in ipairs({-6,467}) do
+        local outer=x<0 and x or x+18
+        local rim=y<0 and y or y+17
+        strip(c,x,rim,24,6,"BORDER",.60,.38,.14)
+        strip(c,outer,y,6,23,"BORDER",.76,.54,.23)
+        strip(c,x,rim+1,24,1,"ARTWORK",1,.88,.58)
+        strip(c,outer+1,y,1,23,"ARTWORK",1,.84,.48)
+        strip(c,outer+1,rim+1,4,4,"ARTWORK",.22,.11,.035)
+        strip(c,outer+2,rim+2,2,2,"OVERLAY",1,.92,.63)
+      end
+    end
+    -- Receding page edges on both sides, inside the leather cover.
+    for i=0,3 do
+      local inset=3+i*1.8
+      for _,x in ipairs({inset,span-inset-2}) do
+        strip(c,x,15-i,2,454+i*2,"BORDER",.48,.30,.15)
+        strip(c,x,15-i,1,454+i*2,"BORDER",.97,.83,.56)
       end
     end
     local status=UI.Text(win.content,BT.Font("GameFontHighlightSmall"))
@@ -167,10 +246,36 @@ function P.Open(showSamples)
     book:SetPoint("TOPLEFT",fold,-10);book:SetSize(right,464)
     local paper=book:CreateTexture(nil,"BACKGROUND")
     paper:SetAllPoints();paper:SetTexture(MEDIA.."journalPage")
-    for i=0,10 do
-      local alpha=.33*(1-i/11)^2
-      strip(book,i*1.5,0,1.6,464,"BORDER",.17,.07,.025,alpha)
+    -- The stationary spine sits above both leaves and the turning edge.
+    local spine=CreateFrame("Frame",nil,book)
+    spine:SetAllPoints(book);spine:EnableMouse(false)
+    spine:SetFrameLevel(book:GetFrameLevel()+38)
+    for i=0,19 do
+      local alpha=.54*(1-i/20)^2
+      strip(spine,i*1.5,0,1.6,464,"BORDER",.17,.07,.025,alpha)
       strip(c,fold-(i+1)*1.5,10,1.6,464,"ARTWORK",.17,.07,.025,alpha)
+    end
+    -- Curve both edges of the paper toward the binding.
+    for i=0,15 do
+      local t=1-i/16
+      local depth=1+7*t*t
+      for _,side in ipairs({-1,1}) do
+        local parent=side<0 and c or spine
+        local x=side<0 and fold-(i+1)*3 or i*3
+        local y=side<0 and 10 or 0
+        strip(parent,x,y,3,depth,"ARTWORK",.205,.052,.046)
+        strip(parent,x,y+464-depth,3,depth,"ARTWORK",.205,.052,.046)
+        strip(parent,x,y+depth,3,1,"ARTWORK",1,.85,.56,.72)
+        strip(parent,x,y+463-depth,3,1,"ARTWORK",.48,.29,.12,.85)
+        strip(parent,x,y+depth+1,3,462-2*depth,"BORDER",1,.91,.63,.12*math.sin(t*math.pi))
+      end
+    end
+    strip(spine,0,8,1,448,"ARTWORK",.18,.065,.024,.8)
+    strip(spine,1,8,1,448,"ARTWORK",1,.81,.55,.42)
+    for i=0,3 do
+      local x=book:GetWidth()-2-i*2
+      strip(book,x,3+i,1,458-i*2,"ARTWORK",.29,.16,.07,.68)
+      strip(book,x-1,3+i,1,458-i*2,"ARTWORK",1,.92,.72,.9)
     end
     local heading=UI.Text(c,BT.Font("GameFontNormalLarge"),"lore_title")
     heading:SetPoint("TOPLEFT",24,-25);heading:SetWidth(fold-45);heading:SetJustifyH("LEFT")
@@ -195,6 +300,90 @@ function P.Open(showSamples)
     local selected,latest,reading,entry,page
     local leaves={}
     local prev,next
+    local summary=UI.Text(c,BT.Font("GameFontHighlight"))
+    summary:SetPoint("TOPLEFT",27,-280);summary:SetSize(fold-58,164)
+    summary:SetJustifyH("LEFT");summary:SetJustifyV("TOP");summary:SetWordWrap(true)
+    manuscript(summary,"journal",16)
+    local zoom=BT.LoreArt.TravelMap(c)
+    zoom:SetFrameLevel(book:GetFrameLevel()+55)
+    zoom:SetPoint("CENTER",c,"TOPLEFT",span/2,-240);zoom:Hide()
+    zoom:SetScript("OnClick",function() zoom:Hide() end)
+    local folds=CreateFrame("Frame",nil,zoom)
+    folds:SetAllPoints();folds:SetFrameLevel(zoom:GetFrameLevel()+4);folds:EnableMouse(false)
+    local mapW,mapH=math.min(span-84,588),388
+    local creases={}
+    local function crease(x,r,g,b,a)
+      local t=strip(folds,0,0,2,mapH+70,"ARTWORK",r,g,b,a)
+      t:ClearAllPoints();t:SetPoint("CENTER",folds,"CENTER",x,8+x*.018)
+      if t.SetRotation then t:SetRotation(.018) end
+      creases[#creases+1]=t
+    end
+    for i=1,3 do
+      local x=(mapW+48)*(i/4-.5)
+      local side=i==2 and 1 or -1
+      for j=0,10 do
+        local a=(1-j/11)^2
+        crease(x+side*j*2,.21,.10,.04,.18*a)
+        crease(x-side*(j+1)*2,1,.93,.72,.14*a)
+      end
+    end
+    local placeLabel=UI.Text(folds,BT.Font("GameFontNormalLarge"))
+    manuscript(placeLabel,"journalTitle",21);placeLabel:SetJustifyH("LEFT")
+    placeLabel:SetPoint("BOTTOMLEFT",folds,"TOPLEFT",0,8);placeLabel:SetWidth(mapW)
+    local floorLabel=UI.Text(folds,BT.Font("GameFontHighlight"))
+    manuscript(floorLabel,"journal",14)
+    floorLabel:SetPoint("TOP",folds,"BOTTOM",0,-6);floorLabel:SetWidth(mapW)
+    local flaps={}
+    for i=1,2 do
+      local flap=folds:CreateTexture(nil,"OVERLAY",nil,6)
+      flap:SetTexture(MEDIA.."journalPage")
+      flap:SetHeight(mapH+72);flap:SetPoint(i==1 and "LEFT" or "RIGHT",i==1 and -24 or 24,8)
+      flaps[i]=flap
+    end
+    local enlarged
+    local function enlarge(p,floor)
+      if not p or not p.mapID then return end
+      enlarged=p
+      zoom:Draw(p,mapW,mapH,true,floor)
+      local info=zoom.floor
+      local e=p.events[1] or {}
+      local area=p.mapID>0 and BT.U(C_Map and C_Map.GetMapInfo,p.mapID)
+      local name=e.instance or (area and area.name) or e.place or ""
+      placeLabel:SetText(name)
+      floorLabel:SetText(info and (info.title.."     ‹  "..info.index.." / "..info.total.."  ›")
+        or (e.place~=name and e.place or ""))
+      zoom:Show()
+      local elapsed=0
+      local function unfold(self,dt)
+        elapsed=math.min(.34,elapsed+dt)
+        local u=1-(1-elapsed/.34)^3
+        local scale=.62+.38*u
+        self:SetScale(scale)
+        self:ClearAllPoints();self:SetPoint("CENTER",c,"TOPLEFT",span/2/scale,-248/scale)
+        self:SetAlpha(.35+.65*u)
+        for i,flap in ipairs(flaps) do
+          local left=1-math.min(1,elapsed/(i==1 and .28 or .34))
+          flap:SetShown(left>0)
+          if left>0 then
+            flap:SetWidth((mapW+48)*.5*left^1.4)
+            local light=.7+.27*math.abs(math.cos(left*math.pi))
+            flap:SetVertexColor(light,light*.96,light*.87)
+          end
+        end
+        for _,t in ipairs(creases) do t:SetAlpha(1-.52*u) end
+        if elapsed>=.34 then self:SetScript("OnUpdate",nil) end
+      end
+      if not floor then unfold(zoom,0);zoom:SetScript("OnUpdate",unfold) end
+    end
+    local function changeFloor(dir)
+      local f=zoom.floor
+      if f and f.total>1 then enlarge(enlarged,(f.index-1+dir)%f.total+1) end
+    end
+    zoom:EnableMouseWheel(true)
+    zoom:SetScript("OnMouseWheel",function(_,delta) changeFloor(delta>0 and -1 or 1) end)
+    local measure=UI.Text(book,BT.Font("GameFontHighlightSmall"))
+    manuscript(measure,"journal",14);measure:SetWordWrap(true);measure:SetNonSpaceWrap(true)
+    measure:SetPoint("TOPLEFT");measure:SetAlpha(0)
     -- Two fixed-size leaves keep ink and map tiles at their original scale.
     -- Only the outgoing viewport narrows. Reuse both leaves on rapid turns.
     local function makeLeaf(book)
@@ -213,27 +402,53 @@ function P.Open(showSamples)
       caption:SetPoint("TOPLEFT",22,-243);manuscript(caption,"italic",14)
       local pageText=UI.Text(book,BT.Font("GameFontHighlightSmall"))
       pageText:SetPoint("TOP",0,-436);manuscript(pageText,"italic",16)
+      local signature=UI.Text(book,BT.Font("GameFontHighlightSmall"))
+      signature:SetPoint("BOTTOMRIGHT",-24,43);signature:SetWidth(column)
+      signature:SetJustifyH("RIGHT");manuscript(signature,"webHand",14)
+      local function style()
+        manuscript(entryTitle,diary and "journalTitle" or "title",diary and 20 or 18)
+        manuscript(date,website and "webHand" or "italic",website and 14 or 17)
+        date:SetJustifyH(website and "RIGHT" or "LEFT")
+        manuscript(story,website and "webBody" or "italic",website and 20 or 17)
+        manuscript(pageText,website and "webBody" or "italic",16)
+      end
+      local panels={}
       local function clear()
         art:Clear();second:Clear()
+        for _,panel in ipairs(panels) do panel:Clear() end
       end
       local function paint()
+        signature:SetText(website and entry and entry.signature and page==#leaves and ("— "..entry.signature) or "")
         entryTitle:SetText(entry and entry.title or "")
         date:SetText(entry and dateText(entry) or "")
-        art:Clear();second:Clear();caption:SetText("")
+        clear();caption:SetText("")
         local leaf=leaves[page]
+        pageText:SetText(entry and BT.Lf("lore_page",page,#leaves) or "")
+        if leaf and leaf.panels then
+          story:SetText("");date:SetText("")
+          local split=#leaf.panels==2
+          for i,p in ipairs(leaf.panels) do
+            panels[i]=panels[i] or BT.LoreArt.TravelPanel(book,manuscript,enlarge)
+            local panel=panels[i]
+            panel:ClearAllPoints();panel:SetPoint("TOPLEFT",23,i==1 and -54 or -248)
+            panel:Draw(p,column,split and 172 or 365,(page+i)%2==1)
+          end
+          return
+        end
         story:ClearAllPoints()
         story:SetPoint("TOPLEFT",22,leaf and leaf.art and -270 or -86)
         story:SetWidth(column);story:SetText(leaf and leaf.text or "")
         if leaf and leaf.art then
-          local scale=math.min(1,column/(leaf.other and 650 or 320))
+          local scale=leaf.art.sheet and 1 or math.min(1,column/(leaf.other and 650 or 320))
+          local anchor=(leaf.art.sheet or leaf.other) and "TOPLEFT" or "TOP"
+          local top=leaf.art.sheet and -80 or -77/scale
           art:ClearAllPoints();art:SetScale(scale)
-          art:SetPoint(leaf.other and "TOPLEFT" or "TOP",book,leaf.other and "TOPLEFT" or "TOP",
-            leaf.other and 22/scale or 0, -77/scale)
-          art:ShowEntry(leaf.art,true)
+          art:SetPoint(anchor,book,anchor,anchor=="TOPLEFT" and 22/scale or 0,top)
+          art:ShowEntry(leaf.art,true,enlarge)
           if leaf.other then
             second:ClearAllPoints();second:SetScale(scale)
-            second:SetPoint("TOPRIGHT",book,"TOPRIGHT",-20/scale,-77/scale)
-            second:ShowEntry(leaf.other,true)
+            second:SetPoint("TOPRIGHT",book,"TOPRIGHT",-20/scale,top)
+            second:ShowEntry(leaf.other,true,enlarge)
           end
           local names={}
           for _,pic in ipairs({leaf.art,leaf.other}) do
@@ -242,11 +457,10 @@ function P.Open(showSamples)
           caption:SetText(diary and (leaf.art.place or "") or #names>0 and table.concat(names,"   ·   ") or
             (leaf.suggested or leaf.other) and L.deed_suggested or L.lore_illustrations)
         end
-        pageText:SetText(entry and BT.Lf("lore_page",page,#leaves) or "")
       end
-      return paint,clear,story
+      return paint,clear,story,style
     end
-    local paint,clear,story=makeLeaf(book)
+    local paint,clear,story,style=makeLeaf(book)
     local function drawPage()
       paint()
       prev:SetShown(page>1);next:SetShown(page<#leaves)
@@ -260,7 +474,7 @@ function P.Open(showSamples)
     outgoing:SetSize(right,464);outgoing:SetPoint("TOPLEFT",book,"TOPLEFT")
     local sheet=outgoing:CreateTexture(nil,"BACKGROUND")
     sheet:SetAllPoints();sheet:SetTexture(MEDIA.."journalPage")
-    local paintOld,clearOld=makeLeaf(outgoing)
+    local paintOld,clearOld,_,styleOld=makeLeaf(outgoing)
     local roll=CreateFrame("Frame",nil,book)
     roll:SetFrameLevel(sweep:GetFrameLevel()+20);roll:EnableMouse(false);roll:Hide()
     local bands={}
@@ -305,7 +519,8 @@ function P.Open(showSamples)
       roll:SetSize(width,464);roll:Show()
       for i,band in ipairs(bands) do
         local u,v=(i-1)/24,i/24
-        local rise=lift*(4*u+6*math.sin(math.pi*u))
+        local distance=left and edge-width+width*u or edge+width*(1-v)
+        local rise=lift*(4*u+6*math.sin(math.pi*u))*math.min(1,distance/50)
         band:ClearAllPoints()
         band:SetPoint("TOPLEFT",roll,"TOPLEFT",width*(left and u or 1-v),rise)
         band:SetSize(width/24+.35,464+rise*1.5)
@@ -324,21 +539,15 @@ function P.Open(showSamples)
       if not r then return end
       story:SetWidth(column)
       if r.events then
-        -- Start a new illustrated passage on a change of location or a full page.
-        local leaf
-        for _,e in ipairs(r.events) do
-          local line=BT.Journal.Line(e)
-          local pic=e.mapID and {mapID=e.mapID,place=e.place,focus=e.x and {x=e.x,y=e.y}} or nil
-          local part=leaf and leaf.text.."\n\n"..line or line
-          story:SetText(part)
-          if not leaf or e.mapID~=leaf.map or e.place~=leaf.place or story:GetStringHeight()>(pic and 149 or 332) then
-            leaf={text=line,art=pic,map=e.mapID,place=e.place}
-            leaves[#leaves+1]=leaf
-          else leaf.text=part end
-        end
+        leaves=BT.Journal.Pages(r,function(text,map,inset)
+          measure:SetWidth((map and column-math.floor(column*.56)-39 or column-21)-(inset or 0))
+          measure:SetText(text)
+          return measure:GetStringHeight()
+        end)
         return
       end
       local at=1
+      local reserve=website and r.signature and 30 or 0
       while at<=#r.story do
         local function measure(limit)
           return P.Leaf(r.story,at,function(part)
@@ -348,13 +557,13 @@ function P.Open(showSamples)
             return #part<=math.floor(column/12)*math.floor(limit/20)
           end)
         end
-        local text,after=measure(332)
+        local text,after=measure(332-reserve)
         local pic,other,suggested
         -- Website leaves follow the passage. Signed artwork stays authoritative.
         local context=website and {title=at==1 and r.title or ""} or r
         pic,suggested=P.Context(context,text)
         if (pic.mapID or 0)>0 or #(pic.objectives or {})>0 then
-          local short,stop=measure(149)
+          local short,stop=measure(149-reserve)
           local candidate,hint=P.Context(context,short)
           if (candidate.mapID or 0)>0 or #(candidate.objectives or {})>0 then
             pic,suggested,text,after=candidate,hint,short,stop
@@ -373,17 +582,35 @@ function P.Open(showSamples)
             end
           else pic=nil end
         else pic=nil end
+        if website and pic then
+          local march=P.March(r.story:sub(math.max(1,at-360),at-1),text)
+          if march then pic,other=march,nil end
+          local seed=(r.day or 0)+#r.title+#leaves
+          for i,image in ipairs({pic,other}) do
+            local route=image.route
+            local wide=route and math.abs(route[1].x-route[2].x)>math.abs(route[1].y-route[2].y)
+            local events=route or (image.focus and {image.focus} or {})
+            if not route and image.mapID==1429 and #(image.objectives or {})>0
+              and image.focus and image.focus.label~="Hogger" then
+              events[2]=focusFor("Hogger",1429)
+            end
+            image.sheet={mapID=image.mapID,events=events,deed=true,route=route,
+              width=other and math.floor((column-12)/2) or column,
+              wide=wide,variant=seed%3,flip=(seed+i)%2==0}
+          end
+        end
         leaves[#leaves+1]={text=text,other=other,art=pic,suggested=suggested}
         at=after
       end
     end
     local function turn(delta)
+      zoom:Hide()
       local target=math.max(1,math.min(#leaves,page+delta))
       if target~=page then animate(delta);page=target;drawPage() end
     end
-    prev=UI.Button(book,110,22,"deed_prev",function()turn(-1)end)
+    prev=UI.Button(book,math.min(144,column*.34),22,"deed_prev",function()turn(-1)end)
     prev:SetPoint("BOTTOMLEFT",22,8)
-    next=UI.Button(book,110,22,"deed_next",function()turn(1)end)
+    next=UI.Button(book,math.min(144,column*.34),22,"deed_next",function()turn(1)end)
     next:SetPoint("BOTTOMRIGHT",-22,8)
     local function focusReading(on)
       reading=on;list.showSel=not on;list:Refresh()
@@ -391,10 +618,13 @@ function P.Open(showSamples)
     end
     local function show(r,motion)
       local changed=r and r.id~=selected
+      local keep=not changed and page and page<#leaves and page
+      if changed or not diary then zoom:Hide() end
       if motion and changed then animate(1) else stopSweep() end
       selected=r and r.id;entry=r;page=1
       plan(r)
-      if diary then page=math.max(1,#leaves) end
+      summary:SetText(diary and r and BT.Journal.Summary(r) or "")
+      if diary then page=math.max(1,math.min(keep or #leaves,#leaves)) end
       drawPage()
     end
     list.onSelect=function(r) if r.id~=selected then show(r,true) end end
@@ -447,10 +677,20 @@ function P.Open(showSamples)
         v=BT.Journal.View()
       elseif website then v=BT.WebDeeds elseif samples then v=BT.DeedsSamples else v,why=D.View() end
       local key=diary and "diary"..BT.Journal.revision or website and "web" or samples and "samples" or v and (v.grant..":"..v.revision) or tostring(why)
+      style();styleOld()
+      manuscript(heading,diary and "journalTitle" or "title",21)
       win.title:SetText(diary and L.camp_journal or L.lore_title)
-      heading:SetText(diary and L.camp_journal or L.lore_title)
+      heading:SetText(diary and (BT.me or L.camp_journal) or L.lore_title)
+      list.nRows=diary and 4 or 7
+      list.frame:SetHeight(list.nRows*44)
       status:SetText(diary and (v.paused and L.journal_resume or L.journal_private) or website and L.lore_web or samples and L.lore_sample_status or v and BT.Lf("lore_verified",v.revision,v.grant)
         or L["lore_"..(why or "missing")] or L.lore_missing)
+      if diary and UnitLevel and UnitRace and UnitClass then
+        local level,race,class=BT.U(UnitLevel,"player"),BT.U(UnitRace,"player"),BT.U(UnitClass,"player")
+        if level and race and class then
+          status:SetText(BT.Lf("card_level",level,race.." "..class).."\n"..status:GetText())
+        end
+      end
       local canImport=not diary and not samples and not website and BT.RealOfficerSelf()
       area:SetShown(canImport);import:SetShown(diary or canImport)
       erase:SetShown(diary)
@@ -468,9 +708,23 @@ function P.Open(showSamples)
       show(found or latest[1])
     end
     win.ctx.onAction=function(action)
+      if zoom:IsShown() then
+        if action=="NEXT" or action=="RIGHT" then changeFloor(1)
+        elseif action=="PREV" or action=="LEFT" then changeFloor(-1)
+        else zoom:Hide() end
+        return
+      end
       if action=="BACK" then win:Hide()
       elseif diary and action=="ALT2" then erase:Click()
-      elseif diary and action=="ACCEPT" and reading then BT.Roleplay.Personal()
+      elseif website and reading and (action=="ACCEPT" or action=="RIGHT") then
+        local leaf=leaves[page]
+        local image=leaf and (action=="RIGHT" and leaf.other or leaf.art)
+        if image and image.sheet then enlarge(image.sheet) end
+      elseif diary and action=="ACCEPT" and reading then
+        local parts=leaves[page] and leaves[page].panels
+        if parts and parts[1].mapID then enlarge(parts[1]) else BT.Roleplay.Personal() end
+      elseif diary and action=="RIGHT" and reading and leaves[page] and leaves[page].panels[2] then
+        enlarge(leaves[page].panels[2])
       elseif action=="PAGEUP" then journal:Click()
       elseif action=="MENU" then toggleSamples()
       elseif action=="ALT" then if not samples and not website then import:Click() end
@@ -484,7 +738,7 @@ function P.Open(showSamples)
       else list:HandleAction(action) end
     end
     win.hintFn=function() if diary then return L.journal_hint end;return ((samples or website or not BT.RealOfficerSelf()) and L.lore_sample_hint or L.lore_hint).."  "..L.lore_switch_hint end
-    win:HookScript("OnHide",function() paste:SetText("");paste:ClearFocus();clear();stopSweep() end)
+    win:HookScript("OnHide",function() zoom:Hide();paste:SetText("");paste:ClearFocus();clear();stopSweep() end)
     local elapsed=0
     win:SetScript("OnUpdate",function(_,dt)
       if not diary and not BT.ExperimentalVisible("deeds") then win:Hide();return end

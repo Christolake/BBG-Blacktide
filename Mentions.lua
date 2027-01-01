@@ -9,6 +9,7 @@ local function lower(s) return (strlower or string.lower)(s) end
 local function names()
   local now,g=GetTime(),BT.GuildName()
   if index and now<expires and g==guild then return index end
+  local timer=BT.PerfStart and BT.PerfStart()
   local exact,short={},{}
   own,firstWords={},{}
   ranks={}
@@ -55,6 +56,7 @@ local function names()
   -- the longest rank names first ("Stone Guard" before a "Stone")
   table.sort(ranks,function(a,b) return #a.rank>#b.rank end)
   index,expires,guild=setmetatable(exact,{__index=short}),now+5,g
+  if timer then BT.PerfEnd("Chat.Names",timer) end
   return index
 end
 -- a rank named without the @: only written as the game writes it ("Warsworn",

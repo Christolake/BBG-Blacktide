@@ -161,14 +161,38 @@ local function decode(line)
   if #d.names>0 then return d end
 end
 local request
+function P.HistoryStatus()
+  local q=request
+  if not q or q.key~=scope() then return end
+  local parts,total=0,0
+  for _,p in pairs(q.peers) do
+    if p.n then parts=parts+p.got;total=total+p.n end
+  end
+  if total>0 then return "rp_sync_parts",parts,total end
+  if q.asked==0 then return "rp_sync_none",0,0 end
+  if q.empty==q.asked then return "rp_sync_empty",q.empty,q.asked end
+  if q.received>0 then return end
+  return GetTime()-q.started>=90 and "rp_sync_timeout" or "rp_sync_wait",q.asked-q.empty,q.asked
+end
 function P.RequestHistory()
   local key=scope()
-  if not key or (request and request.key==key and request.untilTime>GetTime()) then return end
-  request={key=key,id=tostring(BT.Now()),untilTime=GetTime()+90,peers={}}
+  if not key then return end
+  local now=GetTime()
+  if not request or request.key~=key then
+    request={key=key,started=now,peers={},asked=0,received=0,empty=0}
+  elseif request.scan and now-request.scan<5 then return end
+  request.scan=now
   local function ask(who)
-    if not who or BT.IsMe(who) or request.peers[who] or not officer(who) then return end
-    request.peers[who]={}
-    C.Whisper(BT.WhisperTarget(who),"RHQ1",request.id)
+    if not who or BT.IsMe(who) or not officer(who) then return end
+    local old=request.peers[who]
+    if old and (now<old.untilTime or (old.received and now<old.refreshAt)) then return end
+    if not old then request.asked=request.asked+1
+    elseif old.empty then request.empty=request.empty-1
+    elseif old.received then request.received=request.received-1 end
+    local p={id=tostring(BT.Now()),untilTime=now+180,deadline=now+300,got=0}
+    request.peers[who]=p
+    request.started=now
+    C.Whisper(BT.WhisperTarget(who),"RHQ1",p.id)
   end
   for who,row in pairs(BT.roster) do if row.online and BT.IsOfficerName(who) then ask(who) end end
   for _,who in ipairs(BT.Fleet.SisterOfficersOnline()) do ask(who) end
@@ -187,7 +211,11 @@ C.On("RHQ1",function(who,dist,_,id,...)
       end
     end
   end
-  if #lines==0 then return end
+  if #lines==0 then
+    -- Older receivers reject a zero-sized transfer without touching their cache.
+    C.Whisper(BT.WhisperTarget(who),"RHD1",id,0,0,0,"empty")
+    return
+  end
   local raw=table.concat(lines,"\n")
   local wire=BT.Compression.Pack(raw,true)
   if not wire then return end
@@ -208,13 +236,19 @@ end)
 C.On("RHD1",function(who,dist,_,id,size,i,n,part,...)
   local q=request
   local p=q and q.peers[who]
-  if dist~="WHISPER" or not p or q.key~=scope() or id~=q.id or GetTime()>q.untilTime
+  if dist~="WHISPER" or not p or p.received or p.empty or q.key~=scope() or id~=p.id or GetTime()>p.untilTime
     or not officer(who) or select("#",...)~=0 or not part or #part>175 then return end
+  if not p.n and size=="0" and i=="0" and n=="0" and part=="empty" then
+    p.empty=true
+    q.empty=q.empty+1
+    return
+  end
   size,i,n=number(size,1,20000),number(i,1,80),number(n,1,80)
   if not size or not i or not n or i>n or (p.n and (p.n~=n or p.size~=size)) then return end
-  p.n,p.size,p[i]=n,size,part
+  if p[i] then return end
+  p.n,p.size,p[i],p.got=n,size,part,p.got+1
+  p.untilTime=math.min(p.deadline,math.max(p.untilTime,GetTime()+60))
   for j=1,n do if not p[j] then return end end
-  q.peers[who]=nil
   local raw=BT.Compression.Unpack(table.concat(p),size)
   if not raw then return end
   local batch={}
@@ -224,6 +258,8 @@ C.On("RHD1",function(who,dist,_,id,size,i,n,part,...)
     batch[#batch+1]=d
   end
   local rows=records()
+  q.peers[who]={received=true,untilTime=p.untilTime,refreshAt=GetTime()+600}
+  q.received=q.received+1
   for _,d in ipairs(batch) do add(rows,d) end
   P.revision=P.revision+1
   if BT.Roleplay and BT.Roleplay.RefreshHub then BT.Roleplay.RefreshHub() end

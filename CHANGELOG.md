@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Guild Vault reads tabs one at a time and retries empty or incomplete reads. Search saved bank tabs with /bt vault and check client support with /bt vault check. Credit to Hack Hellfury for the snapshot queue, item matching, search and diagnostics in [PR #74](https://github.com/Christolake/BBG-Blacktide/pull/74).
+
 - Hold X until the gold ring lights up. A brief pulse and an optional sound signal when to release.
 - Use /bt company reconnect to retry Company chat. War Council shows why sharing is paused.
 

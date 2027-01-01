@@ -16,7 +16,18 @@ local function build()
     t:SetWordWrap(true)
     return t
   end
+  local logo=w.content:CreateTexture(nil,"ARTWORK")
+  logo:SetTexture(BT.Config.logo)
+  logo:SetSize(54,54)
+  logo:SetPoint("TOPRIGHT",-14,0)
+  if BT.Welcome.AttachKraken then BT.Welcome.AttachKraken(w,logo,54) end
   line(4, 24, "GameFontNormalLarge"):SetText("Blacktide  "..edition)
+  for i,role in ipairs({"T","D","H","Y"}) do
+    local mark=w.content:CreateTexture(nil,"ARTWORK")
+    mark:SetPoint("TOPRIGHT",-84-(4-i)*36,-1)
+    mark:SetSize(28,28)
+    BT.SetRoleIcon(mark,role)
+  end
   line(42, 24, "GameFontNormal", "vault_title")
   line(67, 61, "GameFontHighlight", "news_vault")
   line(136, 24, "GameFontNormal"):SetText("/bt note")
@@ -36,9 +47,11 @@ local function build()
     if action=="ACCEPT" or action=="BACK" then w:Hide() end
   end
   w.OnWindowShow = function()
+    if w.StartIntro then w:StartIntro() end
     close:SetFocused(true)
     if BT.db and BT.Config.version==edition then BT.db.newsSeen=edition end
   end
+  w:HookScript("OnHide",function() if w.FinishIntro then w:FinishIntro() end end)
   return w
 end
 

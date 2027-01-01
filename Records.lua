@@ -410,8 +410,9 @@ BT.On("CHAT_MSG_LOOT", function(_, msg)
     craft = nil
     return
   end
-  if not source or now > sourceUntil then return end
   id, n = read(msg, p.lootMany, p.loot)
+  if id and type(BT.Journal)=="table" and BT.Journal.Loot then BT.Journal.Loot(id,msg) end
+  if not source or now > sourceUntil then return end
   if id then R.Looted(id, n, source) end
 end)
 

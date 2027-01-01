@@ -9,7 +9,15 @@ local old = { CreateFrame = CreateFrame, UIParent = UIParent, UnitGUID = UnitGUI
 local function widget()
   local w = { shown = true, alpha = 1, text = "", scripts = {} }
   local m = {}
+  function m:SetPadKey(key) self.padKey=key end
   function m:CreateTexture() return widget() end
+  function m:SetSize(width,height) self.height=height end
+  function m:GetHeight() return self.height end
+  function m:SetHeight(h) self.height=h end
+  function m:CreateMaskTexture() return widget() end
+  function m:SetTexture(file) self.texture=file; return true end
+  function m:SetTexCoord(l,r,t,b) self.bottom=b end
+  function m:AddMaskTexture(mask) self.mask=mask end
   function m:SetText(t) self.text = tostring(t or ""); if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end end
   function m:GetText() return self.text end
   function m:SetLabel(t) self.label = tostring(t or "") end
@@ -261,9 +269,9 @@ world.y = 0.519
 tick()
 check(took() == "out", "placed notes: past the slack it goes")
 check(trackedNote==a and not PN.Nearest(),"placed notes: leaving read range keeps the world marker")
-world.y=.558;tick()
-check(trackedNote==a and not PN.Nearest() and took()=="","visible 58 yards away without opening")
-world.y=.565;tick()
+world.y=.538;tick()
+check(trackedNote==a and not PN.Nearest() and took()=="","visible 38 yards away without opening")
+world.y=.545;tick()
 check(not trackedNote and not PN.Visual(),"release world marker past visual range")
 B.Relic=nil
 world.y = 0.517
@@ -331,10 +339,23 @@ do
 end
 
 -- ---------------------------------------------------------------- the board, the form, /bt note
+assert(loadfile("Tidecoin.lua"))("Blacktide",B)
 assert(loadfile("PlacedNotesUI.lua"))("Blacktide", B)
 local NU = B.PlacedNotesUI
 check(NU.Ago(1000, 1030) == EN.note_ago_now and NU.Ago(1000, 1000 + 2 * DAY + 5) == EN.note_ago_days:format(2), "placed notes: how long ago, in words")
 check(NU.Until(1000 + 3 * DAY, 1000) == EN.note_in_days:format(3), "placed notes: how long until, in words")
+local top,focused
+B.UI.padWatchers={}
+B.UI.RegisterScroller=noop
+B.UI.PadAtlas=function(key) return key end
+B.GamePad={
+  Top=function() return top end,
+  HasFocus=function(f) return focused and top and top.frame==f end,
+  ReturnKey=function() return "PADBACK" end,
+  UIActive=function() return true end,
+  Push=function(ctx) top=ctx;B.UI.padWatchers[1]() end,
+  Pop=function(ctx) assert(top==ctx);top=nil;B.UI.padWatchers[1]() end,
+}
 local made = {}
 do   -- catch the two frames as they are built
   local box, win = B.UI.Box, B.UI.Window
@@ -355,6 +376,12 @@ form.save:Click()
 local board = made.board
 check(not form.shown and board and board.shown, "placed notes: saving closes the form and brings the board")
 settle()
+check(board.sheet.mask and math.abs(board.sheet.mask.height*.65-board.height-28)<.01 and board.sheet.mask.texture==7163693 and board.sheet.texture:find("journalPage",1,true),
+  "placed notes: native map silhouette clips the journal paper")
+check(top==board.ctx and top.passive and not board.halo[1].shown,"reader waits for View")
+focused=true;B.UI.padWatchers[1]()
+check(board.halo[3].shown and board.done.padKey=="PAD1" and board.del.padKey=="PADRSTICK","focused note highlights and labels controls")
+focused=false;B.UI.padWatchers[1]()
 check(board.alpha == 1 and board.title.text == "Muster at dusk", "placed notes: the board fades in on the new note")
 check(board.sign.text == "Hack Hellfury\nBlood Guard, Blacktide", "placed notes: signed with name, rank and guild")
 check(board.edit.shown and board.del.shown and not board.prev.shown, "placed notes: the author may edit and take down; one note has no stepping")
@@ -397,14 +424,15 @@ check(math.abs(dot.x+10)<.01 and math.abs(dot.y)<.01, "discovery: rotating minim
 seal:Click(); settle()
 check(dot.shown, "discovery: pin stays visible while reading")
 check(board.shown and not seal.shown, "discovery: click opens the nearby note")
-board.close:Click(); settle()
+top.onAction("BACK"); settle()
+check(not top,"closing releases reader context")
 check(seal.shown and not board.shown, "discovery: closing restores the seal")
 fight=true; fire("PLAYER_REGEN_DISABLED"); NU.Slash("read")
 check(not seal.shown and not board.shown, "discovery: nothing opens in combat")
 fight=false; fire("PLAYER_REGEN_ENABLED")
-world.x=.55; tick()
+world.x=.539; tick()
 check(dot.shown and not seal.shown and not PN.Nearest(), "discovery: minimap outside reading radius")
-check(PN.TestPin()==first and not PN.Nearest(),"test marker visible at 50 yards")
+check(PN.TestPin()==first and not PN.Nearest(),"test marker visible at 39 yards")
 world.x=.53; tick()
 check(PN.TestPin()==first and not PN.Nearest(),"test pin outside reading radius does not unlock text")
 PN.EndTest()
@@ -423,6 +451,37 @@ do
   PN.Actor=function() return {guid="reader1", name="Scout"} end
   world.x=.6; tick(); settle()
   check(state=="note_unfound" and not seal.shown and not first.readers, "compass: zone presence without proximity")
+  local demo=B.Tidecoin.Open(true)
+  check(demo.preview and not B.db.tidecoins and B.Tidecoin.Balance()==0,"preview cannot mint coins")
+  demo:Hide()
+  local scan=NU.Slash("compass")
+  local pulse=scan.scripts.OnUpdate
+  pulse(scan,2)
+  check(not PN.surveying and not first.readers,"scan needs three seconds and grants no credit")
+  pulse(scan,1)
+  check(PN.Bearing() and math.abs(PN.Bearing().yards-100)<.01 and PN.Bearing().north<0 and not PN.Bearing().note,"survey gives a relative bearing only")
+  pulse(scan,61)
+  check(not PN.surveying and not scan.shown,"survey ends without retaining the display")
+  do
+    local api,ext,k,hook=TRP3_API,TRP3_Extended,KinshipRP,hooksecurefunc
+    local trpUse,kinUse
+    TRP3_Extended={Events={TRP3_ITEM_USED="TRP3_ITEM_USED"}}
+    TRP3_API={RegisterCallback=function(_,_,fn) trpUse=fn end,
+      extended={getClass=function(id) return {BA={NA=id}} end}}
+    KinshipRP={Items={Use=noop,Bag=function()return {{def="Blacktide Compass"}} end,
+      Get=function(_,id)return {name=id} end}}
+    hooksecurefunc=function(_,key,fn) if key=="Use" then kinUse=fn end end
+    events.PLAYER_LOGIN[#events.PLAYER_LOGIN]()
+    trpUse(nil,"Other item");kinUse(KinshipRP.Items,2)
+    check(not scan.shown,"unrelated items ignored")
+    trpUse(nil,"Blacktide Compass")
+    check(scan.shown and not PN.surveying,"TRP3 item starts the survey")
+    pulse(scan,64)
+    kinUse(KinshipRP.Items,1)
+    check(scan.shown and not PN.surveying,"Kinship item starts the survey")
+    pulse(scan,64)
+    TRP3_API,TRP3_Extended,KinshipRP,hooksecurefunc=api,ext,k,hook
+  end
   NU.Slash("list")
   check(not chat[#chat]:find("Hack",1,true) and not chat[#chat]:find("Muster",1,true), "compass: hidden author and title")
   world.x=.51; world.now=world.now+72; tick()
@@ -430,9 +489,11 @@ do
   NU.Slash("read"); settle()
   check(state=="note_complete" and board.shown, "compass: explicit reading completes zone")
   world.now=world.now+10; NU.Slash("read")
+  check(B.Tidecoin.Balance()==1,"first discovery paid once across repeated reads")
   local names, delay=PN.Readers(first)
   check(#names==1 and names[1]=="Scout" and delay==72, "compass: repeated reads preserve first discovery")
   PN.Actor=function() return {guid="reader2", name="Rider"} end
+  check(B.Tidecoin.Balance()==0,"separate character wallets")
   tick(); NU.Slash("read")
   PN.Actor=actor
   NU.Slash("mine")
@@ -458,8 +519,8 @@ end
 B.db.noteAutoOpen=true
 B.db.noteCompass=true
 world.x=.57;tick();settle()
-world.x=.55;tick();settle()
-check(not board.shown and PN.Visual()==first and not PN.Nearest(),"world marker first at 50 yards")
+world.x=.539;tick();settle()
+check(not board.shown and PN.Visual()==first and not PN.Nearest(),"world marker first at 39 yards")
 world.x=.51;tick();settle()
 check(not board.shown and seal.shown,"early prompt at 10 yards")
 world.x=.504;tick();settle()

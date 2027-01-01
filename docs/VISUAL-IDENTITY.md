@@ -326,17 +326,18 @@ messages are unchanged.
 
 ## Role indicators
 
-Tank, DPS, Healer and Hybrid use the approved compact four-icon set in
-`Art/roles/role-icons-compact-proposal.png`. The detailed originals in
-`Art/roles/role-icons-detailed.png` are preserved for larger illustrations;
-they are not used at roster size. The runtime textures are 64 × 64 RGBA TGA
-in `Media/roles`, with independent transparent margins. Blue shield, scarlet
-sword, green cross and gold winged shield/vertical sword are fixed semantic
-colors, not a guild-tinted fill. The compact variants use broad color areas,
-simplified silhouettes and brighter bevels, with no baked ambient glow.
-Rebuild or check the exports with `python development/role_icon_assets.py`
-or its `--check` option (Pillow, NumPy and SciPy); it checks the presence of
-each semantic hue at 16px. The role API and file names are unchanged.
+Tank and DPS retain the blue shield and scarlet sword from
+`Art/roles/role-icons-compact-proposal.png`. Rebuild those two textures with
+`python development/role_icon_assets.py`. The original sheet and detailed art
+remain available in `Art/roles`.
+
+Open `development/role_marks.html` to preview and export the Healer chalice
+with its light cross and the Hybrid gold scales with a central sword.
+Save each 64 × 64 RGBA TGA under the indicated path relative to `Media/roles`.
+The minimal versions use bone-white silhouettes. Hard Bluff pairs the chalice
+with Cups and the scales with Coins. Run
+`python development/role_icon_assets.py --check` to verify color coverage at
+16 px and the file format of both new minimal marks.
 
 ## Deeds — campaign journal
 

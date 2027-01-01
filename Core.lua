@@ -41,13 +41,53 @@ function BT.On(event, fn)
   table.insert(BT.handlers[event], fn)
 end
 
+-- Opt-in wall time, local to this session. Never retain event arguments.
+local peaks,probe
+function BT.PerfEnd(label,start)
+  if not peaks or not start then return end
+  local ms=debugprofilestop()-start
+  if ms>(peaks[label] or 0) then peaks[label]=ms end
+end
+function BT.PerfStart()
+  if peaks then return debugprofilestop() end
+end
+function BT.Perf()
+  if not debugprofilestop then BT.Print("debugprofilestop: N/A");return end
+  if peaks then
+    probe:SetScript("OnUpdate",nil);probe:Hide()
+    local data,keys=peaks,{}
+    peaks=nil
+    for k in pairs(data) do keys[#keys+1]=k end
+    table.sort(keys,function(a,b)return data[a]>data[b] end)
+    BT.Print(BT.L.perf_end)
+    for i,key in ipairs(keys) do
+      if i<=6 or key=="Relic.Update" then
+        BT.Print(("%s  %.2f ms"):format(key,data[key]))
+      end
+    end
+    return
+  end
+  probe=probe or CreateFrame("Frame")
+  peaks={}
+  local elapsed=0
+  probe:SetScript("OnUpdate",function(_,dt)
+    if elapsed>0 then peaks.FRAME=math.max(peaks.FRAME or 0,dt*1000) end
+    elapsed=elapsed+dt
+    if elapsed>=60 then BT.Perf() end
+  end)
+  probe:Show()
+  BT.Print(BT.L.perf_start)
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
   local list = BT.handlers[event]
   if not list then return end
+  local start=peaks and debugprofilestop()
   for i = 1, #list do
     local ok, err = pcall(list[i], event, ...)
     if not ok then BT.Err(event, err) end
   end
+  if start then BT.PerfEnd(event,start) end
 end)
 
 -- ============================================================================
@@ -486,9 +526,11 @@ function BT.PlayerTag(name, info)
   return s
 end
 
-function BT.After(sec, fn)
+function BT.After(sec, fn, label)
   C_Timer.After(sec, function()
+    local start=peaks and debugprofilestop()
     local ok, err = pcall(fn)
+    if start then BT.PerfEnd(type(label)=="string" and label or "BT.After("..math.floor(sec).."s)",start) end
     if not ok then BT.Err("timer", err) end
   end)
 end
@@ -513,20 +555,24 @@ function BT.CompanyOf(g)
   if not c then return nil end
   local t=BT.Trust
   if type(t)=="table" and t.Enabled() and t.RequiresMembership() then
-    if not t.IsAdmitted(BT.GuildName()) or not t.IsAdmitted(g) then return nil end
+    local own=BT.GuildName()
+    if not t.IsAdmitted(own) or (own~=g and not t.IsAdmitted(g)) then return nil end
   end
   return c
 end
 -- Another explicitly configured guild of my company, never my own identity.
 function BT.IsSisterGuild(g)
   local mine, other = BT.MyGuildCfg(), BT.GuildCfgByName(g)
-  return mine ~= nil and other ~= nil and mine ~= other
-    and BT.CompanyOf(BT.GuildName()) ~= nil and BT.CompanyOf(g) == mine.company
+  -- MyGuildCfg already checks local identity. CompanyOf(other) evaluates
+  -- both current admissions together, without keeping a decision across events.
+  return mine ~= nil and mine.company=="blacktide" and other ~= nil and mine ~= other
+    and BT.CompanyOf(g) == mine.company
 end
 function BT.HasSisterGuild()
-  if not BT.CompanyOf(BT.GuildName()) then return false end
+  local mine=BT.MyGuildCfg()
+  if not mine or mine.company~="blacktide" then return false end
   for _, cfg in pairs(BT.Config.guilds) do
-    if BT.IsSisterGuild(cfg.displayName) then return true end
+    if cfg~=mine and cfg.company==mine.company and BT.IsSisterGuild(cfg.displayName) then return true end
   end
   return false
 end
@@ -1089,6 +1135,9 @@ end
 -- as Comms gives it: a guildmate is "Name" (Comms maps connected-realm
 -- guildmates to their roster key), anyone else keeps "-Realm" - and
 -- "Alice-OtherRealm" must never pass for our officer "Alice".
+function BT.OfficerLimit()
+  if BT.InGuild() then return maxRank() end
+end
 function BT.IsOfficerName(name)
   if not BT.InGuild() or type(name) ~= "string" then return false end
   local r = BT.roster[name]
@@ -1126,6 +1175,7 @@ local function offlineHours(i)
 end
 
 function BT.RebuildRoster()
+  local timer=BT.PerfStart()
   local n = GetNumGuildMembers and GetNumGuildMembers() or 0
   local r, full = {}, {}
   local myGuid = UnitGUID and UnitGUID("player")
@@ -1147,6 +1197,7 @@ function BT.RebuildRoster()
       if name:find("-", 1, true) then full[name:lower()] = short end
     end
   end
+  if timer then BT.PerfEnd("Roster.Read",timer);timer=BT.PerfStart() end
   BT.roster = r
   BT.rosterFull = full
   if BT.Officers and BT.Officers.IndexLocalRoster then
@@ -1157,6 +1208,7 @@ function BT.RebuildRoster()
   BT.rosterCount = n
   BT.rosterGuild = BT.GuildName()
   trackFirstSeen(r)
+  if timer then BT.PerfEnd("Roster.Index",timer) end
 end
 
 -- "Member since": the game doesn't say when someone joined, so the addon

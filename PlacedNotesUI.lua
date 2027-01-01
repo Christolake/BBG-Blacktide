@@ -1,13 +1,7 @@
 local ADDON, BT = ...
 
 -- ============================================================================
---  Placed Notes: the notice board and the note form (rules: PlacedNotes.lua)
---
---  The board is a small panel that comes up by itself when the player walks
---  within reach of a note, so it is NOT a Blacktide window: it never takes
---  the controller, the keyboard or Escape, and it stays away during a fight.
---  The form (pin a note / edit one) is opened on purpose and is a window
---  like any other.
+--  Placed Notes: the reader waits for View; the editor takes focus on open.
 -- ============================================================================
 local UI = BT.UI
 local L = BT.L
@@ -64,6 +58,10 @@ end
 local function fadeTo(target)
   board.fadeTo = target
   if target > 0 then board:Show() end
+  if BT.GamePad and type(board.ctx)=="table" and (target>0)~=board.padOpen then
+    board.padOpen=target>0
+    if board.padOpen then BT.GamePad.Push(board.ctx) else BT.GamePad.Pop(board.ctx) end
+  end
   board.fader:SetScript("OnUpdate", function(self, elapsed)
     local a = board:GetAlpha()
     local step = elapsed / FADE
@@ -76,10 +74,105 @@ local function fadeTo(target)
   end)
 end
 
+local media="Interface\\AddOns\\"..ADDON.."\\Media\\"
+local function inkFont(label,path,size,fallback)
+  local locale=GetLocale and GetLocale()
+  if locale=="koKR" or locale=="zhCN" or locale=="zhTW" or locale=="ruRU" then return end
+  local ok,set=pcall(label.SetFont,label,path,size,"")
+  if not ok or not set then pcall(label.SetFont,label,fallback,size,"") end
+end
+
+local function paperButton(b)
+  b.bgColor={.44,.22,.07,.13}
+  b:SetBackdropColor(unpack(b.bgColor))
+  b:SetBackdropBorderColor(.37,.17,.045,.6)
+  b:SetScript("OnEnter",function(self) self:SetBackdropColor(.55,.29,.06,.33) end)
+  local label=b.label
+  if label and type(label)~="string" then
+    label:SetTextColor(.23,.105,.035)
+    label:SetShadowOffset(0,0)
+    inkFont(label,media.."fonts\\EBGaramond-Medium.ttf",15,"Fonts\\FRIZQT__.TTF")
+  end
+end
+
+-- The opaque region ends about 65% down the texture on Forever.
+-- Stretch the mask itself. MaskTexture UV cropping is ignored on Forever.
+local function boardPaper(f)
+  local function sheet(layer,level,pad,y)
+    local t=f:CreateTexture(nil,layer,nil,level)
+    t:SetPoint("TOPLEFT",f,"TOPLEFT",-pad,pad+y)
+    t:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",pad,y-pad)
+    local mask=f.CreateMaskTexture and t.AddMaskTexture and f:CreateMaskTexture()
+    if mask and mask:SetTexture(7163693,"CLAMPTOBLACKADDITIVE","CLAMPTOBLACKADDITIVE")~=false then
+      mask:SetPoint("TOPLEFT",t,"TOPLEFT")
+      mask:SetPoint("TOPRIGHT",t,"TOPRIGHT")
+      mask:SetHeight((f:GetHeight()+2*pad)/.65)
+      t:AddMaskTexture(mask)
+    end
+    return t
+  end
+  -- Keep every button on paper even if the client changes the mask again.
+  local backing=f:CreateTexture(nil,"BACKGROUND",nil,-1)
+  backing:SetAllPoints(f);backing:SetTexture(media.."deeds\\journalPage")
+  f.sheet=sheet("BORDER",0,14,0)
+  f.sheet:SetTexture(media.."deeds\\journalPage")
+  local shadow=sheet("BACKGROUND",-4,17,-3)
+  shadow:SetColorTexture(.08,.035,.012,.64)
+  f.halo={}
+  for i,pad in ipairs({23,19,16}) do
+    local t=sheet("BACKGROUND",i-4,pad,0)
+    t:SetColorTexture(1,.62,.10,({.14,.29,.86})[i])
+    t:SetBlendMode("ADD")
+    t:Hide()
+    f.halo[i]=t
+  end
+end
+
+local function bindReader(f)
+  local gp=BT.GamePad
+  if not gp or not gp.Push then return end
+  local actions={ACCEPT=f.done,BACK=f.close,ALT=f.edit,ALT2=f.pin,MENU=f.del,PREV=f.prev,NEXT=f.next}
+  local keys={ACCEPT="PAD1",BACK="PAD2",ALT="PAD3",ALT2="PAD4",MENU="PADRSTICK",
+    PREV="PADLSHOULDER",NEXT="PADRSHOULDER"}
+  for action,b in pairs(actions) do b:SetPadKey(keys[action]) end
+  local function scroll(rows)
+    local s=f.scroll
+    s:SetVerticalScroll(math.max(0,math.min(s:GetVerticalScrollRange(),s:GetVerticalScroll()+rows*22)))
+  end
+  UI.RegisterScroller(f.scroll,scroll)
+  f.ctx={frame=f,passive=true,waitForView=true,onAction=function(action)
+    if not f.padOpen or UI.InFight() then return end
+    if action=="UP" or action=="DOWN" then scroll(action=="UP" and -1 or 1);return end
+    local button=actions[action]
+    if button and button:IsShown() then button:Click() end
+  end}
+  f.padOpen=false
+  local hint=f:CreateTexture(nil,"OVERLAY")
+  hint:SetSize(23,23);hint:SetPoint("RIGHT",f.prev,"LEFT",-6,0)
+  local function update()
+    local focused=f.padOpen and gp.HasFocus(f)
+    for _,t in ipairs(f.halo) do t:SetShown(focused) end
+    local key=f.padOpen and gp.Top()==f.ctx and gp.UIActive() and not focused and gp.ReturnKey()
+    local atlas=key and UI.PadAtlas(key)
+    if atlas then hint:SetAtlas(atlas) end
+    hint:SetShown(not not atlas)
+  end
+  UI.padWatchers[#UI.padWatchers+1]=update
+  update()
+end
+
 local function buildBoard()
-  local f = UI.Box(UIParent)
+  local clear={0,0,0,0}
+  local f = UI.Box(UIParent,clear,clear)
   board = f
   f:SetSize(392, 414)
+  f:SetClampRectInsets(-24,24,32,-34)
+  boardPaper(f)
+  f.rule=f:CreateTexture(nil,"ARTWORK")
+  f.rule:SetPoint("TOPLEFT",14,-36)
+  f.rule:SetPoint("TOPRIGHT",-14,-36)
+  f.rule:SetHeight(1)
+  f.rule:SetColorTexture(.36,.18,.07,.45)
   f:SetFrameStrata("MEDIUM")
   f:SetClampedToScreen(true)
   f:SetAlpha(0)
@@ -105,11 +198,12 @@ local function buildBoard()
 
   f.heading = UI.Text(f, BT.Font("GameFontNormal"), "note_board")
   f.heading:SetPoint("TOPLEFT", 14, -12)
+  f.heading:SetWidth(118);f.heading:SetWordWrap(false);f.heading:SetJustifyH("LEFT")
   f.heading:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   f.count = UI.Text(f, BT.Font("GameFontHighlightSmall"))
-  f.count:SetPoint("LEFT", f.heading, "RIGHT", 10, 0)
+  f.count:SetPoint("LEFT", f.heading, "RIGHT", 3, 0)
   f.count:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-  f.close = UI.Button(f, 22, 22, nil, function() NU.Close() end)
+  f.close = UI.Button(f, 44, 24, nil, function() NU.Close() end)
   f.close:SetLabel("×")
   f.close:SetPoint("TOPRIGHT", -8, -8)
 
@@ -143,37 +237,57 @@ local function buildBoard()
   f.text:SetJustifyH("LEFT")
   f.text:SetJustifyV("TOP")
   f.text:SetWordWrap(true)
-  f.text:SetSpacing(3)
-  f.text:SetTextColor(C.text[1], C.text[2], C.text[3])
+  f.text:SetSpacing(4)
+  for _,label in ipairs({f.heading,f.count,f.title,f.meta,f.sign,f.text}) do
+    label:SetShadowOffset(0,0)
+    label:SetTextColor(.19,.10,.045)
+  end
+  f.meta:SetTextColor(.33,.19,.10)
+  f.title:SetTextColor(.32,.095,.035)
 
   f.done = UI.Button(f, 364, 26, "note_mark_read", function()
     if not UI.InFight() then PN.MarkRead(notes[at]) end
   end)
   f.done:SetPoint("BOTTOM",0,45)
-  f.prev = UI.Button(f, 26, 24, nil, function() NU.Step(-1) end)
+  f.prev = UI.Button(f, 44, 24, nil, function() NU.Step(-1) end)
   f.prev:SetLabel("<")
-  f.prev:SetPoint("BOTTOMLEFT", 12, 12)
-  f.next = UI.Button(f, 26, 24, nil, function() NU.Step(1) end)
+  f.prev:SetPoint("TOPRIGHT", -104, -8)
+  f.next = UI.Button(f, 44, 24, nil, function() NU.Step(1) end)
   f.next:SetLabel(">")
   f.next:SetPoint("LEFT", f.prev, "RIGHT", 4, 0)
-  f.edit = UI.Button(f, 60, 24, "note_edit", function()
+  f.edit = UI.Button(f, 86, 24, "note_edit", function()
     if notes[at] then NU.Open(notes[at]) end
   end)
-  f.edit:SetPoint("LEFT", f.next, "RIGHT", 8, 0)
-  f.del = UI.Button(f, 96, 24, nil, function()
+  f.edit:SetPoint("BOTTOMLEFT",14,12)
+  f.del = UI.Button(f, 116, 24, nil, function()
     local note = notes[at]
     if not note then return end
     askDelete(note)
   end)
   f.del:SetPoint("LEFT", f.edit, "RIGHT", 4, 0)
-  f.pin = UI.Button(f, 120, 24, "note_pin_here", function() NU.Open() end)
-  f.pin:SetPoint("BOTTOMRIGHT", -12, 12)
+  f.pin = UI.Button(f, 154, 24, "note_pin_here", function() NU.Open() end)
+  f.pin:SetPoint("BOTTOMRIGHT", -14, 12)
+  for _,b in ipairs({f.close,f.done,f.prev,f.next,f.edit,f.del,f.pin}) do paperButton(b) end
+  inkFont(f.title,media.."fonts\\Goodmountain\\Goodmountain-Regular.otf",23,"Fonts\\MORPHEUS.TTF")
+  inkFont(f.text,media.."fonts\\PfefferMediaeval.otf",18,"Fonts\\SKURRI.TTF")
+  inkFont(f.sign,media.."fonts\\EBGaramond-Italic.ttf",16,"Fonts\\FRIZQT__.TTF")
+  f.sign:SetWidth(348)
+  bindReader(f)
 end
 
 local function render()
   local f = board
   local note = notes[at]
   if not note then return end
+  -- Match the local preview model without changing the shared note format.
+  local model=BT.Relic and BT.Relic.ScrollModel and BT.Relic.ScrollModel()
+  if model==198451 then
+    f.sheet:SetVertexColor(.84,.91,1)
+  elseif model==243446 then
+    f.sheet:SetVertexColor(1,.82,.68)
+  else
+    f.sheet:SetVertexColor(1,1,1)
+  end
   local now = PN.api.Now()
   f.count:SetText(#notes > 1 and BT.Lf("note_count", at, #notes) or "")
   f.title:SetText(PN.Display(note.title))
@@ -186,7 +300,11 @@ local function render()
   if note.expires then meta = meta .. " · " .. BT.Lf("note_comes_down", NU.Until(note.expires, now)) end
   f.meta:SetText(meta)
   f.text:SetText(PN.Display(note.text))
-  f.page:SetHeight(math.max(10, f.text:GetStringHeight() or 10))
+  local height=math.max(10, f.text:GetStringHeight() or 10)
+  f.page:SetHeight(height)
+  if f.scroll.ScrollBar and type(f.scroll.ScrollBar)~="function" then
+    f.scroll.ScrollBar:SetShown(height>f.scroll:GetHeight())
+  end
   f.scroll:SetVerticalScroll(0)
 
   -- the name, then rank and guild as the roster has them now
@@ -206,8 +324,13 @@ local function render()
 end
 
 -- A HUD prompt and a minimap pin, never a simulated camera projection.
-local compassFrame
+local compassFrame,survey,zoneState
 function PN.OnCompass(state)
+  zoneState=state
+  if survey and survey:IsShown() then
+    if compassFrame then compassFrame:Hide() end
+    return
+  end
   if not state or UI.InFight() then
     if compassFrame then compassFrame:Hide() end
     return
@@ -231,6 +354,107 @@ function PN.OnCompass(state)
   compassFrame.label:SetText(L[state])
   compassFrame:Show()
 end
+
+-- A local survey never sends an emote, awards a discovery or opens a note.
+local function endSurvey()
+  if not survey then return end
+  survey:SetScript("OnUpdate",nil)
+  survey:Hide()
+  PN.surveying=nil
+  PN.OnCompass(zoneState)
+end
+local function updateSurvey(f,dt)
+  f.age=f.age+dt
+  if UI.InFight() or not PN.Enabled() or f.age>=63 then endSurvey();return end
+  if f.age<3 then f.fill:SetWidth(math.max(1,250*f.age/3));return end
+  if not PN.surveying then
+    if PN.api.PlayerMapPosition()~=f.map then endSurvey();return end
+    PN.surveying=f.testing and "test" or true
+    PN.Refresh()
+    f.fill:Hide()
+  end
+  if f.age<f.nextTick then return end
+  f.nextTick=f.age+.08
+  local b=PN.Bearing()
+  if not b then
+    f.arrow:Hide();f.label:SetText(L.note_survey_clear)
+    f.finished=f.finished or f.age+2
+    if f.age>=f.finished then endSurvey() end
+    return
+  end
+  f.finished=nil
+  local facing=GetPlayerFacing and GetPlayerFacing()
+  if issecretvalue and issecretvalue(facing) then facing=nil end
+  f.arrow:SetShown(facing~=nil and b.yards>.5)
+  if facing then f.arrow:SetRotation(math.atan2(-b.east,b.north)-facing) end
+  local hot=math.min(1,math.max(0,(150-b.yards)/135))
+  local red,green=math.min(1,2.2-2*hot),math.min(1,.18+hot*2)
+  f.arrow:SetVertexColor(red,green,.16)
+  f.label:SetTextColor(red,green,.23)
+  f.label:SetText(BT.Lf("note_yards",math.floor(b.yards+.5)))
+end
+function NU.Survey(testing)
+  if not BT.db or UI.InFight() or (survey and survey:IsShown()) then return end
+  if not PN.Enabled() then BT.Print(L.note_off);return end
+  if not PN.Ready() then BT.Print(L.note_err_no_guild);return end
+  local map=PN.Here()
+  if not map then BT.Print(L.note_err_position);return end
+  if not survey then
+    local f=CreateFrame("Frame",nil,UIParent)
+    survey=f
+    f:SetSize(258,42);f:SetPoint("TOP",UIParent,"TOP",0,-95);f:EnableMouse(false)
+    local bg=f:CreateTexture(nil,"BACKGROUND")
+    bg:SetAllPoints();bg:SetColorTexture(.06,.028,.02,.92)
+    f.fill=f:CreateTexture(nil,"BORDER")
+    f.fill:SetPoint("BOTTOMLEFT",4,3);f.fill:SetHeight(4);f.fill:SetColorTexture(.98,.71,.28)
+    f.arrow=f:CreateTexture(nil,"ARTWORK")
+    f.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
+    f.arrow:SetSize(34,34);f.arrow:SetPoint("LEFT",6,0)
+    f.label=UI.Text(f,BT.Font("GameFontHighlight"))
+    f.label:SetPoint("CENTER",10,1);f.label:SetWidth(215)
+  end
+  survey.testing=testing==true
+  survey.map,survey.age,survey.nextTick,survey.finished=map,0,0,nil
+  survey.label:SetTextColor(1,.86,.58);survey.label:SetText(L.note_survey)
+  survey.arrow:Hide();survey.fill:SetWidth(1);survey.fill:Show()
+  survey:Show();survey:SetScript("OnUpdate",updateSurvey)
+  if compassFrame then compassFrame:Hide() end
+  return survey
+end
+BT.On("PLAYER_REGEN_DISABLED",endSurvey)
+BT.On("PLAYER_LEAVING_WORLD",endSurvey)
+BT.On("ZONE_CHANGED_NEW_AREA",endSurvey)
+
+-- Optional RP item bridges. Only react to a local use of a reusable
+-- item; never interpret received text or execute an item's scripts.
+local function useRPItem(name)
+  if name=="Blacktide Compass" or name==L.note_compass_item then NU.Survey()
+  elseif name=="Tidecoin" and BT.Tidecoin then BT.Tidecoin.Open() end
+end
+local trpBound,kinBound
+local function onKinshipUse(self,slot)
+  local row=self:Bag()[slot]
+  local def=row and self:Get(row.def)
+  if def and not def.consume then useRPItem(def.name) end
+end
+local function bindRPItems()
+  local api,ext=TRP3_API,TRP3_Extended
+  if not trpBound and api and api.RegisterCallback and api.extended and api.extended.getClass
+    and ext and ext.Events and ext.Events.TRP3_ITEM_USED then
+    trpBound=pcall(api.RegisterCallback,ext,ext.Events.TRP3_ITEM_USED,function(_,id)
+      local ok,class=pcall(api.extended.getClass,id)
+      if ok and class and class.BA then useRPItem(class.BA.NA) end
+    end)
+  end
+  local items=KinshipRP and KinshipRP.Items
+  if not kinBound and items and items.Use and hooksecurefunc then
+    kinBound=pcall(hooksecurefunc,items,"Use",function(self,slot)
+      pcall(onKinshipUse,self,slot)
+    end)
+  end
+end
+BT.On("PLAYER_LOGIN",bindRPItems)
+BT.On("PLAYER_ENTERING_WORLD",bindRPItems)
 
 local seal
 local function hideSeal()
@@ -572,6 +796,7 @@ function NU.Slash(rest)
   cmd = (cmd or ""):lower()
   if cmd == "" or cmd == "pin" or cmd == "new" then
     NU.Open()
+  elseif cmd=="compass" then return NU.Survey(arg=="test")
   elseif cmd == "read" then
     NU.Read()
   elseif cmd == "unread" then

@@ -58,12 +58,16 @@ local companyLines={GP=true,GP2=true,GP3=true,GH3=true,GR3=true}
 local function suspended(kind)
   return companyLines[kind] and BT.CompanyChatPaused and BT.CompanyChatPaused()
 end
+local function outboundPaused(kind)
+  return suspended(kind) or (companyLines[kind] and type(BT.Links)=="table"
+    and BT.Links.RelayAllowed and not BT.Links.RelayAllowed())
+end
 local chatPriority={GP=true,GP2=true,GP3=true,GH3=true,GR3=true,CG2=true,CR2=true,FC2=true,FH2=true,FQ2=true,FS2=true}
 -- Guild banners (level, first epic, mount, member count, profession, exalted)
 -- and officer announcements (A guild, AP Company, AC allies): rare, small, rate
 -- limited, and meant to show for everyone at the same moment. They go ahead of
 -- bulk syncs (bank ledger, crew roster, alt links), behind chat and trust.
-local alertPriority={L=true,LR=true,E=true,M=true,S=true,PM=true,XF=true,A=true,AP=true,AC=true}
+local alertPriority={RV1=true,L=true,LR=true,E=true,M=true,S=true,PM=true,XF=true,A=true,AP=true,AC=true}
 -- Interactive table traffic shares the announcement queue. Background
 -- presence (GPH) stays with bulk syncs. Chat and trust still go first.
 local pitPriority={GPO=true,GPQ=true,GPC=true,GPI=true,GPA=true,GPV=true,GPJ=true,GPL=true,GPM=true,GPS=true}
@@ -108,6 +112,14 @@ local function officerPeer(target)
 end
 local function guardFor(dist,target,msg)
   local kind=msg:match("^([^%^]+)")
+  if kind=="RP14" then
+    if dist=="WHISPER" and target and BT.Alerts then return BT.Alerts.RavagerGuard(target) end
+    return function() return false end
+  end
+  if kind=="CIQ1" or kind=="CIA1" then
+    if dist=="WHISPER" and target and BT.Crew and BT.Crew.InviteGuard then return BT.Crew.InviteGuard(target,kind,msg) end
+    return function() return false end
+  end
   if kind=="NPQ1" or kind=="NPD1" or kind=="NGQ1" or kind=="NGD1" then
     if dist~="WHISPER" or not BT.NativeRP then return function() return false end end
     return BT.NativeRP.Guard(target,kind)
@@ -261,7 +273,7 @@ local function pump()
       wireStats[k]=wireStats[k]+1
       if item.bst then stats[k]=stats[k]+1 end
     end
-    if suspended(item.kind) or GetTime()-item.at>(item.chat and 115 or 300) or (item.guard and not item.guard())
+    if outboundPaused(item.kind) or GetTime()-item.at>(item.chat and 115 or 300) or (item.guard and not item.guard())
       or (item.dist=="WHISPER" and isGone(item.target)) then
       bump("dropped")
     else
@@ -525,6 +537,8 @@ local COMMUNITY_KINDS = {
 -- addon messages accepted by whisper (one-to-one answers); everything else
 -- must come on the guild channel or one of the two channels above
 local WHISPER_KINDS = {
+  RP14 = true,
+  CIQ1=true,CIA1=true,
   GIQ1=true, GID1=true,
   NPQ1=true, NPD1=true, NGQ1=true, NGD1=true,
   RHQ1=true, RHD1=true,
@@ -550,6 +564,7 @@ for kind in pairs(pitWhispers) do WHISPER_KINDS[kind] = true end
 -- the Fleet's own channel (Company.lua): only the Fleet's traffic
 local BST_KINDS = { FC3=true,FQ3=true,FN3=true,CR2=true,BTK=true,BTM=true,BTQ=true,BTQ2=true,BTA2=true,BTR2=true,BTD2=true,LDF=true,RPA=true,RPR=true,RPD=true,RPA2=true,RPR2=true,RPD2=true,BTA=true, BTR=true, BTD=true, FC2=true, FH2=true, FQ2=true, FS2=true, GP2=true,GP3=true,GH3=true,GR3=true }
 local FLEET_KINDS = {
+  CLG=true, -- observed guild login, never a membership credential
   CHP=true, -- officer presence only; no credentials or authority
   BTM = true, -- non-authoritative status reports
   RPA=true,RPR=true,RPD=true,RPA2=true,RPR2=true,RPD2=true, -- Signed public raid and lore documents, never bootstrap routes
@@ -561,6 +576,7 @@ local FLEET_KINDS = {
   RBK = true,                  -- raid victory, display only (BossKills.lua)
   E = true, -- first epic or legendary, quality only
   L = true, M = true, XF = true, -- a member's own level milestone / riding / exalted, shown in the other guild (Alerts.lua)
+  RV1 = true,
   LR = true,                   -- a level milestone of a member without the addon, passed on by the guild's chat relay (Alerts.lua)
   PS = true,                   -- "who crafts what?": the other guild's members answer me by whisper (Professions.lua)
   AP = true,                   -- officer announcement to the rest of the Fleet
@@ -639,7 +655,7 @@ end
 
 -- the Fleet's own channel (members of the Fleet's guilds only)
 local function fleet(kind, relayGuard, ...)
-  if suspended(kind) then return end
+  if outboundPaused(kind) then return end
   if not BT.InGuild() or not BT.db or not BT.HasSisterGuild() then return false end
   local id = Comms.FleetId()
   if not id then return false end

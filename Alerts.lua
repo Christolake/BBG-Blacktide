@@ -39,6 +39,7 @@ local THEMES = {
   EPIC       = { color = { 0.78, 0.38, 1.00 }, sparks = 16 },
   LEGENDARY  = { color = { 1.00, 0.50, 0.00 }, sparks = 22, big = true },
   MOUNT      = { color = { 0.95, 0.70, 0.35 }, sparks = 14 },
+  RAVAGER    = { color = { 57/255, 123/255, 229/255 }, sparks = 22, big = true },
   MILESTONE  = { color = { 0.35, 0.95, 0.60 }, sparks = 16, big = true },
   JOIN       = { color = { 0.35, 0.95, 0.60 }, sparks = 14 },
   PROFESSION = { color = { 0.30, 0.80, 1.00 }, sparks = 16 },
@@ -59,6 +60,7 @@ local SOUNDS = {
   epic = { snd("UI_EPICLOOT_TOAST", 31578), 8454, 878 },
   legendary = { snd("UI_LEGENDARY_LOOT_TOAST", 63971), 8455, 878 },
   mount = { snd("IG_QUEST_LIST_COMPLETE", 878) },
+  ravager = { snd("PVP_THROUGH_QUEUE", 8459), 8455 },
   milestone = { 8455, snd("READY_CHECK", 8960) },
   joined = { snd("IG_PLAYER_INVITE", 880), 878 },
   profession = { 8571, 878 },
@@ -177,6 +179,7 @@ local function build()
   crest:SetPoint("CENTER", f, "LEFT", 66, 0)
   crest:SetFrameLevel(f:GetFrameLevel() + 6)
   f.crest = crest
+  f.ravager = false
   f.rays = additive(crest, "BACKGROUND", RAYS)
   f.rays:SetSize(240, 240)
   f.rays:SetPoint("CENTER")
@@ -695,8 +698,19 @@ local function layout(a)
   local theme = themeFor(a)
   local captured=a.localSample and sampleId and a.sampleId==sampleId
   if samplePortrait then samplePortrait:SetShown(not not captured) end
-  f.icon:SetShown(not captured)
-  local native=captured or (a.kind=="boss" and portrait(a.portraitName))
+  local ranked=a.theme=="RAVAGER"
+  if ranked then
+    if not f.ravager then
+      f.ravager=BT.UI.RankIconFrame(f.crest,116,true)
+      f.ravager:SetPoint("CENTER")
+    end
+    BT.UI.SetRankIcon(f.ravager,"Ravager")
+  elseif f.ravager then
+    f.ravager:SetScript("OnUpdate",nil)
+    f.ravager:Hide()
+  end
+  f.icon:SetShown(not captured and not ranked)
+  local native=ranked or captured or (a.kind=="boss" and portrait(a.portraitName))
   if not native then f.icon:SetTexture(a.icon or BT.BannerIcon()) end
   f.iconGlow:SetShown(not native)
   f.iconGlow:SetTexture(a.icon or BT.BannerIcon())
@@ -1339,25 +1353,124 @@ BT.Comms.On("LR", function(sender, dist, gk, name, level)
   A.CompanyLevel(g, cfg, name, level, not rosterHas(theirs, name))
 end)
 
+-- Ravager is a guild promotion. PvP rank alone only prompts a private review.
+do
+  local function ravager(m)
+    return m and type(m.rank)=="string" and m.rank:lower()=="ravager"
+  end
+  local function promoted(before,m)
+    return before and type(before.rank)=="string" and before.rank~="" and before.rankIndex
+      and m.rankIndex and before.rankIndex>m.rankIndex
+      and not ravager(before) and ravager(m)
+  end
+  function A.RavagerBanner(tag)
+    return {title=BT.L.alert_ravager_title,text=BT.Lf("alert_ravager",tag),
+      theme="RAVAGER",sound="ravager",kind="milestone",
+      icon="Interface\\AddOns\\"..ADDON.."\\Media\\ranks\\flat\\ravager"}
+  end
+  local function announce(name,guild)
+    if not BT.Security.Allow("ravager", (guild or BT.GuildName()).."|"..name:lower(),3600) then return end
+    local a=A.RavagerBanner(BT.PlayerTag(name))
+    if guild then companyAlert(guild,a) else A.Push(a) end
+  end
+  function A.RavagerChange(name,before,m,guild)
+    if not promoted(before,m) then return end
+    announce(name,guild)
+    if guild or not BT.HasSisterGuild() then return end
+    -- The elected relay covers players without the addon. The promoted
+    -- player can also report the event during a mixed-version rollout.
+    if BT.IsMe(name) then toCompany("RV1",name)
+    elseif BT.Network.CompanyChatRoles and BT.IsMe(BT.Network.CompanyChatRoles() or "") then
+      BT.Comms.FleetRelayed("RV1",name)
+    end
+  end
+  BT.Comms.On("RV1",function(sender,dist,_,name,...)
+    local guild,unverified=sisterGuildOf(dist)
+    if not guild or unverified or select("#",...)~=0 or type(name)~="string" or #name>40
+      or not name:match("^[%a\128-\255][%a\128-\255' %-]*$") or BT.roster[name]
+      or not BT.Security.Budget("ravager_from:"..sender,4,600) then return end
+    if BT.CompanyChatPaused and BT.CompanyChatPaused() then return end
+    local members=BT.Crew.ChatRoster(guild)
+    if not members or not members[name] then return end
+    if ravager(members[name]) or BT.Officers.CompanyOfficerGuild(sender)==guild then announce(name,guild) end
+  end)
+
+  local function reviewer(name)
+    local m=BT.roster[name]
+    return m and m.online and (BT.IsOfficerName(name) or BT.IsObserverName(name)
+      or type(m.rank)=="string" and m.rank:lower()=="iron lord")
+  end
+  local function missing(m)
+    return m and type(m.rank)=="string" and m.rank~="" and not ravager(m)
+  end
+  local function review(name,reported)
+    if not BT.CanSeeWarCouncil() or not missing(BT.roster[name]) then return end
+    if BT.Security.Allow("ravager_review",BT.GuildName().."|"..name,86400) then
+      BT.Print(BT.Lf(reported and "alert_ravager_report" or "alert_ravager_review",BT.PlayerTag(name)))
+    end
+  end
+  BT.Comms.On("RP14",function(sender,dist,_,...)
+    if dist=="WHISPER" and select("#",...)==0 and BT.roster[sender] then review(sender,true) end
+  end)
+  function A.RavagerGuard(target)
+    local guild,me,name=BT.GuildName(),BT.me,BT.Short(target)
+    return function()
+      return guild==BT.GuildName() and me==BT.me and missing(BT.roster[me])
+        and reviewer(name) and BT.WhisperTarget(name)==target and BT.Plates.PvPRank("player")==14
+    end
+  end
+  local function observe(unit)
+    if not BT.db or not BT.U(UnitIsPlayer,unit) then return end
+    local guid=BT.U(UnitGUID,unit)
+    if not guid then return end
+    local name=BT.Short(BT.U(UnitName,unit))
+    local m=BT.roster[name]
+    if missing(m) and m.guid==guid and BT.CanSeeWarCouncil() and BT.Plates.PvPRank(unit)==14 then review(name) end
+  end
+  BT.On("PLAYER_TARGET_CHANGED",function() observe("target") end)
+  BT.On("NAME_PLATE_UNIT_ADDED",function(_,unit) observe(unit) end)
+  function A.RavagerSelf()
+    if not BT.me or not missing(BT.roster[BT.me]) or type(BT.Plates)~="table"
+      or BT.Plates.PvPRank("player")~=14 then return end
+    if BT.CanSeeWarCouncil() then review(BT.me) end
+    local key=BT.GuildName().."|"..BT.me
+    if not BT.Security.Allow("ravager_scan",key,15) then return end
+    for name,m in pairs(BT.roster) do
+      if m.online and name~=BT.me and reviewer(name) and BT.HasAddon(name)
+        and BT.Security.Allow("ravager_sent",key.."|"..name,3600) then
+        BT.Comms.Paced(BT.WhisperTarget(name),3,"RP14")
+      end
+    end
+  end
+  BT.On("PLAYER_PVP_RANK_CHANGED",A.RavagerSelf)
+end
+
 -- roster: compare each member's level with the last roster we saw
-local lastLevels   -- name -> level (nil until the first full roster)
+-- Core replaces the roster on rebuild. Reuse the previous snapshot for both checks.
+local lastGuild,lastGuildRoster
 BT.On("GUILD_ROSTER_UPDATE", function()
   local cfg = BT.MyGuildCfg()
-  if not cfg or (BT.rosterCount or 0) == 0 then return end
-  local first = (lastLevels == nil)
-  local now = {}
-  for name, m in pairs(BT.roster) do now[name] = m.level or 0 end
-  if not first then
-    for name, lvl in pairs(now) do
-      local before = lastLevels[name]
-      if before and lvl > before and not BT.IsMe(name) then
-        for _, l in ipairs(cfg.milestones.levels) do
-          if before < l and lvl >= l then A.AnnounceLevel(name, l); A.RelayLevel(name, l) end
+  if not cfg or (BT.rosterCount or 0) == 0 then
+    lastGuild,lastGuildRoster=nil,nil
+    return
+  end
+  local guild=BT.GuildName()
+  if lastGuildRoster and lastGuild==guild and lastGuildRoster~=BT.roster then
+    for name,m in pairs(BT.roster) do
+      local old=lastGuildRoster[name]
+      if old then
+        if m.rank=="Ravager" then A.RavagerChange(name,old,m) end
+        local before,lvl=old.level or 0,m.level or 0
+        if lvl>before and not BT.IsMe(name) then
+          for _,l in ipairs(cfg.milestones.levels) do
+            if before<l and lvl>=l then A.AnnounceLevel(name,l);A.RelayLevel(name,l) end
+          end
         end
       end
     end
   end
-  lastLevels = now
+  lastGuild,lastGuildRoster=guild,BT.roster
+  A.RavagerSelf()
 end)
 
 -- --- First epic / legendary item --------------------------------------------
@@ -2106,6 +2219,8 @@ function A.Preview(kind)
   elseif kind == "gear" then
     -- (the banner in words, the chat line with a real item to click: Thunderfury)
     pushGear({ title = BT.L.alert_t_legendary, sound = "legendary", icon = itemIcon(19019) }, 19019, true)
+  elseif kind == "ravager" then
+    A.Push(A.RavagerBanner(sampleNoLvl))
   elseif kind == "milestone" then
     A.Push({ title = BT.L.alert_t_milestone, text = BT.Lf("alert_members", cfg.milestones.members[1] or 25), sound = "milestone" })
   elseif kind == "mount" then

@@ -845,6 +845,10 @@ SlashCmdList["BLACKTIDE"] = function(input)
   cmd = (cmd or ""):lower()
   if cmd == "" then
     M.Toggle()
+  elseif cmd == "perf" then
+    BT.Perf()
+  elseif cmd == "invites" then
+    BT.Crew.Invitations()
   elseif cmd == "raidstart" then
     BT.LootRoll.StartRaid(true)
   elseif cmd == "declare" then
@@ -890,6 +894,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     flip("emblemChat")
   elseif cmd == "sound" then
     flip("alertSound")
+  elseif cmd=="coin" or cmd=="tidecoin" then BT.Tidecoin.Open()
   elseif cmd == "raidtest" then
     BT.BossKills.Trial(rest)
   elseif cmd == "test" then
@@ -937,6 +942,8 @@ SlashCmdList["BLACKTIDE"] = function(input)
     end
   elseif cmd == "rp" or cmd == "profile" then
     if rest:lower()=="view" then BT.Players.ShowProfile(BT.me,true) else BT.NativeRP.Open() end
+  elseif cmd=="vault" then
+    if rest:lower()=="check" then BT.Vault.Check() else BT.Modules.Call("administration","Reader","Vault") end
   elseif cmd == "bank" then
     local v = rest:lower()
     if v == "check" then BT.Bank.Check()

@@ -1209,8 +1209,8 @@ function N.CompanyCapable(name)
   local p=readyPeers[name]
   return p and GetTime()-p.at<=45 and p.guild==BT.GuildName() or false
 end
-local function readyPeer(name)
-  local stamp=readyStamp()
+local function readyPeer(name,stamp)
+  if stamp==nil then stamp=readyStamp() end
   if not stamp then return false end
   if BT.IsMe(name) then return true end
   local p=readyPeers[name]
@@ -1223,14 +1223,16 @@ BT.Comms.On("CG2",function(sender,dist,gk,stamp)
   readyPeers[sender]={stamp=stamp,at=GetTime(),guild=BT.GuildName()}
   BT.Security.Cap(readyPeers,1000,"at")
 end)
-local function relayReady(name)
-  if not readyPeer(name) then return false end
+local function relayReady(name,stamp,localReady)
+  if stamp==nil then stamp=readyStamp() or false end
+  if not readyPeer(name,stamp) then return false end
   if BT.IsMe(name) then
+    if localReady~=nil then return localReady end
     local state=type(BT.ChatRelay)=="table" and BT.ChatRelay.State()
     return state=="active" or state=="forever"
   end
   local p=readiness.relayPeers[name]
-  return p and p.stamp==readyStamp() and GetTime()-p.at<=45 or false
+  return p and p.stamp==stamp and GetTime()-p.at<=45 or false
 end
 BT.Comms.On("CR2",function(sender,dist,gk,stamp)
   if not bstChat() or dist~="GUILD" or not BT.roster[sender] or type(stamp)~="string" then return end
@@ -1241,8 +1243,9 @@ BT.Comms.On("CR2",function(sender,dist,gk,stamp)
 end)
 local function announceReady()
   if bstChat() and BT.InGuild() then
-    BT.Comms.Broadcast("CG2",readyStamp() or "-")
-    BT.Comms.Broadcast("CR2",relayReady(BT.me) and readyStamp() or "-")
+    local stamp=readyStamp()
+    BT.Comms.Broadcast("CG2",stamp or "-")
+    BT.Comms.Broadcast("CR2",stamp and relayReady(BT.me,stamp) and stamp or "-")
   end
 end
 BT.On("PLAYER_LOGIN",function()
@@ -1267,22 +1270,42 @@ local function sendsOwnGP(name)
   return v ~= nil and BT.HasAddon(name) and BT.Comms.VersionAtLeast(v, COMPANY_MIN)
 end
 -- am I the one who passes on lines of guildmates without the addon?
-local function relayCandidate()
+function N.RelayPaused()
+  return type(BT.Links)=="table" and BT.Links.RelayAllowed and not BT.Links.RelayAllowed()
+end
+
+local function relayCandidate(localReady,resolved)
+  if N.RelayPaused() then return end
+  -- Resolve the channel once per synchronous election. Never reuse it
+  -- across events, policy changes or deferred sends.
+  local secure=bstChat()
+  local stamp=secure and (resolved or readyStamp())
+  if secure and not stamp then return end
   local best
   for name, m in pairs(BT.roster) do
-    if m.online and (bstChat() and relayReady(name) or not bstChat() and sendsOwnGP(name))
-      and (not best or name < best) and not (BT.ChatAuthorBlocked and BT.ChatAuthorBlocked(BT.GuildName(), name)) then best = name end
+    if m.online and (not best or name < best)
+      and (secure and relayReady(name,stamp,localReady) or not secure and sendsOwnGP(name))
+      and not (BT.ChatAuthorBlocked and BT.ChatAuthorBlocked(BT.GuildName(), name)) then best = name end
   end
   return best
 end
 
 function N.RelayCandidateName()
-  local _,_,state=N.CompanyChatStatus()
-  if state=="self" or state=="peer" then return relayCandidate() end
+  if not BT.InGuild() or not BT.HasSisterGuild() or not BT.Fleet or not BT.Fleet.Id()
+    or (BT.CompanyChatPaused and BT.CompanyChatPaused()) then return end
+  if type(BT.ChatRelay)=="table" then
+    local state=BT.ChatRelay.State()
+    if state~="active" and state~="forever" then return end
+    return relayCandidate(true)
+  end
+  return relayCandidate()
 end
 local function iRelay()
-  if bstChat() and not relayReady(BT.me) then return false end
-  local best = relayCandidate()
+  if N.RelayPaused() then return false end
+  local secure=bstChat()
+  local stamp=secure and readyStamp()
+  if secure and (not stamp or not relayReady(BT.me,stamp)) then return false end
+  local best = relayCandidate(secure,stamp)
   return best == nil or BT.IsMe(best)
 end
 
@@ -1308,6 +1331,7 @@ local function relayPortrait(author,guid)
 end
 
 local function sendCompany(text, author, class, full, relayed, guid)
+  if N.RelayPaused() then return end
   if BT.CompanyChatPaused and BT.CompanyChatPaused() then return end
   if BT.ChatAuthorBlocked and BT.ChatAuthorBlocked(BT.GuildName(), author) then return end
   local send = BT.Comms.Fleet
@@ -1344,17 +1368,18 @@ BT.On("CHAT_MSG_GUILD", function(_, text, author, ...)
   text = text:gsub("|0$", "")
   local who = BT.Short(author)
   if type(BT.Fleet)=="table" and BT.Fleet.CheckPublicCopy then BT.Fleet.CheckPublicCopy(who,text) end
-  if BT.CompanyChatPaused and BT.CompanyChatPaused() and N.LooksBridged(text) then return end
+  if N.LooksBridged(text) and BT.CompanyChatPaused and BT.CompanyChatPaused() then return end
   local copy=N.IsRelayCopy and N.IsRelayCopy(text,who)
   if not copy and type(BT.Mentions)=="table" then BT.Mentions.Render(text,who,true) end
-  if BT.HasSisterGuild() and not copy then
+  local linked=not copy and BT.HasSisterGuild()
+  if linked then
     local m = BT.roster[who]
     local clean = BT.Security.CleanChat(text)
     N.RememberGuildLine(who, clean)
     N.AddFleetLine(BT.GuildName(), who, m and m.class, clean, false)
   end
   if BT.IsMe(who) and N.BridgedByMe(text) then return end      -- (a line I wrote for the other ship's members)
-  if copy then return end
+  if not linked then return end
   if BT.CompanyChatPaused and BT.CompanyChatPaused() then return end
   -- A copy written by a bridge I do not know yet (I just logged in and have
   -- not heard its version) still has the copy's shape: never sent back.
@@ -1364,11 +1389,11 @@ BT.On("CHAT_MSG_GUILD", function(_, text, author, ...)
     local full = BT.MyFullName()
     if full == BT.me then full = "" end
     -- my company's other guild: always
-    if BT.HasSisterGuild() then sendCompany(text, who, class, full, false) end
+    sendCompany(text, who, class, full, false)
     return
   end
   -- a guildmate without a 1.3 addon: passed on to my company's other guild by one of us
-  if BT.HasSisterGuild() and BT.roster[who] and not sendsOwnGP(who) and iRelay() then
+  if BT.roster[who] and not sendsOwnGP(who) and iRelay() then
     if type(BT.ChatRelay) == "table" and not BT.ChatRelay.Guard() then return end
     local guid=select(10,...) -- CHAT_MSG_GUILD argument 12
     if issecretvalue and issecretvalue(guid) then guid=nil end
@@ -1586,10 +1611,13 @@ end
 local function bridgeCandidate()
   local best, needed = nil, false
   if type(BT.Links)=="table" and BT.Links.PublicCopyAllowed and not BT.Links.PublicCopyAllowed() then return nil, false end
+  local secure=bstChat()
+  local stamp=secure and readyStamp() or false
   for name, m in pairs(BT.roster or {}) do
     if m.online or BT.IsMe(name) then
-      if (bstChat() and relayReady(name) or not bstChat() and bridges(name)) and (not best or name < best) then best = name end
-      if m.online and not BT.IsMe(name) and not sendsOwnGP(name) then needed = true end
+      if (not best or name < best) and (secure and relayReady(name,stamp) or not secure and bridges(name)) then best = name end
+      if not needed and m.online and not BT.IsMe(name)
+        and not (secure and readyPeer(name,stamp) or not secure and sendsOwnGP(name)) then needed = true end
     end
   end
   return best, needed
@@ -1662,6 +1690,7 @@ function N.CompanyChatStatus()
     if state ~= "active" and state ~= "forever" then return channel, remote, state, state end
   end
   if type(BT.Links)=="table" and BT.Links.PublicCopyAllowed and not BT.Links.PublicCopyAllowed() then inbound="paused" end
+  if N.RelayPaused() then outbound="paused" end
   return channel, remote, outbound, inbound
 end
 
@@ -2310,6 +2339,7 @@ function N.ChatDiagnostics()
 end
 function N.ChatPauseReason(outbound,inbound)
   if BT.CompanyChatPaused and BT.CompanyChatPaused() then return BT.Links.ChatSummary() end
+  if outbound=="paused" and N.RelayPaused() then return BT.Links.ChatSummary() end
   if outbound=="paused" then return L.chat_window_closed end
   if outbound=="policy_wait" then return L.company_status_policy_wait end
   if outbound=="off" then return L.links_chat_off end
@@ -2372,6 +2402,10 @@ function N.BridgeStatus()
   -- the other guild's roster (verifies its members, not only its officers)
   for _, sg in ipairs(BT.Crew and BT.Crew.SisterGuilds and BT.Crew.SisterGuilds() or {}) do
     local t = BT.Crew.SyncedAt and BT.Crew.SyncedAt(sg)
+    if BT.Crew.SyncProgress then
+      local got,total=BT.Crew.SyncProgress(sg)
+      if got then P(BT.Lf("bridge_roster_parts",sg,got,total)) end
+    end
     P("  " .. sg .. "'s member roster: " .. (t and (green .. "known|r, " .. math.floor((BT.Now() - t) / 60) .. " min old") or (red .. "not received|r - its members show as (?) until officers of both guilds meet")))
   end
   -- who bridges here
@@ -2397,11 +2431,13 @@ function N.BridgeStatus()
     local state = type(BT.ChatRelay) == "table" and BT.ChatRelay.State()
     if state == "off" or state == "paused" or state == "policy_wait" then held = red .. "paused by the relay policy (" .. state .. ")|r" end
   end
+  if outbound=="paused" then relay,held=nil,red..L.company_status_paused.."|r" end
   local fleetOk = BT.Fleet and BT.Fleet.Id and BT.Fleet.Id()
   P("  the relay here (lines of guildmates without the addon -> the other guild): " .. (relay and (BT.IsMe(relay) and (green .. "ME|r") or relay) or held or (red .. "nobody|r"))
     .. string.format("  | relayed by me this session: %d%s", N.relayStats.sent, N.relayStats.at and (", last " .. math.floor(GetTime() - N.relayStats.at) .. "s ago") or "")
     .. ((relay and BT.IsMe(relay) and not fleetOk) and (red .. "  | but I am NOT on the Company channel|r") or ""))
   P("  the bridge here: " .. (BT.Config.fleetChatBridge == false and (red .. "off in Config.lua|r")
+    or inbound=="paused" and (red..L.company_status_paused.."|r")
     or not need and (grey .. "not needed (nobody online without the addon)|r")
     or (best and (BT.IsMe(best) and (green .. "ME|r") or best) or held or red .. "nobody|r")))
   local b = N.bridgeStats

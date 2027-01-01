@@ -18,11 +18,12 @@ local primary, inviteBtn, leaveBtn, openBtn, practiceBtn, logBox, logText, inbox
 local bluff, handSel, foldBtn, reraiseBtn, rulesBtn, rulesPane, rulesText = nil, 1, nil, nil, nil, nil, nil
 -- the suits wear our role icons: Swords the DPS, Shields the Tank
 local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
-local SUIT = { swords = MEDIA .. "roles\\dps", shields = MEDIA .. "roles\\tank" }
+local INK={swords={.55,.10,.08},shields={.16,.12,.30},cups={.06,.32,.15},coins={.48,.26,.035}}
+local SUIT = { cups=MEDIA.."roles\\heal", coins=MEDIA.."roles\\hybrid", swords = MEDIA .. "roles\\dps", shields = MEDIA .. "roles\\tank" }
 local BONE, RED, DIM = { .89, .84, .76 }, { .85, .26, .25 }, { .59, .56, .60 }
 
 local function formatName(goal, game)
-  if game == "bluff" then return BT.Lf("bf_points_goal", goal or 15) end
+  if R.IsBluff(game) then return BT.Lf("bf_points_goal", goal or 15) end
   if (goal or 1) == 1 then return L.gp_single end
   if G.GAME[game] and G.GAME[game].max > 2 then return BT.Lf("gp_first",goal) end
   return BT.Lf("gp_target", goal, goal*2-1)
@@ -133,6 +134,12 @@ end
 local RARITY = { [1] = { 1, .50, 0, "LEGEND", "MYTH" }, [11] = { .64, .21, .93, "EPIC", "EPIC" },
   [7] = { 0, .44, .87, "SUPERIOR", "HERO" }, [17] = { .12, 1, 0, "RARE", "RARE" } }
 -- a card: parchment, its number large, its suit's icon in the corner
+local special={
+  [1]={0,.8,1,"OMNI","OMNI"},[11]={.9,.8,.5,"APEX","APEX"},
+  [7]=RARITY[1],[37]=RARITY[11],
+}
+local trio={0,.44,.87,"SUPERIOR","HERO"}
+local pair={.12,1,0,"RARE","RARE"}
 local function makeCard(parent, w, h, onClick)
   local b = CreateFrame("Button", nil, parent)
   b:SetSize(w, h)
@@ -184,11 +191,15 @@ local function makeCard(parent, w, h, onClick)
     if c ~= self.card then self.dimNow = nil; self:SetScript("OnUpdate", nil) end   -- (another card: its own shade, at once)
     self.card = c
     if not c then self:Hide() return end
-    self.value:SetText(R.CardValue(c))
-    self.value:SetTextColor(R.CardSuit(c) == "swords" and .55 or .16, R.CardSuit(c) == "swords" and .10 or .12, R.CardSuit(c) == "swords" and .08 or .30)
+    local game=G.mine and G.mine.game
+    self.value:SetText(R.Face(c,game))
+    self.value:SetTextColor(unpack(INK[R.CardSuit(c)]))
     self.suit:SetTexture(SUIT[R.CardSuit(c)])
     self.big:SetTexture(SUIT[R.CardSuit(c)])
     local q = RARITY[c]
+    if game=="bluffhard" then
+      q=special[c] or (R.CardValue(c)==3 and trio or R.CardValue(c)==2 and pair or nil)
+    end
     if q then self.edge:SetColorTexture(q[1], q[2], q[3], 1) else self.edge:SetColorTexture(.30, .22, .16, 1) end
     -- its rank's word: the long one when it fits the card, else four letters
     if q then
@@ -255,7 +266,7 @@ local function stamp(t)
   local kind, who
   if t.pending then
     kind, who = "raise", t.players[t.pending.by]
-    st.big:SetText(L.bf_raise:upper() .. "  ·  " .. t.pending.to)
+    st.big:SetText((t.pending.env and L["bf_bid"..t.pending.env] or L.bf_raise):upper() .. "  ·  " .. t.pending.to)
     st.small:SetText(tag(who or "?"))
     st.bg:SetColorTexture(.42, .07, .07, .94)
   elseif (bluff.stampKind == "call" or bluff.stampKind == "fold") and now - (bluff.stampAt or 0) < 3 then
@@ -263,7 +274,7 @@ local function stamp(t)
     st.big:SetText((kind == "call" and L.bf_call or L.bf_fold):upper())
     st.small:SetText(bluff.stampText or "")
     if kind == "call" then st.bg:SetColorTexture(.12, .30, .20, .94) else st.bg:SetColorTexture(.22, .20, .22, .94) end
-    if C_Timer then C_Timer.After(3.05, function() if bluff.frame:IsVisible() and G.mine and G.mine.game == "bluff" then refreshBluff(G.mine) end end) end
+    if C_Timer then C_Timer.After(3.05, function() if bluff.frame:IsVisible() and G.mine and R.IsBluff(G.mine.game) then refreshBluff(G.mine) end end) end
   end
   st:SetShown(kind ~= nil)
   if kind and st.kind ~= kind .. (t.pending and t.pending.to or "") then
@@ -338,7 +349,7 @@ function refreshBluff(t)
   local played = #(t.rounds or {})
   for i, d in ipairs(bluff.roundDots) do
     local r = t.rounds and t.rounds[i]
-    paintDot(d, r and (r == me and "won" or "lost") or ((i == played + 1 and t.status == "play") and "now" or "later"))
+    paintDot(d, r==0 and "later" or r and (r == me and "won" or "lost") or ((i == played + 1 and t.status == "play") and "now" or "later"))
   end
   bluff.rounds:SetText(L.bf_rounds)
   local hand = t.hands and t.hands[me] or {}
@@ -418,7 +429,7 @@ local lastCell
 local TURN_ARROW = "|TInterface\\ChatFrame\\ChatFrameExpandArrow:14:14|t"
 local last = {}                   -- the table as last seen: what changed is what someone did
 local eventLine, eventGlow, turnGlow
-local function cardName(c) return BT.Lf(R.CardSuit(c) == "swords" and "gp_card_swords" or "gp_card_shields", R.CardValue(c)) end
+local function cardName(c) return BT.Lf("gp_card_"..R.CardSuit(c),R.Face(c,G.mine and G.mine.game)) end
 local function snapshot(t)
   local s = { id = t.id, status = t.status, board = t.board, worth = t.worth, hand = t.hand,
     pending = t.pending and { by = t.pending.by, to = t.pending.to } or nil,
@@ -453,7 +464,7 @@ local function describe(t, o)
       table.sort(tied)
       return BT.Lf("gp_ev_tie", table.concat(tied, ", "))
     end
-  elseif t.game == "bluff" and t.score then
+  elseif R.IsBluff(t.game) and t.score then
     local handKey = t.lastHand and (t.hand or 0) .. ":" .. t.lastHand.winner .. ":" .. t.lastHand.points or nil
     local roundKey = t.lastRound and table.concat(t.lastRound, ".") or nil
     -- a card that closed a round: the one that wasn't on the table before
@@ -461,7 +472,7 @@ local function describe(t, o)
     if roundKey and roundKey ~= o.lastRound and (o.cards[1] or o.cards[2]) then
       local i = o.cards[1] and 2 or 1
       played = BT.Lf("gp_ev_card", tag(P[i] or "?"), cardName(t.lastRound[i]))
-        .. "  ·  " .. BT.Lf("gp_ev_round", tag(P[t.lastRound[3]] or "?"))
+        .. "  ·  " .. (t.lastRound[3]==0 and L.tr_draw or BT.Lf("gp_ev_round", tag(P[t.lastRound[3]] or "?")))
     end
     if handKey and handKey ~= o.lastHand then
       local w = t.lastHand.winner
@@ -471,6 +482,9 @@ local function describe(t, o)
       return (played and (played .. "  ·  ") or "") .. BT.Lf("gp_ev_hand", tag(P[w] or "?"), t.lastHand.points), nil, "card"
     end
     if played then return played, nil, "card" end
+    if t.pending and t.pending.env and (not o.pending or t.pending.by~=o.pending.by) then
+      return tag(P[t.pending.by]).." · "..L["bf_bid"..t.pending.env].." +"..t.pending.to,nil,"raise"
+    end
     if t.pending and not o.pending then return BT.Lf("gp_ev_raise", tag(P[t.pending.by] or "?"), t.pending.to), nil, "raise" end
     if t.pending and o.pending and t.pending.by ~= o.pending.by then
       return BT.Lf("gp_ev_reraise", tag(P[t.pending.by] or "?"), t.pending.to), nil, "raise"
@@ -575,14 +589,14 @@ local function refreshTable(t)
   if kind == "raise" or kind == "call" or kind == "fold" then
     bluff.stampKind, bluff.stampAt, bluff.stampText = kind, GetTime and GetTime() or 0, event
   end
-  if t.game == "bluff" and t.status == "play" and o.id == t.id and o.hand == t.hand
+  if R.IsBluff(t.game) and t.status == "play" and o.id == t.id and o.hand == t.hand
     and #(t.rounds or {}) > (o.nRounds or 0) and BT.IsMe(t.players[t.rounds[#t.rounds]] or "") then
     sfx("TELL_MESSAGE", 3081)                                -- (a round of the hand won)
-  elseif t.game == "bluff" and t.status == "play" and o.id == t.id and o.hand == t.hand
+  elseif R.IsBluff(t.game) and t.status == "play" and o.id == t.id and o.hand == t.hand
     and #(t.rounds or {}) > (o.nRounds or 0) then
     sfx(nil, 882)                                            -- (a round lost)
   end
-  if t.game == "bluff" and t.status == "play" and o.id == t.id and t.lastHand
+  if R.IsBluff(t.game) and t.status == "play" and o.id == t.id and t.lastHand
     and o.lastHand ~= ((t.hand or 0) .. ":" .. t.lastHand.winner .. ":" .. t.lastHand.points) then
     local mine = BT.IsMe(t.players[t.lastHand.winner] or "")
     if mine then sfx("IG_PLAYER_INVITE", 880)
@@ -623,7 +637,7 @@ local function refreshTable(t)
   sub:SetText("")
   local goal = t.goal or 1
   local series = sub.series
-  local isPoints = t.game == "bluff"
+  local isPoints = R.IsBluff(t.game)
   series.left:SetText(formatName(goal, t.game) .. ((not isPoints and (goal > 1 or (t.round or 1) > 1)) and ("  ·  " .. BT.Lf("gp_game_n", math.max(1, t.round or 1))) or ""))
   -- Bluff: a row of dots for each player, one a point (green mine, red theirs)
   local pts = series.points
@@ -659,14 +673,14 @@ local function refreshTable(t)
   local turn = turnOf(t)
   local rows = {}
   for i, p in ipairs(t.players) do
-    local score = (t.game == "bluff" and t.score) and ("  |cffb89a62" .. (t.score[i] or 0) .. "|r|cff978f9a / " .. (t.goal or R.BLUFF_GOAL) .. "|r") or ""
+    local score = (R.IsBluff(t.game) and t.score) and ("  |cffb89a62" .. (t.score[i] or 0) .. "|r|cff978f9a / " .. (t.goal or R.BLUFF_GOAL) .. "|r") or ""
     local turnTag = (p == turn) and ("  |cffd8423f" .. L.gp_turn_tag .. "|r") or ""
     rows[i] = ((p == turn) and (TURN_ARROW .. " ") or "     ") .. tag(p) .. "  " .. mark(t, p) .. score .. turnTag
       .. ((not rolling and t.status == "done" and p == t.winner) and "  |cffb89a62*|r" or "")
   end
   players:SetText(table.concat(rows, "\n"))
   local ttt = t.game == "ttt"
-  local isBluff = t.game == "bluff" and t.status ~= "open"
+  local isBluff = R.IsBluff(t.game) and t.status ~= "open"
   for _, c in ipairs(cells) do c:SetShown(ttt) end
   drawStrike(t)
   bluff.frame:SetShown(false)
@@ -704,9 +718,10 @@ local function refreshTable(t)
   end
   local status
   if t.status == "open" then status = G.IsHost() and L.gp_start_when or L.gp_wait_host
-  elseif t.status == "play" and t.game == "bluff" then
+  elseif t.status == "play" and R.IsBluff(t.game) then
     local raiser = t.pending and t.players[t.pending.by]
-    if myTurn(t) and t.pending then status = BT.Lf("bf_raised", tag(raiser), t.pending.to)
+    if t.pending and t.pending.env then status=tag(raiser).." · "..L["bf_bid"..t.pending.env].." +"..t.pending.to
+    elseif myTurn(t) and t.pending then status = BT.Lf("bf_raised", tag(raiser), t.pending.to)
     elseif myTurn(t) then status = L.bf_your_turn
     elseif t.pending then status = BT.Lf("bf_wait_answer", tag(t.players[t.turn] or "?"))
     else status = BT.Lf("gp_turn_of", tag(turn)) end
@@ -716,12 +731,16 @@ local function refreshTable(t)
     else status = L.gp_wait_rolls end
   else status = resultText(t) end
   if (rolling or drawing) and t.status == "done" then status = "" end     -- (the dice, or the line, tell it first)
+  if t.envResult and t.status=="play" and not t.pending then
+    local who,n=t.envResult:match("^(%d)%.(%d+)$")
+    status=L.bf_bid105.." · "..tag(t.players[tonumber(who)] or "?").." +"..n.."   "..(status or "")
+  end
   statusLine:SetText(status or "")
   if myTurn(t) then statusLine:SetTextColor(1, .86, .35) else statusLine:SetTextColor(.80, .76, .70) end
   -- the main button: start, roll, play again
   local label, on
   if t.status == "open" then label, on = L.gp_start, G.IsHost() and #t.players >= 2
-  elseif t.status == "play" and t.game == "bluff" then
+  elseif t.status == "play" and R.IsBluff(t.game) then
     -- Raise on my turn; Call when the other raised
     if t.pending then label, on = L.bf_call, myTurn(t)
     else label, on = L.bf_raise, myTurn(t) and (t.worth or 1) < 4 and (not t.raiseRight or BT.IsMe(t.players[t.raiseRight] or "")) end
@@ -731,14 +750,22 @@ local function refreshTable(t)
   elseif t.status == "done" then label, on = t.complete and L.gp_again or L.gp_next, G.IsHost() and #t.players >= 2 and not rolling
   end
   primary:SetShown(label ~= nil and not ((rolling or drawing) and t.status == "done"))
-  local key = (t.game == "bluff" and t.status == "play") and "PAD3" or "PAD1"
+  local key = (R.IsBluff(t.game) and t.status == "play") and "PAD3" or "PAD1"
   if primary.padKeyNow ~= key then primary.padKeyNow = key; primary:SetPadKey(key) end
+  if t.game=="bluffhard" and t.status=="play" then
+    label=t.pending and L.bf_accept or L["bf_bid"..math.min(4,t.worth+1)]
+    if R.CanBid(t,bluffMine(t),107) then label=L.bf_bids end
+    foldBtn:SetLabel(L.bf_decline)
+    reraiseBtn:SetLabel(L["bf_bid"..math.min(4,t.worth+2)])
+  elseif R.IsBluff(t.game) then
+    foldBtn:SetLabel(L.bf_fold);reraiseBtn:SetLabel(L.bf_reraise)
+  end
   if label then primary:SetLabel(label); primary:SetAlpha(on and 1 or .45); primary.on = on end
   inviteBtn:SetShown(G.IsHost() and t.status == "open")
-  local answer = t.game == "bluff" and t.status == "play" and t.pending and myTurn(t)
+  local answer = R.IsBluff(t.game) and t.status == "play" and t.pending and myTurn(t)
   standBtn:SetShown(cards and myTurn(t))
   foldBtn:SetShown(answer or false)
-  reraiseBtn:SetShown(answer and t.pending.to < 4 or false)
+  reraiseBtn:SetShown(answer and not t.pending.env and t.pending.to < 4 or false)
 end
 
 local function refresh()
@@ -747,7 +774,7 @@ local function refresh()
   local t = G.mine
   -- A joined table may be a different game from the last lobby selection.
   if t then
-    for i, game in ipairs(G.GAMES) do if game.key == t.game then chosen = i; break end end
+    for i, game in ipairs(G.GAMES) do if game.key == t.game or game.key=="bluff" and t.game=="bluffhard" then chosen = i; break end end
   end
   if t then UI.PadClear(gameBtns[1])                     -- (at a table: no cursor on the games)
   elseif lobbyFocus ~= "tables" and gameBtns[chosen] then UI.PadPoint(gameBtns[chosen]) end
@@ -765,7 +792,7 @@ local function refresh()
   inboxBtn:ClearAllPoints()
   inboxBtn:SetPoint("TOPLEFT", 0, t and -74 or -346)
   inboxBtn:SetLabel(L.gp_inbox .. " (" .. count .. ")")
-  desc:SetHeight(372 - (#G.GAMES * 40 + 4) - extra)
+  desc:SetHeight(372 - (#G.GAMES * 34 + 4) - extra)
   logBox:SetShown(t ~= nil)
   -- at a table: only its game stays in the column, Rules under it, and the
   -- log fills the rest down to the foot
@@ -774,7 +801,7 @@ local function refresh()
     if t then
       b:SetShown(i == chosen); b:SetPoint("TOPLEFT", 0, 0)
     else
-      b:Show(); b:SetPoint("TOPLEFT", 0, -(i - 1) * 40)
+      b:Show(); b:SetPoint("TOPLEFT", 0, -(i - 1) * 34)
     end
   end
   rulesBtn:ClearAllPoints()
@@ -859,15 +886,24 @@ end
 -- ---------------------------------------------------------------------------
 --  Actions
 -- ---------------------------------------------------------------------------
-local function openTable()
-  if G.mine then return end
-  local key = G.GAMES[chosen].key
+local function mode(fn)
+  local key=G.GAMES[chosen].key
+  if key~="bluff" then return fn(key) end
+  UI.Menu(gameName(key),{
+    {text=L.bf_normal,onClick=function() fn("bluff") end},
+    {text=gameName("bluffhard"),onClick=function() fn("bluffhard") end},
+    {text=L.gp_rules.." · "..gameName("bluffhard"),onClick=function()
+      rulesPane:Show();refresh();rulesText:SetText(L.gp_rules_bluffhard)
+    end},
+    {text=L.cancel}})
+end
+local function stakes(key)
   local items = {}
   for _, copper in ipairs({ 0, 1000, 2500, 5000, 7500, 10000, 50000, 100000, 250000, 500000 }) do
     local label = copper == 0 and L.gp_no_stake or BT.Lf("gp_stake", money(copper))
     items[#items + 1] = { text = label, onClick = function()
       local formats = {}
-      for _, goal in ipairs(key == "bluff" and { 10, 15, 30 } or { 1, 2, 3, 4 }) do
+      for _, goal in ipairs(R.IsBluff(key) and { 10, 15, 30 } or { 1, 2, 3, 4 }) do
         formats[#formats + 1] = { text = formatName(goal,key), onClick = function() G.Open(key, copper, goal) end }
       end
       formats[#formats + 1] = { text = L.cancel }
@@ -878,11 +914,10 @@ local function openTable()
   UI.Menu(BT.Lf("gp_open_q", gameName(key)), items)
 end
 -- practice: one game or a series, as at a real table
-function G.PracticeMenu()
-  if G.mine then return end
-  local key = G.GAMES[chosen].key
+local function openTable() if not G.mine then mode(stakes) end end
+local function practice(key)
   local items = {}
-  for _, goal in ipairs(key == "bluff" and { 10, 15, 30 } or { 1, 2, 3, 4 }) do
+  for _, goal in ipairs(R.IsBluff(key) and { 10, 15, 30 } or { 1, 2, 3, 4 }) do
     items[#items + 1] = { text = formatName(goal, key), onClick = function() G.Practice(key, goal) end }
   end
   items[#items + 1] = { text = L.cancel }
@@ -914,11 +949,30 @@ local function invite()
   items[#items + 1] = { text = L.cancel }
   UI.Menu(L.gp_invite_title, items)
 end
+function G.PracticeMenu() if not G.mine then mode(practice) end end
 local function primaryAction()
   local t = G.mine
   if not t or not primary.on then return end
   if t.game == "deadhand" and t.status == "play" then G.DrawCard(false) return end
-  if t.game == "bluff" and t.status == "play" then G.Bluff(t.pending and R.CALL or R.RAISE) return end
+  if t.game=="bluffhard" and t.status=="play" then
+    if not R.CanBid(t,t.turn,107) then G.Bluff(t.pending and R.CALL or R.RAISE);return end
+    local items={}
+    local turn,hand,pending=t.turn,t.hand,t.pending
+    local function add(label,value)
+      items[#items+1]={text=label,onClick=function()
+        if G.mine==t and t.turn==turn and t.hand==hand and t.pending==pending then G.Bluff(value) end
+      end}
+    end
+    if pending then add(L.bf_accept,R.CALL)
+    else add(L["bf_bid"..(t.worth+1)],R.RAISE) end
+    for value=105,107 do
+      if R.CanBid(t,t.turn,value) then add(L["bf_bid"..value],value) end
+    end
+    items[#items+1]={text=L.cancel}
+    UI.Menu(L.bf_bids,items)
+    return
+  end
+  if R.IsBluff(t.game) and t.status == "play" then G.Bluff(t.pending and R.CALL or R.RAISE) return end
   if t.status == "open" then G.Start()
   elseif t.status == "play" then G.Roll()
   elseif t.status == "done" then G.Again() end
@@ -974,7 +1028,7 @@ local function build(c, width)
   win.refresh = refresh
   -- left: the three games and what each is
   for i, g in ipairs(G.GAMES) do
-    local b = UI.Button(c, 200, 36, nil, function() chosen = i; refresh() end)
+    local b = UI.Button(c, 200, 31, nil, function() chosen = i; refresh() end)
     b:SetPoint("TOPLEFT", 0, -(i - 1) * 40)
     local icon = b:CreateTexture(nil, "ARTWORK")
     icon:SetSize(24, 24); icon:SetPoint("LEFT", 18, 0); icon:SetTexture(g.icon)   -- (inside the button's pointed ends)
@@ -982,7 +1036,7 @@ local function build(c, width)
     b.label:SetJustifyH("LEFT")
     gameBtns[i] = b
   end
-  local below = #G.GAMES * 40 + 4
+  local below = #G.GAMES * 34 + 4
   -- the game's description: the column down to Rules / Try it (Open a table sits over the tables)
   desc = text(c, 4, below, 196, 372 - below, "GameFontHighlightSmall", DIM)
   -- the log of the game being played: small, for reference, newest at the bottom
@@ -1236,7 +1290,7 @@ local function build(c, width)
       for i = 1, 3 do bluff.dealFace[i]:SetWidth(56) end
       bluff.dealing = false
       self:Hide()
-      if G.mine and G.mine.game == "bluff" and G.RefreshBluff then G.RefreshBluff(G.mine) end
+      if G.mine and R.IsBluff(G.mine.game) and G.RefreshBluff then G.RefreshBluff(G.mine) end
     end
   end)
   -- the three rounds of the hand: three dots
@@ -1352,7 +1406,7 @@ local function build(c, width)
   clock:SetScript("OnUpdate", function(self)
     local t = G.mine
     local ticking = t and t.status == "play" and turnStart and (t.game == "highlow" or t.players[t.turn])
-    if not ticking or (Dice.Busy(stage) and t.game ~= "bluff" and t.game ~= "ttt") then
+    if not ticking or (Dice.Busy(stage) and not R.IsBluff(t.game) and t.game ~= "ttt") then
       clockBar:Hide(); clockText:SetText(""); return
     end
     local left = math.max(0, (R.TURN_TIME or 90) - (GetTime() - turnStart))
@@ -1383,7 +1437,7 @@ local function build(c, width)
   win.hintFn = function()
     local t = G.mine
     if t and t.game == "deadhand" and t.status == "play" then return L.gp_dead_hint end
-    if t and t.game == "bluff" and t.status == "play" then return L.bf_hint end
+    if t and R.IsBluff(t.game) and t.status == "play" then return L.bf_hint end
     return t and L.gp_hint_table or L.gp_hint_lobby
   end
   win.onAction = function(action)
@@ -1399,7 +1453,7 @@ local function build(c, width)
       elseif action == "ALT" then G.DrawCard(true) end
       return
     end
-    if t.game == "bluff" and t.status == "play" then
+    if R.IsBluff(t.game) and t.status == "play" then
       -- left / right: a card; A: play it; X: Raise or Call; Y: Fold; menu: Re-raise
       local hand = t.hands and t.hands[bluffMine(t)] or {}
       if action == "LEFT" or action == "RIGHT" then

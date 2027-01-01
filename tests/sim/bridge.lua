@@ -920,6 +920,18 @@ BT.Comms.FleetRelayed=BT.Comms.Fleet
 local stamp="generation"
 BT.Fleet.TrustStamp=function() return stamp end
 BT.Fleet.Id=function() return stamp and 7 end
+do
+  local original,calls=BT.Fleet.TrustStamp,0
+  BT.Fleet.TrustStamp=function() calls=calls+1;return original() end
+  for i=1,100 do BT.roster["Fixture"..i]={online=true} end
+  local relay=N.RelayCandidateName()
+  local monitor=calls
+  calls=0
+  N.CompanyChatStatus()
+  check(relay==BT.me and monitor==1 and calls==2,"monitor and status resolve channel once per election with 100 extra peers")
+  for i=1,100 do BT.roster["Fixture"..i]=nil end
+  BT.Fleet.TrustStamp=original
+end
 BT.Officers.Full=function(n) return n end
 BT.roster.Aaron={rankIndex=7,online=true}
 BT.db.versions.Aaron="1.3.0-beta4"
@@ -1021,6 +1033,16 @@ handlers.RLP("Officer", "WHISPER", "x", localGuild, now, "forever", now)
 check(not relay.Mode(), "Blacktide rank 4 and cross-transport relay policies are refused")
 handlers.RLP("Third", "GUILD", "x", localGuild, now, "hour", now)
 check(relay.Mode()=="hour","Blacktide rank 3 can publish relay policy")
+check(not relay.Option("strict") and not relay.Option("fresh") and not relay.Option("silent"),"legacy policy uses compatibility defaults")
+handlers.RLP("Fourth","GUILD","x",localGuild,now+1,"hour",now,"111")
+handlers.RLP("Third","GUILD","x",localGuild,now+1,"hour",now,"1X1")
+check(not relay.Option("strict"),"malformed and unauthorized flags ignored")
+handlers.RLP("Third","GUILD","x",localGuild,now+1,"hour",now,"101")
+check(relay.Option("strict") and not relay.Option("fresh") and relay.Option("silent"),"senior policy is applied")
+rank=4
+check(not relay.Toggle("fresh"),"rank 4 cannot toggle")
+rank=0
+check(relay.Toggle("fresh") and relay.Option("fresh") and relay.Mode()=="hour","senior toggle preserves duration")
 BT.db.companyChatRelay[localGuild]=nil
 for _, g in ipairs({"Blacktide", "The Tide Rises"}) do
   localGuild = g

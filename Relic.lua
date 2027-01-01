@@ -132,17 +132,189 @@ local function visual()
   local pn=BT.PlacedNotes
   return (pn.Visual or pn.Nearest)()
 end
-local function view(px,py)
-  if not target then return end
+-- User-measured relative relief, in yards. The origin (the note) has zero
+-- correction. Only a small local patch around each observation is trusted.
+local terrainKey,patch,nextSample,desired,shift,rangeNow,editing
+local function position()
   local note,east,north,r=visual()
   if note~=target or not r then return end
-  -- Refresh the viewer, not the stored note, between one-second proximity checks.
   if UnitPosition and targetWorld then
-    local n,w,_,map=UnitPosition("player")
-    if n and w and map==targetWorld.map then
+    local ok,n,w,_,map=pcall(UnitPosition,"player")
+    if ok and not (issecretvalue and (issecretvalue(n) or issecretvalue(w) or issecretvalue(map)))
+      and type(n)=="number" and type(w)=="number" and map==targetWorld.map then
       north,east=targetWorld.n-n,w-targetWorld.w
       r=math.sqrt(north*north+east*east)
     end
+  end
+  if east and north then return east,north,r end
+end
+
+-- Approximate ridge at Thorium Point, normalized zone coordinates, yards.
+-- Smoothly taper to the surrounding ground outside the observed crest.
+local function ramp(t)
+  t=math.max(0,math.min(1,t))
+  return t*t*(3-2*t)
+end
+local ground={
+  [1427]=function(x,y)
+    return 2.8*ramp((x-.342)/.004)*ramp((.3515-x)/.003)
+      *ramp((y-.280)/.004)*ramp((.290-y)/.0045)
+  end,
+}
+function R.TerrainDelta(note,map,x,y)
+  local height=ground[map]
+  if not height or map~=note.mapID or not x or not y then return 0 end
+  return height(note.x,note.y)-height(x,y)
+end
+
+-- Optional runtime adapter. Studio owns its zone packs and their lifetime.
+local function prepareTerrain(point)
+  local studio=_G.AtmoStudio
+  if not point or type(studio)~="table" or type(studio.Terrain)~="function" then return end
+  if InCombatLockdown and InCombatLockdown() then return end
+  if type(studio.EnterZone)=="function" then pcall(studio.EnterZone) end
+  point.studio=studio
+end
+
+function R.StudioDelta(point,east,north)
+  local studio=point and point.studio
+  if not studio then return end
+  if not point.height or point.layer~=studio.within then
+    local ok,h=pcall(studio.Terrain,point.map,point.n,point.w)
+    if not ok or type(h)~="number" then return end
+    point.height,point.layer,point.last=h,studio.within,nil
+  end
+  if point.last and east==point.east and north==point.north then return point.last end
+  local ok,h=pcall(studio.Terrain,point.map,point.n-north,point.w+east)
+  if not ok or type(h)~="number" then return end
+  local delta=point.height-h
+  if delta~=delta or math.abs(delta)>500 then return end
+  point.east,point.north,point.last=east,north,delta
+  return delta
+end
+
+-- Approximate sight from eye height to the floating scroll. Only probe
+-- terrain between them, with a bounded number of queries per movement.
+function R.HillBlocks(point,east,north,r)
+  if r<5 or not point or not point.studio then return false end
+  local dz=R.StudioDelta(point,east,north)
+  if not dz then return false end
+  local steps=math.min(10,math.ceil(r/3))
+  for i=1,steps-1 do
+    local t=i/steps
+    local ok,z=pcall(point.studio.Terrain,point.map,point.n-north*t,point.w+east*t)
+    if ok and type(z)=="number" and z>point.height-dz*t+1.9 then return true end
+  end
+  return false
+end
+
+local targetHill,blocked,nextSight,lastEast,lastNorth,haze
+function R.Clarity(yards)
+  return ramp((40-yards)/25)
+end
+function R.ScrollModel()
+  return files[index]
+end
+
+local function terrainStatus()
+  local x,y=position()
+  local delta=x and R.StudioDelta(targetWorld,x,y)
+  BT.Print("Atmosphere Studio  "..(delta and ("dZ %+.2f yd"):format(delta) or "N/A"))
+end
+
+local function relief(x,y,r)
+  if r<.5 then return 0 end
+  local base=R.StudioDelta(targetWorld,x,y)
+  local api=BT.PlacedNotes and BT.PlacedNotes.api
+  if not base and ground[target.mapID] and api and api.PlayerMapPosition then
+    base=R.TerrainDelta(target,api.PlayerMapPosition())
+  end
+  base=base or 0
+  if not patch then return base end
+  local sum,weight=0,0
+  for _,p in ipairs(patch) do
+    local d2=(x-p.x)^2+(y-p.y)^2
+    if d2<.01 then return p.z end
+    local along=(x*p.x+y*p.y)/(p.x*p.x+p.y*p.y)
+    if along>0 and d2<900 then
+      local w=(1-d2/900)^2/d2
+      sum=sum+w*p.z*math.min(1,along)
+      weight=weight+w
+    end
+  end
+  return (sum+base/900)/(weight+1/900)
+end
+
+function R.Adjust(step)
+  if not target or not terrainKey or not BT.db or (step~=0 and not orb:IsShown()) then
+    BT.Print(L.relic_none);return
+  end
+  local db=BT.db.relicRelief
+  if step==0 then
+    if db then db[terrainKey]=nil end
+    patch=nil;desired=0;nextSample=0
+    BT.Print(L.relic_reset);return
+  end
+  local x,y,r=position()
+  if not r or r<2 or r>65 then BT.Print(L.relic_wait);return end
+  local z=math.max(-40,math.min(40,relief(x,y,r)+step*.5))
+  if not patch then
+    db=db or {}
+    BT.db.relicRelief=db
+    local count,oldest=0,nil
+    for key,row in pairs(db) do
+      count=count+1
+      if not oldest or row.at<db[oldest].at then oldest=key end
+    end
+    if count>=32 then db[oldest]=nil end
+    patch={}
+    db[terrainKey]=patch
+  end
+  for i=#patch,1,-1 do
+    local p=patch[i]
+    if (x-p.x)^2+(y-p.y)^2<4 then table.remove(patch,i) end
+  end
+  if #patch>=12 then table.remove(patch,1) end
+  patch[#patch+1]={x=x,y=y,z=z}
+  patch.at=BT.Now()
+  desired=z;nextSample=0
+end
+
+-- A targeted or hovered creature may have a usable world position. Probe
+-- just these two units, never scan the entire set of nameplates.
+local function intervenes(unit,east,north,r)
+  if not UnitExists or not UnitExists(unit) or not UnitPosition or not targetWorld then return false end
+  local n,w,_,map=UnitPosition(unit)
+  if issecretvalue and (issecretvalue(n) or issecretvalue(w) or issecretvalue(map)) then return false end
+  if not n or not w or map~=targetWorld.map then return false end
+  local x,y=targetWorld.w-w+east,n-targetWorld.n+north
+  local along=(x*east+y*north)/r
+  return along>1 and along<r-.5 and math.abs(x*north-y*east)<1.2*r
+end
+
+local obstacleUnits={"target","mouseover"}
+local function view(px,py)
+  if not target then return end
+  local east,north,r=position()
+  if not r then return end
+  rangeNow=r
+  if clock>=nextSight then
+    nextSight=clock+.2
+    if east~=lastEast or north~=lastNorth then
+      lastEast,lastNorth=east,north
+      targetHill=R.HillBlocks(targetWorld,east,north,r)
+    end
+    blocked=targetHill
+    if not blocked and r>2 then
+      for _,unit in ipairs(obstacleUnits) do
+        local ok,inside=pcall(intervenes,unit,east,north,r)
+        if ok and inside then blocked=true;break end
+      end
+    end
+  end
+  if clock>=nextSample then
+    desired=relief(east,north,r)
+    nextSample=clock+((ground[target.mapID] or (targetWorld and targetWorld.studio)) and .08 or .2)
   end
   if r<.5 then return end
   local width,height=UIParent:GetWidth(),UIParent:GetHeight()
@@ -157,6 +329,8 @@ local function view(px,py)
   local side=zoom*dx/math.sqrt(1+dx*dx+dy*dy)
   azimuth=yaw+math.asin(math.max(-1,math.min(1,side/r)))
   elevation=math.max(.1,math.min(.93,.36-dy))
+  -- Convert relative yards to screen units with the same focal length as the scroll.
+  return focal*math.sqrt(1-elevation*elevation)
 end
 local function aim()
   local x,y = math.cos(azimuth),math.sin(azimuth)
@@ -228,6 +402,7 @@ local function stop()
   target,borrowed,lostAt,hiddenNear,invalidAt,targetWorld=nil,nil,nil,nil,nil,nil
   release()
   active=false
+  terrainKey,patch,editing=nil,nil,nil
   if not driver then return end
   driver:Hide(); orb:Hide(); orb:SetAlpha(1)
   if actor then pcall(actor.ClearModel,actor) end
@@ -242,13 +417,24 @@ local function interrupted()
   stop()
   backoff()
 end
+-- UI models do not share the world depth buffer. Protect the player's
+-- projected silhouette, including a little extra room when mounted.
+function R.PlayerClearance(x,y,w,h,zoom,size,mounted)
+  local body=h/math.max(6,zoom+3)
+  local radius=62*size
+  local dx=math.max(0,math.abs(x-w*.5)-body*(mounted and 1 or .6))
+  local dy=math.max(0,math.abs(y-h*.47)-body*(mounted and 1.75 or 1.15))
+  return ramp((math.sqrt(dx*dx+dy*dy)-radius)/math.max(16,radius*.65))
+end
+
 local function update(_,dt)
   if not active then return end
   if UI.InFight() or (InCombatLockdown and InCombatLockdown()) then stop();return end
   elapsed=elapsed+dt
   if elapsed<1/40 then return end
+  local frameTime=elapsed
   clock=clock+elapsed;elapsed=0
-  local x,y,s=0,0,1
+  local x,y,s,lift,clarity=0,0,1,nil,1
   if tracked then
     local ok,valid,px,py,k=pcall(anchor)
     if not ok or not valid then
@@ -282,7 +468,8 @@ local function update(_,dt)
     end
     diagnostic,hiddenNear,invalidAt=nil,nil,nil
     retryAt,delay=0,1
-    if target then pcall(view,px,py) end
+    local projected,focal
+    if target then projected,focal=pcall(view,px,py) end
     x,y,s=px,py,k
     if target then
       -- Navigation distance alone stays constant when the camera zooms.
@@ -290,29 +477,50 @@ local function update(_,dt)
       local _,_,_,range=visual()
       local zoom=GetCameraZoom and GetCameraZoom() or 0
       if issecretvalue and issecretvalue(zoom) then zoom=0 end
+      range=rangeNow or range
+      if blocked or (range and range>40) then orb:Hide();return end
+      clarity=R.Clarity(range or 15)
       local depth=math.max(1,(range or 10)+zoom)
+      shift=shift+(desired-shift)*(1-math.exp(-frameTime*12))
+      if projected and focal then
+        -- At close range retain a readable clearance above the player.
+        local unit=focal/math.max(10,depth)
+        lift=math.max(14,math.min(78,1.6*unit))+shift*unit
+        if editing then
+          lift=math.min(UIParent:GetHeight()-py-24,math.max(24-py,lift))
+        elseif py+lift<0 or py+lift>UIParent:GetHeight() then orb:Hide();return end
+      end
       s=math.max(.38,math.min(.78,22/(depth+18)))
       local w,h=UIParent:GetWidth(),UIParent:GetHeight()
-      local cx,cy=(x-w*.5)/(w*.09),(y+86*s-h*.51)/(h*.21)
-      local centre=math.min(1,math.sqrt(cx*cx+cy*cy))
+      local centre=R.PlayerClearance(x,y+(lift or 86*s)+5*s*math.sin(clock*1.85),
+        w,h,zoom,s,IsMounted and IsMounted())
+      if centre==0 then orb:Hide();return end
       local fade=math.max(.25,math.min(1,((range or 10)-.5)/3))
-      orb:SetAlpha(fade*(.52+.44*centre))
+      orb:SetAlpha(fade*centre*(.22+.78*clarity))
     end
   end
   if not target then s=s*size end
   orb:SetScale(s)
   orb:ClearAllPoints()
   local origin=tracked and "BOTTOMLEFT" or "CENTER"
-  orb:SetPoint("CENTER",UIParent,origin,x/s,y/s+(tracked and 86 or 55)+5*math.sin(clock*1.85))
+  orb:SetPoint("CENTER",UIParent,origin,x/s,y/s+(lift and lift/s or tracked and 86 or 55)+5*math.sin(clock*1.85))
   orb:Show()
-  ring:SetAlpha(.94+.06*math.sin(clock*1.85))
+  -- Crossfade fine detail into a soft halo without rendering extra models.
+  ring:SetAlpha((.94+.06*math.sin(clock*1.85))*(.12+.88*clarity))
+  haze:SetAlpha((1-clarity)*.9)
+  fallback:SetAlpha(.08+.92*clarity)
   if pending then
     if not pcall(fit) or (pending and clock-pending>4) then flat() end
   elseif bounds and not pcall(aim) then flat() end
+  if scene and bounds then scene:SetAlpha(.08+.92*clarity) end
 end
 local function build()
   driver=CreateFrame("Frame",nil,UIParent)
-  driver:Hide();driver:SetScript("OnUpdate",update)
+  driver:Hide();driver:SetScript("OnUpdate",function(frame,dt)
+    local timer=BT.PerfStart and BT.PerfStart()
+    update(frame,dt)
+    if timer then BT.PerfEnd("Relic.Update",timer) end
+  end)
   orb=CreateFrame("Button",ADDON.."RelicPreview",UIParent)
   orb:SetHitRectInsets(30,30,30,30)
   orb:SetSize(180,180);orb:SetFrameStrata("MEDIUM");orb:Hide()
@@ -321,6 +529,9 @@ local function build()
   fallback:SetTexture(media.."bountyRolledScroll")
   local glass=CreateFrame("Frame",nil,orb)
   glass:SetAllPoints();glass:SetFrameLevel(orb:GetFrameLevel()+6);glass:EnableMouse(false)
+  haze=glass:CreateTexture(nil,"ARTWORK")
+  haze:SetPoint("CENTER");haze:SetSize(172,172)
+  haze:SetTexture(media.."fx\\glow");haze:SetVertexColor(.52,.91,1)
   ring=glass:CreateTexture(nil,"OVERLAY")
   ring:SetAllPoints();ring:SetTexture(media.."relicOrb")
   orb:RegisterForClicks("LeftButtonUp","RightButtonUp")
@@ -334,7 +545,11 @@ local function build()
     selectModel()
   end)
   orb:EnableMouseWheel(true)
-  orb:SetScript("OnMouseWheel",function(_,d) size=math.min(1.8,math.max(.55,size+d*.1)) end)
+  orb:SetScript("OnMouseWheel",function(_,d)
+    if target then
+      if editing then R.Adjust(d) end
+    else size=math.min(1.8,math.max(.55,size+d*.1)) end
+  end)
   BT.On("PLAYER_LOGOUT",stop)
   BT.On("PLAYER_LEAVING_WORLD",stop)
   BT.On("PLAYER_REGEN_DISABLED",stop)
@@ -346,12 +561,19 @@ local function start(pin,note,explicit)
   if not driver then build() end
   active,tracked,elapsed,clock,warned=true,pin,0,0,false
   target=note
+  editing=explicit and note~=nil
+  terrainKey=note and string.format("%d:%.6f:%.6f",note.mapID,note.x,note.y)
+  patch=terrainKey and BT.db and BT.db.relicRelief and BT.db.relicRelief[terrainKey]
+  blocked,nextSight,lastEast,lastNorth=false,0,nil,nil
+  nextSample,desired,shift,rangeNow=0,0,0,nil
   targetWorld=nil
   if note then
     local ok,map,n,w=pcall(world,note)
     if ok and map and n and w then targetWorld={map=map,n=n,w=w} end
   end
-  orb:EnableMouseWheel(not note)
+  prepareTerrain(targetWorld)
+  if editing then terrainStatus();BT.Print(L.relic_calibrate) end
+  orb:EnableMouseWheel(not note or editing)
   if not note then BT.Print(L.relic_hint) end
   selectModel()
   driver:Show()
@@ -374,7 +596,7 @@ function R.Sync(note,explicit)
   if target then
     local ok,same=pcall(matches,owned or borrowed or target)
     if ok and same and (not explicit or orb:IsShown()) then
-      if explicit then BT.Print(L.relic_wait) end
+      if explicit then editing=true;terrainStatus();orb:EnableMouseWheel(true);BT.Print(L.relic_calibrate) end
       return orb
     end
     interrupted()

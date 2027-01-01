@@ -35,12 +35,14 @@ def media_ok(p):
         return True
     if p.startswith("Media/sounds/") and low.endswith(".ogg"):   # our own sounds (development/gamepit_sounds.py)
         return True
-    if p in goodmountain:
+    if p in goodmountain or p=="Media/fonts/LICENSE-HomemadeApple.txt":
         return True
     return p.startswith("Media/fonts/") and (low.endswith(".ttf") or re.fullmatch(r"media/fonts/ofl-[a-z]+\.txt", low) is not None)
 fonts = {p for p in packaged if p.startswith("Media/fonts/")}
 assert {p for p in fonts if p.lower().endswith(".ttf")}, "Bundled fonts missing"
 assert {p for p in fonts if p.lower().endswith(".txt")}, "Font licence missing"
+assert {"Media/fonts/Caveat-Medium.ttf", "Media/fonts/OFL-caveat.txt",
+        "Media/fonts/HomemadeApple-Regular.ttf", "Media/fonts/LICENSE-HomemadeApple.txt"} <= fonts
 assert goodmountain <= fonts, "Goodmountain must ship with its original license"
 expected = {"Blacktide.toc", "Bindings.xml"} | loaded | {p for p in packaged if media_ok(p)}
 assert packaged == expected, "Unexpected package contents or missing TOC entry"

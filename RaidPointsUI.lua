@@ -388,7 +388,7 @@ function R.RaidWishRows()
   return rows, fromGroup
 end
 
-local function teamsView(index,reports)
+local function teamsView(index,reports,personal)
   local teams=BT.GoWBridge and BT.GoWBridge.Teams() or {}
   local guild=BT.GuildName()
   local realm=plain(GetNormalizedRealmName and GetNormalizedRealmName()):lower()
@@ -406,15 +406,20 @@ local function teamsView(index,reports)
   table.sort(choices,function(a,b) return a.id<b.id end)
   local example=BT.RaidPointsDemo and BT.RaidPointsDemo.PreviewTeam()
   if example then choices={{id=example.id,name=example.name,data=example}} end
-  if not index or not choices[index] then
-    index=1
+  if personal or not index or not choices[index] then
+    index=nil
+    local same=BT.GoWShare and BT.GoWShare.SameCharacter
     for i,t in ipairs(choices) do
       local found=false
       for _,m in ipairs(t.data and t.data.members or BT.GoWBridge.Members(t.id) or {}) do
-        if BT.IsMe and BT.IsMe(m.name) then found=true;break end
+        if (same and same(m.name,BT.me or "")) or (BT.IsMe and BT.IsMe(m.name)) then found=true;break end
       end
       if found then index=i;break end
     end
+    if not index and personal and not example and #choices>0 then
+      return {},L.team_change_noTeam,0
+    end
+    index=index or 1
   end
   local team=choices[index]
   if not team then
@@ -606,7 +611,7 @@ local function build(panel, content)
   local section=1
   local rolls,localRolls=false,nil
   local historyMode,wishes,reports=false,false,false
-  local teamIndex,teamCount=nil,0
+  local teamIndex,teamCount,personalTeam=nil,0,false
   local viewTeam,myTeamName,gowDetail=nil,nil,false
   local gearOf                    -- a team member whose gear is open
   local filter,lastKey,refresh,switch,selectedEntry
@@ -1182,15 +1187,16 @@ local function build(panel, content)
     elseif teams then
       R.HideTeamCards()
       observeTeams()
-      local ok,rows,heading,n,id,description,selectedTeam=pcall(teamsView,teamIndex,reports)
+      local ok,rows,heading,n,id,description,selectedTeam=pcall(teamsView,teamIndex,reports,personalTeam)
       if not ok then rows,heading,n,id={},L.rewards_teamMissing,0,nil end
+      if personalTeam and n==0 then myTeamName=nil;gearOf=nil end
       teamCount=n
       teamIndex=selectedTeam
       teamNote:SetText(not id and L.rewards_schedule.."  "..L.rewards_webNote
         or (description and description~="" and description or L.rewards_webNote))
       teamNote:SetHeight(46)
       demo:SetShown(n>0)
-      history:SetShown(n>1)
+      history:SetShown(not personalTeam and n>1)
       status:SetText(heading
         ..(BT.RaidPointsDemo and BT.RaidPointsDemo.Previewing() and ("\n|cffd8423f"..L.raid_preview_note.."|r") or ""))
       local url="https://guildsofwow.com/bigbillygamesblacktide"..(tonumber(id) and tonumber(id)>0 and ("/team/"..tostring(id)) or "")
@@ -1216,13 +1222,19 @@ local function build(panel, content)
       end
       list:SetData(rows,true)
     elseif raids then
-      local key=table.concat({"progress",tostring(officer),P.revision,BT.Identity(),UnitGUID("player") or "",math.floor(BT.Now()/60)},":")
+      if P.RequestHistory then P.RequestHistory() end
+      local sync=""
+      if P.HistoryStatus then
+        local k,a,b=P.HistoryStatus()
+        if k then sync=BT.Lf(k,a,b) end
+      end
+      local key=table.concat({"progress",tostring(officer),P.revision,BT.Identity(),UnitGUID("player") or "",math.floor(BT.Now()/60),sync},":")
       if not force and lastKey==key then return end
       lastKey=key
       if not raidDetail then state.raid=false end
       local rows=P.Rows(state)
       local open=raidDetail and showRaid(rows)
-      status:SetText(#rows==0 and L.rp_empty or (officer and L.rp_note or L.rp_member_note))
+      status:SetText(#rows==0 and (L.rp_empty..(sync~="" and "\n"..sync or "")) or (officer and L.rp_note or L.rp_member_note))
       hero:SetShown(open or false)
       list.frame:SetShown(open or false)
       for _,c in ipairs(cards) do c:SetShown(not open) end
@@ -1259,8 +1271,8 @@ local function build(panel, content)
     if section==2 then
       state={crew=state.crew,week=not state.week,raid=state.raid}
     elseif section==3 and gearOf then gearOf=nil
-    elseif section==3 and not gowDetail then gowDetail=true
-    elseif section==3 then teamIndex=(teamIndex or 1)%math.max(teamCount,1)+1
+    elseif section==3 and not gowDetail then gowDetail=true;personalTeam=false
+    elseif section==3 and not personalTeam then teamIndex=(teamIndex or 1)%math.max(teamCount,1)+1
     else
       historyMode=not wishes and not rolls and not historyMode
       filter,wishes,selectedEntry,rolls=nil,false,nil,false
@@ -1324,7 +1336,6 @@ local function build(panel, content)
   switch=function(id)
     if BT.RaiderCard then BT.RaiderCard.Hide() end
     section=id
-    if id==2 and P.RequestHistory then P.RequestHistory() end
     selectedEntry=nil
     teamURL:ClearFocus()
     list:SetData({})
@@ -1484,8 +1495,8 @@ local function build(panel, content)
       {group="mine",key="spoils_my_points",go=function() clear();mineButton:Click() end,on=function() return section==1 and historyMode and not R.memberHistory end},
       {group="mine",key="spoils_my_wishlist",go=function() clear();wishlist:Click() end,on=function() return section==1 and wishes end},
       {group="mine",key="spoils_my_rolls",go=function() clear();rollButton:Click() end,on=function() return section==1 and rolls end},
-      {group="mine",key="spoils_my_team",go=function() clear();gowDetail=true;viewTeam=nil;teamIndex=nil;switch(3) end,
-        on=function() return section==3 and gowDetail end},
+      {group="mine",key="spoils_my_team",go=function() clear();gowDetail=true;personalTeam=true;viewTeam=nil;teamIndex=nil;gearOf=nil;reports=false;switch(3) end,
+        on=function() return section==3 and gowDetail and personalTeam end},
       {group="mine",key="rewards_raids",go=function() clear();switch(2) end,on=function() return section==2 end},
       {group="mine",key="raid_read_copy",go=function() sessionButton:Click() end,show=function() return not BT.RealOfficerSelf() and not (R.OfficerMode and R.OfficerMode()) end},
       {group="session",key="spoils_raid_wishlist",go=function()

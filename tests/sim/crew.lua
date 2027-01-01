@@ -47,6 +47,8 @@ Bob.BT.Officers.Met("Tia")                            -- (Tia said hello)
 local t1 = Bob.BT.Now() + 10
 deliver("Bob", "XR", "WHISPER", "Tia", table.pack("200", t1, 1, 2, "Ali:ROGUE:30:4:Deckhand:1:0"))
 check(R(Bob, "The Tide Rises").n == 4, "an incomplete sync replaces nothing")
+local got,total=Bob.BT.Crew.SyncProgress("The Tide Rises")
+check(got==1 and total==2 and not Bob.BT.Crew.SyncProgress("Blacktide"),"pending roster progress is scoped to the correct guild")
 deliver("Bob", "XR", "WHISPER", "Tia", table.pack("201", t1, 1, 2, "Ali:ROGUE:30:4:Deckhand:1:0"))
 deliver("Bob", "XR", "WHISPER", "Tia", table.pack("201", t1, 1, 2, "Ali:ROGUE:30:4:Deckhand:1:0"))     -- duplicate
 deliver("Bob", "XR", "WHISPER", "Tia", table.pack("201", t1, 2, 2, "Tia:PRIEST:55:0:Guild Master:1:0"))
@@ -151,3 +153,100 @@ local count = 0
 for _ in pairs(btRoster) do count = count + 1 end
 check(rr and rr.n == count, "727-member roster arrives whole (" .. tostring(rr and rr.n) .. " of " .. count .. ")")
 check(WMAX <= 200, "and never more than 200 whispers a minute to one officer (peak " .. WMAX .. ")")
+do
+  local b=Mem.BT
+  local frame,format,main,paused=DEFAULT_CHAT_FRAME,b.Lf,b.Links.MainOf,b.CompanyChatPaused
+  local lines={}
+  DEFAULT_CHAT_FRAME={AddMessage=function(_,s) lines[#lines+1]=s end}
+  b.Lf=function(k,...) return k..table.concat({...},"/") end
+  b.Links.MainOf=function() return "Alice","confirmed" end
+  b.CompanyChatPaused=function() return false end
+  for i,state in ipairs({0,1,1}) do
+    deliver("Mem","XB","GUILD","Bob",table.pack("The Tide Rises",tostring(700+i),b.Now()+i,1,1,"Ali:MAGE:30:4:Deckhand:"..state..":0"))
+  end
+  check(#lines==1 and lines[1]=="company_loginAli/The Tide Risescompany_alt_ofAlice","one login per transition with confirmed main")
+  local g="The Tide Rises"
+  local wire={ch="fleet",guild=g}
+  deliver("Mem","CLG","CHANNEL","Ali",table.pack("Ali",b.Now()),wire)
+  check(#lines==1,"immediate event cannot repeat a roster notice")
+  for i,state in ipairs({0,1}) do
+    deliver("Mem","XB","GUILD","Bob",table.pack(g,tostring(800+i),b.Now()+4+i,1,1,"Tia:PRIEST:55:0:GM:0:0;Old:MAGE:30:4:Deckhand:"..state..":0"))
+    if i==1 then
+      deliver("Mem","CLG","CHANNEL","Tia",table.pack("Old",b.Now()-50),wire)
+      check(#lines==1,"expired login ignored")
+      deliver("Mem","CLG","CHANNEL","Tia",table.pack("Old",b.Now()),wire)
+      check(#lines==2,"verified live event precedes next roster")
+    end
+  end
+  check(#lines==2,"later roster does not repeat live event")
+  R(Mem,g).t=b.Now()-3600
+  check(not b.Crew.ChatRoster(g) and b.Crew.ChatRoster(g,true),"prior verified roster available to compatibility policy")
+  R(Mem,g).t=b.Now()-86401
+  check(not b.Crew.ChatRoster(g,true),"compatibility roster also expires")
+  DEFAULT_CHAT_FRAME,b.Lf,b.Links.MainOf,b.CompanyChatPaused=frame,format,main,paused
+end
+do
+  local b=Tia.BT
+  local seen={}
+  b.rosterGuild,b.rosterCount="The Tide Rises",4
+  b.CompanyChatPaused=function() return false end
+  b.Comms.Fleet=function(kind,name) if kind=="CLG" then seen[#seen+1]=name end end
+  local function observe()
+    for _,fn in ipairs(Tia.events.GUILD_ROSTER_UPDATE) do fn() end
+  end
+  b.roster.Old.online=false
+  observe()
+  b.roster.Old.online=true
+  observe()
+  observe()
+  run(4)
+  check(#seen==1 and seen[1]=="Old","one immediate report after local offline to online change")
+end
+do
+  local b=Bob.BT
+  local linked=true
+  local messages,acks={},0
+  b.Identity=function() return "fixture" end
+  b.Fleet.Id=function() return 1 end
+  b.CompanyChatPaused=function() return false end
+  b.Links.ChatAuthorAllowed=function() return true end
+  b.Links.MainOf=function(name) if linked and name=="Ali" then return "Mem","confirmed" end end
+  b.Crew.ChatRoster=function()return ttrRoster end
+  b.Lf=function(k)return k end
+  b.Print=function(s)messages[#messages+1]=s end
+  b.Comms.Whisper=function(target,kind) if target=="Ali" and kind=="CIA1" then acks=acks+1 end end
+  local function ask(dist,n)
+    Bob.handlers.CIQ1("Ali",dist,"x",n,"ci_party",b.Now()+86400)
+  end
+  b.roster.Mem.online=false
+  ask("GUILD","Mem")
+  check(#messages==0,"group requests require a private whisper")
+  ask("WHISPER","Mem")
+  check(messages[1]=="ci_wait" and acks==1,"linked alt request acknowledged while main offline")
+  b.roster.Mem.online=true
+  local ack=b.Crew.InviteGuard("Ali","CIA1","CIA1^blacktide^"..(b.Now()+86400))
+  check(ack(),"queued acknowledgment for confirmed link")
+  linked=false;b.Crew.InviteLogin("Mem")
+  check(not ack(),"queued acknowledgment blocked after unlink")
+  check(#messages==1,"revoked link cannot trigger an invitation")
+  linked=true;b.Crew.InviteLogin("Mem");b.Crew.InviteLogin("Mem")
+  check(#messages==2 and messages[2]=="ci_ready","one reminder when confirmed main connects")
+  b.Links.MainOf=function(name) if linked and name==b.me then return "Mem","confirmed" end end
+  b.Crew.SyncedAt=function()return b.Now()-10 end
+  local sent,expiry=0
+  b.Comms.Whisper=function(peer,kind,n,a,t)
+    if peer=="Tia" and kind=="CIQ1" then sent=sent+1;expiry=t end
+  end
+  ttrRoster.Tia.online=false
+  b.Crew.AskParty("Tia","ci_raid",1)
+  check(sent==0,"wait for offline recipient")
+  b.Comms.fromChannel="fleet";b.Comms.fromGuild="The Tide Rises"
+  b.Comms.fromVerified=true;b.Comms.fromOwn=false
+  for i=1,2 do Bob.handlers.CLG("Tia","CHANNEL","x","Tia",b.Now()) end
+  check(sent==1 and expiry==b.Now()+3600,"confirmed login before snapshot sends one one-hour request")
+  local guard=b.Crew.InviteGuard("Tia","CIQ1","CIQ1^blacktide^Mem^ci_raid^"..tostring(expiry))
+  check(guard(),"request still authorized")
+  linked=false
+  check(not guard(),"queued request blocked after unlink")
+  ttrRoster.Tia.online=true
+end

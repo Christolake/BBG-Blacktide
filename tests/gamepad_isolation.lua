@@ -86,6 +86,13 @@ gp.Dispatch("VIEW");assert(not gp.Yielded() and bindings.PAD1 and gp.HasFocus(pc
 gp.Dispatch("VIEW");assert(gp.Yielded() and not bindings.PAD1 and bindings.PADBACK)
 gp.Pop(pctx);assert(next(bindings)==nil)
 StaticPopup1=nil
+local reader={frame=pctx.frame,passive=true,waitForView=true}
+gp.Push(ctx);gp.Push(reader)
+assert(gp.Top()==ctx and gp.HasFocus(ctx.frame))
+gp.Pop(ctx)
+assert(gp.Top()==reader and gp.Yielded() and not bindings.PAD1)
+gp.Dispatch("VIEW");assert(gp.HasFocus(reader.frame))
+gp.Pop(reader);assert(next(bindings)==nil)
 -- Error diagnosis is informational only; unrelated errors not swallowed.
 for _,f in ipairs(frames) do
   local fn=f.scripts.OnEvent

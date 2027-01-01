@@ -83,15 +83,16 @@ local function inkFont(label,path,size,fallback)
 end
 
 local function paperButton(b)
-  b.bgColor={.44,.22,.07,.13}
+  b.bgColor={.44,.22,.07,.21}
   b:SetBackdropColor(unpack(b.bgColor))
   b:SetBackdropBorderColor(.37,.17,.045,.6)
   b:SetScript("OnEnter",function(self) self:SetBackdropColor(.55,.29,.06,.33) end)
   local label=b.label
   if label and type(label)~="string" then
-    label:SetTextColor(.23,.105,.035)
+    label:SetTextColor(.19,.085,.025,1)
+    label:SetDrawLayer("OVERLAY",3)
+    if label.SetScale then label:SetScale(1.15) end
     label:SetShadowOffset(0,0)
-    inkFont(label,media.."fonts\\EBGaramond-Medium.ttf",15,"Fonts\\FRIZQT__.TTF")
   end
 end
 
@@ -148,7 +149,7 @@ local function bindReader(f)
   end}
   f.padOpen=false
   local hint=f:CreateTexture(nil,"OVERLAY")
-  hint:SetSize(23,23);hint:SetPoint("RIGHT",f.prev,"LEFT",-6,0)
+  hint:SetSize(30,30);hint:SetPoint("BOTTOM",f,"BOTTOM",0,-9)
   local function update()
     local focused=f.padOpen and gp.HasFocus(f)
     for _,t in ipairs(f.halo) do t:SetShown(focused) end
@@ -165,7 +166,7 @@ local function buildBoard()
   local clear={0,0,0,0}
   local f = UI.Box(UIParent,clear,clear)
   board = f
-  f:SetSize(392, 414)
+  f:SetSize(454, 466)
   f:SetClampRectInsets(-24,24,32,-34)
   boardPaper(f)
   f.rule=f:CreateTexture(nil,"ARTWORK")
@@ -203,37 +204,37 @@ local function buildBoard()
   f.count = UI.Text(f, BT.Font("GameFontHighlightSmall"))
   f.count:SetPoint("LEFT", f.heading, "RIGHT", 3, 0)
   f.count:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-  f.close = UI.Button(f, 44, 24, nil, function() NU.Close() end)
+  f.close = UI.Button(f, 58, 32, nil, function() NU.Close() end)
   f.close:SetLabel("×")
-  f.close:SetPoint("TOPRIGHT", -8, -8)
+  f.close:SetPoint("TOPRIGHT", -10, -3)
 
   f.title = UI.Text(f, BT.Font("GameFontNormalLarge"))
   f.title:SetPoint("TOPLEFT", 16, -44)
-  f.title:SetPoint("RIGHT", -16, 0)
+  f.title:SetWidth(360)
   f.title:SetJustifyH("LEFT")
   f.title:SetWordWrap(true)
   f.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
   f.meta = UI.Text(f, BT.Font("GameFontHighlightSmall"))
   f.meta:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -4)
-  f.meta:SetPoint("RIGHT", -16, 0)
+  f.meta:SetWidth(360)
   f.meta:SetJustifyH("LEFT")
   f.meta:SetWordWrap(true)
   f.meta:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
   f.sign = UI.Text(f, BT.Font("GameFontHighlight"))
-  f.sign:SetPoint("BOTTOMRIGHT", -18, 82)
+  f.sign:SetPoint("BOTTOMRIGHT", -18, 118)
   f.sign:SetJustifyH("RIGHT")
   f.sign:SetTextColor(C.text[1], C.text[2], C.text[3])
 
   f.scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
   f.scroll:SetPoint("TOPLEFT", f.meta, "BOTTOMLEFT", 0, -12)
-  f.scroll:SetPoint("BOTTOMRIGHT", -34, 126)
+  f.scroll:SetPoint("BOTTOMRIGHT", -34, 164)
   f.page = CreateFrame("Frame", nil, f.scroll)
-  f.page:SetSize(300, 10)
+  f.page:SetSize(390, 10)
   f.scroll:SetScrollChild(f.page)
   f.text = UI.Text(f.page, BT.Font("GameFontHighlight"))
   f.text:SetPoint("TOPLEFT")
-  f.text:SetWidth(300)
+  f.text:SetWidth(390)
   f.text:SetJustifyH("LEFT")
   f.text:SetJustifyV("TOP")
   f.text:SetWordWrap(true)
@@ -245,32 +246,30 @@ local function buildBoard()
   f.meta:SetTextColor(.33,.19,.10)
   f.title:SetTextColor(.32,.095,.035)
 
-  f.done = UI.Button(f, 364, 26, "note_mark_read", function()
+  f.done = UI.Button(f, 426, 36, "note_mark_read", function()
     if not UI.InFight() then PN.MarkRead(notes[at]) end
   end)
-  f.done:SetPoint("BOTTOM",0,45)
-  f.prev = UI.Button(f, 44, 24, nil, function() NU.Step(-1) end)
+  f.done:SetPoint("BOTTOM",0,70)
+  f.prev = UI.Button(f, 58, 32, nil, function() NU.Step(-1) end)
   f.prev:SetLabel("<")
-  f.prev:SetPoint("TOPRIGHT", -104, -8)
-  f.next = UI.Button(f, 44, 24, nil, function() NU.Step(1) end)
+  f.prev:SetPoint("TOPRIGHT", -136, -3)
+  f.next = UI.Button(f, 58, 32, nil, function() NU.Step(1) end)
   f.next:SetLabel(">")
   f.next:SetPoint("LEFT", f.prev, "RIGHT", 4, 0)
-  f.edit = UI.Button(f, 86, 24, "note_edit", function()
+  f.edit = UI.Button(f, 98, 36, "note_edit", function()
     if notes[at] then NU.Open(notes[at]) end
   end)
-  f.edit:SetPoint("BOTTOMLEFT",14,12)
-  f.del = UI.Button(f, 116, 24, nil, function()
+  f.edit:SetPoint("BOTTOMLEFT",14,28)
+  f.del = UI.Button(f, 132, 36, nil, function()
     local note = notes[at]
     if not note then return end
     askDelete(note)
   end)
-  f.del:SetPoint("LEFT", f.edit, "RIGHT", 4, 0)
-  f.pin = UI.Button(f, 154, 24, "note_pin_here", function() NU.Open() end)
-  f.pin:SetPoint("BOTTOMRIGHT", -14, 12)
+  f.del:SetPoint("LEFT", f.edit, "RIGHT", 6, 0)
+  f.pin = UI.Button(f, 184, 36, "note_pin_here", function() NU.Open() end)
+  f.pin:SetPoint("BOTTOMRIGHT", -14, 28)
   for _,b in ipairs({f.close,f.done,f.prev,f.next,f.edit,f.del,f.pin}) do paperButton(b) end
-  inkFont(f.title,media.."fonts\\Goodmountain\\Goodmountain-Regular.otf",23,"Fonts\\MORPHEUS.TTF")
   inkFont(f.text,media.."fonts\\PfefferMediaeval.otf",18,"Fonts\\SKURRI.TTF")
-  inkFont(f.sign,media.."fonts\\EBGaramond-Italic.ttf",16,"Fonts\\FRIZQT__.TTF")
   f.sign:SetWidth(348)
   bindReader(f)
 end
@@ -321,6 +320,10 @@ local function render()
   f.edit:SetShown(mine)
   f.del:SetShown(mine)
   f.del:SetLabel(L.note_delete)
+  -- Refresh after pad bindings and localization, including a reused reader.
+  f.edit:SetLabel(L.note_edit)
+  f.pin:SetLabel(L.note_pin_here)
+  f.done:SetLabel(L.note_mark_read)
 end
 
 -- A HUD prompt and a minimap pin, never a simulated camera projection.

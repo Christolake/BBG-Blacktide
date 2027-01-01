@@ -2071,6 +2071,8 @@ do
   BT.Professions.Build=stub("professions")
   local realSettings=BT.Settings
   BT.Settings={BuildSettings=stub("settings")}
+  local priorVault=BT.Vault
+  BT.Vault={Build=stub("vault")}
   BT.RaidPoints={Build=stub("spoils"),MaxBytes=131072}
   local origWindow=BT.UI.Window
   local main
@@ -2574,28 +2576,28 @@ do
     if f.kind=="Button" and ((not useHorde and type(rawget(f,"tabBar"))=="table") or
       (useHorde and rawget(f,"baseY")~=nil and f.parent==main)) then buttons[#buttons+1]=f end
   end
-  assert(#buttons==6,"the sixth tab preserves the original five tab indices")
+  assert(#buttons==7,"Company Vault is a main tab")
   local function assertVisibleTabs(expected)
     local count=0
     for i,b in ipairs(buttons) do
       if b:IsShown() then
         count=count+1
         if not useHorde then
-          local x = expected==5 and 26+(count-1)*167 or (count==1 and 26 or 26+186+(count-2)*130)
+          local x = expected==6 and 26+(count-1)*139 or (count==1 and 26 or 26+150+(count-2)*114)
           assert(b.tabX==x, "horizontal tabs reflow without gaps")
-          assert(b:GetWidth()==(expected==6 and i==1 and 186 or expected==6 and 130 or 167))
+          assert(b:GetWidth()==(expected==7 and i==1 and 150 or expected==7 and 114 or 139))
         else
           assert(b.baseY==-54-(count-1)*52,"side tabs reflow without gaps")
         end
       end
     end
     assert(count==expected)
-    assert(buttons[1]:IsShown()==(expected==6))
+    assert(buttons[1]:IsShown()==(expected==7))
     if useHorde then
       assert(main.padRB.point[5]==-54-(expected-1)*52-48-18)
     end
   end
-  assertVisibleTabs(5)
+  assertVisibleTabs(6)
   assert(buttons[1].locked and not panels.announce:IsShown())
   assert(not main.padLB:IsShown() and not main.padRB:IsShown())
   padActive=true
@@ -2609,17 +2611,19 @@ do
   buttons[1]:Click()
   assert(BT.Main.IsTabShown("players"),"mouse cannot select locked tab")
   main.ctx.onAction("NEXT")
+  assert(BT.Main.IsTabShown("vault") and panels.vault:IsShown(),"Company Vault before Campfire")
+  main.ctx.onAction("NEXT")
   assert(BT.Main.IsTabShown("roleplay") and panels.roleplay:IsShown())
   main.ctx.onAction("NEXT")
   assert(BT.Main.IsTabShown("professions"))
   main.ctx.onAction("NEXT")
   assert(BT.Main.IsTabShown("spoils"),"member can navigate to Spoils")
-  assert(buttons[5]:IsShown() and panels.spoils:IsShown())
+  assert(buttons[6]:IsShown() and panels.spoils:IsShown())
   BT.Main.OpenTab("spoils")
   assert(BT.Main.IsTabShown("spoils"),"member read access")
   main.ctx.onAction("NEXT")
   assert(BT.Main.IsTabShown("settings"))
-  assert(main.padLB.alpha==1 and main.padRB.alpha==0.5)
+  assert(main.padLB.alpha==1 and main.padRB.alpha==0.5,"Settings stays last")
   main.ctx.onAction("PREV")
   assert(BT.Main.IsTabShown("spoils"))
   main.ctx.onAction("PREV")
@@ -2627,7 +2631,7 @@ do
   buttons[2]:Click()
   officer=true
   BT.Main.RefreshLocks()
-  assertVisibleTabs(6)
+  assertVisibleTabs(7)
   assert(BT.Main.IsTabShown("players"),"promotion preserves current tab")
   do
     local savedLabels,oldGuild,oldIdentity,oldTrim=BT.ModuleLabels,GetGuildInfo,BT.Identity,BT.Trim
@@ -2660,7 +2664,7 @@ do
     rank=1
     BT.UI.Window,BT.RaidPointsAdministration=priorWindow,priorAdmin
     assert(labels.Set("raidRewards","Raid Night") and labels.Get("tab_spoils")=="Raid Night")
-    if not useHorde then assert(buttons[5].label:GetText()=="Raid Night") end
+    if not useHorde then assert(buttons[6].label:GetText()=="Raid Night") end
     assert(BT.L.tab_spoils==original and not BT.db.moduleLabels,"preview never replaces translations or stores a setting")
     assert(not labels.Set("raidRewards","|cffffffffFake") and not labels.Set("raidRewards",string.rep("x",21)))
     assert(not labels.Set("chat","Fake"))
@@ -2723,7 +2727,7 @@ do
   else
     assert(main.crest:GetWidth()==118 and not main.sectionTitle)
     assert(buttons[1].icon and buttons[1].active)
-    local names={"warCouncil","roster","campfire","workshop","spoilsOfWar","settings"}
+    local names={"warCouncil","roster","companyVault","campfire","workshop","spoilsOfWar","settings"}
     for i,name in ipairs(names) do
       local ico=buttons[i].icon
       assert(ico.texture=="Interface\\AddOns\\Blacktide\\Media\\tabs\\"..name)
@@ -2762,7 +2766,7 @@ do
   BT.Main.RefreshLocks()
   assert(BT.Main.IsTabShown("players"),"demoted officer no longer sees War Council")
   assert(main.padLB.alpha==0.5)
-  assertVisibleTabs(5)
+  assertVisibleTabs(6)
   assert(not panels.announce:IsShown())
   if not useHorde then
     local bar=buttons[2].tabBar
@@ -2770,6 +2774,7 @@ do
     if tick then tick(bar,.16) end
     assert(bar.indicatorX==buttons[2].tabX+3 and bar.indicatorW==buttons[2]:GetWidth()-6)
   end
+  BT.Vault=priorVault
   BT.UI.Window=origWindow
   BT.GamePad.UIActive=savedUIActive
   SlashCmdList,_G.BlacktideToggle,_G.BlacktideOpenTab=savedSlash,savedToggle,savedOpen
@@ -3394,6 +3399,13 @@ do
       assert(math.abs(x-70-(right-70)*(event=="OnEnter" and 1.04 or 1))<.01,"only map contents zoom")
     end
     assert(redraw==2,"hover redraws ink then stops")
+    preview:SetMapFocus(true)
+    preview:GetScript("OnUpdate")(preview,.15)
+    local enlarged=preview.project({x=1,y=.5})
+    assert(math.abs(enlarged-70-(right-70)*1.04)<.01,"controller uses the same zoom as hover")
+    preview:SetMapFocus(false)
+    preview:GetScript("OnUpdate")(preview,.15)
+    assert(math.abs(preview.project({x=1,y=.5})-right)<.01,"map resets on focus loss")
     preview:Hide()
   end
   local tiles=BT.LoreArt.MapTiles(1440,402,126)
@@ -3592,23 +3604,41 @@ do
     w:Hide()
     BT.WebDeeds=web or {entries={example}}
     BT.LoreUI.Open()
-    assert(list.data[1]==BT.WebDeeds.entries[1] and hasText("lore_web"))
+    assert(list.data[1]==BT.WebDeeds.entries[1] and hasText("lore_company"))
     methods.GetStringHeight=function(self) return math.ceil(#self:GetText()/39)*21 end
     w.refreshLore(true)
     for _,r in ipairs(list.data) do
       list.onSelect(r)
       local complete=""
       while #complete<#r.story do
-        local part=body:GetText()
+        local side=body.sidePassage
+        local part=side:GetText()..body:GetText()
+        assert(body:GetStringHeight()<=body:GetHeight(),"deed body fits above footer")
+        if #side:GetText()>0 then
+          assert(side:GetStringHeight()<=side:GetHeight(),"deed introduction fits beside map")
+        end
         assert(#part>0 and r.story:sub(#complete+1,#complete+#part)==part,"website passage mismatch")
         complete=complete..part
         w.ctx.onAction("NEXT")
       end
       assert(complete==r.story,"all paragraphs survive pagination")
     end
+    local sample={id="square-test",title="Durotar",day=2,month=1,year=25,
+      story=string.rep("Durotar was quiet. ",60)}
+    list.onSelect(sample)
+    assert(#body.sidePassage:GetText()>0 and #body:GetText()>0,"square map leaves room beside and below")
+    assert(body.sidePassage:GetWidth()<body:GetWidth(),"side text stays outside the map")
+    w:GetScript("OnUpdate")(w,.5)
+    assert(not hasText("Scribe of Blacktide"),"no early signature")
+    for i=1,12 do
+      if hasText("Scribe of Blacktide") then break end
+      w.ctx.onAction("NEXT")
+      w:GetScript("OnUpdate")(w,.5)
+    end
+    assert(hasText("Hack Hellfury") and hasText("Scribe of Blacktide"),"company deed ends with scribe signature")
     methods.GetStringHeight=oldHeight
     w.ctx.onAction("ALT");assert(imports==0)
-    w.ctx.onAction("MENU");assert(list.data[1]==example)
+    w.ctx.onAction("MENU");assert(list.data[1]==BT.WebDeeds.entries[1],"no alternate chronicle")
     local oldJournal=BT.Journal
     local row={id="day",title="day",subtitle="Zone",events={{at=10,kind="place",place="Zone",mapID=1413,x=.52,y=.26}}}
     local register=BT.On
@@ -3630,6 +3660,11 @@ do
     end
     w.ctx.onAction("RIGHT");w.ctx.onAction("ACCEPT")
     assert(zoom and zoom:IsShown() and zoom:GetHeight()==388 and zoom:GetWidth()<=588,"full map leaves room for the paper margins")
+    local source
+    for _,frame in ipairs(frames) do
+      if rawget(frame,"SetMapFocus") and frame~=zoom and frame.alpha==0 then source=frame end
+    end
+    assert(source and zoom.scale<1,"the lifted sheet replaces its clipping")
     assert(hasText("Test region"),"the unfolded sheet names the place")
     C_Map,BT.U=oldMap,savedU
     do
@@ -3640,9 +3675,34 @@ do
     zoom.scripts.OnUpdate(zoom,.4)
     assert(not zoom.scripts.OnUpdate and zoom.alpha==1,"paper finishes unfolding")
     w.ctx.onAction("BACK")
-    assert(not zoom:IsShown() and w:IsShown(),"close the map without leaving the book")
+    assert(zoom:IsShown() and source.alpha==0,"closing starts with the clipping still lifted")
+    zoom.scripts.OnUpdate(zoom,.18)
+    assert(zoom.scale<1 and zoom.scale>0,"map folds on the return")
+    zoom.scripts.OnUpdate(zoom,.25)
+    assert(source.alpha==1 and not zoom:IsShown() and w:IsShown(),"restore clipping without leaving the book")
+    source.GetCenter=function() return 550,240 end
+    source.GetEffectiveScale=function() return 1.2 end
+    w.content.GetLeft=function() return 100 end
+    w.content.GetTop=function() return 500 end
+    source:Click()
+    assert(math.abs(zoom.point[4]*zoom.scale-560)<.01 and math.abs(zoom.point[5]*zoom.scale+212)<.01,
+      "lift starts at the actual scaled clipping relative to the book")
+    zoom.scripts.OnUpdate(zoom,.13)
+    zoom:Click()
+    zoom.scripts.OnUpdate(zoom,.2)
+    assert(source.alpha==1 and not zoom:IsShown(),"reverse mid-flight on mouse click")
+    assert(math.abs(zoom.point[4]*zoom.scale-560)<.01 and math.abs(zoom.point[5]*zoom.scale+212)<.01,
+      "return reaches the same scaled position")
+    source.GetCenter,source.GetEffectiveScale,w.content.GetLeft,w.content.GetTop=nil,nil,nil,nil
     w.ctx.onAction("MENU")
     assert(list.data[1]==BT.WebDeeds.entries[1])
+    local priorNotes=BT.PlacedNotes
+    BT.PlacedNotes={Library=function() return {entries={{id="note:test",at=10,title="Message",subtitle="Scout",story="Saved words"}}} end}
+    w.ctx.onAction("MENU")
+    assert(list.data[1].id=="note:test" and hasText("Saved words"))
+    w.ctx.onAction("MENU")
+    assert(list.data[1]==row)
+    BT.PlacedNotes=priorNotes
     BT.Journal=oldJournal
     w:Hide()
     BT.WebDeeds=web

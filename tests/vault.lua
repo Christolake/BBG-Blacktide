@@ -182,12 +182,10 @@ local function widget()
   },{__index=function(_,key) if key~="item" then return noop end end})
 end
 y.officer=true
-y.bt.UI.Window=function()
-  window=widget()
-  window.ctx={}
-  window.content=widget()
-  return window
-end
+y.bt.Main={OpenTab=function(key)
+  verify(key=="vault")
+  window.OnShowTab()
+end}
 local searchBox
 y.bt.UI.EditBox=function()
   searchBox=widget()
@@ -195,13 +193,22 @@ y.bt.UI.EditBox=function()
   searchBox.GetText=function(self) return self.text end
   return searchBox
 end
-y.bt.UI.Placeholder=noop
+local filters,clearFilters
+y.bt.UI.Placeholder=function(_,_,menu,_,clear) filters,clearFilters=menu,clear end
+setmetatable(y.bt.L,{__index=function(_,key) return key end})
+y.GetItemInfoInstant=function(id)
+  if id==108 then return id,nil,nil,nil,nil,0,1 end
+  if id==109 then return id,nil,nil,nil,nil,7,12 end
+  if id==110 then return id,nil,nil,nil,nil,0,6 end
+  return id,nil,nil,nil,nil,12,0
+end
 y.bt.UI.Button=widget
 y.bt.UI.Text=widget
 y.bt.Lf=function(k) return k end
 y.bt.Font=noop
 y.bt.GuildName=function() return "The Tide Rises" end
-y.CreateFrame=function()
+y.CreateFrame=function(kind)
+  if kind=="Frame" then return widget() end
   local cell=widget()
   cells[#cells+1]=cell
   return cell
@@ -209,13 +216,27 @@ end
 y.GameTooltip={IsOwned=function() return false end,Hide=noop,SetOwner=noop,
   SetHyperlink=function(_,link) y.tip=link end}
 y.date=function() return "today" end
-y.v.Remote(1).slots={{slot=8,id=108,count=12}}
+y.v.Remote(1).slots={{slot=8,id=108,count=12},{slot=9,id=109,count=2},{slot=10,id=110,count=4}}
+window=y.v.Build()
+verify(#cells==0)
+y.v.Open()
 y.v.Open()
 verify(#cells==98 and not cells[8].item)
-window.ctx.onAction("ALT")
+window.onAction("ALT")
 verify(not cells[7].item and cells[8].count.text=="12" and cells[8].item.id==108)
-window.ctx.onAction("RIGHT")
+window.onAction("RIGHT")
 verify(y.tip=="item:108")
+local options=filters()
+verify(#options==8)
+options[2].onClick()
+verify(cells[1].item and cells[1].item.id==108 and not cells[2].item)
+options[4].onClick()
+verify(cells[1].item and cells[2].item and not cells[3].item and cells[1].item.count+cells[2].item.count==6)
+options[3].onClick()
+verify(not cells[1].item or cells[1].item.id~=108)
+clearFilters()
+verify(cells[8].item.id==108)
+verify(#y.v.Search("108","consumables")==1 and #y.v.Search("108","quests")==0)
 searchBox:SetText("108")
 y.v.Refresh(true)
 verify(cells[1].item.count==12 and cells[1].item.sources[1].location:find("Blacktide"))

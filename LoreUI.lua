@@ -2,7 +2,7 @@ local ADDON,BT=...
 local L,UI,D=BT.L,BT.UI,BT.Lore
 local P={}
 BT.LoreUI=P
-local win, samples, website, diary
+local win, samples, website, diary, library
 local MEDIA="Interface\\AddOns\\"..ADDON.."\\Media\\deeds\\"
 local fonts="Interface\\AddOns\\"..ADDON.."\\Media\\fonts\\"
 local function manuscript(fs,kind,size)
@@ -35,7 +35,7 @@ local function manuscript(fs,kind,size)
   if fs.SetShadowColor then fs:SetShadowColor(0,0,0,0) end
 end
 local function dateText(r)
-  if r.events then return r.subtitle end
+  if r.events or r.at then return r.subtitle end
   if r.month==0 then return BT.Lf("lore_year",r.year) end
   local month=L["lore_month_"..r.month]
   if r.day==0 then return BT.Lf("lore_month_year",month,r.year) end
@@ -174,9 +174,10 @@ end
 function P.Open(showSamples)
   local personal=showSamples=="journal" and BT.Journal~=nil
   if not personal and not BT.ExperimentalVisible("deeds") then return end
+  library=showSamples=="library"
   diary=personal
   samples = showSamples == true and BT.DeedsSamples ~= nil
-  website=not diary and not samples and BT.WebDeeds~=nil
+  website=not library and not diary and not samples and BT.WebDeeds~=nil
   if not win then
     local width=BT.Main.CampBookWidth()
     win=UI.Window(ADDON.."Deeds",width,600,"lore_title")
@@ -281,8 +282,31 @@ function P.Open(showSamples)
     heading:SetPoint("TOPLEFT",24,-25);heading:SetWidth(fold-45);heading:SetJustifyH("LEFT")
     manuscript(heading,"title",21)
     strip(c,24,90,fold-46,1,"ARTWORK",.38,.20,.08,.5)
-    for i,color in ipairs({{.18,.32,.15},{.48,.10,.08},{.20,.17,.38}}) do
-      strip(c,fold-118+22*i,462,15,26,"ARTWORK",unpack(color))
+    -- Bookmarks stay attached to the left leaf when the right one turns.
+    local ribbons={}
+    local labels={"lore_diary","lore_company","lore_found"}
+    local modes={"journal",false,"library"}
+    for i,color in ipairs({{.14,.36,.18},{.55,.10,.08},{.2,.29,.56}}) do
+      local b=CreateFrame("Button",nil,c)
+      local width=math.floor((fold-18)/3)
+      b:SetPoint("TOPLEFT",9+(i-1)*width,-465);b:SetSize(width,56)
+      local function bookmark(x,y,w,h)
+        strip(b,x,y,w,h,"ARTWORK",unpack(color))
+        for j=1,w/2-1 do
+          strip(b,x,y+h+j-1,w/2-j,1,"ARTWORK",unpack(color))
+          strip(b,x+w/2+j,y+h+j-1,w/2-j,1,"ARTWORK",unpack(color))
+        end
+      end
+      bookmark(math.floor(width/2)-9,0,18,24)
+      b.gold=strip(b,math.floor(width/2)-9,3,18,2,"OVERLAY",1,.78,.34)
+      bookmark(2,38,8,10)
+      local label=UI.Text(b,BT.Font("GameFontHighlightSmall"),labels[i])
+      label:SetPoint("LEFT",14,-15);label:SetWidth(width-16);label:SetTextColor(1,.91,.70)
+      b:SetScript("OnEnter",function() b:SetAlpha(1) end)
+      b:SetScript("OnLeave",function() b:SetAlpha(b.chosen and 1 or .78) end)
+      local mode=modes[i]
+      b:SetScript("OnClick",function() if not b.chosen then P.Open(mode) end end)
+      ribbons[i]=b
     end
     local list=UI.VList(win.content,{rows=7,rowH=44,width=fold-46,
       cols={{x=9,w=fold-78,font=BT.Font("GameFontHighlightSmall")}},
@@ -298,6 +322,7 @@ function P.Open(showSamples)
       row.cols[1]:SetShadowColor(0,0,0,0)
     end
     local selected,latest,reading,entry,page
+    local mapIndex=1
     local leaves={}
     local prev,next
     local summary=UI.Text(c,BT.Font("GameFontHighlight"))
@@ -307,7 +332,6 @@ function P.Open(showSamples)
     local zoom=BT.LoreArt.TravelMap(c)
     zoom:SetFrameLevel(book:GetFrameLevel()+55)
     zoom:SetPoint("CENTER",c,"TOPLEFT",span/2,-240);zoom:Hide()
-    zoom:SetScript("OnClick",function() zoom:Hide() end)
     local folds=CreateFrame("Frame",nil,zoom)
     folds:SetAllPoints();folds:SetFrameLevel(zoom:GetFrameLevel()+4);folds:EnableMouse(false)
     local mapW,mapH=math.min(span-84,588),388
@@ -340,9 +364,60 @@ function P.Open(showSamples)
       flap:SetHeight(mapH+72);flap:SetPoint(i==1 and "LEFT" or "RIGHT",i==1 and -24 or 24,8)
       flaps[i]=flap
     end
-    local enlarged
-    local function enlarge(p,floor)
+    local enlarged,source
+    local progress,direction,x0,y0,scale0=0,1,0,0,.5
+    local function putAway()
+      zoom:SetScript("OnUpdate",nil)
+      if source then
+        source:SetAlpha(1);source:EnableMouse(true)
+        source=nil
+      end
+      zoom:Hide()
+      enlarged=nil
+    end
+    local function animateMap(self,dt)
+      progress=math.min(1,math.max(0,progress+direction*dt/.36))
+      local u=progress*progress*(3-2*progress)
+      local scale=scale0+(1-scale0)*u
+      local x=x0+(span/2-x0)*u
+      local y=y0+(-248-y0)*u+math.sin(math.pi*u)*22
+      self:SetScale(scale)
+      self:ClearAllPoints();self:SetPoint("CENTER",c,"TOPLEFT",x/scale,y/scale)
+      self:SetAlpha(.92+.08*u)
+      for i,flap in ipairs(flaps) do
+        local left=1-math.min(1,u*(i==1 and 1.16 or 1))
+        flap:SetShown(left>0)
+        if left>0 then
+          flap:SetWidth((mapW+48)*.32*left^1.4)
+          local light=.7+.27*math.abs(math.cos(left*math.pi))
+          flap:SetVertexColor(light,light*.96,light*.87)
+        end
+      end
+      for _,t in ipairs(creases) do t:SetAlpha(1-.52*u) end
+      if direction<0 and progress<=0 then putAway()
+      elseif direction>0 and progress>=1 then self:SetScript("OnUpdate",nil) end
+    end
+    local function foldMap()
+      if not source or progress<=0 then putAway();return end
+      direction=-1
+      zoom:SetScript("OnUpdate",animateMap)
+    end
+    zoom:SetScript("OnClick",foldMap)
+    local function enlarge(p,floor,from)
       if not p or not p.mapID then return end
+      if not floor then
+        if zoom:IsShown() then putAway() end
+        source=from
+        progress,direction,x0,y0,scale0=0,1,span/2,-248,.5
+        if source then
+          local x,y=source:GetCenter()
+          local left,top=c:GetLeft(),c:GetTop()
+          local ratio=source:GetEffectiveScale()/c:GetEffectiveScale()
+          if x and y and left and top then x0,y0=x*ratio-left,y*ratio-top end
+          scale0=math.min(.94,ratio*math.min((source:GetWidth()+14)/(mapW+48),(source:GetHeight()+14)/(mapH+72)))
+          source:SetAlpha(0);source:EnableMouse(false)
+        end
+      end
       enlarged=p
       zoom:Draw(p,mapW,mapH,true,floor)
       local info=zoom.floor
@@ -353,31 +428,13 @@ function P.Open(showSamples)
       floorLabel:SetText(info and (info.title.."     ‹  "..info.index.." / "..info.total.."  ›")
         or (e.place~=name and e.place or ""))
       zoom:Show()
-      local elapsed=0
-      local function unfold(self,dt)
-        elapsed=math.min(.34,elapsed+dt)
-        local u=1-(1-elapsed/.34)^3
-        local scale=.62+.38*u
-        self:SetScale(scale)
-        self:ClearAllPoints();self:SetPoint("CENTER",c,"TOPLEFT",span/2/scale,-248/scale)
-        self:SetAlpha(.35+.65*u)
-        for i,flap in ipairs(flaps) do
-          local left=1-math.min(1,elapsed/(i==1 and .28 or .34))
-          flap:SetShown(left>0)
-          if left>0 then
-            flap:SetWidth((mapW+48)*.5*left^1.4)
-            local light=.7+.27*math.abs(math.cos(left*math.pi))
-            flap:SetVertexColor(light,light*.96,light*.87)
-          end
-        end
-        for _,t in ipairs(creases) do t:SetAlpha(1-.52*u) end
-        if elapsed>=.34 then self:SetScript("OnUpdate",nil) end
-      end
-      if not floor then unfold(zoom,0);zoom:SetScript("OnUpdate",unfold) end
+      if floor then progress,direction=1,1 end
+      animateMap(zoom,0)
+      if not floor then zoom:SetScript("OnUpdate",animateMap) end
     end
     local function changeFloor(dir)
       local f=zoom.floor
-      if f and f.total>1 then enlarge(enlarged,(f.index-1+dir)%f.total+1) end
+      if direction>0 and f and f.total>1 then enlarge(enlarged,(f.index-1+dir)%f.total+1) end
     end
     zoom:EnableMouseWheel(true)
     zoom:SetScript("OnMouseWheel",function(_,delta) changeFloor(delta>0 and -1 or 1) end)
@@ -395,6 +452,10 @@ function P.Open(showSamples)
       local story=UI.Text(book,BT.Font("GameFontHighlight"))
       story:SetPoint("TOPLEFT",24,-91);story:SetJustifyH("LEFT");story:SetWordWrap(true)
       story:SetNonSpaceWrap(true);manuscript(story,"italic",17)
+      local lead=UI.Text(book,BT.Font("GameFontHighlight"))
+      lead:SetJustifyH("LEFT");lead:SetJustifyV("TOP")
+      lead:SetWordWrap(true);lead:SetNonSpaceWrap(true)
+      story:SetJustifyV("TOP")
       local art=BT.LoreArt.New(book)
       local second=BT.LoreArt.New(book)
       local caption=UI.Text(book,BT.Font("GameFontHighlightSmall"))
@@ -403,13 +464,18 @@ function P.Open(showSamples)
       local pageText=UI.Text(book,BT.Font("GameFontHighlightSmall"))
       pageText:SetPoint("TOP",0,-436);manuscript(pageText,"italic",16)
       local signature=UI.Text(book,BT.Font("GameFontHighlightSmall"))
-      signature:SetPoint("BOTTOMRIGHT",-24,43);signature:SetWidth(column)
+      -- Leave a blank seal-sized margin. Authorship does not imply verification.
+      signature:SetPoint("BOTTOMRIGHT",-84,65);signature:SetWidth(column-70)
+      local rank=UI.Text(book,BT.Font("GameFontHighlightSmall"))
+      rank:SetPoint("BOTTOMRIGHT",-84,43);rank:SetWidth(column-70)
+      rank:SetJustifyH("RIGHT");manuscript(rank,"italic",15)
       signature:SetJustifyH("RIGHT");manuscript(signature,"webHand",14)
       local function style()
         manuscript(entryTitle,diary and "journalTitle" or "title",diary and 20 or 18)
         manuscript(date,website and "webHand" or "italic",website and 14 or 17)
         date:SetJustifyH(website and "RIGHT" or "LEFT")
         manuscript(story,website and "webBody" or "italic",website and 20 or 17)
+        manuscript(lead,website and "webBody" or "italic",website and 20 or 17)
         manuscript(pageText,website and "webBody" or "italic",16)
       end
       local panels={}
@@ -418,10 +484,12 @@ function P.Open(showSamples)
         for _,panel in ipairs(panels) do panel:Clear() end
       end
       local function paint()
-        signature:SetText(website and entry and entry.signature and page==#leaves and ("— "..entry.signature) or "")
+        local signed=website and entry and page==#leaves
+        signature:SetText(signed and "Hack Hellfury" or "")
+        rank:SetText(signed and "Scribe of Blacktide" or "")
         entryTitle:SetText(entry and entry.title or "")
         date:SetText(entry and dateText(entry) or "")
-        clear();caption:SetText("")
+        clear();caption:SetText("");lead:SetText("")
         local leaf=leaves[page]
         pageText:SetText(entry and BT.Lf("lore_page",page,#leaves) or "")
         if leaf and leaf.panels then
@@ -436,7 +504,15 @@ function P.Open(showSamples)
           return
         end
         story:ClearAllPoints()
-        story:SetPoint("TOPLEFT",22,leaf and leaf.art and -270 or -86)
+        local top=leaf and leaf.top or 86
+        story:SetPoint("TOPLEFT",22,-top)
+        story:SetHeight((leaf and leaf.bottom or 416)-top)
+        if leaf and leaf.lead then
+          lead:ClearAllPoints()
+          lead:SetPoint("TOPLEFT",22+leaf.art.sheet.width+16,-86)
+          lead:SetSize(leaf.sideWidth,146)
+          lead:SetText(leaf.lead)
+        end
         story:SetWidth(column);story:SetText(leaf and leaf.text or "")
         if leaf and leaf.art then
           local scale=leaf.art.sheet and 1 or math.min(1,column/(leaf.other and 650 or 320))
@@ -450,19 +526,40 @@ function P.Open(showSamples)
             second:SetPoint("TOPRIGHT",book,"TOPRIGHT",-20/scale,top)
             second:ShowEntry(leaf.other,true,enlarge)
           end
-          local names={}
-          for _,pic in ipairs({leaf.art,leaf.other}) do
-            if pic.focus and pic.focus.label then names[#names+1]=pic.focus.label end
-          end
-          caption:SetText(diary and (leaf.art.place or "") or #names>0 and table.concat(names,"   ·   ") or
-            (leaf.suggested or leaf.other) and L.deed_suggested or L.lore_illustrations)
+          caption:ClearAllPoints()
+          caption:SetPoint("TOPLEFT",22,-238)
+          caption:SetHeight(20);caption:SetWordWrap(false)
+          caption:SetText(leaf.caption or "")
         end
       end
-      return paint,clear,story,style
+      story.sidePassage=lead
+      local function maps(i)
+        local leaf=leaves[page]
+        local holder
+        if leaf and leaf.panels then holder=panels[i]
+        else holder=i==1 and art or second end
+        local map=holder and holder.pageMap
+        if type(map)=="table" and map:IsShown() and holder:IsShown() then return map end
+      end
+      return paint,clear,story,style,maps
     end
-    local paint,clear,story,style=makeLeaf(book)
+    local paint,clear,story,style,maps=makeLeaf(book)
+    local function focusMap()
+      local gp=BT.GamePad
+      local active=reading and not zoom:IsShown() and win:IsShown() and gp and gp.UIActive() and gp.HasFocus(win)
+      for i=1,2 do
+        local m=maps(i)
+        if m then m:SetMapFocus(active and mapIndex==i) end
+      end
+      if reading and win.padTarget then UI.PadPoint(nil,win) end
+    end
+    UI.padWatchers[#UI.padWatchers+1]=focusMap
+    zoom:HookScript("OnShow",focusMap)
+    zoom:HookScript("OnHide",focusMap)
     local function drawPage()
       paint()
+      mapIndex=maps(1) and 1 or maps(2) and 2 or 1
+      focusMap()
       prev:SetShown(page>1);next:SetShown(page<#leaves)
     end
     local sweep=CreateFrame("Frame",nil,book)
@@ -539,6 +636,7 @@ function P.Open(showSamples)
       if not r then return end
       story:SetWidth(column)
       if r.events then
+        manuscript(measure,"journal",14)
         leaves=BT.Journal.Pages(r,function(text,map,inset)
           measure:SetWidth((map and column-math.floor(column*.56)-39 or column-21)-(inset or 0))
           measure:SetText(text)
@@ -546,27 +644,31 @@ function P.Open(showSamples)
         end)
         return
       end
+      -- Measure on an unbounded string. The visible strings have hard limits
+      -- so their height from the previous page cannot affect pagination.
+      manuscript(measure,website and "webBody" or "italic",website and 20 or 17)
       local at=1
-      local reserve=website and r.signature and 30 or 0
+      local bottom=website and 368 or 416
       while at<=#r.story do
-        local function measure(limit)
-          return P.Leaf(r.story,at,function(part)
-            story:SetText(part)
-            local h=story:GetStringHeight()
-            if type(h)=="number" and h>0 then return h<=limit end
-            return #part<=math.floor(column/12)*math.floor(limit/20)
+        local function passage(start,width,limit)
+          measure:SetWidth(width)
+          return P.Leaf(r.story,start,function(part)
+            measure:SetText(part)
+            local h=measure:GetStringHeight()
+            if type(h)=="number" and h>0 then return h<=limit-8 end
+            return #part<=math.floor(width/12)*math.floor((limit-8)/22)
           end)
         end
-        local text,after=measure(332-reserve)
-        local pic,other,suggested
+        local text,after=passage(at,column,bottom-86)
+        local pic,other
         -- Website leaves follow the passage. Signed artwork stays authoritative.
         local context=website and {title=at==1 and r.title or ""} or r
-        pic,suggested=P.Context(context,text)
+        pic=not library and P.Context(context,text) or {}
         if (pic.mapID or 0)>0 or #(pic.objectives or {})>0 then
-          local short,stop=measure(149-reserve)
-          local candidate,hint=P.Context(context,short)
+          local short=passage(at,column,bottom-266)
+          local candidate=P.Context(context,short)
           if (candidate.mapID or 0)>0 or #(candidate.objectives or {})>0 then
-            pic,suggested,text,after=candidate,hint,short,stop
+            pic,text=candidate,short
             if #(pic.objectives or {})==0 then
               local first
               for _,zone in ipairs(zones) do
@@ -599,27 +701,61 @@ function P.Open(showSamples)
               wide=wide,variant=seed%3,flip=(seed+i)%2==0}
           end
         end
-        leaves[#leaves+1]={text=text,other=other,art=pic,suggested=suggested}
+        local top,lead,sideWidth,label=86
+        if pic then
+          local names={}
+          for _,image in ipairs({pic,other}) do
+            if image.focus and image.focus.label then names[#names+1]=image.focus.label end
+          end
+          label=table.concat(names,"   ·   ")
+          top=label~="" and 266 or 244
+          local start=at
+          if pic.sheet and not other and (pic.mapID or 0)>0 and #(pic.objectives or {})==0 then
+            local w,h=BT.LoreArt.DeedSize(pic.sheet,column)
+            local free=column-w-42
+            if w<=h and free>=160 then
+              pic.sheet.width=w+26
+              sideWidth=free
+              lead,start=passage(at,free,146)
+            end
+          end
+          if start<=#r.story then text,after=passage(start,column,bottom-top)
+          else text,after="",start end
+        end
+        leaves[#leaves+1]={text=text,other=other,art=pic,top=top,bottom=bottom,
+          caption=label,lead=lead,sideWidth=sideWidth}
         at=after
       end
     end
     local function turn(delta)
-      zoom:Hide()
+      putAway()
       local target=math.max(1,math.min(#leaves,page+delta))
       if target~=page then animate(delta);page=target;drawPage() end
     end
-    prev=UI.Button(book,math.min(144,column*.34),22,"deed_prev",function()turn(-1)end)
-    prev:SetPoint("BOTTOMLEFT",22,8)
-    next=UI.Button(book,math.min(144,column*.34),22,"deed_next",function()turn(1)end)
-    next:SetPoint("BOTTOMRIGHT",-22,8)
+    local function pageArrow(dir)
+      local b=CreateFrame("Button",nil,book)
+      b:SetSize(72,34)
+      b:SetPoint(dir<0 and "BOTTOMLEFT" or "BOTTOMRIGHT",dir<0 and 16 or -16,4)
+      local ink=UI.Text(b,BT.Font("GameFontNormalLarge"))
+      ink:SetPoint("CENTER");ink:SetShadowOffset(0,0)
+      if ink.SetScale then ink:SetScale(1.4) else manuscript(ink,"italic",26) end
+      ink:SetText(dir<0 and "«" or "»")
+      ink:SetTextColor(.30,.14,.045)
+      b:SetScript("OnEnter",function() ink:SetTextColor(.65,.12,.04) end)
+      b:SetScript("OnLeave",function() ink:SetTextColor(.30,.14,.045) end)
+      b:SetScript("OnClick",function() turn(dir) end)
+      return b
+    end
+    prev,next=pageArrow(-1),pageArrow(1)
     local function focusReading(on)
       reading=on;list.showSel=not on;list:Refresh()
-      if on then UI.PadPoint(book,win) end
+      mapIndex=maps(1) and 1 or maps(2) and 2 or 1
+      focusMap()
     end
     local function show(r,motion)
       local changed=r and r.id~=selected
       local keep=not changed and page and page<#leaves and page
-      if changed or not diary then zoom:Hide() end
+      putAway()
       if motion and changed then animate(1) else stopSweep() end
       selected=r and r.id;entry=r;page=1
       plan(r)
@@ -635,6 +771,7 @@ function P.Open(showSamples)
     UI.Placeholder(paste,"lore_paste")
     local refresh,journal
     local import=UI.Button(win.content,180,26,"lore_import",function()
+      if library then return end
       if diary then BT.Journal.Toggle();refresh(true);return end
       if samples or website or not BT.ExperimentalVisible("deeds") or not BT.RealOfficerSelf() then return end
       local raw=paste:GetText();paste:SetText("");paste:ClearFocus()
@@ -643,23 +780,18 @@ function P.Open(showSamples)
       if ok and BT.TrustSync then BT.TrustSync.AnnounceSoon() end
       refresh(true)
     end)
-    import:SetPoint("TOPLEFT",0,-493)
-    local function toggleSamples()
-      if diary then P.Open();return end
-      if BT.WebDeeds then
-        if website then website=false
-        elseif samples then samples=false
-        else website=true end
-      else samples=not samples end
-      paste:SetText("");paste:ClearFocus()
-      refresh(true)
-      win:UpdateHint()
+    import:SetPoint("TOPLEFT",fold+5,-493);import:SetWidth(159)
+    local function switchBook()
+      if samples then
+        samples=false;website=BT.WebDeeds~=nil
+        refresh(true);win:UpdateHint()
+      elseif diary then P.Open()
+      elseif not library and BT.PlacedNotes and BT.PlacedNotes.Library then P.Open("library")
+      elseif BT.Journal then P.Open("journal") end
     end
-    local sampleButton=UI.Button(win.content,span-550,26,"lore_samples",toggleSamples)
-    sampleButton:SetPoint("TOPRIGHT",0,-493)
     local drafts=UI.Button(win.content,156,26,"lore_drafts_title",function() if BT.LoreDraftsUI then BT.LoreDraftsUI.Open() end end)
     drafts:SetPoint("LEFT",import,"RIGHT",10,0)
-    drafts:SetShown(not diary and BT.LoreDrafts and BT.LoreDrafts.CanCreate())
+    drafts:SetShown(not library and not diary and BT.LoreDrafts and BT.LoreDrafts.CanCreate())
     local erase=UI.Button(win.content,156,26,"journal_clear",function()
       if diary then
         UI.Menu(L.journal_confirm,{
@@ -668,22 +800,31 @@ function P.Open(showSamples)
         })
       end
     end)
-    erase:SetPoint("LEFT",import,"RIGHT",10,0)
+    erase:SetWidth(125);erase:SetPoint("LEFT",import,"RIGHT",6,0)
     local last
     refresh=function(force)
       local v,why
-      if diary then
+      local libKey=library and ("library"..tostring(BT.PlacedNotes.libraryRevision))
+      if library then
+        if not force and last==libKey then return end
+        v=BT.PlacedNotes.Library()
+      elseif diary then
         if not force and last=="diary"..BT.Journal.revision then return end
         v=BT.Journal.View()
       elseif website then v=BT.WebDeeds elseif samples then v=BT.DeedsSamples else v,why=D.View() end
-      local key=diary and "diary"..BT.Journal.revision or website and "web" or samples and "samples" or v and (v.grant..":"..v.revision) or tostring(why)
+      local key=libKey or diary and "diary"..BT.Journal.revision or website and "web" or samples and "samples" or v and (v.grant..":"..v.revision) or tostring(why)
       style();styleOld()
       manuscript(heading,diary and "journalTitle" or "title",21)
-      win.title:SetText(diary and L.camp_journal or L.lore_title)
-      heading:SetText(diary and (BT.me or L.camp_journal) or L.lore_title)
+      win.title:SetText(library and L.lore_found or diary and L.lore_diary or L.lore_title)
+      for i,b in ipairs(ribbons) do
+        b.chosen=i==(library and 3 or diary and 1 or 2)
+        b.gold:SetShown(b.chosen);b:SetAlpha(b.chosen and 1 or .78)
+        b:SetShown(not samples and (i==2 or i==1 and BT.Journal~=nil or i==3 and BT.PlacedNotes and BT.PlacedNotes.Library~=nil))
+      end
+      heading:SetText(library and L.lore_found or diary and (BT.me or L.camp_journal) or L.lore_title)
       list.nRows=diary and 4 or 7
       list.frame:SetHeight(list.nRows*44)
-      status:SetText(diary and (v.paused and L.journal_resume or L.journal_private) or website and L.lore_web or samples and L.lore_sample_status or v and BT.Lf("lore_verified",v.revision,v.grant)
+      status:SetText(library and (#v.entries==0 and L.lore_found_empty or BT.me or "") or diary and (v.paused and L.journal_resume or L.journal_private) or website and L.lore_company or samples and L.lore_sample_status or v and BT.Lf("lore_verified",v.revision,v.grant)
         or L["lore_"..(why or "missing")] or L.lore_missing)
       if diary and UnitLevel and UnitRace and UnitClass then
         local level,race,class=BT.U(UnitLevel,"player"),BT.U(UnitRace,"player"),BT.U(UnitClass,"player")
@@ -691,13 +832,12 @@ function P.Open(showSamples)
           status:SetText(BT.Lf("card_level",level,race.." "..class).."\n"..status:GetText())
         end
       end
-      local canImport=not diary and not samples and not website and BT.RealOfficerSelf()
+      local canImport=not library and not diary and not samples and not website and BT.RealOfficerSelf()
       area:SetShown(canImport);import:SetShown(diary or canImport)
       erase:SetShown(diary)
       import:SetLabel(diary and (v.paused and L.journal_resume or L.journal_pause) or L.lore_import)
-      journal:SetLabel(diary and L.journal_notes or L.camp_journal)
-      drafts:SetShown(not diary and BT.LoreDrafts and BT.LoreDrafts.CanCreate())
-      sampleButton:SetLabel(diary and L.lore_title or (website or samples) and L.lore_official or BT.WebDeeds and L.lore_web or L.lore_samples)
+      journal:SetShown(diary);journal:SetLabel(L.journal_notes)
+      drafts:SetShown(not library and not diary and BT.LoreDrafts and BT.LoreDrafts.CanCreate())
       if not force and key==last then return end
       last=key;latest=v and v.entries or {}
       list:SetData(latest,true)
@@ -711,39 +851,37 @@ function P.Open(showSamples)
       if zoom:IsShown() then
         if action=="NEXT" or action=="RIGHT" then changeFloor(1)
         elseif action=="PREV" or action=="LEFT" then changeFloor(-1)
-        else zoom:Hide() end
+        else foldMap() end
         return
       end
       if action=="BACK" then win:Hide()
       elseif diary and action=="ALT2" then erase:Click()
-      elseif website and reading and (action=="ACCEPT" or action=="RIGHT") then
+      elseif action=="MENU" or action=="PAGEUP" then switchBook()
+      elseif reading and action=="RIGHT" and mapIndex==1 and maps(2) then
+        mapIndex=2;focusMap()
+      elseif reading and action=="LEFT" and mapIndex==2 and maps(1) then
+        mapIndex=1;focusMap()
+      elseif reading and action=="ACCEPT" then
         local leaf=leaves[page]
-        local image=leaf and (action=="RIGHT" and leaf.other or leaf.art)
-        if image and image.sheet then enlarge(image.sheet) end
-      elseif diary and action=="ACCEPT" and reading then
-        local parts=leaves[page] and leaves[page].panels
-        if parts and parts[1].mapID then enlarge(parts[1]) else BT.Roleplay.Personal() end
-      elseif diary and action=="RIGHT" and reading and leaves[page] and leaves[page].panels[2] then
-        enlarge(leaves[page].panels[2])
-      elseif action=="PAGEUP" then journal:Click()
-      elseif action=="MENU" then toggleSamples()
-      elseif action=="ALT" then if not samples and not website then import:Click() end
-      elseif action=="ALT2" then if not samples and not website and BT.RealOfficerSelf() then paste:SetFocus() end
+        if maps(mapIndex) then maps(mapIndex):Click()
+        elseif diary and leaf then BT.Roleplay.Personal() end
+      elseif action=="ALT" then if not library and not samples and not website then import:Click() end
+      elseif action=="ALT2" then if not library and not samples and not website and BT.RealOfficerSelf() then paste:SetFocus() end
       elseif action=="PREV" then turn(-1)
       elseif action=="NEXT" then turn(1)
-      elseif action=="RIGHT" then focusReading(true)
+      elseif action=="RIGHT" then if not reading then focusReading(true) end
       elseif action=="LEFT" then focusReading(false)
       elseif reading and action=="UP" then turn(-1)
       elseif reading and action=="DOWN" then turn(1)
       else list:HandleAction(action) end
     end
-    win.hintFn=function() if diary then return L.journal_hint end;return ((samples or website or not BT.RealOfficerSelf()) and L.lore_sample_hint or L.lore_hint).."  "..L.lore_switch_hint end
-    win:HookScript("OnHide",function() zoom:Hide();paste:SetText("");paste:ClearFocus();clear();stopSweep() end)
+    win.hintFn=function() if diary then return L.journal_hint.."  "..L.lore_switch_hint end;return ((library or samples or website or not BT.RealOfficerSelf()) and L.lore_sample_hint or L.lore_hint).."  "..L.lore_switch_hint end
+    win:HookScript("OnHide",function() putAway();paste:SetText("");paste:ClearFocus();clear();stopSweep() end)
     local elapsed=0
     win:SetScript("OnUpdate",function(_,dt)
       if not diary and not BT.ExperimentalVisible("deeds") then win:Hide();return end
       if sweepTime then advance(dt) end
-      elapsed=elapsed+dt;if elapsed>=3 then elapsed=0;refresh() end
+      elapsed=elapsed+dt;if elapsed>=3 and not zoom:IsShown() then elapsed=0;refresh() end
     end)
     win:HookScript("OnShow",function(self)
       if BT.Main and BT.Main.PlaceCampBook then BT.Main.PlaceCampBook(self) end
@@ -752,8 +890,12 @@ function P.Open(showSamples)
     journal=UI.Button(win.content,177,26,"camp_journal",function()
       if diary then BT.Roleplay.Personal() else BT.Roleplay.OpenJournal() end
     end)
-    journal:SetPoint("TOPLEFT",357,-493)
+    journal:SetWidth(math.min(177,right-310));journal:SetPoint("LEFT",erase,"RIGHT",6,0)
     win.refreshLore=refresh
+    win.resetLoreFocus=function()
+      putAway()
+      focusReading(false)
+    end
   end
-  win.refreshLore(true);win:Show();win:UpdateHint()
+  win.resetLoreFocus();win.refreshLore(true);win:Show();win:UpdateHint()
 end

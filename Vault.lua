@@ -472,7 +472,33 @@ local function index(snapshot)
   if complete then indexes[snapshot]=items end
   return items
 end
-function V.Search(query)
+-- Class IDs are language independent. Prefer the instant API and retry
+-- uncached metadata on the next visible refresh, without querying the bank.
+local categories={"all","consumables","quests","enchants","equipment","materials","recipes","other"}
+local function classify(id)
+  local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+  local class,sub
+  if instant then
+    local ok,_,_,_,_,_,c,s=pcall(instant,id)
+    if ok then class,sub=c,s end
+  end
+  if type(class)~="number" then
+    local info=C_Item and C_Item.GetItemInfo or GetItemInfo
+    if info then
+      local ok,_,_,_,_,_,_,_,_,_,_,_,c,s=pcall(info,id)
+      if ok then class,sub=c,s end
+    end
+  end
+  if type(class)~="number" then return end
+  if class==8 or (class==0 and sub==6) or (class==7 and sub==12) or (class==9 and sub==8) then return "enchants" end
+  if class==0 then return "consumables" end
+  if class==12 then return "quests" end
+  if class==2 or class==4 then return "equipment" end
+  if class==7 or class==5 or class==3 then return "materials" end
+  if class==9 then return "recipes" end
+  return "other"
+end
+function V.Search(query,category)
   local words,rows,groups,totals={},{},{},{}
   for word in query:lower():gmatch("%S+") do words[#words+1]=word end
   local cfg=sister()
@@ -481,7 +507,8 @@ function V.Search(query)
     local location=guild.." · "..BT.Lf("vault_tab",t)..(snapshot.name and " "..snapshot.name or "")
     for key,item in pairs(index(snapshot)) do
       local text=(item.name.." "..location.." "..item.id):lower()
-      local fits=true
+      if category and not item.category then item.category=classify(item.id) end
+      local fits=not category or (item.category or "other")==category
       for _,word in ipairs(words) do if not text:find(word,1,true) then fits=false;break end end
       if fits then
         local row=groups[key]
@@ -515,7 +542,7 @@ function V.Search(query)
   return rows
 end
 
-local win,title,status,bank,search
+local win,title,status,bank,search,category
 local resultPage,pageCount=1,1
 local cells,tab,cross,focus={},1,false,1
 local function inspect(i)
@@ -550,13 +577,17 @@ local function createSlot(parent,i)
   bg:SetAllPoints()
   bg:SetColorTexture(.035,.026,.045,.94)
   cell.icon=cell:CreateTexture(nil,"ARTWORK")
-  cell.icon:SetPoint("TOPLEFT",2,-2)
-  cell.icon:SetPoint("BOTTOMRIGHT",-2,2)
+  cell.icon:SetPoint("TOPLEFT",1,-1)
+  cell.icon:SetPoint("BOTTOMRIGHT",-1,1)
   cell.icon:SetTexCoord(.07,.93,.07,.93)
   cell.border=cell:CreateTexture(nil,"BORDER")
   cell.border:SetAllPoints()
+  local shade=cell:CreateTexture(nil,"OVERLAY")
+  shade:SetPoint("BOTTOMLEFT",1,1);shade:SetPoint("BOTTOMRIGHT",-1,1)
+  shade:SetHeight(2);shade:SetColorTexture(0,0,0,.32)
   cell.count=UI.Text(cell,"NumberFontNormal")
-  cell.count:SetPoint("BOTTOMRIGHT",-2,2)
+  cell.count:SetPoint("BOTTOMRIGHT",-3,2)
+  cell.count:SetShadowColor(0,0,0,1);cell.count:SetShadowOffset(1,-1)
   cell.ring=cell:CreateTexture(nil,"OVERLAY")
   cell.ring:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
   cell.ring:SetBlendMode("ADD")
@@ -576,7 +607,8 @@ function V.Refresh(reset)
   if cross then snapshot=V.Remote(tab)
   else snapshot=latest(tab) name=safe(GetGuildBankTabInfo,tab) end
   bank:SetLabel((cross and cfg.displayName or BT.GuildName() or "-")..(cfg and "  >" or ""))
-  title:SetText(BT.Lf("vault_tab",tab)..(name and "  "..name or ""))
+  local tabLabel=BT.Lf("vault_tab",tab)
+  title:SetText(tabLabel..(name and name~="" and name~=tabLabel and "  "..name or ""))
   local caption=cross and L.vault_wait or (scope() and allowed(tab) and L.vault_missing or L.vault_locked)
   if snapshot then
     caption=BT.Lf("vault_from",date("%Y-%m-%d %H:%M",snapshot.at),snapshot.by)
@@ -585,12 +617,12 @@ function V.Refresh(reset)
   end
   status:SetText(caption)
   local query=search:GetText()
-  local results=query:find("%S") and V.Search(query)
+  local results=(category or query:find("%S")) and V.Search(query,category)
   if results then
     pageCount=math.max(1,math.ceil(#results/98))
     resultPage=math.min(resultPage,pageCount)
     title:SetText(resultPage.." / "..pageCount)
-    status:SetText(BT.Lf("vault_results",#results))
+    status:SetText((category and L["vault_"..category].."  ·  " or "")..BT.Lf("vault_results",#results))
     bank:SetLabel(L.clear)
   end
   if reset or (not results and shown~=snapshot) then
@@ -616,12 +648,12 @@ function V.Refresh(reset)
       if color then r,g,b=color.r,color.g,color.b end
       cell.icon:SetTexture(safe(C_Item and C_Item.GetItemIconByID or GetItemIcon,item.id) or 134400)
     end
-    cell.border:SetColorTexture(r,g,b,item and .95 or .45)
+    cell.border:SetColorTexture(r,g,b,item and .72 or .24)
   end
   if results and GameTooltip:IsOwned(cells[focus]) then inspect(focus) end
 end
 local function switch(step)
-  if search:GetText():find("%S") then
+  if category or search:GetText():find("%S") then
     resultPage=(resultPage-1+step)%pageCount+1
     V.Refresh(step~=0)
     return
@@ -632,15 +664,27 @@ local function switch(step)
   V.Request(tab,cross)
 end
 local function changeBank()
-  if search:GetText():find("%S") then search:SetText("");search:ClearFocus();return end
+  if category or search:GetText():find("%S") then
+    category=nil;resultPage=1;search:SetText("");search:ClearFocus();V.Refresh(true);return
+  end
   if not sister() then return end
   cross,tab=not cross,1
   switch(0)
 end
 function V.Open()
-  if not win then
-    win=UI.Window(ADDON.."Vault",690,532,"vault_title")
-    local c=win.content
+  BT.Main.OpenTab("vault")
+end
+
+-- Build the grid only on the first visit. The main window owns focus and Back.
+function V.Build()
+  local panel=CreateFrame("Frame")
+  panel.hintKey="vault_tab_hint"
+  function panel.OnShowTab()
+    if win then switch(0);return end
+    win=panel
+    local c=CreateFrame("Frame",nil,panel)
+    c:SetSize(626,416)
+    c:SetPoint("TOP",0,-8)
     bank=UI.Button(c,194,26,nil,changeBank)
     bank:SetPoint("TOPLEFT",6,0)
     title=UI.Text(c,BT.Font("GameFontNormal"))
@@ -658,7 +702,21 @@ function V.Open()
     search=UI.EditBox(c,614,26)
     search:SetPoint("TOPLEFT",6,-384)
     search:SetMaxLetters(80)
-    UI.Placeholder(search,"vault_search",function() return {} end)
+    local function selectCategory(key)
+      category=key
+      resultPage=1
+      V.Refresh(true)
+    end
+    UI.Placeholder(search,"vault_search",function()
+      local options={}
+      for _,key in ipairs(categories) do
+        local choice
+        if key~="all" then choice=key end
+        options[#options+1]={text=(category==choice and "> " or "")..L["vault_"..key],
+          onClick=function() selectCategory(choice) end}
+      end
+      return options
+    end,nil,function() selectCategory(nil) end)
     local generation=0
     search:SetScript("OnTextChanged",function()
       generation=generation+1
@@ -667,10 +725,10 @@ function V.Open()
       if search:GetText()=="" then V.Refresh(true);return end
       BT.After(.18,function() if token==generation then V.Refresh(true) end end)
     end)
-    win.ctx.onAction=function(action)
-      if action=="BACK" then win:Hide()
-      elseif action=="PREV" then switch(-1)
-      elseif action=="NEXT" then switch(1)
+    panel.onAction=function(action)
+      if action=="LTRIG" then switch(-1)
+      elseif action=="RTRIG" then switch(1)
+      elseif action=="ACCEPT" then search:SetFocus()
       elseif action=="ALT" then changeBank()
       elseif action=="ALT2" then switch(0)
       elseif action=="LEFT" then inspect(math.max(1,focus-7))
@@ -678,9 +736,8 @@ function V.Open()
       elseif action=="UP" then inspect(math.max(1,focus-1))
       elseif action=="DOWN" then inspect(math.min(98,focus+1)) end
     end
-    win.hintFn=function() return L.vault_hint end
     win:HookScript("OnHide",function()
-      search:ClearFocus();search:SetText("")
+      category=nil;resultPage=1;search:ClearFocus();search:SetText("")
       if GameTooltip:IsOwned(cells[focus]) then GameTooltip:Hide() end
     end)
     local elapsed=0
@@ -688,8 +745,7 @@ function V.Open()
       elapsed=elapsed+dt
       if elapsed>=2 then elapsed=0 V.Refresh() end
     end)
+    switch(0)
   end
-  win:Show()
-  win:Raise()
-  switch(0)
+  return panel
 end

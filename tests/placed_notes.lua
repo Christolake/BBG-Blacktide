@@ -489,10 +489,13 @@ do
   NU.Slash("read"); settle()
   check(state=="note_complete" and board.shown, "compass: explicit reading completes zone")
   world.now=world.now+10; NU.Slash("read")
+  local saved=PN.Library().entries
+  check(#saved==1 and saved[1].subtitle==first.author and saved[1].story:find(PN.Display(first.text),1,true),"one private snapshot per discovery")
   check(B.Tidecoin.Balance()==1,"first discovery paid once across repeated reads")
   local names, delay=PN.Readers(first)
   check(#names==1 and names[1]=="Scout" and delay==72, "compass: repeated reads preserve first discovery")
   PN.Actor=function() return {guid="reader2", name="Rider"} end
+  check(#PN.Library().entries==0,"private discoveries")
   check(B.Tidecoin.Balance()==0,"separate character wallets")
   tick(); NU.Slash("read")
   PN.Actor=actor
@@ -537,6 +540,9 @@ B.db.noteCompass=nil
 B.db.noteDiscovery = nil
 NU.Slash("read");settle()
 B.UI.Button = button
+check(board.done.label==EN.note_mark_read and board.edit.label==EN.note_edit and
+  board.del.label==EN.note_delete and board.pin.label==EN.note_pin_here,
+  "placed notes: reopening restores all action labels alongside controller icons")
 Minimap, GetPlayerFacing, GetCVar, CreateFrame = oldMini, oldFacing, oldCVar, oldFrame
 B.GuildMap=nil
 check(first.radius == 20 and first.expires == first.created + DAY, "placed notes: distance and expiry as chosen")

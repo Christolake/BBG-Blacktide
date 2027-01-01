@@ -1244,7 +1244,7 @@ function UI.ActiveSearch(frame)
     end
   end
 end
-local function searchControls(edit,fs,filter,active)
+local function searchControls(edit,fs,filter,active,clearFilter)
   local s={edit=edit,active=active}
   searches[#searches+1]=s
   local function focus()
@@ -1255,7 +1255,7 @@ local function searchControls(edit,fs,filter,active)
     edit:ClearFocus()
     local items=filter()
     if not items then return end
-    items[#items+1]={text=BT.L.clear,onClick=function() edit:SetText("") end}
+    items[#items+1]={text=BT.L.clear,onClick=function() edit:SetText("");if clearFilter then clearFilter() end end}
     UI.Menu(BT.L.menu_filters,items)
   end
   s.focus=focus;s.filter=options
@@ -1281,7 +1281,7 @@ local function searchControls(edit,fs,filter,active)
     b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
     return function(on)
       b:SetShown(on)
-      if caption then caption:SetShown(on) end
+      if caption then caption:SetShown(on or clearFilter~=nil) end
       if on then glyph:SetText(UI.PadIcon(token,21,fallback)) end
     end
   end
@@ -1296,7 +1296,7 @@ local function searchControls(edit,fs,filter,active)
     local wide=edit:GetWidth()>=180
     left(on);right(on);lens:SetShown(on and wide)
     local a=on and (wide and 43 or 27) or 8
-    local b=on and (edit:GetWidth()>=260 and 117 or 27) or 8
+    local b=on and (edit:GetWidth()>=260 and 117 or 27) or (clearFilter and edit:GetWidth()>=260 and 96 or 8)
     edit:SetTextInsets(a,b,0,0)
     fs:ClearAllPoints();fs:SetPoint("LEFT",a,0);fs:SetPoint("RIGHT",-b,0)
   end
@@ -1304,7 +1304,7 @@ local function searchControls(edit,fs,filter,active)
   refresh()
 end
 
-function UI.Placeholder(edit, key, filter, active)
+function UI.Placeholder(edit, key, filter, active, clearFilter)
   local fs = UI.Text(edit, BT.Font("GameFontDisableSmall"), key)
   fs:SetPoint("LEFT", 6, 0)
   fs:SetPoint("RIGHT", -6, 0)
@@ -1328,7 +1328,7 @@ function UI.Placeholder(edit, key, filter, active)
     end
   end
   upd(edit)
-  if filter then searchControls(edit,fs,filter,active) end
+  if filter then searchControls(edit,fs,filter,active,clearFilter) end
   return fs
 end
 

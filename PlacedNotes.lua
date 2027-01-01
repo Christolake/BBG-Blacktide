@@ -150,6 +150,36 @@ local function unindex(note)
   end
 end
 
+-- Private snapshots survive expiration and edits. No references to live readers.
+local function remember(note,guid,at)
+  if not guid or guid==note.authorGUID or type(at)~="number" or not note.text
+    or not note.title or not note.author or not note.x or not note.y then return end
+  guild.library=guild.library or {}
+  local shelf=guild.library[guid] or {}
+  guild.library[guid]=shelf
+  if shelf[note.id] then return end
+  shelf[note.id]={id=note.id,author=note.author,authorGUID=note.authorGUID,
+    title=note.title,text=note.text,mapID=note.mapID,x=note.x,y=note.y,at=at}
+  PN.libraryRevision=(PN.libraryRevision or 0)+1
+end
+
+function PN.Library()
+  local guid=PN.Actor().guid
+  local shelf=guild and guild.library and guild.library[guid]
+  local rows={}
+  for id,n in pairs(shelf or {}) do
+    local info=C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(n.mapID)
+    local place=info and info.name or "#"..n.mapID
+    rows[#rows+1]={id="note:"..id,at=n.at,title=PN.Display(n.title),subtitle=PN.Display(n.author),
+      story=("%s  (%.1f, %.1f)\n\n%s"):format(place,n.x*100,n.y*100,PN.Display(n.text))}
+  end
+  table.sort(rows,function(a,b)
+    if a.at==b.at then return a.id<b.id end
+    return a.at>b.at
+  end)
+  return {entries=rows}
+end
+
 -- Tombstones older than 30 days go, and so do notes that came down that long ago.
 function PN.Purge(now)
   local limit = now - PN.TOMBSTONE_DAYS * DAY
@@ -170,11 +200,22 @@ function PN.Open(db, key, now)
   store.guilds = type(store.guilds) == "table" and store.guilds or {}
   store.counters = type(store.counters) == "table" and store.counters or {}
   guildKey = key
+  PN.libraryRevision=(PN.libraryRevision or 0)+1
   byMap = {}
   if not key then guild = nil return end
   store.guilds[key] = type(store.guilds[key]) == "table" and store.guilds[key] or {}
   guild = store.guilds[key]
   guild.notes = type(guild.notes) == "table" and guild.notes or {}
+  if not guild.library then
+    guild.library={}
+    for _,n in pairs(guild.notes) do
+      if type(n)=="table" and n.id and n.mapID and type(n.readers)=="table" then
+        for guid,r in pairs(n.readers) do
+          if type(r)=="table" then remember(n,guid,r.at) end
+        end
+      end
+    end
+  end
   PN.Purge(now)
   for _, note in pairs(guild.notes) do index(note) end
 end
@@ -406,6 +447,7 @@ function PN.RecordRead(note)
     or not PN.Enabled() or api.InInstance() then return false end
   if type(note.readers) ~= "table" then note.readers = {} end
   note.readers[actor.guid] = {name=actor.name, at=now}
+  remember(note,actor.guid,now)
   if BT.Tidecoin then BT.Tidecoin.Discovered(guildKey,actor.guid) end
   return true
 end

@@ -73,7 +73,7 @@ required_art = {
     "Media/campfire/gamePit.tga", "Media/campfire/gamePitFill.tga",
     "Media/Discord.tga",
     *("Media/tabs/" + name + ".tga" for name in (
-        "warCouncil", "roster", "campfire", "workshop", "settings")),
+        "warCouncil", "roster", "companyVault", "campfire", "workshop", "settings")),
     "Media/campfire/musters.tga", "Media/campfire/mustersFill.tga",
     "Media/alerts/bountyPosted.tga", "Media/alerts/bountyClaimed.tga",
     "Media/alerts/krakenArm.tga", "Media/alerts/shieldGlow.tga", "Media/tabs/spoilsOfWar.tga",

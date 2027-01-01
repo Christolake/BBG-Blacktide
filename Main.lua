@@ -23,6 +23,7 @@ local function notOfficer() return not (BT.CanSeeWarCouncil and BT.CanSeeWarCoun
 local TAB_DEFS = {
   { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\warCouncil", locked = notOfficer },
   { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\roster" },
+  { key = "vault", build = function() return BT.Vault.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\companyVault" },
   { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\campfire" },
   { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
   { key = "spoils",      build = function() return BT.RaidPoints.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\spoilsOfWar", locked = function() return not BT.ExperimentalVisible("spoils") end },
@@ -454,7 +455,8 @@ local function build()
   local tabBar = horizontal and UI.TopTabBar(win)
   local x = 26 -- reserve the ends of the row for the controller shoulder hints
   local available = width - 2 - 52
-  local regularWidth = math.floor((available - 186) / (#TAB_DEFS - 1))
+  local councilWidth=150
+  local regularWidth = math.floor((available - councilWidth) / (#TAB_DEFS - 1))
 
   for i, d in ipairs(TAB_DEFS) do
     local panel = d.build()
@@ -480,7 +482,7 @@ local function build()
     end
     local b
     if horizontal then
-      local width = i == 1 and 186 or regularWidth
+      local width = i == 1 and councilWidth or regularWidth
       b = UI.TopTab(tabBar, x, width, "tab_" .. d.key, "tab_tip_" .. d.key, d.key=="announce", click, d.topIcon and d.icon)
       x = x + width
     else
@@ -522,7 +524,7 @@ local function build()
     end
     if lastOfficer == mask then return end
     lastOfficer = mask
-    local normalWidth = math.floor((available - (officer and 186 or 0)) / (count - (officer and 1 or 0)))
+    local normalWidth = math.floor((available - (officer and councilWidth or 0)) / (count - (officer and 1 or 0)))
     local position, left = 0, 26
     for i, t in ipairs(tabs) do
       local b, show = t.button, not isLocked(i)
@@ -531,8 +533,16 @@ local function build()
       if show then
         position = position + 1
         if horizontal then
-          local width = i == 1 and 186 or normalWidth
+          local width = i == 1 and councilWidth or normalWidth
           b:SetLayout(left, width)
+          if TAB_DEFS[i].key=="vault" then
+            b.label:SetText(L.tab_vault)
+            b.label:SetFontObject(BT.Font("GameFontNormal"))
+            if b.label.IsTruncated and b.label:IsTruncated() then
+              b.label:SetFontObject(BT.Font("GameFontNormalSmall"))
+            end
+            if b.label.IsTruncated and b.label:IsTruncated() then b.label:SetText(L.vault_short) end
+          end
           left = left + width
         else
           b.baseY = -54 - (position - 1) * 52
@@ -649,7 +659,10 @@ function M.Toggle()
 end
 
 function _G.BlacktideToggle() M.Toggle() end
-function _G.BlacktideOpenTab(i) if type(i) == "string" then M.OpenTab(i) else M.Open(i) end end
+-- Legacy numeric shortcuts predate the move of Company Vault.
+function _G.BlacktideOpenTab(i)
+  if type(i)=="string" then M.OpenTab(i) else M.Open(({[3]=4,[4]=5,[5]=6,[6]=7,[7]=3})[i] or i) end
+end
 
 -- ---------------------------------------------------------------------------
 --  Minimap button

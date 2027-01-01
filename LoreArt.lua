@@ -258,6 +258,7 @@ function A.New(parent)
   end
   local sheetMap,thread
   function f:Clear()
+    self.pageMap=nil
     if sheetMap then sheetMap:Hide() end
     clearInk(thread)
     for _,t in ipairs(tiles) do t:Hide();t:SetTexture(nil) end
@@ -274,6 +275,7 @@ function A.New(parent)
       map:Hide()
       self:SetSize(p.width,154)
       sheetMap=sheetMap or A.TravelMap(self)
+      self.pageMap=sheetMap
       local side=count>0
       local available=p.width-(side and 144 or 0)
       local w,h=A.DeedSize(p,available)
@@ -281,7 +283,7 @@ function A.New(parent)
       if not side and not p.wide and w>h then offset=(p.flip and -1 or 1)*(available-w-26)*.38 end
       sheetMap:ClearAllPoints();sheetMap:SetPoint("CENTER",self,"CENTER",offset,0)
       sheetMap:Draw(p,w,h,false,nil,p.flip)
-      sheetMap:SetScript("OnClick",function()open(p)end);sheetMap:Show()
+      sheetMap:SetScript("OnClick",function()open(p,nil,sheetMap)end);sheetMap:Show()
       if side then
         local c=cards[1]
         c.frame:ClearAllPoints();c.frame:SetScale(1)
@@ -607,12 +609,32 @@ function A.TravelMap(parent)
       if elapsed>=1 then frame:SetScript("OnUpdate",nil) end
     end)
   end
-  f:SetScript("OnEnter",function(self) animate(self,1.04) end)
-  f:SetScript("OnLeave",function(self) animate(self,1) end)
+  -- Keep the tilted frame fixed and zoom only the contents, just like hover.
+  local glow={}
+  for i=1,4 do
+    glow[i]={}
+    for j=1,3 do
+      local t=trim:CreateTexture(nil,"OVERLAY",nil,3)
+      t:SetColorTexture(1,.68,.14,({.16,.35,.93})[j]);t:SetBlendMode("ADD")
+      t:Hide();glow[i][j]=t
+    end
+  end
+  local focused,hovered=false,false
+  function f:SetMapFocus(on)
+    on=not not (on and not self.whole)
+    if focused==on then return end
+    focused=on
+    for _,side in ipairs(glow) do for _,t in ipairs(side) do t:SetShown(on) end end
+    animate(self,(on or hovered) and 1.04 or 1)
+  end
+  f:SetScript("OnEnter",function(self) hovered=true;animate(self,1.04) end)
+  f:SetScript("OnLeave",function(self) hovered=false;if not focused then animate(self,1) end end)
   f:SetScript("OnHide",function(self)
+    hovered=false;self:SetMapFocus(false)
     self:SetScript("OnUpdate",nil);current=1;zoom(self,1)
   end)
   function f:Draw(p,w,h,whole,floor,flip)
+    self:SetMapFocus(false)
     self:SetScript("OnUpdate",nil);current=1
     self.links={};self.whole=whole;canvas:SetScale(1);canvas:SetSize(w,h)
     hide(tiles);hide(lines);hide(pins)
@@ -642,6 +664,11 @@ function A.TravelMap(parent)
     for i,pair in ipairs(lip) do
       local horizontal=i<=2
       local dir=i%2==1 and -1 or 1
+      for j,t in ipairs(glow[i]) do
+        local thickness=({12,6,2})[j]
+        if horizontal then place(t,0,dir*ph/2,pw+2,thickness)
+        else place(t,dir*pw/2,0,thickness,ph+2) end
+      end
       for j,t in ipairs(pair) do
         t:SetShown(not whole)
         local size=j==1 and 7 or 1.5
@@ -734,8 +761,9 @@ end
 function A.TravelPanel(parent,font,open)
   local f=CreateFrame("Frame",nil,parent)
   local map=A.TravelMap(f)
+  f.pageMap=map
   local cards={}
-  map:SetScript("OnClick",function() if f.panel then open(f.panel) end end)
+  map:SetScript("OnClick",function() if f.panel then open(f.panel,nil,map) end end)
   local function card(i)
     local c=CreateFrame("Frame",nil,f)
     c:SetFrameLevel(map:GetFrameLevel()+2)

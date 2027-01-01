@@ -31,3 +31,19 @@ a handoff, not a substitute for the current code or the developer's latest instr
   existing protocol, persistence and migration compatibility when renaming internal symbols.
 - Prefer small, reviewable changes and original, consistent UI art. Do not revert approved
   design or guild policy on the strength of an older audit or chat summary alone.
+
+## Token-efficient workflow (especially UI fixes)
+
+Apply these rules by default to reduce unnecessary Codex usage without weakening correctness.
+
+- For UI-only requests, start with the named screen, widget, texture, or symptom. Locate its implementation with targeted filename/symbol searches; inspect only relevant code and direct dependencies. Expand scope only when evidence requires it.
+- Read relevant portions of the project documents linked above. Avoid dumping entire documents, repository trees, logs, or files into context when a targeted excerpt is sufficient. Security boundaries remain mandatory for security-sensitive changes.
+- Prefer the smallest complete UI fix. Reuse existing frames, styling, textures, helpers, and patterns; avoid unrelated refactoring, formatting, or asset regeneration.
+- Do not conduct repository-wide audits, broad dependency analyses, or speculative cleanup for localized visual changes unless requested or evidence requires them.
+- Keep tool output short: focused searches, bounded file ranges, concise diffs, and error summaries. Do not repeat searches or reread unchanged files without reason.
+- For simple layout, anchor, layering, font, color, or spacing changes, validate modified paths and relevant checks. Clearly identify what still needs visual verification inside WoW; never claim an in-game test was performed.
+- When UI work touches shared rendering, saved settings, combat restrictions, gamepad navigation, or localization, expand validation to those boundaries.
+- For signatures, authentication, authorization, relay, Company membership, or cross-guild synchronization, prioritize security and regression coverage over token savings.
+- Keep final reports concise: changes, files touched, tests, and remaining in-game checks or risks. Avoid lengthy progress narration and unsolicited documentation.
+- For long sessions, provide a compact handoff with relevant paths, decisions, and outstanding work instead of carrying unrelated history forward.
+- Efficiency does not override required checks, existing instructions, or Git authorization rules.

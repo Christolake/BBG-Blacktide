@@ -711,6 +711,15 @@ Comms.CommunityAny = Comms.Lobby      -- (older name)
 --  message was dropped. Counters only (this session), nothing is sent.
 -- ---------------------------------------------------------------------------
 Comms.stats = { community = { ok = 0, drop = {} }, lobby = { ok = 0, drop = {} }, fleet = { ok = 0, drop = {} }, other = { ok = 0, drop = {} }, heard = {} }
+-- Who is behind a discard (names and message kinds, a few each). Diagnostics
+-- only: shown by /bt chat, never used for a decision.
+Comms.dropWho = {}
+function Comms.NoteWho(reason, who, kind)
+  local d = Comms.dropWho[reason]
+  if not d then d = { names = {}, order = {}, kinds = {} }; Comms.dropWho[reason] = d end
+  if type(who) == "string" and not d.names[who] and #d.order < 12 then d.names[who] = true; d.order[#d.order + 1] = who end
+  if type(kind) == "string" then d.kinds[kind] = (d.kinds[kind] or 0) + 1 end
+end
 function Comms.Note(which, reason, guild)
   local s = Comms.stats[which]
   if not s then return end
@@ -845,7 +854,11 @@ BT.On("CHAT_MSG_ADDON", function(_, prefix, text, dist, sender, target, zoneChan
       if (kind == "GP2" or kind == "GP3") and BT.SameGuild(gname, BT.GuildName())
         and BT.Network and BT.Network.HeardDirect then BT.Network.HeardDirect(who) end
       local g, verified = BT.Fleet.Vouch(who, gname)
-      if not g then Comms.Note("fleet", "sender not of the Company (" .. tostring(gname) .. ")") return end
+      if not g then
+        local why = "sender not of the Company (" .. tostring(gname) .. ")"
+        Comms.Note("fleet", why); Comms.NoteWho(why, who, kind)
+        return
+      end
       gname, own, vouched = g, BT.SameGuild(g, BT.GuildName()), verified
       Comms.Note("fleet", nil, g)
     else

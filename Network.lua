@@ -2529,6 +2529,13 @@ function N.BridgeStatus()
   local drops = {}
   for r, n in pairs(s.drop) do drops[#drops + 1] = r .. " x" .. n end
   P(BT.Lf("bridge_packets", s.ok, #drops > 0 and ("  | dropped: " .. table.concat(drops, ", ")) or ""))
+  -- who is behind each discard, so a strange one can be traced
+  for reason, d in pairs(type(BT.Comms.dropWho) == "table" and BT.Comms.dropWho or {}) do
+    local kinds = {}
+    for k, n in pairs(d.kinds) do kinds[#kinds + 1] = k .. " x" .. n end
+    table.sort(kinds)
+    P("    " .. reason .. ": " .. table.concat(d.order, ", ") .. (#kinds > 0 and ("  (" .. table.concat(kinds, ", ") .. ")") or ""))
+  end
   if F and F.WaitingOther and F.WaitingOther() then
     P(red .. "  someone left: a new Company channel waits until officers of the linked guilds are reachable (then the linked guilds can receive it)|r")
   end

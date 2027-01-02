@@ -91,6 +91,13 @@ end
 local function titleFont(label)
   inkFont(label,media.."fonts\\Goodmountain\\Goodmountain-Regular.otf",24,"Fonts\\MORPHEUS.TTF")
 end
+-- The hand every signature uses (Hack Hellfury's in the chronicle).
+local function handFont(label)
+  inkFont(label,media.."fonts\\HomemadeApple-Regular.ttf",15,media.."fonts\\EBGaramond-Italic.ttf")
+end
+local function rankFont(label)
+  inkFont(label,media.."fonts\\EBGaramond-Italic.ttf",14,"Fonts\\FRIZQT__.TTF")
+end
 local function bodyFont(label)
   inkFont(label,media.."fonts\\PfefferMediaeval.otf",18,"Fonts\\SKURRI.TTF")
 end
@@ -233,10 +240,15 @@ local function buildBoard()
   f.meta:SetWordWrap(true)
   f.meta:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
+  -- Signed like the Company chronicle: the name by hand, rank and guild below.
   f.sign = UI.Text(f, BT.Font("GameFontHighlight"))
-  f.sign:SetPoint("BOTTOMRIGHT", -18, 82)
+  f.sign:SetPoint("BOTTOMRIGHT", -18, 100)
   f.sign:SetJustifyH("RIGHT")
-  f.sign:SetTextColor(C.text[1], C.text[2], C.text[3])
+  handFont(f.sign)
+  f.signRank = UI.Text(f, BT.Font("GameFontHighlightSmall"))
+  f.signRank:SetPoint("TOPRIGHT", f.sign, "BOTTOMRIGHT", 0, -2)
+  f.signRank:SetJustifyH("RIGHT")
+  rankFont(f.signRank)
 
   f.scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
   f.scroll:SetPoint("TOPLEFT", f.meta, "BOTTOMLEFT", 0, -12)
@@ -251,7 +263,7 @@ local function buildBoard()
   f.text:SetJustifyV("TOP")
   f.text:SetWordWrap(true)
   f.text:SetSpacing(4)
-  for _,label in ipairs({f.count,f.title,f.meta,f.sign,f.text}) do
+  for _,label in ipairs({f.count,f.title,f.meta,f.sign,f.signRank,f.text}) do
     label:SetShadowOffset(0,0)
     label:SetTextColor(.19,.10,.045)
   end
@@ -283,7 +295,7 @@ local function buildBoard()
   f.edit:SetPoint("BOTTOMLEFT",14,28)
   for _,b in ipairs({f.close,f.done,f.prev,f.next,f.edit,f.like}) do paperButton(b) end
   bodyFont(f.text)
-  f.sign:SetWidth(348)
+  f.sign:SetWidth(348);f.signRank:SetWidth(348)
   bindReader(f)
 end
 
@@ -326,8 +338,8 @@ local function render()
   local who = BT.roster and BT.roster[note.author]
   local guild = BT.GuildName()
   local under = (who and who.rank and guild) and (who.rank .. ", " .. guild) or guild
-  if under then sign = sign .. "\n" .. PN.Display(under) end
   f.sign:SetText(sign)
+  f.signRank:SetText(under and PN.Display(under) or "")
 
   f.prev:SetShown(#notes > 1)
   f.next:SetShown(#notes > 1)

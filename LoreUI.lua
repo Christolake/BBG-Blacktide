@@ -39,7 +39,7 @@ local function dateText(r)
   if r.month==0 then return BT.Lf("lore_year",r.year) end
   local month=L["lore_month_"..r.month]
   if r.day==0 then return BT.Lf("lore_month_year",month,r.year) end
-  return BT.Lf("lore_full_date",r.day,month,r.year)
+  return BT.Lf("lore_full_date",BT.DayMonth and BT.DayMonth(r.day,month) or (r.day.." "..month),r.year)
 end
 -- Local illustration hints from the same small catalogue as tools/lore_suggest.py.
 -- Never modify the editorial record or infer an outcome from a mention.
@@ -289,34 +289,37 @@ function P.Open(showSamples)
     -- Muted silk, grouped near the spine and tucked under the page edge.
     local colors={{.30,.55,.33},{.62,.21,.16},{.29,.42,.66}}
     local marks={"markBook",false,"markScroll"}
-    -- A ribbon grows from its short to its long cut while it is chosen or hovered.
-    local function stretch(b,dt)
-      local goal=(b.chosen or b.hover) and 40 or 27
-      local h=b.length+(goal-b.length)*math.min(1,(dt or 1)*14)
-      if math.abs(goal-h)<.5 then h=goal;b:SetScript("OnUpdate",nil) end
-      b.length=h
-      local long=h>33.5
+    -- Short cut, half way while hovered, the full length once chosen.
+    local SHORT,HOVER,LONG,WIDE=30,38,46,28
+    local function cut(tex,long)
       local left,right,top,bottom=0,45/128,0,50/64
       if long then left,right,top,bottom=64/128,125/128,0,49/64 end
-      b.tabArt:SetTexCoord(left,bottom,right,bottom,left,top,right,top)
-      b.ribbon:SetSize(24,h)
+      tex:SetTexCoord(left,bottom,right,bottom,left,top,right,top)
+    end
+    local function stretch(b,dt)
+      local goal=b.chosen and LONG or b.hover and HOVER or SHORT
+      local h=b.length+(goal-b.length)*math.min(1,(dt or 1)*12)
+      if math.abs(goal-h)<.5 then h=goal;b:SetScript("OnUpdate",nil) end
+      b.length=h
+      cut(b.tabArt,h>HOVER+.5)
+      b.ribbon:SetSize(WIDE,h)
     end
     local function animate(b) b:SetScript("OnUpdate",stretch) end
     for i,color in ipairs(colors) do
       local b=CreateFrame("Button",nil,c)
-      b:SetPoint("TOPLEFT",fold-150+(i-1)*32,-472);b:SetSize(30,44)
+      b:SetPoint("TOPLEFT",fold-160+(i-1)*36,-472);b:SetSize(34,LONG+4)
       local ribbon=CreateFrame("Frame",nil,b)
-      ribbon:SetPoint("TOP");ribbon:SetSize(24,27);ribbon:EnableMouse(false)
-      b.ribbon,b.length=ribbon,27
+      ribbon:SetPoint("TOP");ribbon:SetSize(WIDE,SHORT);ribbon:EnableMouse(false)
+      b.ribbon,b.length=ribbon,SHORT
       local tab=ribbon:CreateTexture(nil,"ARTWORK")
       tab:SetAllPoints()
       tab:SetTexture(MEDIA.."echoRibbons")
       tab:SetDesaturated(true)
       tab:SetVertexColor(unpack(color))
       b.tabArt=tab
-      -- A white mark on the silk: the diary, the guild's emblem, an Echo's scroll.
+      -- A white mark on the silk that travels down with its tip.
       local mark=ribbon:CreateTexture(nil,"OVERLAY")
-      mark:SetSize(15,15);mark:SetPoint("TOP",0,-5);mark:SetAlpha(.9)
+      mark:SetSize(17,17);mark:SetPoint("BOTTOM",0,9);mark:SetAlpha(.9)
       b.mark=mark
       if marks[i] then mark:SetTexture(MEDIA..marks[i]) end
       -- The page casts a thin shadow where the silk disappears under it.
@@ -346,17 +349,19 @@ function P.Open(showSamples)
         m:SetTexture(crest);m:SetDesaturated(true);m:SetBlendMode("ADD");m:SetTexCoord(.2,.8,.2,.8)
       end
     end
-    -- A legend under the ribbons names each book; the open one is brighter.
+    -- A legend beside the ribbons, on the leather, with small bookmarks.
     local legend={}
+    local keyNames={"lore_key_diary","lore_key_company","lore_key_echoes"}
     for i=3,1,-1 do
       local key=CreateFrame("Frame",nil,c)
-      key:SetSize(10,10)
+      key:SetSize(8,11)
       local swatch=key:CreateTexture(nil,"ARTWORK")
-      swatch:SetAllPoints();swatch:SetColorTexture(unpack(colors[i]))
-      local name=UI.Text(key,BT.Font("GameFontHighlightSmall"),labels[i])
+      swatch:SetAllPoints();swatch:SetTexture(MEDIA.."echoRibbons")
+      swatch:SetDesaturated(true);swatch:SetVertexColor(unpack(colors[i]));cut(swatch,false)
+      local name=UI.Text(key,BT.Font("GameFontHighlightSmall"),keyNames[i])
       name:SetPoint("LEFT",key,"RIGHT",4,0)
-      if i==3 then key:SetPoint("TOPRIGHT",c,"TOPLEFT",fold-24-math.ceil(name:GetStringWidth() or 90),-528)
-      else key:SetPoint("RIGHT",legend[i+1],"LEFT",-16-math.ceil(name:GetStringWidth() or 80),0) end
+      if i==3 then key:SetPoint("TOPRIGHT",c,"TOPLEFT",fold-172-math.ceil(name:GetStringWidth() or 50),-500)
+      else key:SetPoint("RIGHT",legend[i+1],"LEFT",-12-math.ceil(name:GetStringWidth() or 50),0) end
       key.name=name
       legend[i]=key
     end
@@ -542,7 +547,7 @@ function P.Open(showSamples)
       signature:SetJustifyH("RIGHT");manuscript(signature,"webHand",14)
       local function style()
         manuscript(entryTitle,diary and "journalTitle" or "title",diary and 20 or 18)
-        manuscript(date,website and "webHand" or "italic",website and 14 or 17)
+        manuscript(date,(website or library) and "webHand" or "italic",(website or library) and 14 or 17)
         date:SetJustifyH(website and "RIGHT" or "LEFT")
         manuscript(story,website and "webBody" or "italic",website and 20 or 17)
         manuscript(lead,website and "webBody" or "italic",website and 20 or 17)
@@ -598,6 +603,12 @@ function P.Open(showSamples)
           lead:SetText(leaf.lead)
         end
         story:SetWidth(column);story:SetText(leaf and leaf.text or "")
+        -- The signature follows the closing line instead of a fixed corner.
+        signature:ClearAllPoints();rank:ClearAllPoints()
+        local inked=tonumber(story:GetStringHeight()) or 0
+        local under=math.min(464-108,(leaf and leaf.top or 86)+inked+18)
+        signature:SetPoint("TOPRIGHT",book,"TOPRIGHT",-84,-under)
+        rank:SetPoint("TOPRIGHT",signature,"BOTTOMRIGHT",0,-4)
         if leaf and leaf.art then
           local scale=leaf.art.sheet and 1 or math.min(1,column/(leaf.other and 650 or 320))
           local anchor=(leaf.art.sheet or leaf.other) and "TOPLEFT" or "TOP"
@@ -732,7 +743,8 @@ function P.Open(showSamples)
       -- so their height from the previous page cannot affect pagination.
       manuscript(measure,website and "webBody" or "italic",website and 20 or 17)
       local at=1
-      local bottom=website and 368 or 416
+      -- Fill each page; only the last keeps room for the chronicle's signature.
+      local bottom,SIGN=416,website and 64 or 0
       while at<=#r.story do
         local function passage(start,width,limit)
           measure:SetWidth(width)
@@ -743,7 +755,13 @@ function P.Open(showSamples)
             return #part<=math.floor(width/12)*math.floor((limit-8)/22)
           end)
         end
-        local text,after=passage(at,column,bottom-86)
+        -- The closing passage leaves room for the signature under it.
+        local function fill(start,width,limit)
+          local text,after=passage(start,width,limit)
+          if SIGN>0 and after>#r.story then text,after=passage(start,width,limit-SIGN) end
+          return text,after
+        end
+        local text,after=fill(at,column,bottom-86)
         local pic,other
         -- Website leaves follow the passage. Signed artwork stays authoritative.
         local context=website and {title=at==1 and r.title or ""} or r
@@ -802,13 +820,13 @@ function P.Open(showSamples)
           if pic.sheet and not other and (pic.mapID or 0)>0 and #(pic.objectives or {})==0 then
             local w,h=BT.LoreArt.DeedSize(pic.sheet,column)
             local free=column-w-42
-            if w<=h and free>=160 then
+            if free>=160 then
               pic.sheet.width=w+26
               sideWidth=free
               lead,start=passage(at,free,146)
             end
           end
-          if start<=#r.story then text,after=passage(start,column,bottom-top)
+          if start<=#r.story then text,after=fill(start,column,bottom-top)
           else text,after="",start end
         end
         leaves[#leaves+1]={text=text,other=other,art=pic,top=top,bottom=bottom,
@@ -915,21 +933,22 @@ function P.Open(showSamples)
     -- The compass as an item slot: an icon box with its name on a fading band.
     local parts="Interface\\AddOns\\Blacktide\\Media\\deeds\\archaeologyparts"
     local compass=CreateFrame("Button",nil,win.content)
-    compass:SetSize(right-30,60);compass:SetPoint("TOPLEFT",fold+22,-482)
+    -- Under the book with a small margin, inside the window (content ends at -530).
+    compass:SetSize(right-30,40);compass:SetPoint("TOPLEFT",fold+22,-491)
     compass:RegisterForClicks("LeftButtonUp");compass:RegisterForDrag("LeftButton")
     local band=compass:CreateTexture(nil,"BACKGROUND")
     band:SetTexture(parts);band:SetTexCoord(76/512,340/512,14/256,68/256)
-    band:SetPoint("LEFT",56,0);band:SetSize(right-96,40)
+    band:SetPoint("LEFT",36,0);band:SetSize(right-76,30)
     local icon=compass:CreateTexture(nil,"ARTWORK",nil,1)
     icon:SetTexture("Interface\\AddOns\\Blacktide\\Media\\deeds\\trade_archaeology")
-    icon:SetSize(44,44);icon:SetPoint("LEFT",8,0)
+    icon:SetSize(29,29);icon:SetPoint("LEFT",5,0)
     local box=compass:CreateTexture(nil,"ARTWORK",nil,2)
     box:SetTexture(parts);box:SetTexCoord(0,82/512,0,82/256)
-    box:SetSize(60,60);box:SetPoint("CENTER",icon,"CENTER")
+    box:SetSize(40,40);box:SetPoint("CENTER",icon,"CENTER")
     local name=UI.Text(compass,BT.Font("GameFontNormalLarge"),"note_compass_item")
-    name:SetPoint("TOPLEFT",band,"TOPLEFT",12,-3);name:SetTextColor(.12,1,0)
+    name:SetPoint("TOPLEFT",band,"TOPLEFT",10,-2);name:SetTextColor(.12,1,0)
     local hint=UI.Text(compass,BT.Font("GameFontHighlightSmall"),"echo_drag")
-    hint:SetPoint("TOPLEFT",name,"BOTTOMLEFT",0,-3);hint:SetWidth(right-120)
+    hint:SetPoint("TOPLEFT",name,"BOTTOMLEFT",0,-1);hint:SetWidth(right-96);hint:SetWordWrap(false)
     hint:SetJustifyH("LEFT");hint:SetTextColor(.86,.78,.64)
     compass:SetScript("OnClick",discover)
     -- An account macro carries the compass to an action bar.

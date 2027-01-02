@@ -526,6 +526,17 @@ function BT.PlayerTag(name, info)
   return s
 end
 
+-- "December 19th" in English; the other languages keep their own order
+-- ("19 de diciembre"). month is the localized month name.
+function BT.DayMonth(day, month)
+  local n = tonumber(day) or 0
+  if BT.L.lore_day_month == "month-first" then
+    local teen = n % 100 >= 11 and n % 100 <= 13
+    return month .. " " .. n .. (not teen and ({ "st", "nd", "rd" })[n % 10] or "th")
+  end
+  return BT.Lf("lore_day_month", n, month)
+end
+
 function BT.After(sec, fn, label)
   C_Timer.After(sec, function()
     local start=peaks and debugprofilestop()

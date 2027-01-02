@@ -382,7 +382,7 @@ focused=true;B.UI.padWatchers[1]()
 check(board.halo[3].shown and board.done.padKey=="PAD1" and board.close.padKey=="PAD2","focused note highlights and labels controls")
 focused=false;B.UI.padWatchers[1]()
 check(board.alpha == 1 and board.title.text == "Muster at dusk", "placed notes: the board fades in on the new note")
-check(board.sign.text == "Hack Hellfury\nBlood Guard, Blacktide", "placed notes: signed with name, rank and guild")
+check(board.sign.text == "Hack Hellfury" and board.signRank.text == "Blood Guard, Blacktide", "placed notes: signed by hand with name, then rank and guild")
 check(board.edit.shown and not board.like.shown and not board.prev.shown, "placed notes: the author may edit and take down; one note has no stepping")
 local first = PN.All(world.now)[1]
 local seal

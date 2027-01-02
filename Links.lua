@@ -56,6 +56,9 @@ Lk.Full = full
 local function account()
   BT.db.account = BT.db.account or { chars = {} }
   BT.db.account.chars = BT.db.account.chars or {}
+  -- characters of ANOTHER game account, linked by a live two-way confirmation
+  -- (Lk.RequestLink): { [Name-Realm] = { name, guild, class, level, t } }
+  BT.db.account.linked = type(BT.db.account.linked) == "table" and BT.db.account.linked or {}
   return BT.db.account
 end
 
@@ -112,6 +115,9 @@ function Lk.MyChars()
   for _, c in pairs(account().chars) do
     if inCompany(c.guild) then out[#out + 1] = c end
   end
+  for _, c in pairs(account().linked) do
+    if inCompany(c.guild) and not account().chars[c.name] then c.linked = true; out[#out + 1] = c end
+  end
   table.sort(out, function(a, b) return a.name:lower() < b.name:lower() end)
   return out
 end
@@ -133,7 +139,7 @@ end
 -- my main: my choice while it is a character of the main guild, else the default
 function Lk.MyMain()
   local a = account()
-  local c = a.main and a.chars[a.main]
+  local c = a.main and (a.chars[a.main] or a.linked[a.main])
   if c and mainGuild(c.guild) then return a.main, true end
   return defaultMain(), false
 end
@@ -930,6 +936,7 @@ local mw, mList
 local function behind(name)
   local c = claims()[name:lower()]
   if not c then return true end
+  if account().linked[name] and not account().chars[name] then return false end
   local said = {}
   for _, n in ipairs(c.names) do said[key(n) or n:lower()] = true end
   for _, mine in ipairs(Lk.MyChars()) do
@@ -959,13 +966,135 @@ end
 
 function Lk.SetMain(name)
   local a = account()
-  if not name or not a.chars[name] then return end
-  if not mainGuild(a.chars[name].guild) then BT.Print(L.links_main_guild_only) return end   -- (the main is in Blacktide)
+  local c = name and (a.chars[name] or a.linked[name])
+  if not c then return end
+  if not mainGuild(c.guild) then BT.Print(L.links_main_guild_only) return end   -- (the main is in Blacktide)
   a.main = name
   Lk.Announce()
   if Lk.Refresh then Lk.Refresh() end
   if BT.Settings and BT.Settings.Refresh then BT.Settings.Refresh() end
   BT.Print(BT.Lf("links_main_set", name))
+end
+
+-- ---------------------------------------------------------------------------
+--  Characters of another game account (two accounts, one player)
+--  The game keeps each account's saved data apart, so the addon cannot see the
+--  other account. Both characters must be online: the one asking whispers LA1,
+--  the other confirms BY HAND and answers LA2. Each side then lists the other
+--  in its own claim (LK), so the usual two-way rule still decides the link.
+--  LA3 undoes it. Names come from the game (the whisper's sender).
+-- ---------------------------------------------------------------------------
+local linkAsked = {}                 -- [lower Name-Realm] = GetTime() of my request
+-- The guild a character is known to be in, by my roster or a stored Company roster.
+local function knownGuild(name)
+  local short = BT.Short(name)
+  if BT.roster[short] then return BT.GuildName(), BT.roster[short] end
+  for g, r in pairs(BT.db.crewRoster or {}) do
+    local m = type(r) == "table" and type(r.members) == "table" and r.members[short]
+    if m and inCompany(g) then return g, m end
+  end
+  local seen = BT.Network and BT.Network.SeenGuildOf and BT.Network.SeenGuildOf(short)
+  if seen and inCompany(seen) then return seen end
+end
+local function keepLinked(name, guild, m)
+  local f = full(name)
+  if not f then return end
+  account().linked[f] = { name = f, guild = guild, class = m and m.class, level = m and m.level, t = BT.Now() }
+  changed()
+  Lk.Announce()
+  if Lk.Refresh then Lk.Refresh() end
+end
+function Lk.LinkedOthers()
+  local out = {}
+  for _, c in pairs(account().linked) do out[#out + 1] = c end
+  table.sort(out, function(a, b) return a.name:lower() < b.name:lower() end)
+  return out
+end
+function Lk.RequestLink(name)
+  name = type(name) == "string" and BT.Trim(name) or ""
+  local f = name ~= "" and full(name)
+  if not f or not BT.db or not inCompany(BT.GuildName()) then BT.Print(L.links_other_usage) return false end
+  if key(f) == key(myFullName() or "") or account().chars[f] then BT.Print(L.links_other_same) return false end
+  if not knownGuild(f) then BT.Print(BT.Lf("links_other_unknown", f)) return false end
+  if not Sec.Allow("links_ask", f:lower(), 30) or not Sec.Budget("links_ask_all", 5, 60) then
+    BT.Print(L.links_other_wait) return false
+  end
+  linkAsked[f:lower()] = GetTime()
+  BT.Comms.Whisper(BT.WhisperTarget(BT.Short(f)) or f, "LA1", myFullName() or BT.me, BT.GuildName())
+  BT.Print(BT.Lf("links_other_sent", f))
+  return true
+end
+function Lk.Unlink(name)
+  local f = full(name or "")
+  if not f or not account().linked[f] then return false end
+  account().linked[f] = nil
+  if account().main == f then account().main = nil end
+  changed()
+  Lk.Announce()
+  BT.Comms.Whisper(BT.WhisperTarget(BT.Short(f)) or f, "LA3", myFullName() or BT.me)
+  if Lk.Refresh then Lk.Refresh() end
+  BT.Print(BT.Lf("links_other_removed", f))
+  return true
+end
+-- A popup the player did not open: it never takes the controller's focus.
+local function confirmLink(who, guild, m)
+  local items = {
+    { text = L.links_other_yes, onClick = function()
+        if not knownGuild(who) then return end
+        keepLinked(who, guild, m)
+        BT.Comms.Whisper(BT.WhisperTarget(BT.Short(who)) or who, "LA2", myFullName() or BT.me, BT.GuildName())
+        BT.Print(BT.Lf("links_other_done", who))
+      end },
+    { text = L.links_other_no, onClick = function() end },
+  }
+  UI.Menu(BT.Lf("links_other_ask", who, guild), items, { passive = true })
+end
+BT.Comms.On("LA1", function(sender, dist, gk, claimed, guild)
+  if dist ~= "WHISPER" or not BT.db or not inCompany(BT.GuildName()) then return end
+  if not Sec.Budget("links_la1:" .. sender, 3, 600) then return end
+  local g, m = knownGuild(sender)
+  -- the guild the game or a Company roster shows, never only the one they name
+  if not g or (type(guild) == "string" and guild ~= "" and not BT.SameGuild(g, guild)) then return end
+  if key(claimed or "") ~= key(sender) then return end
+  confirmLink(full(sender), g, m)
+end)
+BT.Comms.On("LA2", function(sender, dist, gk, claimed, guild)
+  if dist ~= "WHISPER" or not BT.db then return end
+  local f = full(sender)
+  local at = f and linkAsked[f:lower()]
+  if not at or GetTime() - at > 180 or key(claimed or "") ~= key(sender) then return end
+  linkAsked[f:lower()] = nil
+  local g, m = knownGuild(sender)
+  if not g then return end
+  keepLinked(f, g, m)
+  BT.Print(BT.Lf("links_other_done", f))
+end)
+BT.Comms.On("LA3", function(sender, dist)
+  if dist ~= "WHISPER" or not BT.db then return end
+  local f = full(sender)
+  if f and account().linked[f] then
+    account().linked[f] = nil
+    if account().main == f then account().main = nil end
+    changed(); Lk.Announce()
+    if Lk.Refresh then Lk.Refresh() end
+    BT.Print(BT.Lf("links_other_removed", f))
+  end
+end)
+-- The prompt for a name, from the links window or First Time Setup.
+local linkDialog
+linkDialog = {
+  text = "%s", button1 = ACCEPT or "OK", button2 = CANCEL or "Cancel", hasEditBox = true, maxLetters = 60,
+  timeout = 0, whileDead = true, hideOnEscape = true,
+  OnAccept = function(self)
+    local box = self.editBox or self.EditBox
+    if box then Lk.RequestLink(box:GetText()) end
+  end,
+  EditBoxOnEnterPressed = function(self) local p = self:GetParent(); linkDialog.OnAccept(p); p:Hide() end,
+}
+function Lk.PromptLinkOther()
+  if not StaticPopup_Show then return end
+  StaticPopupDialogs.BLACKTIDE_LINK_OTHER = linkDialog
+  StaticPopup_Show("BLACKTIDE_LINK_OTHER", L.links_other_prompt)
 end
 
 local function refreshMine()
@@ -997,9 +1126,13 @@ function Lk.OpenMine()
       cols = { { x = 8, w = 24 }, { x = 36, w = 190 }, { x = 230, w = 150 }, { x = 384, w = 170 } },
     })
     mList.frame:SetPoint("TOPLEFT", 0, -84)
+    mw.other = UI.Button(c, 270, 26, "links_other_add", function() Lk.PromptLinkOther() end)
+    mw.other:SetPoint("BOTTOMLEFT", 0, 0)
+    mw.other:SetPadKey("PAD3")
     mList.render = function(row, r)
       row.cols[1]:SetText(r.isMain and "|cffe3d8c4*|r" or "")
-      row.cols[2]:SetText(BT.ClassHex(r.c.class) .. r.c.name .. "|r" .. (r.c.level and (" |cff978f9a(" .. r.c.level .. ")|r") or ""))
+      row.cols[2]:SetText(BT.ClassHex(r.c.class) .. r.c.name .. "|r" .. (r.c.level and (" |cff978f9a(" .. r.c.level .. ")|r") or "")
+        .. (r.c.linked and (" |cffb89a62" .. L.links_other_tag .. "|r") or ""))
       row.cols[3]:SetText("|cff" .. BT.Network.AllyColor(r.c.guild or "") .. (r.c.guild or "?") .. "|r")
       local s = (r.status == "main" or r.status == "confirmed") and ("|cff6fae8f" .. L.links_confirmed .. "|r")
         or (r.status == "nomain" and ("|cffd8423f" .. L.links_nomain .. "|r"))
@@ -1009,7 +1142,16 @@ function Lk.OpenMine()
       row.cols[4]:SetText(s)
     end
     mList.onActivate = function(r) Lk.SetMain(r.c.name) end
-    mList.onClick = function(r, _, button) if button == "LeftButton" then Lk.SetMain(r.c.name) end end
+    local function offerUnlink(r)
+      UI.Menu(BT.Lf("links_other_remove_ask", r.c.name), {
+        { text = L.links_other_remove, onClick = function() Lk.Unlink(r.c.name) end },
+        { text = L.links_other_no, onClick = function() end },
+      })
+    end
+    mList.onClick = function(r, _, button)
+      if button == "LeftButton" then Lk.SetMain(r.c.name)
+      elseif button == "RightButton" and r.c.linked then offerUnlink(r) end
+    end
     mList.onEnter = function(row, r)
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
       GameTooltip:SetText(r.c.name, 1, 1, 1)
@@ -1025,11 +1167,18 @@ function Lk.OpenMine()
         GameTooltip:AddLine(L.links_tip_waiting, 0.8, 0.8, 0.8, true)
       end
       GameTooltip:AddLine(L.links_tip_pick, 1, 0.82, 0, true)
+      if r.c.linked then GameTooltip:AddLine(L.links_tip_other, 0.8, 0.8, 0.8, true) end
       GameTooltip:Show()
     end
     mList.onLeave = function() GameTooltip:Hide() end
     mw.ctx.onAction = function(action)
       if action == "BACK" then mw:Hide() return end
+      if action == "ALT" then Lk.PromptLinkOther() return end
+      if action == "ALT2" then
+        local r = mList.data and mList.data[mList.sel or 0]
+        if r and r.c.linked then offerUnlink(r) end
+        return
+      end
       mList:HandleAction(action)
     end
   end

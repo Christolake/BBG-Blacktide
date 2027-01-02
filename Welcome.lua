@@ -225,7 +225,7 @@ local roleCodes={"T","H","D","Y"}
 local roleKeys={"tank","healer","dps","hybrid"}
 local roleDraft,rolesChanged
 local pages={
-  {title="setup_link",body="setup_link_body",options={1,12}},
+  {title="setup_link",body="setup_link_body",options={1,12,20}},
   {title="setup_community",body="setup_community_body",options={13,14}},
   {title="setup_controls",body="setup_controls_body",options={2,3}},
   {title="setup_notices",body="setup_notices_body",options={4,5,6}},
@@ -258,6 +258,9 @@ end
 local function refresh()
   local w,p=window,pages[page]
   w.heading:SetText(L[p.title])
+  -- page 1 has a third button (another account): its status sits lower
+  w.detail:ClearAllPoints();w.detail:SetPoint("TOPLEFT",302,page==1 and -306 or -278)
+  w.detail:SetHeight(page==1 and 64 or 92)
   w.description:SetText(L[p.body])
   w.counter:SetText(("%02d   /   %02d"):format(page,#pages))
   for i,tab in ipairs(w.tabs) do
@@ -339,6 +342,7 @@ local function change(i, dir)
       if page==#pages then save() else go(page+1) end
     elseif i==11 then window:Hide()
     elseif i==12 then BT.Links.OpenMine()
+    elseif i==20 then BT.Links.PromptLinkOther()
     elseif i==13 then
       window.invite:SetFocus()
       window.invite:HighlightText()
@@ -425,6 +429,7 @@ local function build()
   button(13,"setup_discord",408)
   button(14,"setup_voice",408)
   button(15,"setup_prev")
+  button(20,"setup_link_other",408)          -- a character of another game account
   for n,code in ipairs(roleCodes) do
     button(15+n,nil,408)
     local icon=w.rows[15+n]:CreateTexture(nil,"ARTWORK")

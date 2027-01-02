@@ -553,6 +553,7 @@ local COMMUNITY_KINDS = {
 -- addon messages accepted by whisper (one-to-one answers); everything else
 -- must come on the guild channel or one of the two channels above
 local WHISPER_KINDS = {
+  LA1 = true, LA2 = true, LA3 = true, -- link a character of another account (Links.lua, confirmed by hand)
   RP14 = true,
   CIQ1=true,CIA1=true,
   GIQ1=true, GID1=true,

@@ -453,3 +453,34 @@ check(claim7("Ali") and claim7("Ali").by == nil and claim7("Alice") and claim7("
   "links: a flood of passed-on claims never removes a direct one (" .. nOwn .. " direct, " .. nAll .. " kept)")
 for i = 1, 60 do ttrRoster["F" .. i] = nil end
 Lk7.maxClaims = nil
+
+-- 8. Two game accounts, one player: Mem (Blacktide) and Mallory (The Tide Rises).
+--    Mallory asks; Mem confirms by hand; both then name each other.
+do
+  local function has(t, n) t = t or {}; return t[n] or t[n .. RS] end
+  run(60)
+  giveTTRRoster(Mem)
+  Mallory.BT.db.crewRoster = { ["Blacktide"] = { t = Mallory.BT.Now(), members = { Mem = { name = "Mem" } }, n = 1 } }
+  as(Mem, function() Mem.BT.Links.RecordMe() end)
+  as(Mallory, function() Mallory.BT.Links.RecordMe() end)
+  local pending
+  Mem.BT.UI.Menu = function(_, items) pending = items end
+  as(Mallory, function() Mallory.BT.Links.RequestLink("Mem") end)
+  check(pending ~= nil, "links: the other account gets a confirmation it must answer by hand")
+  check(next(Mem.BT.db.account.linked or {}) == nil, "links: nothing is linked before the answer")
+  as(Mem, function() pending[1].onClick() end)
+  check(has(Mem.BT.db.account.linked, "Mallory") ~= nil and has(Mallory.BT.db.account.linked, "Mem") ~= nil,
+    "links: after the answer each account keeps the other character")
+  run(30)
+  as(Mem, function() Mem.BT.Links.Announce() end)
+  as(Mallory, function() Mallory.BT.Links.Announce() end)
+  run(30)
+  local main, state = Tia.BT.Links.MainOf("Mallory")
+  check(main == "Mem" and state == "confirmed", "links: a character of another account is a confirmed alt of its Blacktide main")
+  -- an unasked answer is ignored
+  as(Bob, function() deliver("Mallory", "LA2", "WHISPER", "Bob", table.pack("Bob" .. RS, "Blacktide")) end)
+  check(has(Mallory.BT.db.account.linked, "Bob") == nil, "links: a confirmation nobody asked for links nothing")
+  as(Mallory, function() Mallory.BT.Links.Unlink("Mem") end)
+  check(has(Mallory.BT.db.account.linked, "Mem") == nil and has(Mem.BT.db.account.linked, "Mallory") == nil,
+    "links: unlinking removes it on both accounts")
+end

@@ -1081,6 +1081,13 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Crew.Open()                              -- the company crew: both guilds, alts under their main
   elseif cmd == "main" then
     if rest:lower():match("^%s*debug") then BT.Links.Debug() else BT.Links.OpenMine() end   -- my characters, pick my main
+  elseif cmd == "alt" then
+    -- a character of another game account: /bt alt add Name, /bt alt remove Name
+    local verb, who = (rest or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    verb = (verb or ""):lower()
+    if verb == "add" then BT.Links.RequestLink(who)
+    elseif verb == "remove" then if not BT.Links.Unlink(who) then BT.Print(BT.L.links_other_usage) end
+    else BT.Links.PromptLinkOther() end
   elseif cmd == "alts" then
     BT.Links.OpenUnlinked()                     -- officers: characters with no confirmed main
   elseif cmd == "officers" then

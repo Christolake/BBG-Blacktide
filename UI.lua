@@ -2936,9 +2936,12 @@ function Grid:HandleAction(action)
   return true
 end
 
-function UI.Menu(titleText, items)
+-- opts.passive: a menu the player did not open (a request from someone else)
+-- never takes the controller (GamePad.lua ctx.passive).
+function UI.Menu(titleText, items, opts)
   if not menu then buildMenu() end
   if menu:IsShown() then menu:Hide() end
+  menu.ctx.passive = (type(opts) == "table" and opts.passive) and true or nil
   menu.title:SetText(titleText or "")
   local top = math.max(36, 12 + math.ceil(menu.title:GetStringHeight() or 0) + 10)
   menu.list.frame:ClearAllPoints()

@@ -7,7 +7,7 @@ for _,f in ipairs({path.."/TestFactories.lua",path.."/TestFixtures.lua","develop
   assert(loadfile(f))("BlacktideDev",sentinel)
 end
 local E=sentinel.DevTestEngine
-local expected={ranks=42,credentials=16,sync=21}
+local expected={ranks=42,credentials=16,sync=23}
 local results={}
 for _,g in ipairs(E.Groups) do
   local r=E.Run(g)

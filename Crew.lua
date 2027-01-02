@@ -231,10 +231,10 @@ end
 
 -- parts of one sync, by sender and sync id
 local inbox = {}
-function Cr.SyncProgress(guild)
+function Cr.SyncProgress(guild, within)
   local best
   for _,b in pairs(inbox) do
-    if b.guild and BT.SameGuild(b.guild,guild) and b.last and GetTime()-b.last<90
+    if b.guild and BT.SameGuild(b.guild,guild) and b.last and GetTime()-b.last<(within or 90)
       and (not best or b.last>best.last) then best=b end
   end
   if best then return best.n,best.total,best.parts,best.last end
@@ -531,6 +531,7 @@ function Cr.WatchRefresh()
   if not BT.db or not BT.HasSisterGuild() then return end
   local f = watchBar()
   local started, since, last = GetTime(), BT.Now(), 0
+  f.reasks, f.reaskAt = 0, nil
   f.started = started
   local officer = BT.RealOfficerSelf()
   local base = { at = started, heard = Cr.wire and Cr.wire.heard or 0, sent = Cr.wire and Cr.wire.sent or 0,
@@ -552,14 +553,24 @@ function Cr.WatchRefresh()
     for _, g in ipairs(guilds) do
       local t = Cr.SyncedAt(g)
       if t and t >= since - 5 then fresh = fresh + 1 end
-      local n, total, parts, at = Cr.SyncProgress(g)
+      local n, total, parts, at = Cr.SyncProgress(g, WATCH_MAX)
       if n and (not partial or n / total > partial[1] / partial[2]) then partial, partialGuild = { n, total, parts, at }, g end
     end
     drawParts(f, partial and partial[3], partial and partial[2])
     if #guilds > 0 and fresh == #guilds then return finish(L.crew_sync_done, true) end
     local met = BT.Officers.SisterInTouch(age + 1)
-    -- Keep watching while parts still arrive, up to fifteen minutes.
-    local arriving = partial and partial[4] and last - partial[4] < KEEP_ARRIVING and age < WATCH_MAX
+    -- A stalled roster is asked for again. The officers send the same
+    -- snapshot, and its parts join the ones already here.
+    if partial and partial[4] and last - partial[4] > 30 and last - (f.reaskAt or started) > 45
+      and (f.reasks or 0) < 6 and age < WATCH_MAX then
+      f.reasks, f.reaskAt = (f.reasks or 0) + 1, last
+      local t = Cr.SyncedAt(partialGuild) or 0
+      BT.Comms.Broadcast("XQ", t)
+      if officer and BT.Ledger and BT.Ledger.Hello then BT.Ledger.Hello() end
+    end
+    -- Keep watching while parts still arrive (or were just asked for again).
+    local arriving = partial and partial[4] and age < WATCH_MAX
+      and (last - partial[4] < KEEP_ARRIVING or (f.reaskAt and last - f.reaskAt < KEEP_ARRIVING))
     if age >= WATCH_FOR and not arriving then
       if partial then return finish(BT.Lf("crew_sync_partial", partialGuild, partial[1], partial[2])) end
       if not officer then return finish(L.crew_sync_member) end

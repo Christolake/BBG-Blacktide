@@ -224,6 +224,7 @@ BT.strings.pt = {
   crew_sync_asking = "Pedindo o registro da Companhia aos seus oficiais…",
   crew_sync_met = "%s respondeu. Aguardando o registro…",
   crew_sync_parts = "Registro de %s: %d de %d partes",
+  crew_sync_lastpart = "(última há %d s)",
   crew_sync_done = "Registro da Companhia atualizado.",
   crew_sync_wire = "Partes do registro recebidas: %d · enviadas: %d · descartadas antes do envio: %d.",
   crew_sync_refused = "Última recusa: %s.",

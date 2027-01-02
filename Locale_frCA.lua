@@ -224,6 +224,7 @@ BT.strings.fr = {
   crew_sync_asking = "Demande du registre de la Compagnie à tes officiers…",
   crew_sync_met = "%s a répondu. En attente du registre…",
   crew_sync_parts = "Registre de %s : %d parties sur %d",
+  crew_sync_lastpart = "(dernière il y a %d s)",
   crew_sync_done = "Registre de la Compagnie à jour.",
   crew_sync_wire = "Parties du registre reçues : %d · envoyées : %d · écartées avant l’envoi : %d.",
   crew_sync_refused = "Dernier refus : %s.",

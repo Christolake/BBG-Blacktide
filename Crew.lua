@@ -237,7 +237,7 @@ function Cr.SyncProgress(guild)
     if b.guild and BT.SameGuild(b.guild,guild) and b.last and GetTime()-b.last<90
       and (not best or b.last>best.last) then best=b end
   end
-  if best then return best.n,best.total end
+  if best then return best.n,best.total,best.parts,best.last end
 end
 local function collect(sender, sid, part, total, payload, guild, shared)
   part, total = tonumber(part), tonumber(total)
@@ -466,21 +466,42 @@ end)
 --  Display only: it reads the same state the exchange uses and decides nothing.
 -- ---------------------------------------------------------------------------
 local bar
-local WATCH_FOR = 150
+local WATCH_FOR, KEEP_ARRIVING, WATCH_MAX = 150, 60, 900
 local function watchBar()
   if bar then return bar end
   local f = CreateFrame("Frame", nil, UIParent)
-  f:SetSize(340, 58); f:SetPoint("TOP", UIParent, "TOP", 0, -150)
+  f:SetSize(340, 74); f:SetPoint("TOP", UIParent, "TOP", 0, -150)
   f:SetFrameStrata("DIALOG"); f:EnableMouse(false); f:Hide()
   local bg = f:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(.06, .03, .02, .82)
   local track = f:CreateTexture(nil, "BORDER")
-  track:SetPoint("BOTTOMLEFT", 10, 8); track:SetSize(320, 6); track:SetColorTexture(.22, .13, .08, 1)
+  track:SetPoint("BOTTOMLEFT", 10, 24); track:SetSize(320, 6); track:SetColorTexture(.22, .13, .08, 1)
   f.fill = f:CreateTexture(nil, "ARTWORK")
   f.fill:SetPoint("LEFT", track, "LEFT"); f.fill:SetSize(1, 6); f.fill:SetColorTexture(.72, .60, .38, 1)
   f.label = UI.Text(f, BT.Font("GameFontHighlightSmall"))
   f.label:SetPoint("TOP", 0, -7); f.label:SetWidth(320)
+  -- One segment per roster part: lit when that part has arrived.
+  f.strip = CreateFrame("Frame", nil, f)
+  f.strip:SetPoint("BOTTOMLEFT", 10, 8); f.strip:SetSize(320, 9)
+  local base = f.strip:CreateTexture(nil, "BACKGROUND")
+  base:SetAllPoints(); base:SetColorTexture(.14, .08, .05, 1)
+  f.segments = {}
+  f.strip:Hide()
   bar = f
   return f
+end
+local function drawParts(f, parts, total)
+  if not parts or not total or total < 1 then f.strip:Hide(); return end
+  local w = 320 / total
+  for i = 1, total do
+    local seg = f.segments[i]
+    if not seg then seg = f.strip:CreateTexture(nil, "ARTWORK"); f.segments[i] = seg end
+    seg:ClearAllPoints(); seg:SetPoint("LEFT", f.strip, "LEFT", (i - 1) * w, 0)
+    seg:SetSize(math.max(1, w - (w > 3 and 1 or 0)), 9)
+    if parts[i] then seg:SetColorTexture(.86, .72, .42, 1) else seg:SetColorTexture(.30, .18, .11, 1) end
+    seg:Show()
+  end
+  for i = total + 1, #f.segments do f.segments[i]:Hide() end
+  f.strip:Show()
 end
 local function step(f, frac, text)
   f.fill:SetWidth(math.max(1, 320 * math.min(1, frac)))
@@ -515,6 +536,7 @@ function Cr.WatchRefresh()
   local base = { at = started, heard = Cr.wire and Cr.wire.heard or 0, sent = Cr.wire and Cr.wire.sent or 0,
     dropped = BT.Comms.DroppedKinds and BT.Comms.DroppedKinds.XR or 0 }
   local function finish(text, ok)
+    if ok then drawParts(f, nil) end
     step(f, ok and 1 or f.fill:GetWidth() / 320, text)
     local elapsed = math.floor(GetTime() - started)
     BT.Print(("%s (%d:%02d)"):format(text, math.floor(elapsed / 60), elapsed % 60)
@@ -530,12 +552,15 @@ function Cr.WatchRefresh()
     for _, g in ipairs(guilds) do
       local t = Cr.SyncedAt(g)
       if t and t >= since - 5 then fresh = fresh + 1 end
-      local n, total = Cr.SyncProgress(g)
-      if n and (not partial or n / total > partial[1] / partial[2]) then partial, partialGuild = { n, total }, g end
+      local n, total, parts, at = Cr.SyncProgress(g)
+      if n and (not partial or n / total > partial[1] / partial[2]) then partial, partialGuild = { n, total, parts, at }, g end
     end
+    drawParts(f, partial and partial[3], partial and partial[2])
     if #guilds > 0 and fresh == #guilds then return finish(L.crew_sync_done, true) end
     local met = BT.Officers.SisterInTouch(age + 1)
-    if age >= WATCH_FOR then
+    -- Keep watching while parts still arrive, up to fifteen minutes.
+    local arriving = partial and partial[4] and last - partial[4] < KEEP_ARRIVING and age < WATCH_MAX
+    if age >= WATCH_FOR and not arriving then
       if partial then return finish(BT.Lf("crew_sync_partial", partialGuild, partial[1], partial[2])) end
       if not officer then return finish(L.crew_sync_member) end
       local skip = Cr.sendSkipped
@@ -546,7 +571,8 @@ function Cr.WatchRefresh()
       return finish(L.crew_sync_noone)
     end
     if partial then
-      step(f, .45 + .5 * partial[1] / partial[2], BT.Lf("crew_sync_parts", partialGuild, partial[1], partial[2]))
+      step(f, .45 + .5 * partial[1] / partial[2], BT.Lf("crew_sync_parts", partialGuild, partial[1], partial[2])
+        .. "  " .. BT.Lf("crew_sync_lastpart", math.floor(last - (partial[4] or last))))
     elseif #met > 0 then
       step(f, .4, BT.Lf("crew_sync_met", table.concat(met, ", ")))
     else

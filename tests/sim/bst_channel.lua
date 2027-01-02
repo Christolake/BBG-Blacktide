@@ -29,6 +29,30 @@ check(not b.BT.Fleet.ChannelName(),"other guild initially disconnected")
 ARMADA_OFF,FLEET_OFF=true,true
 check(b.BT.Fleet.Probe("Alice"),"authorized remote officer probes directly")
 check(b.BT.Fleet.ChannelName()==name,"direct authenticated recovery works across split channels")
+-- Members of The Tide Rises on 1.3.x only take the channel from a guild
+-- broadcast. A 1.14 officer sends it only while everyone online may have it.
+do
+  local x=b.BT
+  local versions={Old="1.3.17",New="1.14.0-beta1",Other="1.3.17"}
+  local allowed={Dora=true,Old=true,New=true,Other=true}
+  dr.Old={rankIndex=5,online=true};dr.New={rankIndex=5,online=true}
+  local saved={x.HasAddon,x.ChannelAccess,x.Comms.VersionAtLeast,x.Comms.Broadcast,x.db.versions}
+  x.db.versions=versions
+  x.HasAddon=function(n) return versions[n]~=nil end
+  x.ChannelAccess=function(g,n) if g=="The Tide Rises" then return allowed[n] end return true end
+  x.Comms.VersionAtLeast=function(v,min) return v==min end
+  local sent=0
+  x.Comms.Broadcast=function(kind,...) if kind=="FC2" then sent=sent+1 end return saved[4](kind,...) end
+  deliver("Dora","FQ2","GUILD","Old",table.pack(domain,1,0,nil))
+  run(35)
+  check(sent==1,"an older TTR member gets the channel while every online guildmate may have it")
+  allowed.Other=false
+  deliver("Dora","FQ2","GUILD","New",table.pack(domain,1,0,nil))
+  run(35)
+  check(sent==1,"no guild broadcast while an unconfirmed guildmate is online")
+  x.HasAddon,x.ChannelAccess,x.Comms.VersionAtLeast,x.Comms.Broadcast,x.db.versions=unpack(saved,1,5)
+  dr.Old,dr.New=nil,nil
+end
 local function packet(sender,dist,rev,p,nonce,pw)
   deliver("Dora","FC2",dist,sender,table.pack(domain,p,rev,"BBGFbad000001",pw or "badpassword1",nonce or ""))
 end

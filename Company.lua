@@ -207,6 +207,21 @@ local function broadcast()
       markFK()
       if d.private or altGuild() then
         BT.Comms.Broadcast("FN3",domain,p,d.rev,d.private and "1" or "0")
+        -- Members on 1.3.x only take the channel from a guild broadcast (FC2).
+        -- Send it only while EVERY guildmate online with the addon may have it
+        -- (a confirmed main still in the main guild), and one of them needs it.
+        -- Addon messages reach only who is online now, so nobody else gets it.
+        if not d.private and altGuild() then
+          local older, everyone = false, true
+          for who, m in pairs(BT.roster) do
+            if m.online and not BT.IsMe(who) and BT.HasAddon(who) then
+              if access(BT.GuildName(), who) ~= true then everyone = false; break end
+              local v = BT.db.versions and BT.db.versions[who]
+              if not v or not BT.Comms.VersionAtLeast(v, "1.14.0-beta1") then older = true end
+            end
+          end
+          if older and everyone then BT.Comms.Broadcast("FC2",domain,p,d.rev or 0,d.name,d.pw,"") end
+        end
       else
         BT.Comms.Broadcast("FC2",domain,p,d.rev or 0,d.name,d.pw,"")
       end

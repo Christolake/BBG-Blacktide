@@ -1799,22 +1799,16 @@ end
 -- ---------------------------------------------------------------------------
 --  Money matters of a bounty (BountyPay.lua)
 -- ---------------------------------------------------------------------------
-local potPopupFor
--- Do not reassign Blizzard's global (even to the same table). On Forever,
--- this can taint the Escape handler and its protected casting calls.
-local potDialog
-potDialog = {
-  text = "%s", button1 = ACCEPT or "OK", button2 = CANCEL or "Cancel", hasEditBox = true, maxLetters = 6,
-  timeout = 0, whileDead = true, hideOnEscape = true,
-  OnAccept = function(self)
-    local box = self.editBox or self.EditBox
-    local gold = tonumber(box and box:GetText() or "") or 0
-    local ok, err = BT.BountyPay.Back(potPopupFor, math.floor(gold) * 10000)
+-- Gold for a bounty's pot, typed in the addon's own prompt (a StaticPopup
+-- taints the gamepad bindings on Forever).
+local function askPot(id)
+  UI.Prompt(L.pot_ask, function(text)
+    local gold = tonumber(text or "") or 0
+    local ok, err = BT.BountyPay.Back(id, math.floor(gold) * 10000)
     if not ok then BT.Print(L[err or "pot_err_full"]) end
     R.RefreshDetail()
-  end,
-  EditBoxOnEnterPressed = function(self) local p = self:GetParent(); potDialog.OnAccept(p); p:Hide() end,
-}
+  end, { maxLetters = 6 })
+end
 
 function R.MoneyMenu(b)
   local Pay = BT.BountyPay
@@ -1832,11 +1826,7 @@ function R.MoneyMenu(b)
     end
     local mine = b.pot and b.pot[me] and b.pot[me].c or 0
     items[#items + 1] = { text = L.pot_add, onClick = function()
-      potPopupFor = b.id
-      if type(StaticPopupDialogs) == "table" and StaticPopup_Show then
-        StaticPopupDialogs.BLACKTIDE_BOUNTY_POT = potDialog
-        StaticPopup_Show("BLACKTIDE_BOUNTY_POT", L.pot_ask)
-      end
+      askPot(b.id)
     end }
     if mine > 0 then items[#items + 1] = { text = BT.Lf("pot_take_out", BT.Bounty.Money(mine)), onClick = function() Pay.Back(b.id, 0); R.RefreshDetail() end } end
   end

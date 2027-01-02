@@ -743,20 +743,22 @@ bounties = {}
 BT.Roleplay.RefreshBoard()
 assert(hasText("bounty_empty"),"empty list has an empty state")
 board:Hide()
--- Register only the addon-owned dialog when the user actually requests it.
-local oldMenu,oldShow=BT.UI.Menu,StaticPopup_Show
-local items,opened,contributed
+-- The pot's gold is typed in the addon's own prompt, never a StaticPopup
+-- (an addon popup taints the gamepad bindings on Forever).
+local oldMenu,oldShow,oldPrompt=BT.UI.Menu,StaticPopup_Show,BT.UI.Prompt
+local items,opened,contributed,accept
 BT.UI.Menu=function(_,entries) items=entries end
+BT.UI.Prompt=function(_,fn) accept=fn end
 BT.Short=function(n) return n end
 BT.BountyPay={Debts=function() return {} end,Back=function(id,amount) contributed={id,amount};return true end}
 StaticPopup_Show=function(key) opened=key end
 BT.Roleplay.MoneyMenu({id="test-pot",target="Enemy"})
 assert(items and items[1].text=="pot_add")
 items[1].onClick()
-assert(opened=="BLACKTIDE_BOUNTY_POT" and StaticPopupDialogs==nativeDialogs)
-nativeDialogs.BLACKTIDE_BOUNTY_POT.OnAccept({EditBox={GetText=function() return "10" end}})
+assert(accept and not opened and StaticPopupDialogs==nativeDialogs and next(nativeDialogs)==nil)
+accept("10")
 assert(contributed[1]=="test-pot" and contributed[2]==100000)
-BT.UI.Menu,StaticPopup_Show=oldMenu,oldShow
+BT.UI.Menu,StaticPopup_Show,BT.UI.Prompt=oldMenu,oldShow,oldPrompt
 StaticPopupDialogs=originalDialogs
 local workshop=BT.Professions.Build()
 workshop.OnShowTab()

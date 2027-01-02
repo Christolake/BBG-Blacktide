@@ -239,12 +239,12 @@ function Cr.SyncProgress(guild)
   end
   if best then return best.n,best.total end
 end
-local function collect(sender, sid, part, total, payload, guild)
+local function collect(sender, sid, part, total, payload, guild, shared)
   part, total = tonumber(part), tonumber(total)
   if type(sid) ~= "string" or not sid:match("^%d+$") or #sid > 16 then return nil end
   if not part or not total or total < 1 or total > MAX_PARTS or part < 1 or part > total then return nil end
   if type(payload) ~= "string" or #payload > PAYLOAD + 20 then return nil end
-  local k = sender .. "|" .. sid
+  local k = shared or (sender .. "|" .. sid)
   local b = inbox[k]
   if not b then
     b = { total = total, parts = {}, n = 0, t = GetTime(), guild=guild }
@@ -438,7 +438,10 @@ BT.Comms.On("XB", function(sender, dist, gk, g, sid, t, part, total, payload)
   if not t then return end
   local old = stored(g)
   if old and (old.t or 0) >= t then return end                    -- (not newer: don't even collect)
-  local text = collect(sender, sid, part, total, payload, g)
+  -- Every officer holding this roster sends the same parts (same snapshot
+  -- time, same order). Pool them, so a busy guild fills in from several
+  -- officers instead of waiting for one slow stream. A mismatch fails parse.
+  local text = collect(sender, sid, part, total, payload, g, "xb|" .. g:lower() .. "|" .. t .. "|" .. tostring(total))
   if not text then return end
   local members, n = parse(text, g, t)
   if members then install(g, t, members, n, old and old.by or nil, bst() and sender or BT.Short(sender)) end

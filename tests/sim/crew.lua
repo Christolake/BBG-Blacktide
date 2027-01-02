@@ -250,3 +250,14 @@ do
   check(not guard(),"queued request blocked after unlink")
   ttrRoster.Tia.online=true
 end
+
+-- A busy guild: two officers each get half of the same roster through.
+do
+  local t = Mem.BT.Now() + 60
+  local a = "Pool:MAGE:60:5:Swab:1:0"
+  local b2 = "Zed:ROGUE:40:5:Swab:0:2"
+  deliver("Mem", "XB", "GUILD", "Bob", table.pack("The Tide Rises", "701", t, 1, 2, a))
+  deliver("Mem", "XB", "GUILD", "Alice", table.pack("The Tide Rises", "702", t, 2, 2, b2))
+  local r = R(Mem, "The Tide Rises")
+  check(r and r.t == t and r.members.Pool and r.members.Zed, "roster parts from two officers of my guild combine")
+end

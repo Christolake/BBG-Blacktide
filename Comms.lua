@@ -276,7 +276,9 @@ local function pump()
       -- per kind, for diagnostics (the Company roster refresh report)
       if k=="dropped" and item.kind then Comms.DroppedKinds[item.kind]=(Comms.DroppedKinds[item.kind] or 0)+1 end
     end
-    if outboundPaused(item.kind) or GetTime()-item.at>(item.chat and 115 or 300) or (item.guard and not item.guard())
+    -- A roster is useless without its tail: its parts wait longer than other bulk.
+    local life=item.chat and 115 or (item.kind=="XB" or item.kind=="XR") and 900 or 300
+    if outboundPaused(item.kind) or GetTime()-item.at>life or (item.guard and not item.guard())
       or (item.dist=="WHISPER" and isGone(item.target)) then
       bump("dropped")
     else

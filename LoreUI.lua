@@ -34,6 +34,29 @@ local function manuscript(fs,kind,size)
   fs:SetTextColor(.23,.13,.075)
   if fs.SetShadowColor then fs:SetShadowColor(0,0,0,0) end
 end
+-- Settings > General "Dates in the text" (off by default): dates written in
+-- chronicle prose follow the page date's style. Display only; the record is
+-- unchanged. The chronicle is written in English.
+local MONTHS={January=1,February=2,March=3,April=4,May=5,June=6,July=7,August=8,
+  September=9,October=10,November=11,December=12}
+local MOONS={"First","Second","Third","Fourth","Fifth","Sixth","Seventh","Eighth","Ninth","Tenth","Eleventh","Twelfth"}
+local function nth(d)
+  d=tonumber(d) or 0
+  local teen=d%100>=11 and d%100<=13
+  return d..(not teen and ({"st","nd","rd"})[d%10] or "th")
+end
+function P.TextDates(text,moon)
+  if type(text)~="string" then return text end
+  text=text:gsub("Year (%d+)","Year %1 ADP"):gsub(" ADP ADP"," ADP"):gsub(" ADP BDP"," BDP")
+  if not moon then return text end
+  return (text:gsub("()(%u%l+) (%d%d?)(%f[%D])",function(at,month,day)
+    local i=MONTHS[month]
+    if not i then return nil end
+    local before=text:sub(math.max(1,at-2),at-1)
+    local article=(at==1 or before:match("[%.!?]%s$") or before:match("\n$")) and "The" or "the"
+    return ("%s %s day of the %s Moon"):format(article,nth(day),MOONS[i])
+  end))
+end
 -- styled: the date at the top of a page, in the style chosen in Settings >
 -- General ("19th day of the Twelfth Moon"). Lists keep "December 19th".
 local function dateText(r,styled)
@@ -44,7 +67,8 @@ local function dateText(r,styled)
   local month=L["lore_month_"..r.month]
   if r.day==0 then
     local moonName=moon and L["lore_moon_"..r.month]
-    return BT.Lf("lore_month_year",moonName and BT.Lf("lore_moon_month",moonName) or month,year)
+    local text=BT.Lf("lore_month_year",moonName and BT.Lf("lore_moon_month",moonName) or month,year)
+    return (text:gsub("^%l",string.upper))             -- "The Ninth Moon" opens the line
   end
   return BT.Lf("lore_full_date",BT.DayMonth and BT.DayMonth(r.day,month,r.month,moon) or (r.day.." "..month),year)
 end
@@ -579,6 +603,24 @@ function P.Open(showSamples)
         entryTitle:ClearAllPoints()
         entryTitle:SetJustifyH(website and "CENTER" or "LEFT")
         entryTitle:SetWidth(website and column-90 or column)
+        -- A title that wraps is balanced: the narrowest width that keeps the
+        -- same number of lines, so both lines are about as long.
+        if website then
+          local full=column-90
+          entryTitle:SetHeight(0)                           -- measure freely; restored below
+          local tall=tonumber(entryTitle:GetStringHeight()) or 0
+          local line=tonumber(entryTitle.GetLineHeight and entryTitle:GetLineHeight() or nil) or 20
+          if tall>line*1.5 then
+            local lo,hi=math.floor(full*.45),full
+            for _=1,9 do
+              local mid=math.floor((lo+hi)/2)
+              entryTitle:SetWidth(mid)
+              if (tonumber(entryTitle:GetStringHeight()) or 0)>tall+1 then lo=mid+1 else hi=mid end
+            end
+            entryTitle:SetWidth(hi)
+          end
+          entryTitle:SetHeight(46)
+        end
         -- A wrapped title is only as wide as its longest line, not the box.
         local inked=entryTitle.GetWrappedWidth and entryTitle:GetWrappedWidth() or entryTitle:GetStringWidth()
         local span=website and math.min(column-90,math.ceil(tonumber(inked) or 0)+4) or column
@@ -735,6 +777,9 @@ function P.Open(showSamples)
       leaves={}
       if not r then return end
       story:SetWidth(column)
+      if BT.db and BT.db.loreTextDates and not r.events and not library and type(r.story)=="string" then
+        r=setmetatable({story=P.TextDates(r.story,BT.db.loreDates=="moon")},{__index=r})
+      end
       if r.events then
         manuscript(measure,"journal",14)
         leaves=BT.Journal.Pages(r,function(text,map,inset)

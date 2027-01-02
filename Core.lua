@@ -1208,12 +1208,17 @@ function BT.RebuildRoster()
   local timer=BT.PerfStart()
   local n = GetNumGuildMembers and GetNumGuildMembers() or 0
   local r, full = {}, {}
+  local rows, dupes = 0, {}
   local myGuid = UnitGUID and UnitGUID("player")
   for i = 1, n do
     local name, rank, rankIndex, level, classLoc, zone, note, onote, online, status, classFile, _, _, _, _, _, guid = GetGuildRosterInfo(i)
     if name and guid and guid == myGuid then BT.SetMe(BT.Short(name)) end
     if name then
       local short = BT.Short(name)
+      rows = rows + 1
+      -- Two characters from connected realms can share a name once the realm
+      -- is dropped. The list is still complete; only that name is ambiguous.
+      if r[short] then dupes[#dupes + 1] = short end
       r[short] = {
         name = short, rank = rank, rankIndex = rankIndex, level = level or 0,
         classLoc = classLoc, class = classFile, zone = zone,
@@ -1236,6 +1241,7 @@ function BT.RebuildRoster()
     BT.rosterOfficerSource = r
   end
   BT.rosterCount = n
+  BT.rosterRows, BT.rosterDupes = rows, dupes
   BT.rosterGuild = BT.GuildName()
   trackFirstSeen(r)
   if timer then BT.PerfEnd("Roster.Index",timer) end

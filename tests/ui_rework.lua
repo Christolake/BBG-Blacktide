@@ -1373,7 +1373,7 @@ do
   end
   assert(settingsList.data[3].label()=="opt_my_chars" and settingsList.rows[3].headBg:IsShown())
   assert(settingsList.data[4].label()=="opt_lore_dates" and not settingsList.rows[4].headBg:IsShown())
-  assert(settingsList.data[5].label()=="opt_bg_opacity" and not settingsList.rows[5].headBg:IsShown())
+  assert(settingsList.data[5].label()=="opt_lore_text_dates" and settingsList.data[6].label()=="opt_bg_opacity")
   -- Search: both lists narrow to the settings that match, and come back.
   do
     local S=BT.Settings

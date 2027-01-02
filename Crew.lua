@@ -273,9 +273,13 @@ local function sendOwn(to)
   local tokens = {}
   for _, m in pairs(BT.roster) do tokens[#tokens + 1] = packMember(m) end
   local listed = GetNumGuildMembers and GetNumGuildMembers()
-  if type(BT.rosterCount) == "number" and (#tokens == 0 or #tokens ~= BT.rosterCount
+  -- Every row was read; names shared across connected realms count once.
+  local read = tonumber(BT.rosterRows) or #tokens
+  local shared = type(BT.rosterDupes) == "table" and #BT.rosterDupes or 0
+  local complete = read == BT.rosterCount and #tokens + shared == read
+  if type(BT.rosterCount) == "number" and (#tokens == 0 or not complete
     or not BT.SameGuild(BT.rosterGuild, BT.GuildName())
-    or (listed and listed ~= #tokens)) then
+    or (listed and listed ~= read)) then
     -- Never send a partial roster. Keep why, for the refresh bar's report.
     Cr.sendSkipped = { at = GetTime(), have = #tokens, want = listed or BT.rosterCount }
     return
@@ -490,7 +494,9 @@ local function wireReport(base)
   local names = 0
   for _ in pairs(BT.roster or {}) do names = names + 1 end
   out = out .. "\n" .. BT.Lf("crew_sync_session", w.heard, w.sent, w.sentTo or "-",
-    names, tonumber(BT.rosterCount) or 0, GetNumGuildMembers and GetNumGuildMembers() or 0)
+    names, tonumber(BT.rosterRows) or tonumber(BT.rosterCount) or 0, GetNumGuildMembers and GetNumGuildMembers() or 0)
+  local dupes = type(BT.rosterDupes) == "table" and BT.rosterDupes or {}
+  if #dupes > 0 then out = out .. " " .. BT.Lf("crew_sync_dupes", #dupes, table.concat(dupes, ", ", 1, math.min(#dupes, 5))) end
   if w.met then out = out .. " " .. BT.Lf("crew_sync_last", w.met.target, w.met.outcome) end
   -- The game lists only online members while offline ones are hidden: the
   -- roster then looks incomplete and is never sent.
@@ -509,7 +515,7 @@ function Cr.WatchRefresh()
     step(f, ok and 1 or f.fill:GetWidth() / 320, text)
     local elapsed = math.floor(GetTime() - started)
     BT.Print(("%s (%d:%02d)"):format(text, math.floor(elapsed / 60), elapsed % 60)
-      .. (officer and not ok and ("\n" .. wireReport(base)) or ""))
+      .. (not ok and ("\n" .. wireReport(base)) or ""))
     f:SetScript("OnUpdate", nil)
     BT.After(ok and 3 or 8, function() if f:GetScript("OnUpdate") == nil then f:Hide() end end)
   end

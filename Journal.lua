@@ -260,8 +260,8 @@ local function title(id)
   local year,month,day=id:match("^(%d+)%-(%d+)%-(%d+)$")
   local m=month and BT.L and BT.L["lore_month_"..tonumber(month)]
   if not m then return id end
-  if BT.DayMonth and BT.L.lore_day_month=="month-first" then return BT.DayMonth(day,m)..", "..year end
-  return (BT.DayMonth and BT.DayMonth(day,m) or (tonumber(day).." "..m)).." "..year
+  if BT.DayMonth and BT.L.lore_day_month=="month-first" and not (BT.db and BT.db.loreDates=="moon") then return BT.DayMonth(day,m,month)..", "..year end
+  return (BT.DayMonth and BT.DayMonth(day,m,month) or (tonumber(day).." "..m))..(BT.db and BT.db.loreDates=="moon" and ", " or " ")..year
 end
 function J.View()
   local b=book()

@@ -755,13 +755,19 @@ function A.TravelMap(parent)
     end)
     for i,v in ipairs(marks) do
       local pin=pins[i] or canvas:CreateTexture(nil,"OVERLAY",nil,3);pins[i]=pin
-      pin:SetColorTexture(.19,.08,.035,1);pin:SetSize(9,9);call(pin,"SetRotation",.7854)
       local dot=pins[-i] or canvas:CreateTexture(nil,"OVERLAY",nil,4);pins[-i]=dot
+      -- An Echo marks its spot with the scroll the minimap shows.
+      if v.icon then
+        pin:SetTexture(v.icon);pin:SetVertexColor(1,1,1);pin:SetSize(22,22);call(pin,"SetRotation",0)
+        pin:ClearAllPoints();pin:SetPoint("CENTER",canvas,"TOPLEFT",pos(v));pin:Show();dot:Hide()
+      else
+      pin:SetColorTexture(.19,.08,.035,1);pin:SetSize(9,9);call(pin,"SetRotation",.7854)
       if v.landmark then self.landmarks[v.event]=v;dot:SetColorTexture(.89,.24,.12,1)
       else dot:SetColorTexture(1,.84,.51,1) end
       dot:SetSize(5,5);call(dot,"SetRotation",.7854)
       dot:ClearAllPoints();dot:SetPoint("CENTER",pin,"CENTER");dot:Show()
       pin:ClearAllPoints();pin:SetPoint("CENTER",canvas,"TOPLEFT",pos(v));pin:Show()
+      end
     end
   end
   return f

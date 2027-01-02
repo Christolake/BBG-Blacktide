@@ -266,7 +266,7 @@ function F.Reconnect()
   BT.Links.RecordMe()
   BT.Links.Announce()
   BT.Links.Ask()
-  BT.Crew.Ask(true)
+  BT.Crew.Ask(true, true)
   F.ReviewAccess()
   F.Join()
   if admitted() then

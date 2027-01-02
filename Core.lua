@@ -528,13 +528,37 @@ end
 
 -- "December 19th" in English; the other languages keep their own order
 -- ("19 de diciembre"). month is the localized month name.
-function BT.DayMonth(day, month)
-  local n = tonumber(day) or 0
-  if BT.L.lore_day_month == "month-first" then
+-- Settings > General: "moon" writes "19th day of the Twelfth Moon" instead.
+function BT.Ordinal(n)
+  n = tonumber(n) or 0
+  local style = BT.L.lore_ordinal
+  if style == "en" then
     local teen = n % 100 >= 11 and n % 100 <= 13
-    return month .. " " .. n .. (not teen and ({ "st", "nd", "rd" })[n % 10] or "th")
+    return n .. (not teen and ({ "st", "nd", "rd" })[n % 10] or "th")
+  elseif style == "fr" then return n .. (n == 1 and "er" or "e")
+  elseif style == "o" then return n .. "º" end
+  return tostring(n)
+end
+function BT.DayMonth(day, month, monthIndex)
+  local n = tonumber(day) or 0
+  local moonName = monthIndex and BT.L["lore_moon_" .. tonumber(monthIndex)]
+  if BT.db and BT.db.loreDates == "moon" and moonName then
+    return BT.Lf("lore_moon_date", BT.Ordinal(n), moonName)
   end
+  if BT.L.lore_day_month == "month-first" then return month .. " " .. BT.Ordinal(n) end
   return BT.Lf("lore_day_month", n, month)
+end
+-- A month alone, in the chosen style.
+function BT.MonthName(month, monthIndex)
+  local moonName = monthIndex and BT.L["lore_moon_" .. tonumber(monthIndex)]
+  if BT.db and BT.db.loreDates == "moon" and moonName then return BT.Lf("lore_moon_month", moonName) end
+  return month
+end
+-- Chronicle years count from the Dark Portal: "25 ADP", "3 BDP".
+function BT.LoreYear(year)
+  local y = tonumber(year) or 0
+  if y < 0 then return BT.Lf("lore_era_before", -y) end
+  return BT.Lf("lore_era_after", y)
 end
 
 function BT.After(sec, fn, label)

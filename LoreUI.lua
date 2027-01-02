@@ -36,10 +36,11 @@ local function manuscript(fs,kind,size)
 end
 local function dateText(r)
   if r.events or r.at then return r.subtitle end
-  if r.month==0 then return BT.Lf("lore_year",r.year) end
+  local year=BT.LoreYear and BT.LoreYear(r.year) or tostring(r.year)
+  if r.month==0 then return BT.Lf("lore_year",year) end
   local month=L["lore_month_"..r.month]
-  if r.day==0 then return BT.Lf("lore_month_year",month,r.year) end
-  return BT.Lf("lore_full_date",BT.DayMonth and BT.DayMonth(r.day,month) or (r.day.." "..month),r.year)
+  if r.day==0 then return BT.Lf("lore_month_year",BT.MonthName and BT.MonthName(month,r.month) or month,year) end
+  return BT.Lf("lore_full_date",BT.DayMonth and BT.DayMonth(r.day,month,r.month) or (r.day.." "..month),year)
 end
 -- Local illustration hints from the same small catalogue as tools/lore_suggest.py.
 -- Never modify the editorial record or infer an outcome from a mention.
@@ -169,6 +170,11 @@ function P.Leaf(text,start,fits)
     if cut and cut>1 then last=start+cut-1 end
   end
   return text:sub(start,last),last+1
+end
+
+-- Redraw an open book after a display setting changes (date style).
+function P.Refresh()
+  if win and win:IsShown() and win.refreshLore then win.refreshLore(true) end
 end
 
 function P.Open(showSamples)
@@ -352,7 +358,7 @@ function P.Open(showSamples)
     -- A legend beside the ribbons, on the leather, with small bookmarks.
     local legend={}
     local keyNames={"lore_key_diary","lore_key_company","lore_key_echoes"}
-    for i=3,1,-1 do
+    for i=1,3 do
       local key=CreateFrame("Frame",nil,c)
       key:SetSize(8,11)
       local swatch=key:CreateTexture(nil,"ARTWORK")
@@ -360,8 +366,9 @@ function P.Open(showSamples)
       swatch:SetDesaturated(true);swatch:SetVertexColor(unpack(colors[i]));cut(swatch,false)
       local name=UI.Text(key,BT.Font("GameFontHighlightSmall"),keyNames[i])
       name:SetPoint("LEFT",key,"RIGHT",4,0)
-      if i==3 then key:SetPoint("TOPRIGHT",c,"TOPLEFT",fold-172-math.ceil(name:GetStringWidth() or 50),-500)
-      else key:SetPoint("RIGHT",legend[i+1],"LEFT",-12-math.ceil(name:GetStringWidth() or 50),0) end
+      -- From the left edge of the leather, so the first name never leaves the window.
+      if i==1 then key:SetPoint("TOPLEFT",c,"TOPLEFT",24,-500)
+      else key:SetPoint("LEFT",legend[i-1].name,"RIGHT",12,0) end
       key.name=name
       legend[i]=key
     end
@@ -547,7 +554,7 @@ function P.Open(showSamples)
       signature:SetJustifyH("RIGHT");manuscript(signature,"webHand",14)
       local function style()
         manuscript(entryTitle,diary and "journalTitle" or "title",diary and 20 or 18)
-        manuscript(date,(website or library) and "webHand" or "italic",(website or library) and 14 or 17)
+        manuscript(date,"italic",website and 16 or 17)
         date:SetJustifyH(website and "RIGHT" or "LEFT")
         manuscript(story,website and "webBody" or "italic",website and 20 or 17)
         manuscript(lead,website and "webBody" or "italic",website and 20 or 17)
@@ -559,9 +566,12 @@ function P.Open(showSamples)
         for _,panel in ipairs(panels) do panel:Clear() end
       end
       local function paint()
-        local signed=website and entry and page==#leaves
-        signature:SetText(signed and "Hack Hellfury" or "")
-        rank:SetText(signed and "Scribe of Blacktide" or "")
+        -- The signature always closes the last page at its foot: the chronicle's
+        -- scribe, or whoever left the Echo.
+        local last=entry and page==#leaves
+        local signed=last and (website or library)
+        signature:SetText(signed and (website and "Hack Hellfury" or entry.subtitle or "") or "")
+        rank:SetText(last and website and "Scribe of Blacktide" or "")
         flourish:SetShown(website and entry~=nil)
         entryTitle:SetText(entry and entry.title or "")
         endFlourish:SetShown(website and entry~=nil)
@@ -577,7 +587,7 @@ function P.Open(showSamples)
         flourish:SetPoint("RIGHT",entryTitle,"LEFT",-5,0)
         endFlourish:ClearAllPoints()
         endFlourish:SetPoint("LEFT",entryTitle,"RIGHT",5,0)
-        date:SetText(entry and dateText(entry) or "")
+        date:SetText(entry and not library and dateText(entry) or "")
         clear();caption:SetText("");lead:SetText("")
         local leaf=leaves[page]
         pageText:SetText(entry and BT.Lf("lore_page",page,#leaves) or "")
@@ -599,16 +609,10 @@ function P.Open(showSamples)
         if leaf and leaf.lead then
           lead:ClearAllPoints()
           lead:SetPoint("TOPLEFT",34+leaf.art.sheet.width+16,-86)
-          lead:SetSize(leaf.sideWidth,146)
+          lead:SetSize(leaf.sideWidth,158)
           lead:SetText(leaf.lead)
         end
         story:SetWidth(column);story:SetText(leaf and leaf.text or "")
-        -- The signature follows the closing line instead of a fixed corner.
-        signature:ClearAllPoints();rank:ClearAllPoints()
-        local inked=tonumber(story:GetStringHeight()) or 0
-        local under=math.min(464-108,(leaf and leaf.top or 86)+inked+18)
-        signature:SetPoint("TOPRIGHT",book,"TOPRIGHT",-84,-under)
-        rank:SetPoint("TOPRIGHT",signature,"BOTTOMRIGHT",0,-4)
         if leaf and leaf.art then
           local scale=leaf.art.sheet and 1 or math.min(1,column/(leaf.other and 650 or 320))
           local anchor=(leaf.art.sheet or leaf.other) and "TOPLEFT" or "TOP"
@@ -744,7 +748,7 @@ function P.Open(showSamples)
       manuscript(measure,website and "webBody" or "italic",website and 20 or 17)
       local at=1
       -- Fill each page; only the last keeps room for the chronicle's signature.
-      local bottom,SIGN=416,website and 64 or 0
+      local bottom,SIGN=416,(website or library) and 64 or 0
       while at<=#r.story do
         local function passage(start,width,limit)
           measure:SetWidth(width)
@@ -771,6 +775,11 @@ function P.Open(showSamples)
           local e=at==1 and r.echo
           pic=e and (e.mapID or 0)>0 and {mapID=e.mapID,pin=e,
             focus={x=e.x,y=e.y,dx=.34,dy=.34,label=r.place}} or nil
+          -- Drawn like the chronicle's maps (same clipping and corners).
+          if pic then
+            pic.sheet={mapID=e.mapID,deed=true,width=column,variant=2,flip=false,
+              events={{x=e.x,y=e.y,icon=MEDIA.."echoPin",label=r.place}}}
+          end
         elseif (pic.mapID or 0)>0 or #(pic.objectives or {})>0 then
           local short=passage(at,column,bottom-266)
           local candidate=P.Context(context,short)
@@ -823,7 +832,7 @@ function P.Open(showSamples)
             if free>=160 then
               pic.sheet.width=w+26
               sideWidth=free
-              lead,start=passage(at,free,146)
+              lead,start=passage(at,free,166)
             end
           end
           if start<=#r.story then text,after=fill(start,column,bottom-top)
@@ -934,19 +943,19 @@ function P.Open(showSamples)
     local parts="Interface\\AddOns\\Blacktide\\Media\\deeds\\archaeologyparts"
     local compass=CreateFrame("Button",nil,win.content)
     -- Under the book with a small margin, inside the window (content ends at -530).
-    compass:SetSize(right-30,40);compass:SetPoint("TOPLEFT",fold+22,-491)
+    compass:SetSize(right-30,50);compass:SetPoint("TOPLEFT",fold+22,-492)
     compass:RegisterForClicks("LeftButtonUp");compass:RegisterForDrag("LeftButton")
     local band=compass:CreateTexture(nil,"BACKGROUND")
     band:SetTexture(parts);band:SetTexCoord(76/512,340/512,14/256,68/256)
-    band:SetPoint("LEFT",36,0);band:SetSize(right-76,30)
+    band:SetPoint("LEFT",44,0);band:SetSize(right-84,40)
     local icon=compass:CreateTexture(nil,"ARTWORK",nil,1)
     icon:SetTexture("Interface\\AddOns\\Blacktide\\Media\\deeds\\trade_archaeology")
-    icon:SetSize(29,29);icon:SetPoint("LEFT",5,0)
+    icon:SetSize(37,37);icon:SetPoint("LEFT",6,0)
     local box=compass:CreateTexture(nil,"ARTWORK",nil,2)
     box:SetTexture(parts);box:SetTexCoord(0,82/512,0,82/256)
-    box:SetSize(40,40);box:SetPoint("CENTER",icon,"CENTER")
+    box:SetSize(50,50);box:SetPoint("CENTER",icon,"CENTER")
     local name=UI.Text(compass,BT.Font("GameFontNormalLarge"),"note_compass_item")
-    name:SetPoint("TOPLEFT",band,"TOPLEFT",10,-2);name:SetTextColor(.12,1,0)
+    name:SetPoint("TOPLEFT",band,"TOPLEFT",12,-4);name:SetTextColor(.12,1,0)
     local hint=UI.Text(compass,BT.Font("GameFontHighlightSmall"),"echo_drag")
     hint:SetPoint("TOPLEFT",name,"BOTTOMLEFT",0,-1);hint:SetWidth(right-96);hint:SetWordWrap(false)
     hint:SetJustifyH("LEFT");hint:SetTextColor(.86,.78,.64)

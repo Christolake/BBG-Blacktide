@@ -206,6 +206,10 @@ local function buildOptions()
       })
     end)
   end
+  -- Purely cosmetic: how the chronicle and the diary write their dates.
+  personal[#personal+1] = cycle("loreDates", "opt_lore_dates", { "modern", "moon" },
+    function(v) return L["opt_lore_dates_" .. (v or "modern")] end,
+    function() if BT.LoreUI and BT.LoreUI.Refresh then BT.LoreUI.Refresh() end end)
   for i = #personal, 1, -1 do table.insert(options, 4, personal[i]) end
   local guideRole=BT.Welcome and BT.Welcome.Role and BT.Welcome.Role()
   if guideRole then

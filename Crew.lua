@@ -272,9 +272,15 @@ local sentSyncs = {}
 local function sendOwn(to)
   local tokens = {}
   for _, m in pairs(BT.roster) do tokens[#tokens + 1] = packMember(m) end
+  local listed = GetNumGuildMembers and GetNumGuildMembers()
   if type(BT.rosterCount) == "number" and (#tokens == 0 or #tokens ~= BT.rosterCount
     or not BT.SameGuild(BT.rosterGuild, BT.GuildName())
-    or (GetNumGuildMembers and GetNumGuildMembers() ~= #tokens)) then return end
+    or (listed and listed ~= #tokens)) then
+    -- Never send a partial roster. Keep why, for the refresh bar's report.
+    Cr.sendSkipped = { at = GetTime(), have = #tokens, want = listed or BT.rosterCount }
+    return
+  end
+  Cr.sendSkipped = nil
   table.sort(tokens)
   local sid, t = newSid(), BT.Now()
   local chunks = chunk(tokens)
@@ -422,8 +428,80 @@ BT.Comms.On("XQ", function(sender, dist, gk, since)
   end)
 end)
 
-function Cr.Ask(force)
+-- ---------------------------------------------------------------------------
+--  A refresh the player asked for shows its steps on a small bar: the hello,
+--  an officer of the other guild answering, the roster's parts, installed.
+--  Display only: it reads the same state the exchange uses and decides nothing.
+-- ---------------------------------------------------------------------------
+local bar
+local WATCH_FOR = 150
+local function watchBar()
+  if bar then return bar end
+  local f = CreateFrame("Frame", nil, UIParent)
+  f:SetSize(340, 42); f:SetPoint("TOP", UIParent, "TOP", 0, -150)
+  f:SetFrameStrata("DIALOG"); f:EnableMouse(false); f:Hide()
+  local bg = f:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(.06, .03, .02, .82)
+  local track = f:CreateTexture(nil, "BORDER")
+  track:SetPoint("BOTTOMLEFT", 10, 8); track:SetSize(320, 6); track:SetColorTexture(.22, .13, .08, 1)
+  f.fill = f:CreateTexture(nil, "ARTWORK")
+  f.fill:SetPoint("LEFT", track, "LEFT"); f.fill:SetSize(1, 6); f.fill:SetColorTexture(.72, .60, .38, 1)
+  f.label = UI.Text(f, BT.Font("GameFontHighlightSmall"))
+  f.label:SetPoint("TOP", 0, -7); f.label:SetWidth(320)
+  bar = f
+  return f
+end
+local function step(f, frac, text)
+  f.fill:SetWidth(math.max(1, 320 * math.min(1, frac)))
+  f.label:SetText(text)
+end
+function Cr.WatchRefresh()
+  if not BT.db or not BT.HasSisterGuild() then return end
+  local f = watchBar()
+  local started, since, last = GetTime(), BT.Now(), 0
+  local officer = BT.RealOfficerSelf()
+  local function finish(text, ok)
+    step(f, ok and 1 or f.fill:GetWidth() / 320, text)
+    BT.Print(text)
+    f:SetScript("OnUpdate", nil)
+    BT.After(ok and 3 or 8, function() if f:GetScript("OnUpdate") == nil then f:Hide() end end)
+  end
+  f:SetScript("OnUpdate", function()
+    if GetTime() - last < .25 then return end
+    last = GetTime()
+    local age = last - started
+    local guilds, fresh, partial, partialGuild = sisterGuilds(), 0, nil, nil
+    for _, g in ipairs(guilds) do
+      local t = Cr.SyncedAt(g)
+      if t and t >= since - 5 then fresh = fresh + 1 end
+      local n, total = Cr.SyncProgress(g)
+      if n and (not partial or n / total > partial[1] / partial[2]) then partial, partialGuild = { n, total }, g end
+    end
+    if #guilds > 0 and fresh == #guilds then return finish(L.crew_sync_done, true) end
+    local met = BT.Officers.SisterInTouch(age + 1)
+    if age >= WATCH_FOR then
+      if partial then return finish(BT.Lf("crew_sync_partial", partialGuild, partial[1], partial[2])) end
+      if not officer then return finish(L.crew_sync_member) end
+      local skip = Cr.sendSkipped
+      if skip and skip.at >= started then
+        return finish(BT.Lf("crew_sync_unloaded", skip.have, tostring(skip.want)))
+      end
+      if #met > 0 then return finish(BT.Lf("crew_sync_nodata", table.concat(met, ", "))) end
+      return finish(L.crew_sync_noone)
+    end
+    if partial then
+      step(f, .45 + .5 * partial[1] / partial[2], BT.Lf("crew_sync_parts", partialGuild, partial[1], partial[2]))
+    elseif #met > 0 then
+      step(f, .4, BT.Lf("crew_sync_met", table.concat(met, ", ")))
+    else
+      step(f, .05 + .3 * age / WATCH_FOR, officer and L.crew_sync_hello or L.crew_sync_asking)
+    end
+  end)
+  f:Show()
+end
+
+function Cr.Ask(force, show)
   if not BT.db or not BT.HasSisterGuild() or not BT.InGuild() then return end
+  if show then Cr.WatchRefresh() end
   if not Sec.Allow(force and "crew_ask_now" or "crew_ask", "me", force and 15 or 120) then return end
   local since
   for _, g in ipairs(sisterGuilds()) do
@@ -904,7 +982,7 @@ function Cr.Open()
     end)
     guildBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     guildBtn:SetPoint("LEFT", onlineBtn, "RIGHT", 8, 0)
-    local refresh = UI.Button(c, 120, 24, "refresh_btn", function() Cr.Ask(true); BT.RequestRoster(true) end)
+    local refresh = UI.Button(c, 120, 24, "refresh_btn", function() Cr.Ask(true, true); BT.RequestRoster(true) end)
     refresh:SetPoint("TOPRIGHT", 0, 0)
 
     local heads = { { "crew_col_player", 30 }, { "crew_col_guild", 250 }, { "crew_col_rank", 420 }, { "crew_col_level", 560 }, { "crew_col_status", 610 } }

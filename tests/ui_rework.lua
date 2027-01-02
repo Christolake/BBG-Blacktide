@@ -1372,7 +1372,8 @@ do
     assert(o.label()~="raid_points_title","Spoils has its own tab")
   end
   assert(settingsList.data[3].label()=="opt_my_chars" and settingsList.rows[3].headBg:IsShown())
-  assert(settingsList.data[4].label()=="opt_bg_opacity" and not settingsList.rows[4].headBg:IsShown())
+  assert(settingsList.data[4].label()=="opt_lore_dates" and not settingsList.rows[4].headBg:IsShown())
+  assert(settingsList.data[5].label()=="opt_bg_opacity" and not settingsList.rows[5].headBg:IsShown())
   -- Search: both lists narrow to the settings that match, and come back.
   do
     local S=BT.Settings

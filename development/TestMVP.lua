@@ -65,10 +65,25 @@ local function build(side)
   b.SafeName=function(s,n) return b.Clip(tostring(s or ""):gsub("[%c|]"," "),n) end
   b.RequestRoster=noop
   b.rosterCount=2
+  -- Company chat pauses while the other guild's roster cannot be verified
+  -- (Links.RelayAllowed). Start from a recent one, a minute older than the
+  -- sync this QA runs later, as officers of both guilds would have passed it.
+  b.rosterGuild=guild
+  b.db.crewRoster={[guilds[other]]={t=b.Now()-60,got=b.Now()-60,n=2,members={
+    [names[other]]={name=names[other],online=true,rankIndex=0,class="MAGE",level=1},
+    [recruits[other]]={name=recruits[other],online=true,rankIndex=5,class="MAGE",level=2}}}}
+  -- Tia is a confirmed alt of Alice (both said so): The Tide Rises may show
+  -- Company chat only to characters with a Blacktide main.
+  b.db.linkClaims={}
+  for _,who in ipairs({names.A,names.T}) do
+    b.db.linkClaims[who:lower()]={who=who,rev=b.Now()-60,t=b.Now()-60,main=names.A,
+      guild=who==names.A and guilds.A or guilds.T,names={names.A,names.T}}
+  end
   b.db.prof={};b.db.notes={};b.db.recipes={}
   b.Emblem={Process=function(t) return t end}
   b.Registry={OnChange=noop,IsMember=function(g) return g==guilds.A or g==guilds.T end}
-  b.Fleet={Member=function(g,n) return (g==guilds[other] and (n==names[other] or n==recruits[other])) or false end,OfficerMet=noop}
+  b.Fleet={Member=function(g,n) return (g==guilds[other] and (n==names[other] or n==recruits[other])) or false end,OfficerMet=noop,
+    SisterMembers=function(g) local r=b.db.crewRoster and b.db.crewRoster[g];return r and r.members end}
   b.On=function(e,fn) if e=="CHAT_MSG_GUILD" then events[e]=fn end end
   b.After=function(delay,fn) BT.After(delay,function() if alive() then fn() end end) end
   local member,memberHandlers=nil,{}
@@ -344,7 +359,7 @@ function M.RunBatch()
       say(string.format("BST %s: %d passed / %d failed",group,p,f))
     end,function(all)
       local _,p,f=engine.Report(all)
-      r[10]=p==79 and f==0
+      r[10]=p==81 and f==0
       x.batch.bstDone=true
       finish()
     end)

@@ -17,20 +17,20 @@ local EXPIRIES = { 0, 1, 7, 30 }   -- days; 0 = never
 local board, form
 local notes, at = {}, 1
 local closed = false      -- closed with the X: away until the player leaves and returns
+-- The addon's own menu, never a StaticPopup: on Forever a popup the addon
+-- defines taints the gamepad bindings when it closes.
 local function askDelete(note)
   if not PN.CanRemove(note, PN.Actor()) then BT.Print(L.note_err_not_allowed) return end
-  local key = ADDON .. "_DELETE_PLACED_NOTE"
-  StaticPopupDialogs[key] = {
-    text = L.note_delete_sure, button1 = ACCEPT, button2 = CANCEL,
-    timeout = 0, whileDead = true, hideOnEscape = true,
-    OnAccept = function(_, selected)
-      if not selected or PN.Get(selected.id) ~= selected then BT.Print(L.note_err_not_found) return end
-      local title=PN.Display(selected.title)
-      local ok, err, n = PN.Delete(selected.id, PN.Actor(), PN.api.Now())
-      if ok then if form then form:Hide() end;BT.Print(BT.Lf("note_taken_down",title)) else BT.Print(PN.Reason(err, n)) end
-    end,
-  }
-  StaticPopup_Show(key, PN.Display(note.title), nil, note)
+  local selected = note
+  UI.Menu(L.note_delete_sure:format(PN.Display(note.title)), {
+    { text = ACCEPT or "OK", onClick = function()
+        if not selected or PN.Get(selected.id) ~= selected then BT.Print(L.note_err_not_found) return end
+        local title=PN.Display(selected.title)
+        local ok, err, n = PN.Delete(selected.id, PN.Actor(), PN.api.Now())
+        if ok then if form then form:Hide() end;BT.Print(BT.Lf("note_taken_down",title)) else BT.Print(PN.Reason(err, n)) end
+      end },
+    { text = CANCEL or "Cancel", onClick = function() end },
+  })
 end
 
 local focus               -- a note the player just wrote: the board opens on it

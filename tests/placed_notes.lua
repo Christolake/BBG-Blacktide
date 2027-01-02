@@ -661,12 +661,9 @@ check(not board.shown, "placed notes: and stays away during it")
 fight = false
 fire("PLAYER_REGEN_ENABLED"); settle()
 check(board.shown, "placed notes: and returns when the fight ends")
-local dialogs, popup = StaticPopupDialogs, StaticPopup_Show
-local accept
-StaticPopupDialogs = {}
-StaticPopup_Show = function(key, title, _, note)
-  accept = function() StaticPopupDialogs[key].OnAccept(nil, note) end
-end
+-- Take down asks in the addon's own menu (a StaticPopup taints the gamepad).
+local oldMenu, accept = B.UI.Menu
+B.UI.Menu = function(_, items) accept = items[1].onClick end
 NU.Slash("delete 1")
 check(accept and #PN.All(world.now) == 2, "placed notes: Take down asks first")
 accept()
@@ -680,7 +677,7 @@ check(printed[#printed] == EN.note_err_not_found, "placed notes: /bt note delete
 NU.Slash("delete 1")
 check(accept and #PN.All(world.now) == 1, "placed notes: slash deletion asks first")
 accept(); settle()
-StaticPopupDialogs, StaticPopup_Show = dialogs, popup
+B.UI.Menu = oldMenu
 check(#PN.All(world.now) == 0 and not board.shown, "placed notes: /bt note delete takes the last down and the board goes")
 NU.Slash("off")
 check(B.db.placedNotesOff == true and printed[#printed] == EN.note_off, "placed notes: /bt note off")

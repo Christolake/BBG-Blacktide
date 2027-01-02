@@ -2953,6 +2953,50 @@ function UI.Menu(titleText, items, opts)
   menu:Raise()
 end
 
+-- A line of text to type, in the addon's own window. Never a StaticPopup: on
+-- Forever a popup the addon defines taints the gamepad bindings when it
+-- closes (ADDON_ACTION_FORBIDDEN SetPreferredGamepadInteractTarget).
+-- opts: { maxLetters, text }. onAccept(text) runs on OK or Enter.
+local prompt
+function UI.Prompt(message, onAccept, opts)
+  opts = opts or {}
+  if not prompt then
+    prompt = UI.Window("BlacktidePromptFrame", 440, 170, nil)
+    prompt:SetFrameStrata("DIALOG")
+    local c = prompt.content
+    prompt.message = UI.Text(c, BT.Font("GameFontHighlight"))
+    prompt.message:SetPoint("TOPLEFT", 0, -2); prompt.message:SetWidth(400)
+    prompt.message:SetJustifyH("LEFT"); prompt.message:SetWordWrap(true)
+    prompt.box = UI.EditBox(c, 400, 30)
+    prompt.box:SetPoint("TOPLEFT", 0, -50)
+    local function accept()
+      local text, fn = prompt.box:GetText(), prompt.onAccept
+      prompt.box:ClearFocus(); prompt:Hide()
+      if fn then fn(text) end
+    end
+    prompt.box:SetScript("OnEnterPressed", accept)
+    prompt.box:SetScript("OnEscapePressed", function(s) s:ClearFocus(); prompt:Hide() end)
+    prompt.ok = UI.Button(c, 120, 26, nil, accept)
+    prompt.ok:SetLabel(ACCEPT or "OK"); prompt.ok:SetPoint("BOTTOMRIGHT", 0, 0); prompt.ok:SetPadKey("PAD1")
+    prompt.cancel = UI.Button(c, 120, 26, nil, function() prompt.box:ClearFocus(); prompt:Hide() end)
+    prompt.cancel:SetLabel(CANCEL or "Cancel"); prompt.cancel:SetPoint("RIGHT", prompt.ok, "LEFT", -8, 0)
+    prompt.cancel:SetPadKey("PAD2")
+    prompt.ctx.onAction = function(action)
+      if action == "ACCEPT" then accept()
+      elseif action == "BACK" then prompt.box:ClearFocus(); prompt:Hide()
+      elseif action == "UP" or action == "DOWN" then prompt.box:SetFocus() end
+    end
+    prompt.hintFn = function() return "" end
+  end
+  prompt.onAccept = onAccept
+  prompt.message:SetText(message or "")
+  prompt.box:SetMaxLetters(opts.maxLetters or 200)
+  prompt.box:SetText(opts.text or "")
+  prompt:Show(); prompt:Raise()
+  prompt.box:SetFocus()
+  return prompt
+end
+
 function UI.CloseMenu()
   if menu and menu:IsShown() then menu:Hide() end
 end

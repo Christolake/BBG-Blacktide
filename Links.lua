@@ -1080,21 +1080,10 @@ BT.Comms.On("LA3", function(sender, dist)
     BT.Print(BT.Lf("links_other_removed", f))
   end
 end)
--- The prompt for a name, from the links window or First Time Setup.
-local linkDialog
-linkDialog = {
-  text = "%s", button1 = ACCEPT or "OK", button2 = CANCEL or "Cancel", hasEditBox = true, maxLetters = 60,
-  timeout = 0, whileDead = true, hideOnEscape = true,
-  OnAccept = function(self)
-    local box = self.editBox or self.EditBox
-    if box then Lk.RequestLink(box:GetText()) end
-  end,
-  EditBoxOnEnterPressed = function(self) local p = self:GetParent(); linkDialog.OnAccept(p); p:Hide() end,
-}
+-- The prompt for a name, from the links window or First Time Setup
+-- (the addon's own prompt: a StaticPopup taints the gamepad bindings).
 function Lk.PromptLinkOther()
-  if not StaticPopup_Show then return end
-  StaticPopupDialogs.BLACKTIDE_LINK_OTHER = linkDialog
-  StaticPopup_Show("BLACKTIDE_LINK_OTHER", L.links_other_prompt)
+  UI.Prompt(L.links_other_prompt, function(text) Lk.RequestLink(text) end, { maxLetters = 60 })
 end
 
 local function refreshMine()

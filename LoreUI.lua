@@ -953,21 +953,12 @@ function P.Open(showSamples)
     UI.Placeholder(paste,"lore_paste")
     local refresh,journal
     -- A line written by hand goes into today's page, in quotes.
-    local writeDialog
-    writeDialog={
-      text=L.journal_write_prompt,button1=ACCEPT or "OK",button2=CANCEL or "Cancel",
-      hasEditBox=true,maxLetters=BT.Journal and BT.Journal.MAX_WORDS or 200,
-      timeout=0,whileDead=true,hideOnEscape=true,
-      OnAccept=function(self)
-        local box=self.editBox or self.EditBox
-        if box and BT.Journal and BT.Journal.Write(box:GetText()) and refresh then refresh(true) end
-      end,
-      EditBoxOnEnterPressed=function(self) local p=self:GetParent();writeDialog.OnAccept(p);p:Hide() end,
-    }
+    -- (the addon's own prompt: a StaticPopup taints the gamepad bindings)
     local function writeLine()
-      if not BT.Journal or not StaticPopup_Show then return end
-      StaticPopupDialogs.BLACKTIDE_DIARY_WRITE=writeDialog
-      StaticPopup_Show("BLACKTIDE_DIARY_WRITE")
+      if not BT.Journal then return end
+      UI.Prompt(L.journal_write_prompt,function(text)
+        if BT.Journal.Write(text) and refresh then refresh(true) end
+      end,{maxLetters=BT.Journal.MAX_WORDS or 200})
     end
     local import=UI.Button(win.content,180,26,"lore_import",function()
       if library then return end

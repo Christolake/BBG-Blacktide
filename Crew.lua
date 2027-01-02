@@ -335,10 +335,28 @@ local function watch(sender, sid, g)
 end
 
 -- the ledger's hello met an authorized officer of the other guild (Ledger.lua)
+local function noteMet(target, outcome)
+  if Cr.wire then Cr.wire.met = { at = GetTime(), target = BT.Short(target), outcome = outcome } end
+end
 function Cr.OfficerMet(target)
-  if not BT.RealOfficerSelf() then return end
-  if not Sec.Allow("crew_send", target, 300) then return end
+  if not BT.RealOfficerSelf() then return noteMet(target, "not an officer") end
+  if not Sec.Allow("crew_send", target, 300) then return noteMet(target, "sent less than 5 min ago") end
   sendOwn(target)
+  noteMet(target, Cr.sendSkipped and "skipped" or "sent")
+end
+-- A refresh pressed by an officer sends the roster to the other guild's
+-- officers already in touch, without waiting for their next hello.
+function Cr.PushOwn()
+  if not BT.RealOfficerSelf() then return 0 end
+  local n = 0
+  for _, name in ipairs(BT.Officers.SisterInTouch(900)) do
+    if Sec.Allow("crew_push", name, 60) then
+      sendOwn(BT.WhisperTarget(name))
+      noteMet(name, Cr.sendSkipped and "skipped" or "sent")
+      n = n + 1
+    end
+  end
+  return n
 end
 
 -- officer -> members of my guild: what I have of the other guild
@@ -468,6 +486,15 @@ local function wireReport(base)
   if not w then return "" end
   local out = BT.Lf("crew_sync_wire", w.heard - base.heard, w.sent - base.sent, (dropped.XR or 0) - base.dropped)
   if w.refused and w.refusedAt and w.refusedAt >= base.at then out = out .. " " .. BT.Lf("crew_sync_refused", w.refused) end
+  -- The whole session, and the guild list the roster is built from.
+  local names = 0
+  for _ in pairs(BT.roster or {}) do names = names + 1 end
+  out = out .. "\n" .. BT.Lf("crew_sync_session", w.heard, w.sent, w.sentTo or "-",
+    names, tonumber(BT.rosterCount) or 0, GetNumGuildMembers and GetNumGuildMembers() or 0)
+  if w.met then out = out .. " " .. BT.Lf("crew_sync_last", w.met.target, w.met.outcome) end
+  -- The game lists only online members while offline ones are hidden: the
+  -- roster then looks incomplete and is never sent.
+  if GetGuildRosterShowOffline and not GetGuildRosterShowOffline() then out = out .. " " .. L.crew_sync_offline_hidden end
   return out
 end
 function Cr.WatchRefresh()
@@ -503,7 +530,7 @@ function Cr.WatchRefresh()
       if partial then return finish(BT.Lf("crew_sync_partial", partialGuild, partial[1], partial[2])) end
       if not officer then return finish(L.crew_sync_member) end
       local skip = Cr.sendSkipped
-      if skip and skip.at >= started then
+      if skip and GetTime() - skip.at < 600 then
         return finish(BT.Lf("crew_sync_unloaded", skip.have, tostring(skip.want)))
       end
       if #met > 0 then return finish(BT.Lf("crew_sync_nodata", table.concat(met, ", "))) end
@@ -522,7 +549,14 @@ end
 
 function Cr.Ask(force, show)
   if not BT.db or not BT.HasSisterGuild() or not BT.InGuild() then return end
-  if show then Cr.WatchRefresh() end
+  if show then
+    Cr.WatchRefresh()
+    -- After our hello goes out, so their side expects our whispers.
+    if BT.RealOfficerSelf() then
+      if BT.Ledger and BT.Ledger.Hello then BT.Ledger.Hello() end
+      BT.After(3, Cr.PushOwn)
+    end
+  end
   if not Sec.Allow(force and "crew_ask_now" or "crew_ask", "me", force and 15 or 120) then return end
   local since
   for _, g in ipairs(sisterGuilds()) do

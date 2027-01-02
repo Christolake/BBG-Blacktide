@@ -34,36 +34,19 @@ local function manuscript(fs,kind,size)
   fs:SetTextColor(.23,.13,.075)
   if fs.SetShadowColor then fs:SetShadowColor(0,0,0,0) end
 end
--- Dates written inside chronicle text (display only, the record is unchanged):
--- every year carries its era, and Settings > General "moon" writes
--- "the 18th day of the Twelfth Moon". The chronicle is written in English.
-local MONTHS={January=1,February=2,March=3,April=4,May=5,June=6,July=7,August=8,
-  September=9,October=10,November=11,December=12}
-local MOONS={"First","Second","Third","Fourth","Fifth","Sixth","Seventh","Eighth","Ninth","Tenth","Eleventh","Twelfth"}
-local function nth(d)
-  d=tonumber(d) or 0
-  local teen=d%100>=11 and d%100<=13
-  return d..(not teen and ({"st","nd","rd"})[d%10] or "th")
-end
-function P.TextDates(text,moon)
-  if type(text)~="string" then return text end
-  text=text:gsub("Year (%d+)","Year %1 ADP"):gsub(" ADP ADP"," ADP"):gsub(" ADP BDP"," BDP")
-  if not moon then return text end
-  return (text:gsub("()(%u%l+) (%d%d?)(%f[%D])",function(at,month,day)
-    local i=MONTHS[month]
-    if not i then return nil end
-    local before=text:sub(math.max(1,at-2),at-1)
-    local article=(at==1 or before:match("[%.!?]%s$") or before:match("\n$")) and "The" or "the"
-    return ("%s %s day of the %s Moon"):format(article,nth(day),MOONS[i])
-  end))
-end
-local function dateText(r)
+-- styled: the date at the top of a page, in the style chosen in Settings >
+-- General ("19th day of the Twelfth Moon"). Lists keep "December 19th".
+local function dateText(r,styled)
   if r.events or r.at then return r.subtitle end
+  local moon=styled and BT.db and BT.db.loreDates=="moon"
   local year=BT.LoreYear and BT.LoreYear(r.year) or tostring(r.year)
   if r.month==0 then return BT.Lf("lore_year",year) end
   local month=L["lore_month_"..r.month]
-  if r.day==0 then return BT.Lf("lore_month_year",month,year) end
-  return BT.Lf("lore_full_date",BT.DayMonth and BT.DayMonth(r.day,month,r.month) or (r.day.." "..month),year)
+  if r.day==0 then
+    local moonName=moon and L["lore_moon_"..r.month]
+    return BT.Lf("lore_month_year",moonName and BT.Lf("lore_moon_month",moonName) or month,year)
+  end
+  return BT.Lf("lore_full_date",BT.DayMonth and BT.DayMonth(r.day,month,r.month,moon) or (r.day.." "..month),year)
 end
 -- Local illustration hints from the same small catalogue as tools/lore_suggest.py.
 -- Never modify the editorial record or infer an outcome from a mention.
@@ -605,7 +588,7 @@ function P.Open(showSamples)
         flourish:SetPoint("RIGHT",entryTitle,"LEFT",-5,0)
         endFlourish:ClearAllPoints()
         endFlourish:SetPoint("LEFT",entryTitle,"RIGHT",5,0)
-        date:SetText(entry and not library and dateText(entry) or "")
+        date:SetText(entry and not library and dateText(entry,true) or "")
         clear();caption:SetText("");lead:SetText("")
         local leaf=leaves[page]
         pageText:SetText(entry and BT.Lf("lore_page",page,#leaves) or "")
@@ -752,10 +735,6 @@ function P.Open(showSamples)
       leaves={}
       if not r then return end
       story:SetWidth(column)
-      -- Chronicle prose (not Echoes, not the diary) shows dates in the chosen style.
-      if not r.events and not library and type(r.story)=="string" then
-        r=setmetatable({story=P.TextDates(r.story,BT.db and BT.db.loreDates=="moon")},{__index=r})
-      end
       if r.events then
         manuscript(measure,"journal",14)
         leaves=BT.Journal.Pages(r,function(text,map,inset)

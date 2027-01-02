@@ -80,7 +80,12 @@ local function inkFont(label,path,size,fallback)
   local locale=GetLocale and GetLocale()
   if locale=="koKR" or locale=="zhCN" or locale=="zhTW" or locale=="ruRU" then return end
   local ok,set=pcall(label.SetFont,label,path,size,"")
-  if not ok or not set then pcall(label.SetFont,label,fallback,size,"") end
+  -- Edit boxes do not report a missing file: confirm the face really changed,
+  -- so the form and the note it writes always fall back to the same font.
+  local file=label.GetFont and label:GetFont()
+  local name=path:match("([^\\/]+)$"):lower()
+  if ok and set~=false and type(file)=="string" and file:lower():find(name,1,true) then return end
+  pcall(label.SetFont,label,fallback,size,"")
 end
 
 local function titleFont(label)
@@ -282,19 +287,20 @@ local function buildBoard()
   bindReader(f)
 end
 
+-- Each relic tints its parchment; the form and the note share the tint.
+function NU.Tint(sheet,model)
+  if type(sheet)~="table" then return end
+  if model==198451 then sheet:SetVertexColor(.84,.91,1)
+  elseif model==243446 then sheet:SetVertexColor(1,.82,.68)
+  else sheet:SetVertexColor(1,1,1) end
+end
+
 local function render()
   local f = board
   local note = notes[at]
   if not note then return end
   -- Match the local preview model without changing the shared note format.
-  local model=note.model or BT.Relic and BT.Relic.ScrollModel and BT.Relic.ScrollModel()
-  if model==198451 then
-    f.sheet:SetVertexColor(.84,.91,1)
-  elseif model==243446 then
-    f.sheet:SetVertexColor(1,.82,.68)
-  else
-    f.sheet:SetVertexColor(1,1,1)
-  end
+  NU.Tint(f.sheet,note.model or BT.Relic and BT.Relic.ScrollModel and BT.Relic.ScrollModel())
   local now = PN.api.Now()
   f.title:SetWidth(#notes>1 and 230 or 360)
   f.count:SetText(#notes > 1 and BT.Lf("note_count", at, #notes) or "")
@@ -848,25 +854,40 @@ local function buildForm()
   w.text:SetScript("OnTabPressed", function() w.titleBox:SetFocus() end)
   w.text:HookScript("OnTextChanged", refreshForm)
 
-  -- A small framed window shows the Echo's bubble as others will see it.
-  local media="Interface\\AddOns\\"..ADDON.."\\Media\\"
+  -- A small framed window turns the chosen relic, filling the frame.
   local frame=CreateFrame("Frame",nil,c,BackdropTemplateMixin and "BackdropTemplate" or nil)
   frame:SetPoint("TOPLEFT",0,-268);frame:SetSize(84,84)
   if frame.SetBackdrop then
     frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8x8",edgeFile="Interface\\Buttons\\WHITE8x8",edgeSize=1})
     frame:SetBackdropColor(.12,.07,.04,.55);frame:SetBackdropBorderColor(.37,.17,.045,.6)
   end
-  local haze=frame:CreateTexture(nil,"ARTWORK")
-  haze:SetPoint("CENTER");haze:SetSize(80,80)
-  haze:SetTexture(media.."fx\\glow");haze:SetVertexColor(.52,.91,1,.7)
-  local preview=CreateFrame("PlayerModel",nil,frame)
-  preview:SetPoint("CENTER");preview:SetSize(58,58)
-  local glass=CreateFrame("Frame",nil,frame)
-  glass:SetAllPoints();glass:SetFrameLevel((preview:GetFrameLevel() or 1)+2)
-  local ring=glass:CreateTexture(nil,"OVERLAY")
-  ring:SetPoint("CENTER");ring:SetSize(80,80);ring:SetTexture(media.."relicOrb")
+  local scene=CreateFrame("ModelScene",nil,frame)
+  scene:SetPoint("TOPLEFT",2,-2);scene:SetPoint("BOTTOMRIGHT",-2,2)
+  if scene.SetCameraFieldOfView then
+    scene:SetCameraFieldOfView(.83);scene:SetCameraNearClip(.001);scene:SetCameraFarClip(3000)
+  end
+  local actor=scene.CreateActor and scene:CreateActor()
+  local spin=0
+  -- Same camera as the world relic, closer, and slowly orbiting.
+  scene:SetScript("OnUpdate",function(_,dt)
+    spin=spin+(dt or 0)*.6
+    if not actor then return end
+    local x,y,z,u,v,q=actor:GetActiveBoundingBox()
+    if not(x and y and z and u and v and q) then return end
+    local d=math.sqrt((u-x)^2+(v-y)^2+(q-z)^2)*1.2
+    if not(d>.001 and d<1000) then return end
+    local e=.45
+    local h,ax,ay=math.sqrt(1-e*e),math.cos(spin),math.sin(spin)
+    scene:SetCameraPosition((x+u)/2-ax*h*d,(y+v)/2-ay*h*d,(z+q)/2+e*d)
+    scene:SetCameraOrientationByAxisVectors(ax*h,ay*h,-e,ay,-ax,0,ax*e,ay*e,h)
+    scene:SetAlpha(1)
+  end)
   function w:Preview()
-    preview:SetModel(models[model]);preview:SetPortraitZoom(.1)
+    NU.Tint(w.sheet,models[model])
+    if actor then
+      scene:SetAlpha(0);actor:ClearModel()
+      pcall(actor.SetModelByFileID,actor,models[model])
+    end
   end
   w.choose=UI.Button(c,160,28,"echo_model",function()
     model=model%#models+1;w:Preview()
@@ -900,11 +921,25 @@ local function buildForm()
     label:SetTextColor(.24,.10,.04)
   end
   for _,b in ipairs({w.choose,w.remove,w.save,w.cancel}) do paperButton(b) end
+  -- Taking a note down is final: the button is painted red.
+  w.remove.bgColor={.62,.09,.05,.62}
+  w.remove:SetBackdropColor(unpack(w.remove.bgColor))
+  w.remove:SetBackdropBorderColor(.42,.05,.03,.9)
+  w.remove:SetScript("OnEnter",function(self) self:SetBackdropColor(.78,.13,.07,.75) end)
+  if w.remove.label and type(w.remove.label)~="string" then w.remove.label:SetTextColor(1,.92,.84,1) end
+  w.save:SetPadKey("PAD1");w.choose:SetPadKey("PAD3");w.remove:SetPadKey("PAD4");w.cancel:SetPadKey("PAD2")
+  w.hintFn=function() return L.note_form_hint end
+  -- Controller: A leaves the Echo, X changes the relic, Y takes it down,
+  -- Up and Down move between the title and the note, B backs out.
   w.ctx.onAction = function(action)
+    local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
     if action == "BACK" then
-      local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
       if f then f:ClearFocus() else w:Hide() end
-    elseif action == "ACCEPT" then save() end
+    elseif action == "ACCEPT" then save()
+    elseif action == "ALT" then w.choose:Click()
+    elseif action == "ALT2" then if editing and w.remove:IsShown() then w.remove:Click() end
+    elseif action == "UP" then w.titleBox:SetFocus()
+    elseif action == "DOWN" then w.text:SetFocus() end
   end
 end
 

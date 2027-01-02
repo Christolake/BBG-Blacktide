@@ -235,6 +235,21 @@ function J.Toggle()
   J.revision=J.revision+1
   if not b.paused then arrival() end
 end
+-- A line the player writes by hand. It is kept even while recording is paused
+-- and always shows in quotes, apart from what the diary noted on its own.
+J.MAX_WORDS=200
+function J.Write(text)
+  local b=book()
+  if not b or type(text)~="string" then return end
+  text=text:gsub("[%c|]"," "):gsub("^%s+",""):gsub("%s+$","")
+  if text=="" then return end
+  if #text>J.MAX_WORDS then text=text:sub(1,J.MAX_WORDS):gsub("[\192-\255][\128-\191]*$","") end
+  local paused=b.paused
+  b.paused=nil
+  local e=record("words",text)
+  b.paused=paused
+  return e
+end
 function J.Clear()
   local b=book()
   lastPoint=nil
@@ -257,6 +272,7 @@ function J.View()
 end
 function J.Line(e)
   local value=e.value
+  if e.kind=="words" then return e.time.."  \""..tostring(value).."\"" end
   if e.kind=="loot" then
     local text=BT.Lf(e.first and "journal_first_loot" or "journal_loot",e.item)
     if e.foe then text=text.."\n"..e.foe.." ×"..e.kills end

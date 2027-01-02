@@ -3667,7 +3667,7 @@ do
       GetMapArtLayers=function()return {{layerWidth=256,layerHeight=256,tileWidth=256,tileHeight=256}} end,
       GetMapArtLayerTextures=function()return {10} end}
     BT.LoreUI.Open("journal")
-    assert(list.data[1]==row and hasText("Visited town") and hasText("journal_notes"))
+    assert(list.data[1]==row and hasText("Visited town") and hasText("journal_write") and not hasText("journal_notes"))
     local zoom
     for _,f in ipairs(frames) do
       if f.parent==w.content and rawget(f,"Draw") and f.kind=="Button" then zoom=f end

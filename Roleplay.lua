@@ -371,7 +371,7 @@ local function hubItems()
     items[3].hasFirsts=latest~=nil
   end
   if BT.LoreUI and BT.ExperimentalVisible("deeds") then
-    items[#items+1]=hubCard("deeds","companyChronicles",L.lore_title,L.lore_card,"")
+    items[#items+1]=hubCard("deeds","companyChronicles",L.lore_hub,L.lore_card,"")
   end
   -- (Truco is hidden for now: the Game Pit is the guild's table games)
   items[#items+1]=hubCard("games","gamePit",L.tr_games,L.gp_card,L.gp_card_sub)
@@ -481,14 +481,10 @@ local function buildHub()
   crest:SetTexture(BT.GuildEmblem(BT.GuildName()))
   crest:SetAlpha(0.35)
 
-  local personal=UI.Button(hub,200,28,"camp_journal",function() R.OpenJournal() end)
-  personal:SetPoint("TOPRIGHT",-12,-24)
-  if BT.Tidecoin and BT.Tidecoin.Attach then BT.Tidecoin.Attach(hub,personal) end
-  if BT.NativeRP then
-    local profile=UI.Button(hub,200,28,"native_edit",BT.NativeRP.Open)
-    profile:SetPoint("TOPLEFT",12,-24)
-    profile:SetPadKey("PAD4")
-    personal:SetPadKey("PAD3")
+  -- The diary lives in the Deeds book and the RP profile in Settings; only the
+  -- Tidecoin balance stays here, small, under the tools.
+  if BT.Tidecoin and BT.Tidecoin.Attach then
+    BT.Tidecoin.Attach(hub,nil,true):SetPoint("BOTTOMRIGHT",hub,"BOTTOMRIGHT",-14,10)
   end
   local blurb = UI.Text(hub, BT.Font("GameFontHighlight"), "roleplay_blurb")
   blurb:SetPoint("TOP", crest, "BOTTOM", 0, -6)
@@ -1546,7 +1542,7 @@ local function buildCampBar()
   campBar:Hide()
   local defs = {
     { "hub", "tab_roleplay" }, { "bounty", "bounty_board" }, { "voyages", "voy_title" },
-    { "donors", "bank_board_card" }, { "games", "tr_games" }, { "deeds", "lore_title", true },
+    { "donors", "bank_board_card" }, { "games", "tr_games" }, { "deeds", "lore_hub", true },
   }
   local prev
   for _, d in ipairs(defs) do
@@ -1681,8 +1677,7 @@ function R.Build()
     if view == "voyages" then
       BT.Voyages.OnAction(action)
     elseif view == "hub" then
-      if action=="ALT2" and BT.NativeRP then BT.NativeRP.Open()
-      elseif action=="ALT" then R.OpenJournal() else hubList:HandleAction(action) end
+      hubList:HandleAction(action)
     elseif view == "board" and boardZone == "bar" then
       if action == "LEFT" and barIdx == 1 then sideFocus = true; updateZones()
       elseif action == "LEFT" then barIdx = math.max(1, barIdx - 1); updateZones()

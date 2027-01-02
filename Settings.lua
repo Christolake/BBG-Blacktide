@@ -190,6 +190,23 @@ local function buildOptions()
 
     header("opt_sec_notices"),
   }
+  -- The RP profile and the diary's recording controls sit under the main/alt link.
+  local personal = {}
+  if BT.NativeRP then personal[#personal+1] = action("native_edit", function() BT.NativeRP.Open() end, true) end
+  if BT.Journal then
+    personal[#personal+1] = {
+      label = function() return L.opt_diary_record end,
+      value = function() return BT.Journal.View().paused and L.off or L.on end,
+      change = function() BT.Journal.Toggle() end,
+    }
+    personal[#personal+1] = action("journal_clear", function()
+      UI.Menu(L.journal_confirm, {
+        { text = L.journal_cancel, onClick = function() end },
+        { text = L.journal_clear, onClick = function() BT.Journal.Clear() end },
+      })
+    end)
+  end
+  for i = #personal, 1, -1 do table.insert(options, 4, personal[i]) end
   local guideRole=BT.Welcome and BT.Welcome.Role and BT.Welcome.Role()
   if guideRole then
     for i,o in ipairs(options) do

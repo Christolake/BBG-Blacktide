@@ -35,18 +35,23 @@ end
 function T.Discovered(guild,guid) award(guild,guid,false) end
 function T.Liked(guild,guid) award(guild,guid,true) end
 
-function T.Attach(parent,anchor)
+-- small: a compact balance the caller places itself.
+function T.Attach(parent,anchor,small)
   local b=CreateFrame("Button",nil,parent)
-  b:SetSize(200,36);b:SetPoint("TOP",anchor,"BOTTOM",0,-6)
+  b:SetSize(small and 150 or 200,small and 24 or 36)
+  if anchor then b:SetPoint("TOP",anchor,"BOTTOM",0,-6) end
   local icon=b:CreateTexture(nil,"ARTWORK")
-  icon:SetSize(34,34);icon:SetPoint("LEFT",12,0)
+  icon:SetSize(small and 20 or 34,small and 20 or 34)
+  icon:SetPoint(small and "RIGHT" or "LEFT",small and -4 or 12,0)
   icon:SetTexture("Interface\\AddOns\\"..ADDON.."\\Media\\games\\tidecoin")
-  local balance=UI.Text(b,BT.Font("GameFontNormalLarge"))
-  balance:SetPoint("LEFT",52,0);balance:SetTextColor(1,.79,.32)
+  local balance=UI.Text(b,BT.Font(small and "GameFontNormal" or "GameFontNormalLarge"))
+  if small then balance:SetPoint("RIGHT",icon,"LEFT",-6,0) else balance:SetPoint("LEFT",52,0) end
+  balance:SetTextColor(1,.79,.32)
   T.Refresh=function() balance:SetText(T.Balance().."  Tidecoin") end
   b:SetScript("OnShow",T.Refresh)
   b:SetScript("OnClick",function() T.Open() end)
   T.Refresh()
+  return b
 end
 
 local function build()

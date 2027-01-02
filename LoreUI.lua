@@ -287,32 +287,78 @@ function P.Open(showSamples)
     local labels={"lore_diary","lore_company","lore_found"}
     local modes={"journal",false,"library"}
     -- Muted silk, grouped near the spine and tucked under the page edge.
-    for i,color in ipairs({{.30,.55,.33},{.62,.21,.16},{.29,.42,.66}}) do
+    local colors={{.30,.55,.33},{.62,.21,.16},{.29,.42,.66}}
+    local marks={"markBook",false,"markScroll"}
+    -- A ribbon grows from its short to its long cut while it is chosen or hovered.
+    local function stretch(b,dt)
+      local goal=(b.chosen or b.hover) and 40 or 27
+      local h=b.length+(goal-b.length)*math.min(1,(dt or 1)*14)
+      if math.abs(goal-h)<.5 then h=goal;b:SetScript("OnUpdate",nil) end
+      b.length=h
+      local long=h>33.5
+      local left,right,top,bottom=0,45/128,0,50/64
+      if long then left,right,top,bottom=64/128,125/128,0,49/64 end
+      b.tabArt:SetTexCoord(left,bottom,right,bottom,left,top,right,top)
+      b.ribbon:SetSize(24,h)
+    end
+    local function animate(b) b:SetScript("OnUpdate",stretch) end
+    for i,color in ipairs(colors) do
       local b=CreateFrame("Button",nil,c)
-      b:SetPoint("TOPLEFT",fold-150+(i-1)*32,-466);b:SetSize(30,48)
+      b:SetPoint("TOPLEFT",fold-150+(i-1)*32,-472);b:SetSize(30,44)
       local ribbon=CreateFrame("Frame",nil,b)
-      ribbon:SetSize(26,32);ribbon:EnableMouse(false)
-      b.ribbon=ribbon
+      ribbon:SetPoint("TOP");ribbon:SetSize(24,27);ribbon:EnableMouse(false)
+      b.ribbon,b.length=ribbon,27
       local tab=ribbon:CreateTexture(nil,"ARTWORK")
       tab:SetAllPoints()
-      tab:SetTexture("Interface\\AddOns\\Blacktide\\Media\\deeds\\echoRibbons")
+      tab:SetTexture(MEDIA.."echoRibbons")
       tab:SetDesaturated(true)
       tab:SetVertexColor(unpack(color))
       b.tabArt=tab
+      -- A white mark on the silk: the diary, the guild's emblem, an Echo's scroll.
+      local mark=ribbon:CreateTexture(nil,"OVERLAY")
+      mark:SetSize(15,15);mark:SetPoint("TOP",0,-5);mark:SetAlpha(.9)
+      b.mark=mark
+      if marks[i] then mark:SetTexture(MEDIA..marks[i]) end
       -- The page casts a thin shadow where the silk disappears under it.
       local tuck=ribbon:CreateTexture(nil,"OVERLAY")
       tuck:SetPoint("TOPLEFT");tuck:SetPoint("TOPRIGHT");tuck:SetHeight(3)
       tuck:SetColorTexture(.16,.07,.03,.45)
       local label=labels[i]
       b:SetScript("OnEnter",function(self)
+        self.hover=true;animate(self)
         GameTooltip:SetOwner(self,"ANCHOR_TOP")
         GameTooltip:SetText(L[label])
         GameTooltip:Show()
       end)
-      b:SetScript("OnLeave",function() GameTooltip:Hide() end)
+      b:SetScript("OnLeave",function(self) self.hover=nil;animate(self);GameTooltip:Hide() end)
       local mode=modes[i]
       b:SetScript("OnClick",function() if not b.chosen then P.Open(mode) end end)
+      b.animate=animate
       ribbons[i]=b
+    end
+    -- The guild's own emblem in white; the kraken when none is configured.
+    local function companyMark()
+      local crest=BT.GuildEmblem and BT.GuildEmblem(BT.GuildName and BT.GuildName())
+      local m=ribbons[2].mark
+      if not crest or crest==(BT.Config and BT.Config.crest) then
+        m:SetTexture(MEDIA.."markKraken");m:SetDesaturated(false);m:SetBlendMode("BLEND");m:SetTexCoord(0,1,0,1)
+      else
+        m:SetTexture(crest);m:SetDesaturated(true);m:SetBlendMode("ADD");m:SetTexCoord(.2,.8,.2,.8)
+      end
+    end
+    -- A legend under the ribbons names each book; the open one is brighter.
+    local legend={}
+    for i=3,1,-1 do
+      local key=CreateFrame("Frame",nil,c)
+      key:SetSize(10,10)
+      local swatch=key:CreateTexture(nil,"ARTWORK")
+      swatch:SetAllPoints();swatch:SetColorTexture(unpack(colors[i]))
+      local name=UI.Text(key,BT.Font("GameFontHighlightSmall"),labels[i])
+      name:SetPoint("LEFT",key,"RIGHT",4,0)
+      if i==3 then key:SetPoint("TOPRIGHT",c,"TOPLEFT",fold-24-math.ceil(name:GetStringWidth() or 90),-528)
+      else key:SetPoint("RIGHT",legend[i+1],"LEFT",-16-math.ceil(name:GetStringWidth() or 80),0) end
+      key.name=name
+      legend[i]=key
     end
     local list=UI.VList(win.content,{rows=7,rowH=44,width=fold-46,
       cols={{x=9,w=fold-78,font=BT.Font("GameFontHighlightSmall")}},
@@ -323,16 +369,16 @@ function P.Open(showSamples)
         row.rule=row:CreateTexture(nil,"ARTWORK")
         row.rule:SetPoint("TOPLEFT",6,-10);row.rule:SetPoint("TOPRIGHT",-6,-10)
         row.rule:SetHeight(1);row.rule:SetColorTexture(.38,.20,.08,.5)
+        -- A section heading has its own label, so recycled rows keep their font.
+        row.heading=UI.Text(row,BT.Font("GameFontNormal"))
+        row.heading:SetPoint("TOPLEFT",9,-18);manuscript(row.heading,"title",15)
+        row.heading:SetTextColor(.31,.105,.065);row.heading:SetShadowColor(0,0,0,0)
       end})
     list.frame:SetPoint("TOPLEFT",23,-96)
     list.render=function(row,r)
       row.rule:SetShown(r.header==true)
-      if r.header then
-        row.cols[1]:SetText("\n"..r.title);manuscript(row.cols[1],"title",15)
-      else
-        row.cols[1]:SetFontObject(BT.Font("GameFontHighlightSmall"))
-        row.cols[1]:SetText(r.title.."\n"..dateText(r))
-      end
+      row.heading:SetText(r.header and r.title or "")
+      row.cols[1]:SetText(r.header and "" or (r.title.."\n"..dateText(r)))
       row.cols[1]:SetTextColor(.31,.105,.065)
       row.cols[1]:SetShadowColor(0,0,0,0)
     end
@@ -833,9 +879,26 @@ function P.Open(showSamples)
     area:SetPoint("TOPLEFT",23,-408);paste:SetMaxLetters(D.MaxBytes*2+6)
     UI.Placeholder(paste,"lore_paste")
     local refresh,journal
+    -- A line written by hand goes into today's page, in quotes.
+    local writeDialog
+    writeDialog={
+      text=L.journal_write_prompt,button1=ACCEPT or "OK",button2=CANCEL or "Cancel",
+      hasEditBox=true,maxLetters=BT.Journal and BT.Journal.MAX_WORDS or 200,
+      timeout=0,whileDead=true,hideOnEscape=true,
+      OnAccept=function(self)
+        local box=self.editBox or self.EditBox
+        if box and BT.Journal and BT.Journal.Write(box:GetText()) and refresh then refresh(true) end
+      end,
+      EditBoxOnEnterPressed=function(self) local p=self:GetParent();writeDialog.OnAccept(p);p:Hide() end,
+    }
+    local function writeLine()
+      if not BT.Journal or not StaticPopup_Show then return end
+      StaticPopupDialogs.BLACKTIDE_DIARY_WRITE=writeDialog
+      StaticPopup_Show("BLACKTIDE_DIARY_WRITE")
+    end
     local import=UI.Button(win.content,180,26,"lore_import",function()
       if library then return end
-      if diary then BT.Journal.Toggle();refresh(true);return end
+      if diary then writeLine();return end
       if samples or website or not BT.ExperimentalVisible("deeds") or not BT.RealOfficerSelf() then return end
       local raw=paste:GetText();paste:SetText("");paste:ClearFocus()
       local ok=D.ImportPasted(raw)
@@ -932,16 +995,14 @@ function P.Open(showSamples)
       style();styleOld()
       manuscript(heading,diary and "journalTitle" or "title",21)
       win.title:SetText(library and L.lore_found or diary and L.lore_diary or L.lore_title)
+      companyMark()
       for i,b in ipairs(ribbons) do
-        b.chosen=i==(library and 3 or diary and 1 or 2)
-        b.ribbon:ClearAllPoints()
-        b.ribbon:SetPoint("TOP",b,"TOP",0,0)
-        local left,right,top,bottom=0,45/128,0,50/64
-        if b.chosen then left,right,top,bottom=64/128,125/128,0,49/64 end
-        b.tabArt:SetTexCoord(left,bottom,right,bottom,left,top,right,top)
-        b.ribbon:SetSize(24,b.chosen and 40 or 27)
-        b:SetAlpha(1)
-        b:SetShown(not samples and (i==2 or i==1 and BT.Journal~=nil or i==3 and BT.PlacedNotes and BT.PlacedNotes.Library~=nil))
+        local chosen=i==(library and 3 or diary and 1 or 2)
+        if chosen~=b.chosen then b.chosen=chosen;b.animate(b) end
+        local shown=not samples and (i==2 or i==1 and BT.Journal~=nil or i==3 and BT.PlacedNotes and BT.PlacedNotes.Library~=nil)
+        b:SetShown(shown)
+        legend[i]:SetShown(shown)
+        legend[i].name:SetTextColor(chosen and 1 or .72,chosen and .91 or .64,chosen and .70 or .52)
       end
       heading:SetText(library and L.lore_found or diary and (BT.me or L.camp_journal) or L.lore_title)
       list.nRows=diary and 4 or 7
@@ -957,9 +1018,9 @@ function P.Open(showSamples)
       local canImport=not library and not diary and not samples and not website and BT.RealOfficerSelf()
       area:SetShown(canImport);import:SetShown(diary or canImport)
       compass:SetShown(library and true or false)
-      erase:SetShown(diary)
-      import:SetLabel(diary and (v.paused and L.journal_resume or L.journal_pause) or L.lore_import)
-      journal:SetShown(diary);journal:SetLabel(L.journal_notes)
+      erase:SetShown(false)
+      import:SetLabel(diary and L.journal_write or L.lore_import)
+      journal:SetShown(false)
       drafts:SetShown(not library and not diary and BT.LoreDrafts and BT.LoreDrafts.CanCreate())
       if not force and key==last then return end
       last=key;latest=v and v.entries or {}
@@ -979,7 +1040,7 @@ function P.Open(showSamples)
       end
       if action=="BACK" then win:Hide()
       elseif library and action=="ALT" then discover()
-      elseif diary and action=="ALT2" then erase:Click()
+      elseif diary and action=="ALT2" then return
       elseif action=="MENU" or action=="PAGEUP" then switchBook()
       elseif reading and action=="RIGHT" and mapIndex==1 and maps(2) then
         mapIndex=2;focusMap()

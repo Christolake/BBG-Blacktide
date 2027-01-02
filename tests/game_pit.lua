@@ -49,6 +49,7 @@ local function client(name)
       if o and o.handlers[kind] then o.handlers[kind](name, "WHISPER", "k", ...) end
     end,
   }
+  assert(loadfile("Truco.lua"))("Blacktide", c.BT)
   assert(loadfile("GamePit.lua"))("Blacktide", c.BT)
   c.G = c.BT.GamePit
   clients[name] = c
@@ -406,6 +407,22 @@ test(not host.G.Bluff(hostHand[1]), "not twice in a row")
 test(guest.G.Bluff(R.RAISE) and host.G.mine.pending and host.G.mine.pending.by == 2, "the guest raises through the host")
 test(host.G.Bluff(R.CALL) and guest.G.mine.worth == 2, "the host calls: worth 2 for both")
 host.G.Leave()
+do
+  local hard=host.G.Open("bluffhard",0)
+  guest.G.Join(hard.id)
+  host.G.Start()
+  hard.hands={{7,6,3},{17,16,4}}
+  test(host.G.Bluff(105) and guest.G.mine.pending.env==105 and not guest.G.mine.hands[1],"private side bid")
+  guest.G.Bluff(106)
+  test(hard.pending.to==5 and host.G.Bluff(102) and hard.score[1]==5 and guest.G.mine.score[1]==5
+    and hard.turn==1 and guest.G.mine.envDone,"equal 33 goes to opener and play resumes")
+  hard.hands={{40,1,3},{30,2,4}}
+  test(host.G.Bluff(40) and guest.G.mine.cards[1]==40 and guest.G.mine.hands[2][1]==30
+    and not guest.G.mine.hands[1],"hard table transmits coins and cups without revealing the other hand")
+  test(guest.G.Bluff(30) and guest.G.mine.history[1][3]==0 and guest.G.mine.history[1][1]==40,
+    "equal face cards tie on both clients")
+  host.G.Leave()
+end
 
 -- Practice: me against the bot, nothing sent, nothing rolled in the chat
 local solo = client("Solo")
@@ -417,16 +434,39 @@ end
 local rolled = 0
 RandomRoll = function() rolled = rolled + 1 end
 local B = solo.G.Bot
+do
+  local hard={game="bluffhard"}
+  local size
+  R.Deal(hard,function(n) size=size or n;return n==40 and 1 or n end)
+  test(size==40 and hard.hands[1][1]==40,"hard bluff shuffles all forty cards")
+  local game="bluffhard"
+  test(R.Rank(37,game)>R.Rank(3,game) and R.Rank(3,game)==R.Rank(33,game)
+    and R.Rank(23,game)>R.Rank(2,game) and R.Rank(12,game)==R.Rank(32,game)
+    and R.Rank(2,game)>R.Rank(21,game) and R.Rank(21,game)>R.Rank(40,game)
+    and R.Rank(17,game)==R.Rank(27,game),"hard hierarchy and ties across suits")
+  hard.players={"A","B"};hard.status="play";hard.score={0,0};hard.goal=30;hard.wins={}
+  hard.hands={{2,7,3},{12,17,13}}
+  test(R.Move(hard,"A",R.RAISE) and R.Move(hard,"B",R.ENV) and R.Move(hard,"A",R.ENV)
+    and not R.Move(hard,"B",R.ENV) and R.Move(hard,"B",R.FALTA) and R.Move(hard,"A",R.FOLD)
+    and hard.score[2]==4 and hard.pending.to==2 and hard.turn==2,"decline pays previous bid and restores Truco")
+  test(R.Move(hard,"B",R.CALL) and not R.Move(hard,"A",R.ENV)
+    and R.Move(hard,"A",2) and R.Move(hard,"B",12) and hard.turn==1
+    and R.Move(hard,"A",7) and R.Move(hard,"B",17) and hard.score[1]==2,"parda then decisive second")
+  hard.score={28,20};hard.hands={{6,7,3},{12,13,14}}
+  test(R.Move(hard,"B",R.FALTA) and R.Move(hard,"A",R.CALL) and hard.winner=="A","Falta ends match")
+  test(R.CardSuit(21)=="cups" and R.CardSuit(40)=="coins","hard suits")
+  test(R.Beats(17,40) and R.Beats(20,30) and R.Beats(30,40) and not R.Beats(40,30),"four-suit order")
+end
 test(B.Cell("XX-OO----", "O") == 6 and B.Cell("XX-O-----", "O") == 3 and B.Cell("---------", "X") == 5,
   "the bot wins, else blocks, else takes the centre")
-for _, game in ipairs({ "deathroll", "highlow", "ttt", "bluff", "deadhand" }) do
+for _, game in ipairs({ "deathroll", "highlow", "ttt", "bluff", "deadhand", "bluffhard" }) do
   local t = solo.G.Practice(game)
   test(t and t.practice and t.status == "play" and t.players[2] == "gp_bot", game .. ": a practice table starts at once")
   for _ = 1, 400 do
     if t.status ~= "play" then break end
     if game == "ttt" then
       if t.players[t.turn] == "Solo" then solo.G.Cell(B.Cell(t.board, "X")) end
-    elseif game == "bluff" then
+    elseif game == "bluff" or game == "bluffhard" then
       if t.players[t.turn] == "Solo" then solo.G.Bluff(B.Bluff(t, 1)) end
     elseif game == "deadhand" then solo.G.DrawCard(true)
     else solo.G.Roll() end

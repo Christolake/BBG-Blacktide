@@ -31,7 +31,7 @@ BT.Network = { ChannelName = function() return "BBGArmada" end, Authenticate = f
 assert(loadfile("Security.lua"))("Blacktide", BT)
 assert(loadfile("Comms.lua"))("Blacktide", BT)
 BT.Fleet = { Id = function() return 7 end, ChannelName = function() return "BBGFleet1" end }
-assert(loadfile("Fleet.lua"))("Blacktide", BT)                  -- (the real Vouch)
+assert(loadfile("Company.lua"))("Blacktide", BT)                  -- (the real Vouch)
 BT.Fleet.Id, BT.Fleet.ChannelName = function() return 7 end, function() return "BBGFleet1" end
 BT.Crew = { SisterGuilds = function() return { "The Tide Rises" } end }
 BT.Officers = { GuildOf = function() return nil end }
@@ -75,6 +75,31 @@ for _, k in ipairs({ "GP", "AP", "PM", "LK" }) do
   check(hear(k, "Blacktide", "Alice", 7) == k .. "@fleet:Blacktide", "comms: " .. k .. " on the Fleet channel from a guildmate is heard")
 end
 check(hear("LH", "Blacktide", "Alice", 6) == nil, "comms: LH on the lobby is dropped")
+-- a guildmate's addon sending its own chat is evidence for my relay, taken
+-- before the sender is vouched for, and never for anything else
+do
+  local heard = {}
+  local trust = BT.Trust
+  BT.Trust = { Enabled = function() return true end, Domain = function() return "test" end }
+  BT.Network.HeardDirect = function(who) heard[#heard + 1] = who end
+  BT.Comms.On("GP2", function() end)
+  BT.Comms.On("GP3", function() end)
+  hear("GP2", "Blacktide", "Alice", 7)
+  hear("GP3", "Blacktide", "Alice", 7)
+  check(#heard == 2 and heard[1] == "Alice" and heard[2] == "Alice", "comms: a guildmate's own chat frame on the Fleet channel is noted")
+  hear("GP2", "Blacktide", "Alice Other", 7)
+  check(#heard == 3 and heard[3] == "Alice Other", "comms: ... under whatever spelling it arrives, on the roster or not")
+  hear("GP2", "The Tide Rises", "Tess", 7)
+  hear("GP", "Blacktide", "Alice", 7)
+  hear("AP", "Blacktide", "Alice", 7)
+  hear("GP2", "Blacktide", "Alice", 5)
+  hear("GP2", "Blacktide", "Alice", 6)
+  check(#heard == 3, "comms: not the other guild's frames, other kinds, or other channels")
+  BT.Network.HeardDirect = nil
+  hear("GP2", "Blacktide", "Alice", 7)
+  check(#heard == 3, "comms: nothing breaks when nobody listens")
+  BT.Trust = trust
+end
 -- Only signed-list and officer discovery traffic remains on the recovery channel.
 check(hear("LH", "Blacktide", "Alice", 5) == "LH@community:Blacktide", "recovery: local officer hello preserved")
 check(hear("LH", "The Tide Rises", "Tia", 5) == "LH@community:The Tide Rises", "recovery: sister officer hello preserved")

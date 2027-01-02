@@ -326,26 +326,28 @@ messages are unchanged.
 
 ## Role indicators
 
-Tank, DPS, Healer and Hybrid use the approved compact four-icon set in
-`Art/roles/role-icons-compact-proposal.png`. The detailed originals in
-`Art/roles/role-icons-detailed.png` are preserved for larger illustrations;
-they are not used at roster size. The runtime textures are 64 × 64 RGBA TGA
-in `Media/roles`, with independent transparent margins. Blue shield, scarlet
-sword, green cross and gold winged shield/vertical sword are fixed semantic
-colors, not a guild-tinted fill. The compact variants use broad color areas,
-simplified silhouettes and brighter bevels, with no baked ambient glow.
-Rebuild or check the exports with `python development/role_icon_assets.py`
-or its `--check` option (Pillow, NumPy and SciPy); it checks the presence of
-each semantic hue at 16px. The role API and file names are unchanged.
+Tank and DPS retain the blue shield and scarlet sword from
+`Art/roles/role-icons-compact-proposal.png`. Rebuild those two textures with
+`python development/role_icon_assets.py`. The original sheet and detailed art
+remain available in `Art/roles`.
+
+Open `development/role_marks.html` to preview and export the Healer chalice
+with its light cross and the Hybrid gold scales with a central sword.
+Save each 64 × 64 RGBA TGA under the indicated path relative to `Media/roles`.
+The minimal versions use bone-white silhouettes. Hard Bluff pairs the chalice
+with Cups and the scales with Coins. Run
+`python development/role_icon_assets.py --check` to verify color coverage at
+16 px and the file format of both new minimal marks.
 
 ## Deeds — campaign journal
 
-The left-hand page is ink on aged parchment; the right-hand chronicle index
-uses black cloth bookmarks and an oxblood selected state. Titles use the
+The left-hand page holds the chronicle index. The right-hand page pairs
+ink on aged parchment with native maps and creature cards. Two regions
+can alternate sides alongside their respective passages. Titles use the
 website's Cinzel and the journal text uses EB Garamond Italic (with native
 Skurri as the fallback; retain the localized client font for non-Latin scripts
 or when Skurri cannot load). The right stick scrolls the index without selecting a different
-entry; D-pad Right selects the index, Left or A reads, LB/RB turn pages.
+entry. D-pad Left selects the index, Right or A reads, LB/RB turn pages.
 The page transition is a short reversible paper sweep, not a 3D mesh; data
 changes and trust failures remain immediate. Native map tiles sit on a separate
 paper clipping with two translucent adhesive strips and a small shadow.

@@ -87,6 +87,100 @@ for _, r in ipairs(Tia.BT.Links.Unlinked()) do names[#names + 1] = r.name end
 local list = table.concat(names, ",")
 check(not list:find("Ali,") and list:find("Lost") and list:find("Mallory") and not list:find("Quiet"), "unlinked: omit mains recorded in notes (" .. list .. ")")
 check(#Bob.BT.Links.Unlinked() == 0, "the list is for the alt guild only")
+do
+  for _, c in ipairs({ Tia, Mem }) do
+    local b = c.BT
+    local old, crew, relay, count, guild = b.roster, b.Crew, b.ChatRelay, b.rosterCount, b.rosterGuild
+    local me = b.me
+    b.me = c == Tia and "Ali" or "Alice"
+    local home, alt = {Alice={}}, {Ali={}}
+    b.rosterGuild, b.rosterCount = b.GuildName(), 1
+    b.roster = c == Tia and alt or home
+    local remote = c == Tia and home or alt
+    b.Crew = {ChatRoster=function() end}
+    check(not b.Links.ChatAllowed(), "missing sister roster pauses chat")
+    check(b.Links.ChatSummary()=="chat_roster_waiting","missing sister roster has a reason")
+    b.Crew.ChatRoster=function() return nil,nil,"stale" end
+    check(b.Links.ChatSummary()=="chat_roster_stale","expired roster has a distinct reason")
+    check(b.Company==b.Fleet,"Company preserves the Fleet module identity")
+    if c==Tia then
+      local identity=b.Identity
+      b.Identity=function() return "fixture-domain" end
+      local source=Mem.BT
+      local previous={source.me,source.roster,source.rosterCount,source.rosterGuild,source.Identity,source.db.mainRoster}
+      source.me,source.roster,source.rosterCount,source.rosterGuild,source.Identity="Alice",home,1,"Blacktide",b.Identity
+      source.db.mainRoster=nil
+      source.Links.SnapshotMainGuild()
+      b.db.localChatMain=source.db.localChatMain
+      source.me,source.roster,source.rosterCount,source.rosterGuild,source.Identity,source.db.mainRoster=unpack(previous,1,6)
+      source.db.localChatMain=nil
+      check(b.Links.ChatAllowed() and b.Links.UsesLocalMain(),"own main can restore personal access")
+      local checkAccess,chan,join,lookup=b.ChannelAccess,b.db.fleetChan,JoinTemporaryChannel,GetChannelName
+      local joined
+      b.ChannelAccess=b.Links.ChannelAccess
+      b.db.fleetChan={name="BBGFfixture",pw="fixture-only",rev=1}
+      GetChannelName=function() return 0 end
+      JoinTemporaryChannel=function(name,pw) joined=name=="BBGFfixture" and pw=="fixture-only" end
+      b.Company.Join()
+      check(joined,"same account can rejoin with cached credentials without another officer")
+      b.ChannelAccess,b.db.fleetChan,JoinTemporaryChannel,GetChannelName=checkAccess,chan,join,lookup
+      check(not b.Links.PublicCopyAllowed() and not b.Links.ChannelAccess(b.GuildName(),"Quiet"),"no public or third party access")
+      b.Crew.SyncedAt=function() return b.Now() end
+      check(not b.Links.ChatAllowed(),"a newer remote observation supersedes local proof")
+      b.Crew.SyncedAt=nil
+      b.db.localChatMain.at=b.Now()-86401
+      check(not b.Links.ChatAllowed(),"local proof expires")
+      b.db.localChatMain=nil
+      b.Identity=identity
+    end
+    b.Crew.ChatRoster=function() return remote, 1 end
+    b.ChatRelay = {}
+    check(b.Links.ChatAllowed(), "current confirmed main allows chat in both directions")
+    b.ChatRelay.Mode=function() return "off" end
+    check(not b.Links.ChatAllowed(), "relay suspension includes direct chat")
+    b.ChatRelay.Mode=nil
+    b.rosterCount=2
+    check(not b.Links.ChatAllowed(), "partial roster pauses chat")
+    if c == Tia then
+      b.roster = {Ali={}, Quiet=old.Quiet}
+      local rows, state = b.Links.ChatAudit()
+      check(state=="blocked" and #rows==1 and rows[1].short=="Quiet", "a note alone cannot unlock chat")
+      check(b.Links.ChatAllowed() and b.Links.PublicCopyAllowed(), "unconfirmed alone does not stop sharing")
+      b.ChatRelay.Option=function(k) return k=="strict" end
+      b.roster.Quiet.online=false
+      check(b.Links.PublicCopyAllowed() and not b.Links.ChannelAccess(b.GuildName(),"Quiet"),"offline pending alt does not block copies or gain access")
+      b.roster.Quiet.online=true
+      check(not b.Links.PublicCopyAllowed() and not b.Links.RelayAllowed(),"pending login stops broadcast")
+      b.me="Quiet"
+      check(not b.Links.ChatAllowed(), "only the unconfirmed alt loses direct access")
+      b.me="Ali"
+      b.roster, b.rosterCount, remote = alt, 1, {Former={}}
+      b.ChatRelay.Option=nil
+      check(not b.Links.ChatAllowed(), "departed main pauses chat")
+      check(not b.Links.RelayAllowed(),"departed main blocks even with default policy")
+    else
+      b.rosterCount=1
+      remote={Ali={},Quiet={}}
+      b.Crew.ChatRoster=function() return remote, 2 end
+      check(b.Links.ChatAllowed() and b.Links.PublicCopyAllowed(), "Blacktide keeps direct and guild chat")
+      check(b.Links.ChatAuthorAllowed("The Tide Rises","Ali") and not b.Links.ChatAuthorAllowed("The Tide Rises","Quiet"), "check each TTR author independently")
+      remote.Quiet.online=false
+      check(b.Links.RelayAllowed(),"all online confirmed")
+      remote.Quiet.online=true
+      check(b.Links.RelayAllowed(),"unconfirmed online allowed by default")
+      b.ChatRelay.Option=function(k) return k=="strict" end
+      check(not b.Links.RelayAllowed() and b.Links.ChatAllowed(),"pending login stops outbound but keeps personal reading")
+      b.Crew.ChatRoster=function(_,personal) if personal then return remote,2 end return nil,nil,"stale" end
+      b.ChatRelay.Option=nil
+      check(b.Links.RelayAllowed() and b.Links.PublicCopyAllowed(),"verified prior roster keeps relay active by default")
+      b.ChatRelay.Option=function(k) return k=="fresh" end
+      check(b.Links.ChatAllowed() and not b.Links.PublicCopyAllowed() and not b.Links.RelayAllowed(),"personal evidence cannot enable broadcast")
+      check(b.Links.ChatAuthorAllowed("The Tide Rises","Ali") and not b.Links.ChannelAccess("The Tide Rises","Ali"),"personal evidence cannot grant channel credentials")
+    end
+    b.me=me
+    b.roster, b.Crew, b.ChatRelay, b.rosterCount, b.rosterGuild = old, crew, relay, count, guild
+  end
+end
 
 -- 6. the main must be in Blacktide
 as(Ali, function() Ali.BT.Links.SetMain("Ali" .. RS .. "") end)
@@ -359,3 +453,34 @@ check(claim7("Ali") and claim7("Ali").by == nil and claim7("Alice") and claim7("
   "links: a flood of passed-on claims never removes a direct one (" .. nOwn .. " direct, " .. nAll .. " kept)")
 for i = 1, 60 do ttrRoster["F" .. i] = nil end
 Lk7.maxClaims = nil
+
+-- 8. Two game accounts, one player: Mem (Blacktide) and Mallory (The Tide Rises).
+--    Mallory asks; Mem confirms by hand; both then name each other.
+do
+  local function has(t, n) t = t or {}; return t[n] or t[n .. RS] end
+  run(60)
+  giveTTRRoster(Mem)
+  Mallory.BT.db.crewRoster = { ["Blacktide"] = { t = Mallory.BT.Now(), members = { Mem = { name = "Mem" } }, n = 1 } }
+  as(Mem, function() Mem.BT.Links.RecordMe() end)
+  as(Mallory, function() Mallory.BT.Links.RecordMe() end)
+  local pending
+  Mem.BT.UI.Menu = function(_, items) pending = items end
+  as(Mallory, function() Mallory.BT.Links.RequestLink("Mem") end)
+  check(pending ~= nil, "links: the other account gets a confirmation it must answer by hand")
+  check(next(Mem.BT.db.account.linked or {}) == nil, "links: nothing is linked before the answer")
+  as(Mem, function() pending[1].onClick() end)
+  check(has(Mem.BT.db.account.linked, "Mallory") ~= nil and has(Mallory.BT.db.account.linked, "Mem") ~= nil,
+    "links: after the answer each account keeps the other character")
+  run(30)
+  as(Mem, function() Mem.BT.Links.Announce() end)
+  as(Mallory, function() Mallory.BT.Links.Announce() end)
+  run(30)
+  local main, state = Tia.BT.Links.MainOf("Mallory")
+  check(main == "Mem" and state == "confirmed", "links: a character of another account is a confirmed alt of its Blacktide main")
+  -- an unasked answer is ignored
+  as(Bob, function() deliver("Mallory", "LA2", "WHISPER", "Bob", table.pack("Bob" .. RS, "Blacktide")) end)
+  check(has(Mallory.BT.db.account.linked, "Bob") == nil, "links: a confirmation nobody asked for links nothing")
+  as(Mallory, function() Mallory.BT.Links.Unlink("Mem") end)
+  check(has(Mallory.BT.db.account.linked, "Mem") == nil and has(Mem.BT.db.account.linked, "Mallory") == nil,
+    "links: unlinking removes it on both accounts")
+end

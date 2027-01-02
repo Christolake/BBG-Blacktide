@@ -1,6 +1,79 @@
 # Changelog
 
-## Unreleased
+## 1.14.0-beta1
+
+- Company roster refresh shows each step and every arriving part, with a timer. Members combine parts sent by several officers and ask again when a roster stalls; officers send their roster directly when they refresh.
+- Link a character of another game account: both online, one asks (/bt alt add Name, the links window or First Time Setup) and the other confirms by hand.
+- Members of The Tide Rises on older versions can still receive the Company channel when every guildmate online may have it.
+- Leave an Echo with the new Echo Scroll; discover them with the Echo Compass of Discovery. Collected Echoes show a map, the readers and your own Echoes.
+- The diary accepts hand-written lines in quotes. Recording and clearing moved to Settings, beside your RP profile.
+- Deeds pages fill to the foot, titles balance over two lines, and chronicle dates can read "19th day of the Twelfth Moon". Years carry ADP/BDP.
+- Text prompts use the addon's own window, so closing one no longer interrupts the controller.
+- Company chat waits for the original before relaying messages from known addon users. Thanks to Karl (CyberM00) for the startup delay and name matching in [PR #71](https://github.com/Christolake/BBG-Blacktide/pull/71).
+- Copy raid reports for Discord from session actions. Import Guilds of WoW wishlists in Spoils of War when live lists are unavailable. Adapted from the wishlist-import branch.
+
+- Guild Vault reads tabs one at a time and retries empty or incomplete reads. Search saved bank tabs with /bt vault and check client support with /bt vault check. Credit to Hack Hellfury for the snapshot queue, item matching, search and diagnostics in [PR #74](https://github.com/Christolake/BBG-Blacktide/pull/74).
+
+- Hold X until the gold ring lights up. A brief pulse and an optional sound signal when to release.
+- Use /bt company reconnect to retry Company chat. War Council shows why sharing is paused.
+
+- Officers and guild masters can review Company access, upcoming renewals and chat status in War Council or Settings with /bt setup officer.
+- /bt deeds notes accepts the same commands as /bt note.
+
+- Player tooltips show a short roleplay introduction when available. Profiles use game names, races and classes as defaults and show eye color when supplied by an RP profile.
+
+- Create a basic roleplay profile in Campfire or with /bt rp. Profiles are private by default. Guild members can request a shared profile while its owner is online.
+
+- Company chat now matches direct messages with their relayed copies, including delayed deliveries. Repeated messages sent by the same player remain visible.
+
+- Spoils of War now shows Raids to all members. Open a boss and an attempt to see the team and participating Company players. Available officer records sync on request. The administrative log remains restricted.
+
+- Deed scrolls appear on the minimap independently of the reading panel and compass. Both indicators have their own Map settings.
+- Larger scrolls appear up to 60 yards away. Notes open automatically within 5 yards by default. A round parchment marker appears on the minimap.
+
+- Floating notes scale with camera zoom and fade near the center. Leaving the area releases navigation before the next visit.
+- Mark a note as read to hide it on this character. Use /bt note list to find its restore command.
+
+- Floating notes recover when navigation loses a waypoint. Right-clicking still hides the scroll until you leave the area.
+
+- Nearby notes can use a free navigation marker for a floating scroll. Turn this off in Map settings. Use /bt test relic pin near a note to retry or /bt test relic off to dismiss it.
+
+- The optional Deed compass in Map settings shows whether a zone holds unread stories. Use /bt note mine to check local readers and the time to first discovery.
+
+- Pages in Deeds and My Journal turn with a moving fold and shadow.
+- In Settings under Map, choose Mark notes before opening to see a seal and minimap pin. Click Read note or use `/bt note read`. Notes remain private to your account.
+
+- The minimap button follows square edges when the map reports a square shape. Notification effects adapt to button scale and frame changes.
+
+- Show or hide nearby notes in Settings under Map. Hiding notes keeps them saved.
+- Preview the minimap count with or without animation in Settings.
+
+- Deeds zooms in on recognized landmarks and adjusts the view for nearby directions in the story.
+- My Journal now keeps private daily memories of places, levels, quests, deaths and boss victories. Pause recording or clear automatic history without losing your profile and notes.
+
+- Deeds fits the main window, with the index on the left and illustrated stories on the right. Builds with a website edition open the full accounts from bbgblacktide.com.
+
+- All guild members can read Deeds from the Campfire. Editorial permissions stay the same.
+- Boss banners show a clock and group count. The local fight timer can finish when a defeated target disappears.
+
+- Open My Journal at the Campfire to introduce your character, choose a goal and keep private entries. Save before closing.
+- Deeds now fits the story and its illustrations on the same page. Local suggestions are marked separately. Try the sample book with `/bt test deeds` when Deeds is available.
+
+- Open `/bt test` to try banners, Dad KP, chat examples and notification effects locally. The panel also shows the shortcut for each example.
+- Officers and guild leaders can reopen their setup guide with `/bt setup officer`.
+
+- Type `/bt raidtest` to preview a victory with an outdoor creature, time a fight or try sample Dad KP banners. Only you see the test. It does not change points or send raid announcements.
+
+- Before automatic Dad KP tracking begins, the authorized master looter can start or skip this raid. Skipping leaves normal rolls and the game's loot controls available. Use `/bt raidstart` to start later.
+- Boss victories can show the group size, team and confirmed Iron Lord when known. Look for compact mode and a separate boss banner position in Settings. A matching local boss portrait replaces the crest when available.
+
+- Linked guilds can now see raid victories through Company alerts. Your Company display settings still apply.
+- A personal banner shows your Dad KP change and new balance when a live update is saved. You can turn it off in Settings under Guild Alerts. Downloading past records stays silent.
+
+- New installations start with a count on the minimap button. Choose Kraken tentacles, swirl or glow in Settings. Existing preferences are preserved.
+- First-time setup lets you choose language, skin, controls, notifications, sound and guild location sharing. Reopen it with `/bt setup` or from Settings.
+
+- Placed Notes (first step, local only): pin an in-character note to the spot where you stand with `/bt note`. A notice board fades in when you walk within reach of a note (5 to 40 yards, 15 by default) and out when you leave; it stays away during a fight and inside instances, and never takes the controller. Notes can be edited or taken down by their author or an officer, and can come down by themselves after 1, 7 or 30 days. `/bt note list`, `/bt note delete <number>`, `/bt note off`. For now a note is kept on your own account and seen by your own characters in the same guild: sharing notes with the guild is the next step. Not yet tried in the game.
 
 ## 1.3.17
 
@@ -158,7 +231,6 @@
 - The Company channel is paced (one message every 1.2 s) and waits when the game asks to slow down, so the chat no longer fills with 'The number of messages that can be sent is limited'.
 - Fixed a blocked action when Boss Kills or Kill Streaks registered the combat log on clients that forbid it.
 
-
 - Bounty Board sections, as War Council and Spoils of War: a sidebar with Bounties, Rivals, News, Grudges, Slayers, You, Unpaid and (officers) Audit; Rivals and its pages open inside the board, no longer in a window of their own. A darker, Blacktide board behind the scrolls; Active, Closed and All side by side with a search box (name, guild or poster); the wanted poster shows the bounty, how often we killed them, how often they killed one of us and when they were last seen.
 
 - Rivals, laid out like Grudgekeeper: the enemy guilds in a column on the left; the one you pick on the right, drawn as two banners - Blacktide's and theirs, each from its tabard - with the score between, their players and the bounty button. An enemy guild's tabard is read from any player of theirs the game shows a guildmate, and shared with the guild (cosmetic only); until then it flies its faction's banner.
@@ -182,7 +254,6 @@
 - The welcome banner shows once a day per character: a reconnect or /reload before 6 am shows only a guild message that changed since.
 
 - The guild logo in chat now starts at the one-line shield; speech bubbles keep the large logo. Saves still on the old default (huge) move to the shield once.
-
 
 - Workshop: recipes show in the colour of the item they make (common, uncommon, rare, epic...), in the lists and the recipe window. Enchants keep the list's colour.
 

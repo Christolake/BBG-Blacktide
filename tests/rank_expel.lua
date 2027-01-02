@@ -55,6 +55,18 @@ local R = K.REMOVE
 K.OpenQueue = noop               -- (the window is tested with the rest of the crew UI)
 
 test(K.CanSet(B.roster.Ghost, R), "a member below me can be expelled")
+B.ObserverSelf=function() return true end
+B.GameCan=function(perm) return perm=="remove" and CanGuildRemove() end
+test(K.CanSet(B.roster.Ghost, R) and not K.CanSet(B.roster.Ghost, 3), "membership reviewer can remove but cannot change ranks")
+CanGuildRemove=function() return false end
+test(not K.CanSet(B.roster.Ghost, R), "membership reviewer needs native removal permission")
+CanGuildRemove=function() return true end
+B.CouncilObserver=function() return true end
+B.ObserverSelf=function() return false end
+CanGuildRemove=function() return true end
+K.Queue("Ghost",R)
+test(#K.queue==0 and not K.CanSet(B.roster.Ghost,R) and not K.CanSet(B.roster.Ghost,3), "Iron Lord cannot queue changes even with game permissions")
+B.CouncilObserver,B.GameCan,B.ObserverSelf=nil,nil,nil
 test(not K.CanSet(B.roster.Boss, R) and not K.CanSet(B.roster.Officer, R), "never my rank or higher")
 B.db.rankRules.Blacktide.protected[2] = true
 test(not K.CanSet(B.roster.Vet, R), "never a protected rank")

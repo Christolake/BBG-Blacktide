@@ -68,16 +68,35 @@ end
 --     names senders of my realm (and some servers give no realm name at all);
 --   * a character of another realm: "Name-Realm".
 -- Names here may have a space ("Lakynn Timesong"): kept, one space between words.
-function O.Full(name)
+local function normalize(name,mine)
   if type(name) ~= "string" then return nil end
   name = BT.Trim(name):gsub("%s+", " ")
   local n, r = name:match("^([^%-]+)%-(.+)$")
   n = BT.Trim(n or name)
   if n == "" then return nil end
   r = r and (r:gsub("[%s%-]", "")) or ""
-  local mine = O.CanonicalRealm()
   local out = (r == "" or (mine and r:lower() == mine)) and n or (n .. "-" .. r)
   return clean(out, 60) and out or nil
+end
+function O.Full(name)
+  return normalize(name,O.CanonicalRealm())
+end
+
+-- Batch only text normalization. Never cache a rank, membership or link.
+local rosterCache
+function O.RosterNormalizer()
+  local current=O.CanonicalRealm()
+  if not rosterCache or current~=rosterCache.realm then
+    rosterCache={realm=current,names={},count=0}
+  end
+  local cache=rosterCache
+  return function(raw)
+    if type(raw)~="string" then return nil end
+    if cache.names[raw] then return cache.names[raw] end
+    local value=normalize(raw,current)
+    if value and cache.count<4096 then cache.names[raw]=value;cache.count=cache.count+1 end
+    return value
+  end
 end
 local function key(name) local f = O.Full(name); return f and f:lower() end
 
@@ -230,7 +249,7 @@ function O.Met(name) if type(name) == "string" then metAt[name] = GetTime() end 
 function O.SaidHello() helloAt = GetTime() end
 
 -- the other ship's signed officers heard from in the last `secs` (their hello,
--- or a whisper of theirs taken): names (Fleet.lua replaces its channel only
+-- or a whisper of theirs taken): names (Company.lua replaces its channel only
 -- when the new one can reach the other ship right away)
 function O.SisterInTouch(secs)
   local out, now = {}, GetTime()
@@ -259,8 +278,10 @@ end
 -- read from the live row, not from the index.
 function O.IndexLocalRoster(roster)
   local out = {}
+  local canonical=O.RosterNormalizer()
   for name in pairs(roster or {}) do
-    local k = key(name)
+    local n = canonical(name)
+    local k = n and n:lower()
     if k then
       if out[k] ~= nil then out[k] = false else out[k] = name end
     end

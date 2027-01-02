@@ -41,13 +41,53 @@ function BT.On(event, fn)
   table.insert(BT.handlers[event], fn)
 end
 
+-- Opt-in wall time, local to this session. Never retain event arguments.
+local peaks,probe
+function BT.PerfEnd(label,start)
+  if not peaks or not start then return end
+  local ms=debugprofilestop()-start
+  if ms>(peaks[label] or 0) then peaks[label]=ms end
+end
+function BT.PerfStart()
+  if peaks then return debugprofilestop() end
+end
+function BT.Perf()
+  if not debugprofilestop then BT.Print("debugprofilestop: N/A");return end
+  if peaks then
+    probe:SetScript("OnUpdate",nil);probe:Hide()
+    local data,keys=peaks,{}
+    peaks=nil
+    for k in pairs(data) do keys[#keys+1]=k end
+    table.sort(keys,function(a,b)return data[a]>data[b] end)
+    BT.Print(BT.L.perf_end)
+    for i,key in ipairs(keys) do
+      if i<=6 or key=="Relic.Update" then
+        BT.Print(("%s  %.2f ms"):format(key,data[key]))
+      end
+    end
+    return
+  end
+  probe=probe or CreateFrame("Frame")
+  peaks={}
+  local elapsed=0
+  probe:SetScript("OnUpdate",function(_,dt)
+    if elapsed>0 then peaks.FRAME=math.max(peaks.FRAME or 0,dt*1000) end
+    elapsed=elapsed+dt
+    if elapsed>=60 then BT.Perf() end
+  end)
+  probe:Show()
+  BT.Print(BT.L.perf_start)
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
   local list = BT.handlers[event]
   if not list then return end
+  local start=peaks and debugprofilestop()
   for i = 1, #list do
     local ok, err = pcall(list[i], event, ...)
     if not ok then BT.Err(event, err) end
   end
+  if start then BT.PerfEnd(event,start) end
 end)
 
 -- ============================================================================
@@ -84,8 +124,10 @@ BT.defaults = {
   bountyBoard = true,        -- the Bounty Board module (Rigging can switch it off)
   voyagesOn = true,          -- the Voyages module          -- banner WIDTH in percent (50 .. 200), on its own        -- banner size in percent (50 .. 150); false = not chosen yet: starts from alertSize
   alertPos = 1,
+  bossPosition = 0,
+  bossCompact = false,
   alertDuration = 6,
-  noticeEffect = "tentacles",
+  noticeEffect = "glow",
   minimap = true,
   minimapAngle = 215,
   roles = {},
@@ -110,6 +152,7 @@ BT.defaults = {
   grudgeLink = false,         -- work with Grudgekeeper (GrudgeLink.lua): off - the guild's bounties are Blacktide's own
   bountyNotices = true,       -- unread bounties and nearby-target minimap glow
   councilBookNotices = true,  -- personal: Officer Handbook badges
+  inviteRecord = true,        -- officers: who invited whom is kept apart from the guild log (GuildLog.lua)
   councilDismissed = {},      -- local acknowledgement snapshots by character/guild
   bountySay = true,
   bstLiveConfirm = false,
@@ -122,6 +165,9 @@ BT.defaults = {
   wmMentions = true,
   wmHistory = false,          -- local Company chat retention is opt-in
   wmPanel = true,             -- a "Fleet" panel in Whisper Messenger, when it is installed (WhisperLink.lua)           -- new bounties in guild chat for members without the addon (Network.lua)
+  noteCompass = true,
+  noteMini = true,
+  noteAutoOpen = true,
   guildMapMini = true,       -- guild pins on the minimap (needs guildMap on)
   gmapStyle = "emblem",      -- guild map pins: "emblem" (guild tabard in class color) or "dot"
   plateGuilds = "allies",    -- guild names on friendly nameplates: "all", "allies" (mine + allied), "own"           -- guild members on my map / minimap (and share my position with my guild)         -- screenshot when a wanted player dies in front of me
@@ -157,8 +203,14 @@ end
 
 BT.On("ADDON_LOADED", function(_, name)
   if name ~= ADDON then return end
-  BlacktideDB = BlacktideDB or {}
+  if not BlacktideDB or not next(BlacktideDB) then BlacktideDB = { setupPending = true } end
   merge(BlacktideDB, BT.defaults)
+  -- Older builds persisted their tentacles default without recording
+  -- whether the player picked it. Change that value once, never on reload.
+  if not BlacktideDB.noticeGlowDefault then
+    if BlacktideDB.noticeEffect=="tentacles" then BlacktideDB.noticeEffect="glow" end
+    BlacktideDB.noticeGlowDefault=true
+  end
   if BlacktideDB.guildMapConsent ~= true then BlacktideDB.guildMap = false end
   -- 1.3.13 dev: the PvP badges switch became two choices (who, which badges)
   if BlacktideDB.platePvP == false then BlacktideDB.platePvPWho = "off" end
@@ -345,6 +397,20 @@ function BT.BannerIcon()
   return BT.GuildEmblem(BT.GuildName())
 end
 
+-- nil means the evidence is incomplete. Never issue credentials in that state.
+function BT.ChannelAccess(guild, name)
+  if not guild or not name or not BT.HasSisterGuild() then return nil end
+  if BT.Links and BT.Links.ChannelAccess then return BT.Links.ChannelAccess(guild, name) end
+end
+
+function BT.ChatAuthorBlocked(guild, name)
+  return not (BT.Links and BT.Links.ChatAuthorAllowed and BT.Links.ChatAuthorAllowed(guild, name))
+end
+
+function BT.CompanyChatPaused()
+  return not (BT.Links and BT.Links.ChatAllowed and BT.Links.ChatAllowed())
+end
+
 function BT.SameGuild(a, b)
   return type(a) == "string" and type(b) == "string" and a:lower() == b:lower()
 end
@@ -460,9 +526,41 @@ function BT.PlayerTag(name, info)
   return s
 end
 
-function BT.After(sec, fn)
+-- "December 19th" in English; the other languages keep their own order
+-- ("19 de diciembre"). month is the localized month name.
+-- Headings always read "December 19th"; moon=true gives "19th day of the
+-- Twelfth Moon" (Settings > General rewrites dates inside chronicle text).
+function BT.Ordinal(n)
+  n = tonumber(n) or 0
+  local style = BT.L.lore_ordinal
+  if style == "en" then
+    local teen = n % 100 >= 11 and n % 100 <= 13
+    return n .. (not teen and ({ "st", "nd", "rd" })[n % 10] or "th")
+  elseif style == "fr" then return n .. (n == 1 and "er" or "e")
+  elseif style == "o" then return n .. "º" end
+  return tostring(n)
+end
+function BT.DayMonth(day, month, monthIndex, moon)
+  local n = tonumber(day) or 0
+  local moonName = monthIndex and BT.L["lore_moon_" .. tonumber(monthIndex)]
+  if moon and moonName then
+    return BT.Lf("lore_moon_date", BT.Ordinal(n), moonName)
+  end
+  if BT.L.lore_day_month == "month-first" then return month .. " " .. BT.Ordinal(n) end
+  return BT.Lf("lore_day_month", n, month)
+end
+-- Chronicle years count from the Dark Portal: "25 ADP", "3 BDP".
+function BT.LoreYear(year)
+  local y = tonumber(year) or 0
+  if y < 0 then return BT.Lf("lore_era_before", -y) end
+  return BT.Lf("lore_era_after", y)
+end
+
+function BT.After(sec, fn, label)
   C_Timer.After(sec, function()
+    local start=peaks and debugprofilestop()
     local ok, err = pcall(fn)
+    if start then BT.PerfEnd(type(label)=="string" and label or "BT.After("..math.floor(sec).."s)",start) end
     if not ok then BT.Err("timer", err) end
   end)
 end
@@ -487,20 +585,24 @@ function BT.CompanyOf(g)
   if not c then return nil end
   local t=BT.Trust
   if type(t)=="table" and t.Enabled() and t.RequiresMembership() then
-    if not t.IsAdmitted(BT.GuildName()) or not t.IsAdmitted(g) then return nil end
+    local own=BT.GuildName()
+    if not t.IsAdmitted(own) or (own~=g and not t.IsAdmitted(g)) then return nil end
   end
   return c
 end
 -- Another explicitly configured guild of my company, never my own identity.
 function BT.IsSisterGuild(g)
   local mine, other = BT.MyGuildCfg(), BT.GuildCfgByName(g)
-  return mine ~= nil and other ~= nil and mine ~= other
-    and BT.CompanyOf(BT.GuildName()) ~= nil and BT.CompanyOf(g) == mine.company
+  -- MyGuildCfg already checks local identity. CompanyOf(other) evaluates
+  -- both current admissions together, without keeping a decision across events.
+  return mine ~= nil and mine.company=="blacktide" and other ~= nil and mine ~= other
+    and BT.CompanyOf(g) == mine.company
 end
 function BT.HasSisterGuild()
-  if not BT.CompanyOf(BT.GuildName()) then return false end
+  local mine=BT.MyGuildCfg()
+  if not mine or mine.company~="blacktide" then return false end
   for _, cfg in pairs(BT.Config.guilds) do
-    if BT.IsSisterGuild(cfg.displayName) then return true end
+    if cfg~=mine and cfg.company==mine.company and BT.IsSisterGuild(cfg.displayName) then return true end
   end
   return false
 end
@@ -615,10 +717,11 @@ local function realmSuffix()
 end
 
 -- Only public profile fields. Keep long text out of the name cache and saved data.
-local RP_FIELDS = { "NA","NT","NI","AG","RA","RC","AH","AW","AE","HH","HB","MO","CU","DE","HI","NH","PN" }
+local RP_FIELDS = { "NA","NT","NI","AG","RA","RC","AH","AW","AE","HH","HB","MO","CU","DE","HI","NH","PN","PE" }
 local longField = {DE=true,HI=true,PS=true}
 local function put(out,key,value)
   if out[key] or type(value)~="string" or (issecretvalue and issecretvalue(value)) then return end
+  if key=="PE" then value=value:gsub("|T.-|t",""):gsub("|A.-|a",""):gsub("^%s*#","") end
   value=BT.Clip(value,longField[key] and 12000 or 512)
   if longField[key] then
     value=value:gsub("{link%*[^*}]*%*([^}]*)}","%1"):gsub("{/?[%a%d]+:?[^{}]*}","")
@@ -627,12 +730,31 @@ local function put(out,key,value)
   if value~="" then out[key]=value end
 end
 
+local function eyeColor(out,hex)
+  if not out.eyeHex and type(hex)=="string" then
+    out.eyeHex=hex:match("^#?(%x%x%x%x%x%x)$")
+  end
+end
+local function glance(out,title,body)
+  local a=type(title)=="string" and title or ""
+  local b=type(body)=="string" and body or ""
+  put(out,"PE",a..(a~="" and b~="" and " — " or "")..b)
+end
+
 local function readTRP(out,player)
   local profile=player:GetProfile()
   if not profile then return end
   local c=profile.characteristics or {}
   for key,field in pairs({NT="FT",RA="RA",RC="CL",AE="EC",AG="AG",AH="HE",AW="WE",HH="RE",HB="BP"}) do
     put(out,key,c[field])
+  end
+  eyeColor(out,c.EH)
+  local pe=profile.misc and profile.misc.PE
+  if type(pe)=="table" then
+    for i=1,5 do
+      local entry=pe[tostring(i)] or pe[i]
+      if type(entry)=="table" and entry.AC then glance(out,entry.TI,entry.TX) end
+    end
   end
   put(out,"CU",profile.character and profile.character.CU)
   local about=profile.about or {}
@@ -697,8 +819,18 @@ local function resolveProfile(name,out,icons)
   if mine then
     pcall(function()
       local profile=TRP3_API and TRP3_API.profile
-      local c=profile and profile.getData and profile.getData("player/characteristics")
+      if not profile then return end
+      local current=profile.getPlayerCurrentProfile and profile.getPlayerCurrentProfile()
+      local active=current and current.player
+      local c=active and active.characteristics or (profile.getData and profile.getData("player/characteristics"))
       if c then rememberTitle(c.TI) end
+      if out and active then
+        readTRP(out,{GetProfile=function() return active end})
+        if c then
+          local full=BT.Trim((c.FN or "").." "..(c.LN or ""))
+          if full~=BT.Short(name) then put(out,"NA",full) end
+        end
+      end
     end)
   end
   pcall(function()
@@ -731,14 +863,28 @@ local function resolveProfile(name,out,icons)
   end)
   pcall(function()
     local k=KinshipRP
-    if not k or (rp and rp~="" and rp~=BT.Short(name)) then return end
+    local hasName=rp and rp~="" and rp~=BT.Short(name)
+    if not k or (hasName and not out) then return end
     local reg=not mine and k.ProfileOf and k:ProfileOf(name)
     local p=mine and k:Profile() or (reg and reg.profile)
-    if mine and p then rememberTitle(p.prefix) end
+    if mine and p and not hasName then rememberTitle(p.prefix) end
     if out and p then
       for key,field in pairs(kinshipFields) do put(out,key,p[field]) end
+      put(out,"PE",p.glance)
     end
-    if p and type(p.rpName)=="string" and p.rpName~="" then
+    if out and p then
+      if type(p.glances)=="table" then
+        for i=1,5 do
+          local g=p.glances[i]
+          if type(g)=="table" and g.active~=false then glance(out,g.title,g.text) end
+        end
+      end
+      if not out.eyeHex and not (out.AE and out.AE~=p.eyes) and k.Persona and k.Persona.EyeColor then
+        local r,g,b=k.Persona.EyeColor(p)
+        if r and g and b then eyeColor(out,("%02x%02x%02x"):format(math.floor(r*255+.5),math.floor(g*255+.5),math.floor(b*255+.5))) end
+      end
+    end
+    if not hasName and p and type(p.rpName)=="string" and p.rpName~="" then
       rp=stripCodes(p.rpName)
       if k.NameHexOf then hex=k.NameHexOf(p) or hex end
     end
@@ -748,6 +894,7 @@ local function resolveProfile(name,out,icons)
     local f=msp and (mine and msp.my or (c and c.field))
     if mine and f and (not rp or rp=="" or rp==BT.Short(name)) then rememberTitle(f.PX) end
     if out and type(f)=="table" then
+      if not out.AE and type(f.AE)=="string" then eyeColor(out,f.AE:match("^|c%x%x(%x%x%x%x%x%x)")) end
       for _,key in ipairs(RP_FIELDS) do put(out,key,f[key]) end
     end
     if f and type(f.NA)=="string" then
@@ -854,6 +1001,25 @@ function BT.RPFields(name)
   return out
 end
 
+-- Game facts are presentation defaults only. Never save them as player
+-- input, announce them in chat or use an alias to resolve a unit.
+function BT.RPBase(name,unit)
+  local m=BT.roster and BT.roster[name]
+  local out={}
+  put(out,"NA",name)
+  if BT.IsMe(name) then unit="player" end
+  if unit then
+    put(out,"RA",BT.U(UnitRace,unit))
+    put(out,"RC",BT.U(UnitClass,unit))
+  end
+  if m and m.guid and GetPlayerInfoByGUID and not (issecretvalue and issecretvalue(m.guid)) then
+    local ok,class,_,race=pcall(GetPlayerInfoByGUID,m.guid)
+    if ok then put(out,"RA",race);put(out,"RC",class) end
+  end
+  put(out,"RC",m and m.classLoc)
+  return out
+end
+
 function BT.OpenTRPProfile(name)
   if TRP3_API and TRP3_API.slash and TRP3_API.slash.openProfile then
     pcall(TRP3_API.slash.openProfile,profileID(name))
@@ -953,9 +1119,8 @@ function BT.IsOfficerSelf()
   return rankIndex ~= nil and rankIndex >= 0 and rankIndex <= maxRank()
 end
 
--- A view-only rank (Config observerRanks, by the game's rank name): War Council
--- shows, but the addon's officer actions stay greyed. Only what the game itself
--- lets that rank do works (invite, promote, remove, message of the day...).
+-- Configured observers can review membership. Native guild permissions
+-- are still required for invitations and removals.
 -- Other players never trust it: they check the officer rank, as always.
 function BT.ObserverSelf()
   if not BT.InGuild() or BT.IsOfficerSelf() then return false end
@@ -967,7 +1132,14 @@ function BT.ObserverSelf()
   end
   return false
 end
-function BT.CanSeeWarCouncil() return BT.IsOfficerSelf() or BT.ObserverSelf() end
+-- War Council visibility is independent of team leadership and officer trust.
+function BT.CouncilObserver()
+  if not BT.InGuild() or BT.IsOfficerSelf() then return false end
+  local _, rank = GetGuildInfo("player")
+  if type(rank) ~= "string" or (issecretvalue and issecretvalue(rank)) then return false end
+  return rank:lower() == "iron lord" or BT.ObserverSelf()
+end
+function BT.CanSeeWarCouncil() return BT.IsOfficerSelf() or BT.CouncilObserver() end
 -- another guildmate's rank is a view-only one (by the roster the server keeps)
 function BT.IsObserverName(name)
   local r = BT.roster and type(name) == "string" and BT.roster[name]
@@ -993,6 +1165,9 @@ end
 -- as Comms gives it: a guildmate is "Name" (Comms maps connected-realm
 -- guildmates to their roster key), anyone else keeps "-Realm" - and
 -- "Alice-OtherRealm" must never pass for our officer "Alice".
+function BT.OfficerLimit()
+  if BT.InGuild() then return maxRank() end
+end
 function BT.IsOfficerName(name)
   if not BT.InGuild() or type(name) ~= "string" then return false end
   local r = BT.roster[name]
@@ -1030,14 +1205,20 @@ local function offlineHours(i)
 end
 
 function BT.RebuildRoster()
+  local timer=BT.PerfStart()
   local n = GetNumGuildMembers and GetNumGuildMembers() or 0
   local r, full = {}, {}
+  local rows, dupes = 0, {}
   local myGuid = UnitGUID and UnitGUID("player")
   for i = 1, n do
     local name, rank, rankIndex, level, classLoc, zone, note, onote, online, status, classFile, _, _, _, _, _, guid = GetGuildRosterInfo(i)
     if name and guid and guid == myGuid then BT.SetMe(BT.Short(name)) end
     if name then
       local short = BT.Short(name)
+      rows = rows + 1
+      -- Two characters from connected realms can share a name once the realm
+      -- is dropped. The list is still complete; only that name is ambiguous.
+      if r[short] then dupes[#dupes + 1] = short end
       r[short] = {
         name = short, rank = rank, rankIndex = rankIndex, level = level or 0,
         classLoc = classLoc, class = classFile, zone = zone,
@@ -1051,6 +1232,7 @@ function BT.RebuildRoster()
       if name:find("-", 1, true) then full[name:lower()] = short end
     end
   end
+  if timer then BT.PerfEnd("Roster.Read",timer);timer=BT.PerfStart() end
   BT.roster = r
   BT.rosterFull = full
   if BT.Officers and BT.Officers.IndexLocalRoster then
@@ -1059,8 +1241,10 @@ function BT.RebuildRoster()
     BT.rosterOfficerSource = r
   end
   BT.rosterCount = n
+  BT.rosterRows, BT.rosterDupes = rows, dupes
   BT.rosterGuild = BT.GuildName()
   trackFirstSeen(r)
+  if timer then BT.PerfEnd("Roster.Index",timer) end
 end
 
 -- "Member since": the game doesn't say when someone joined, so the addon

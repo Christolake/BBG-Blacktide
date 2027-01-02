@@ -29,35 +29,143 @@ D.RoleIcon = roleIcon
 -- ---------------------------------------------------------------------------
 --  The raider's window
 -- ---------------------------------------------------------------------------
+local function teamText(crew)
+  local T = BT.RaidTeams
+  return crew and crew ~= "" and ((T and T.Hex and T.Hex(crew) or "") .. crew .. "|r") or ""
+end
+
+-- Separate state and named binding targets for the live prompt and the
+-- local input test. Both use the same down/up, timing and animation code.
+local function setupRaider(D, ADDON, preview)
 local win, info, spec, yes, sent, hiddenByFight
 local roleBtns = {}
 local HOLD, RETURN = 1.5, .22
 local pressed, returning, progress, origin = nil, nil, 0, 0
+local function nativePrompt(parent)
+  if not InputIconTextureMixin or not InputIconTextureMixin.BeginHold or not InputIconTextureMixin.EndHold then return end
+  local ok, icon = pcall(CreateFrame,"Frame",nil,parent,"InputIconTextureFrameTemplate")
+  if not ok or not icon then return end
+  local ready = pcall(function()
+    icon:SetPoint("CENTER")
+    icon:SetInputKey(GAMEPAD_FACE_LEFT or "PAD3")
+    icon:SetIsHoldAction(true)
+    -- The client restores the idle indicator on completion. Keep the
+    -- native full bar on this prompt until the physical button comes up.
+    if icon.HoldAnim and icon.SetHoldState and icon.SpinnerTip and icon.LoadBarGlow then
+      local finished=icon.HoldAnim:GetScript("OnFinished")
+      icon.feedback=UI.HoldFeedback(icon)
+      icon.HoldAnim:SetScript("OnFinished",function(group,...)
+        if finished then finished(group,...) end
+        if pressed and not yes then
+          icon:SetHoldState(true)
+          icon.SpinnerTip:Hide()
+          icon.LoadBarGlow:SetAlpha(1)
+          icon.feedback:Play()
+        end
+      end)
+    end
+  end)
+  if ready then return icon end
+  icon:Hide()
+end
+
+local function stopPrompt()
+  if not pressed or not win.holdIcon then return end
+  win.holdIcon:EndHold()
+  if win.holdIcon.feedback then win.holdIcon.feedback:Reset() end
+  -- Stop does not fire OnStop for an already finished animation.
+  if win.holdIcon.SetHoldState then win.holdIcon:SetHoldState(false) end
+end
+
+-- Compatibility for clients without Blizzard's animated input prompt.
+-- Reveal the client's original load bar under its rotating highlight.
+-- The indicator includes space for the moving tip. The load bar has
+-- less padding, so center it on the rim instead of stretching it to the tip.
+-- A clockwise sweep crosses each half-row once, so no triangles overlap.
+local TRAIL_ALPHA, RIM_SIZE=.64,22
+local function nativeTrail(hold,atlas)
+  local size=RIM_SIZE
+  local inset=(hold:GetWidth()-size)/2
+  local half=size/2
+  local u,v=atlas.leftTexCoord,atlas.topTexCoord
+  local du,dv=(atlas.rightTexCoord-u)/size,(atlas.bottomTexCoord-v)/size
+  local rows={}
+  for side=0,1 do
+    for y=0,size-1 do
+      local t=hold:CreateTexture(nil,"ARTWORK",nil,-1)
+      t:SetAtlas("gamepad-press&hold-loadBar")
+      t:SetBlendMode("BLEND")
+      t:SetAlpha(TRAIL_ALPHA)
+      if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
+      if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+      t:SetHeight(1)
+      t:Hide()
+      rows[#rows+1]={t=t,y=y,side=side,width=0}
+    end
+  end
+  local function paint(amount)
+    local slope=math.tan(amount*2*math.pi)
+    for _,row in ipairs(rows) do
+      local phase=amount*2-row.side
+      local dy=(half-row.y-.5)*(row.side==0 and 1 or -1)
+      local width
+      if phase<=0 then width=0
+      elseif phase>=1 then width=half
+      elseif phase<.5 then width=dy>0 and math.min(half,dy*slope) or 0
+      elseif phase==.5 then width=dy>0 and half or 0
+      else width=dy>0 and half or math.max(0,half-dy*slope) end
+      if width~=row.width then
+        row.width=width
+        local t=row.t
+        if width>.01 then
+          local x=row.side==0 and (dy>0 and half or size-width) or (dy>0 and half-width or 0)
+          t:ClearAllPoints()
+          t:SetPoint("TOPLEFT",hold,"TOPLEFT",inset+x,-inset-row.y)
+          t:SetWidth(width)
+          t:SetTexCoord(u+x*du,u+(x+width)*du,v+row.y*dv,v+(row.y+1)*dv)
+        end
+        t:SetShown(width>.01)
+      end
+    end
+  end
+  return paint,rows
+end
+
 local function slide(t)
   progress = math.max(0, math.min(1, t))
   local x = (win.track:GetWidth() - win.knob:GetWidth()) * progress
   win.knob:ClearAllPoints()
   win.knob:SetPoint("LEFT", win.track, "LEFT", x, 0)
   win.fill:SetWidth(math.max(1, win.track:GetWidth() * progress))
-  -- The ring is always present. Only the light moves, clockwise from noon.
-  local angle = progress * 2 * math.pi
-  local moving = pressed and not yes and progress < 1
+  if win.holdIcon then return end
+  local active=(pressed and not yes) or returning
+  local amount=active and progress or 0
+  local full=pressed and not yes and progress>=1
+  -- The native highlight and the painted trail share one clockwise turn.
+  local angle=amount*2*math.pi
+  if win.nativeRing then win.nativeRing:SetRotation(-angle) end
+  if win.disc then win.disc:SetRotation(-angle) end
+  if win.flash then win.flash:SetShown(not not full) end
+  if win.gold then win.gold:SetAlpha(full and TRAIL_ALPHA or 0) end
+  if win.paintTrail then
+    win.paintTrail(full and 0 or amount)
+    return
+  end
+  local moving=not win.nativeRing and pressed and not yes and progress<1
   win.spark:SetShown(not not moving)
   if moving then
     win.spark:ClearAllPoints()
     win.spark:SetPoint("CENTER", win.hold, "CENTER", 12 * math.sin(angle), 12 * math.cos(angle))
   end
-  for i, arc in ipairs(win.ring) do
-    local distance = (progress - i / #win.ring) % 1
-    local light = moving and distance < .24 and (1 - distance/.24)^2 or 0
-    arc:SetAlpha(win.nativeRing and light or (.58 + .42 * light))
-    arc:SetVertexColor(.72 + .28 * light, .63 + .32 * light, .51 + .25 * light)
+  local painted=amount*#win.ring
+  for i,arc in ipairs(win.ring) do
+    local fill=math.max(0,math.min(1,painted-i+1))
+    if fill~=win.coverage[i] then
+      win.coverage[i]=fill
+      arc:SetAlpha(win.nativeRing and TRAIL_ALPHA*fill or (.5+.5*fill))
+      if not win.nativeRing then arc:SetVertexColor(.66+.34*fill,.55+.23*fill,.39+.04*fill) end
+    end
   end
-end
-
-local function teamText(crew)
-  local T = BT.RaidTeams
-  return crew and crew ~= "" and ((T and T.Hex and T.Hex(crew) or "") .. crew .. "|r") or ""
 end
 
 local function paint()
@@ -73,7 +181,7 @@ local function paint()
   if not win.dragging and not pressed and not returning then slide(yes and 1 or 0) end
   win.hold:SetShown(phase2 and not done and not sent and BT.GamePad.UIActive())
   win.knobText:SetText(yes and L.yes or L.no)
-  win.state:SetText(done and BT.Lf("declare_done", roleIcon(info.spec), L[info.spec] or "?", info.active and L.loot_roll_dkp_on or L.loot_roll_dkp_off)
+  win.state:SetText(preview and L.test_hold_note or done and BT.Lf("declare_done", roleIcon(info.spec), L[info.spec] or "?", info.active and L.loot_roll_dkp_on or L.loot_roll_dkp_off)
     or (sent and L.declare_sent) or L.declare_lock_note)
   win.confirm:SetShown(not done)
   win.confirm:SetAlpha(sent and .45 or 1)
@@ -86,6 +194,7 @@ local function setYes(v)
 end
 
 local function confirm()
+  if preview then win:Hide(); return end
   if not info or info.state == "ok" or sent or not spec or pressed or returning then return end
   if BT.LootRoll and BT.LootRoll.Declare and BT.LootRoll.Declare(spec, (info.phase == 2) and yes or false) then
     sent = true
@@ -93,22 +202,21 @@ local function confirm()
   end
 end
 
--- Read the loaded professions UI without reparenting its controls. Atlas
--- names vary with the client. Ignore the moving spark and the button glyph.
-local function professionRing(root, depth)
-  if not root or depth > 6 or not root.GetRegions or not root.GetChildren then return end
-  for _, region in ipairs({root:GetRegions()}) do
-    local atlas = region.GetAtlas and region:GetAtlas()
-    if type(atlas) == "string" then
-      local name = atlas:lower()
-      if name:find("hold",1,true) and (name:find("ring",1,true) or name:find("circle",1,true))
-        and not name:find("spark",1,true) and not name:find("glow",1,true) then return atlas end
-    end
+-- Use the built-in hold artwork without loading the professions window.
+local function holdArt(parent, suffix, layer, sub, size)
+  local atlas="gamepad-press&hold-"..suffix
+  if not C_Texture or not C_Texture.GetAtlasInfo then return end
+  local ok,info=pcall(C_Texture.GetAtlasInfo,atlas)
+  if not ok or not info then return end
+  local t=parent:CreateTexture(nil,layer,nil,sub)
+  if size then
+    t:SetSize(size,size)
+    t:SetPoint("CENTER",parent,"CENTER",0,0)
+  else
+    t:SetAllPoints(parent)
   end
-  for _, child in ipairs({root:GetChildren()}) do
-    local atlas = professionRing(child, depth + 1)
-    if atlas then return atlas end
-  end
+  if pcall(t.SetAtlas,t,atlas) then return t,info end
+  t:Hide()
 end
 local function build()
   win = UI.Window(ADDON .. "Declare", 420, 384, "declare_title")
@@ -176,49 +284,63 @@ local function build()
   hold:SetPoint("TOPRIGHT", -2, 8)
   hold:EnableMouse(false)
   hold:SetSize(28, 28)
-  local icon = UI.Text(hold, BT.Font("GameFontNormal"))
-  icon:SetPoint("CENTER")
-  icon:SetText(UI.PadIcon("PAD3", 21, "X"))
-  win.nativeRing = false
-  hold:SetScript("OnShow", function()
-    if win.nativeRing then return end
-    local ok, atlas = pcall(professionRing, TradeSkillFrame or ProfessionsFrame, 0)
-    if not ok or not atlas then return end
-    local ring = hold:CreateTexture(nil, "ARTWORK")
-    ring:SetAllPoints()
-    if pcall(ring.SetAtlas, ring, atlas) then win.nativeRing = ring; slide(progress) end
-  end)
-  for i = 1, 64 do
-    local arc = hold:CreateTexture(nil, "OVERLAY")
-    local a = i * math.pi / 32
-    arc:SetSize(1.6, 2.3)
-    arc:SetPoint("CENTER", hold, "CENTER", 12 * math.sin(a), 12 * math.cos(a))
-    arc:SetColorTexture(1, 1, 1, 1)
-    arc:SetRotation(-a)
-    win.ring[i] = arc
+  win.holdIcon=nativePrompt(hold) or false
+  if not win.holdIcon then
+    local icon = UI.Text(hold, BT.Font("GameFontNormal"))
+    icon:SetPoint("CENTER")
+    icon:SetText(UI.PadIcon("PAD3", 21, "X"))
+    win.disc=holdArt(hold,"indicator-BG","BACKGROUND",0) or false
+    win.nativeRing=holdArt(hold,"indicator","ARTWORK",0) or false
+    local gold,atlas=holdArt(hold,"loadBar","ARTWORK",-1,RIM_SIZE)
+    win.gold=gold or false
+    win.paintTrail=false
+    if win.nativeRing and gold and atlas.leftTexCoord and atlas.rightTexCoord
+        and atlas.topTexCoord and atlas.bottomTexCoord then
+      win.paintTrail,win.trailRows=nativeTrail(hold,atlas)
+    end
+    win.flash=holdArt(hold,"loadBar-glw-BG","BACKGROUND",1,RIM_SIZE) or false
+    if win.gold then win.gold:SetAlpha(0) end
+    if win.flash then win.flash:SetAlpha(.35); win.flash:Hide() end
+    win.coverage={}
+    -- Only clients without usable atlas coordinates need a drawn rim.
+    for i = 1, win.paintTrail and 0 or 64 do
+      local arc = hold:CreateTexture(nil, "ARTWORK",nil,-1)
+      if win.nativeRing then arc:SetVertexColor(.76,.66,.49) end
+      local a = (i-.5) * math.pi / 32
+      arc:SetSize(1.45, 1.8)
+      local radius=win.nativeRing and (RIM_SIZE/2-1) or 12
+      arc:SetPoint("CENTER", hold, "CENTER", radius * math.sin(a), radius * math.cos(a))
+      arc:SetColorTexture(1, 1, 1, 1)
+      arc:SetRotation(-a)
+      win.ring[i] = arc
+    end
+    win.spark = hold:CreateTexture(nil, "OVERLAY", nil, 5)
+    win.spark:SetTexture("Interface\\Cooldown\\star4")
+    win.spark:SetBlendMode("ADD")
+    win.spark:SetVertexColor(1,.86,.55)
+    win.spark:SetSize(14,14)
+    win.spark:Hide()
   end
-  win.spark = hold:CreateTexture(nil, "OVERLAY", nil, 5)
-  win.spark:SetTexture("Interface\\Cooldown\\star4")
-  win.spark:SetBlendMode("ADD")
-  win.spark:SetVertexColor(1,.86,.55)
-  win.spark:SetSize(11,11)
-  win.spark:Hide()
   local function reset()
+    stopPrompt()
     pressed, returning, win.dragging = nil, nil, false
     slide(yes and 1 or 0)
   end
   local function focused()
     return win:IsShown() and BT.GamePad.HasFocus(win) and not (InCombatLockdown and InCombatLockdown())
   end
+  hold:HookScript("OnHide",reset)
   hold:RegisterForClicks("AnyDown", "AnyUp")
   hold:SetScript("OnClick", function(_, _, down)
     if not focused() or not info or info.phase ~= 2 or info.state == "ok" or sent or win.dragging then return end
     if down then
       if pressed then return end
       pressed, returning = GetTime(), nil
+      if win.holdIcon and not yes then win.holdIcon:BeginHold(HOLD) end
       slide(yes and 1 or 0)
     elseif pressed then
       local complete = GetTime() - pressed >= HOLD
+      stopPrompt()
       pressed = nil
       if yes or not complete then
         yes, returning, origin = false, GetTime(), progress
@@ -248,10 +370,10 @@ local function build()
   win.state = UI.Text(c, BT.Font("GameFontHighlightSmall"))
   win.state:SetPoint("TOPLEFT", 4, -240)
   win.state:SetWidth(372); win.state:SetJustifyH("LEFT")
-  win.confirm = UI.Button(c, 180, 32, "declare_confirm", confirm)
+  win.confirm = UI.Button(c, 180, 32, preview and "close" or "declare_confirm", confirm)
   win.confirm:SetPoint("BOTTOM", 0, 2)
   win.confirm:SetPadKey("PAD1")
-  win.hintFn = function() return L.declare_hint end
+  win.hintFn = function() return preview and L.test_hold_note or L.declare_hint end
   win.ctx.onAction = function(action)
     if action == "BACK" then win:Hide()
     elseif action == "LEFT" or action == "RIGHT" then
@@ -264,6 +386,7 @@ local function build()
       end
     elseif action == "ACCEPT" then confirm() end
   end
+  if preview then return end
   -- a fight hides it; it comes back after the fight while still to answer
   BT.On("PLAYER_REGEN_DISABLED", function()
     if win:IsShown() and not (info and info.state == "ok") then hiddenByFight = true; win:Hide() end
@@ -278,7 +401,10 @@ function D.Ask(i)
   if type(i) ~= "table" then return end
   if not win then build() end
   local fresh = not info or info.crew ~= i.crew or info.state ~= i.state or info.raidId ~= i.raidId or info.ml ~= i.ml or info.phase ~= i.phase
-  if fresh then pressed, returning, win.dragging = nil, nil, false end
+  if fresh then
+    stopPrompt()
+    pressed, returning, win.dragging = nil, nil, false
+  end
   info = i
   if i.state == "ok" then
     spec, yes, sent = i.spec, i.active and true or false, false
@@ -305,6 +431,18 @@ function D.OpenMine()
   return false
 end
 function D.Window() return win end
+end
+
+setupRaider(D,ADDON,false)
+local sample={}
+setupRaider(sample,ADDON.."Test",true)
+function D.TestHold()
+  if InCombatLockdown and InCombatLockdown() then BT.Print(L.combat_wait);return end
+  local w=sample.Window()
+  if w and w:IsShown() then w:Hide() end
+  sample.Ask({phase=2,crew=L.test_hold,spec="dps",state="ask",raidId={}})
+  return sample.Window()
+end
 
 -- ---------------------------------------------------------------------------
 --  The raid runner's board (/bt declare): each raider of the team here, their

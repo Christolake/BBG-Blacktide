@@ -78,7 +78,11 @@ bt.Comms = {
 }
 assert(loadfile("Security.lua"))("Blacktide", bt)
 bt.Security.Budget = function(key, n) budget[key] = (budget[key] or 0) + 1; return budget[key] <= n end
+local registry,click=EventRegistry
+EventRegistry={RegisterCallback=function(_,event,fn)assert(event=="SetItemRef");click=fn end}
+bt.WhisperTarget=function(name)return name.."-Realm" end
 assert(loadfile("HelpCall.lua"))("Blacktide", bt)
+EventRegistry=registry
 local H = bt.HelpCall
 
 local function window()
@@ -216,6 +220,27 @@ handlers.HLP("Pal", "GUILD", "x", "Hillsbrad Foothills", 1440, 1000, 2000, "Grim
 assert(pushed[#pushed].chat and pushed[#pushed].chat:find("|Hworldmap:1440:1000:2000|h", 1, true)
   and not pushed[#pushed].text:find("|H", 1, true), "the chat line has the pin, the banner doesn't")
 
+do
+  local chat,party=C_ChatInfo,C_PartyInfo
+  local replies,requests=0,0
+  C_ChatInfo={SendChatMessage=function(msg,kind,_,target)
+    assert(kind=="WHISPER" and target=="Pal-Realm" and msg=="sos_link_coming")
+    replies=replies+1
+  end}
+  C_PartyInfo={RequestInviteFromUnit=function(name)assert(name=="Pal-Realm");requests=requests+1 end}
+  local line=pushed[#pushed].chat
+  local w=line:match("|H(addon:Blacktide:help:%d+:w:%d+)|h")
+  local j=line:match("|H(addon:Blacktide:help:%d+:j:%d+)|h")
+  assert(w and j)
+  click(nil,w);click(nil,w);click(nil,j);click(nil,j)
+  assert(replies==1 and requests==1)
+  H.Preview()
+  click(nil,pushed[#pushed].chat:match("|H(addon:Blacktide:help:%d+:w:%d+)|h"))
+  assert(replies==1)
+  now=now+301;click(nil,j)
+  assert(printed[#printed]=="sos_link_expired")
+  C_ChatInfo,C_PartyInfo=chat,party
+end
 GetTime, UnitClass, UnitLevel, IsInInstance, C_Map, GetRealZoneText = old.GetTime, old.UnitClass, old.UnitLevel, old.IsInInstance, old.C_Map, old.GetRealZoneText
 CreateFrame = oldCF
 print("Call for help OK")

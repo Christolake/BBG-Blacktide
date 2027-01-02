@@ -49,11 +49,17 @@ local function myRoles()
   return BT.db.roles[BT.me] or ""
 end
 
+function P.SetMyRoles(roles)
+  if roles==myRoles() then return end
+  BT.db.roles[BT.me]=roles
+  BT.Comms.Broadcast("R",roles)
+  P.Refresh()
+end
+
 local function setMyRole(code, on)
   local cur = myRoles():gsub(code, "")
   if on then cur = cur .. code end
-  BT.db.roles[BT.me] = cur
-  BT.Comms.Broadcast("R", cur)
+  P.SetMyRoles(cur)
 end
 
 local function toggleMyRole(code)
@@ -299,7 +305,7 @@ function P.Build()
   -- row 1: my role (several allowed, Hybrid included)
   label(panel, "my_role_label", 0, -6)
   for i, code in ipairs(ROLE_CODES) do
-    local chk = UI.Check(panel, ROLE_KEY[code], ROLE_ICON[code], function(on) setMyRole(code, on); P.Refresh() end, 100)
+    local chk = UI.Check(panel, ROLE_KEY[code], ROLE_ICON[code], function(on) setMyRole(code, on) end, 100)
     if chk.icon then BT.SetRoleIcon(chk.icon, code) end
     chk:SetPoint("TOPLEFT", 80 + (i - 1) * 104, -3)
     myChecks[code] = chk
@@ -482,11 +488,13 @@ function P.Build()
   list.onActivate = function(m) P.OpenMenu(m.name) end
   list.onEnter = function(row, m)
     local rp = BT.RPFields(m.name)
-    if not rp.NT and not rp.CU and not rp.NA and not m.rank and not m.zone then return end
+    local invite = BT.GuildLog and BT.GuildLog.InvitedLine and BT.GuildLog.InvitedLine(m.name)
+    if not invite and not rp.NT and not rp.CU and not rp.NA and not m.rank and not m.zone then return end
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:SetText(BT.FullName(m.name,BT.ClassHex(m.class)), 1, 0.82, 0)
     if rp.NA and rp.NA~=m.name then GameTooltip:AddLine(m.name,.7,.7,.7) end
     if m.rank and m.rank~="" then GameTooltip:AddLine(UI.RankLabel(m.rank,m.rankIndex),1,1,1,true) end
+    if invite then GameTooltip:AddLine(invite,.8,.8,.8,true) end
     if m.zone and m.zone~="" then GameTooltip:AddLine(m.zone,.8,.8,.8,true) end
     if rp.NT then GameTooltip:AddLine(rp.NT, 0.9, 0.8, 0.7, true) end
     if rp.CU then GameTooltip:AddLine(L.rp_currently .. " " .. rp.CU, 0.7, 0.9, 0.7, true) end
@@ -747,42 +755,193 @@ end)
 -- ============================================================================
 --  Shared profile viewer. Character actions always use the roster identity.
 -- ============================================================================
-local rpWin, rpName
+local rpWin, rpName, preferNative
 local RP_LINES = {
   { "AG", "rp_age" }, { "RA", "rp_race" }, { "RC", "rp_class" }, { "AH", "rp_height" }, { "AW", "rp_weight" },
   { "AE", "rp_eyes" }, { "HH", "rp_home" }, { "HB", "rp_birth" }, { "NI", "rp_nick" }, { "MO", "rp_motto" },
   { "PN", "rp_pronouns" }, { "NH", "rp_house" },
 }
 
+-- Match the roster GUID, never an RP alias or a partial first name.
+local function profileUnit(member)
+  if BT.IsMe(rpName) then return "player" end
+  if not member or not member.guid or not BT.U then return end
+  local function matches(unit)
+    return BT.U(UnitGUID,unit)==member.guid and (not UnitIsVisible or BT.U(UnitIsVisible,unit))
+  end
+  if matches("target") then return "target" end
+  if matches("focus") then return "focus" end
+  local prefix=BT.U(IsInRaid) and "raid" or "party"
+  for i=1,math.min(BT.U(GetNumGroupMembers) or 0,40) do
+    if matches(prefix..i) then return prefix..i end
+  end
+end
+
+local function clearPortrait()
+  local p=rpWin.identity
+  p.unit=nil
+  if p.model then
+    p.model:Hide()
+    pcall(p.model.ClearModel,p.model)
+  end
+  p.icon:Show()
+end
+
+local function turnPortrait(step)
+  local p=rpWin.identity
+  if not p.unit then return end
+  p.angle=(p.angle+step*.35)%(2*math.pi)
+  pcall(p.model.SetFacing,p.model,p.angle)
+end
+
+local function refreshPortrait()
+  if not rpWin:IsShown() or not rpName then return end
+  local p=rpWin.identity
+  local m=BT.roster[rpName]
+  local unit=profileUnit(m)
+  if p.unit==unit and p.bound==rpName and p.member==m then return end
+  clearPortrait()
+  p.bound,p.member,p.angle=rpName,m,0
+  local guild=(m or BT.IsMe(rpName)) and BT.GuildName()
+  p.crest:SetTexture(BT.GuildEmblem(guild))
+  p.crest:SetShown(guild~=nil)
+  p.guild:SetText(guild or "")
+  p.rank:SetText(m and UI.RankLabel(m.rank,m.rankIndex,guild) or "")
+  local class=m and m.classLoc or ""
+  if m and m.level and m.level>0 then class=m.level.."  "..class end
+  p.class:SetText(BT.ClassHex(m and m.class)..class.."|r")
+
+  local race,sex
+  if BT.ChatProfile then
+    local ok,_,_,r,s=pcall(BT.ChatProfile,rpName)
+    if ok then race,sex=r,s end
+  end
+  local atlas=BT.RaceAtlas and BT.RaceAtlas(race,sex)
+  p.icon:SetTexCoord(0,1,0,1)
+  if not (atlas and p.icon.SetAtlas and pcall(p.icon.SetAtlas,p.icon,atlas))
+    and not BT.SetClassIcon(p.icon,m and m.class) then
+    p.icon:SetTexture(BT.GuildEmblem(guild))
+    p.crest:Hide()
+  end
+  if not unit or not p.model then return end
+  p.model:Show()
+  local ok,result=pcall(p.model.SetUnit,p.model,unit)
+  if not ok or result==false then clearPortrait();return end
+  p.unit=unit
+  p.icon:Hide()
+  p.crest:SetShown(guild~=nil)
+  pcall(p.model.SetPortraitZoom,p.model,.55)
+  turnPortrait(0)
+end
+
+local function buildIdentity(c)
+  local p={}
+  rpWin.identity=p
+  local box=CreateFrame("Frame",nil,c)
+  box:SetPoint("TOPLEFT",0,0)
+  box:SetSize(212,250)
+  if box.SetClipsChildren then box:SetClipsChildren(true) end
+  local bg=box:CreateTexture(nil,"BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(.04,.03,.055,.7)
+  local trim=box:CreateTexture(nil,"BORDER")
+  trim:SetPoint("BOTTOMLEFT")
+  trim:SetSize(212,2)
+  trim:SetColorTexture(UI.ArtAccent())
+  p.icon=box:CreateTexture(nil,"ARTWORK")
+  p.icon:SetPoint("CENTER")
+  p.icon:SetSize(120,120)
+  local ok,model=pcall(CreateFrame,"PlayerModel",nil,box)
+  if ok and model then
+    p.model=model
+    model:SetPoint("TOPLEFT",2,-2)
+    model:SetPoint("BOTTOMRIGHT",-2,3)
+    model:EnableMouseWheel(true)
+    model:SetScript("OnMouseWheel",function(_,delta) turnPortrait(delta) end)
+    model:Hide()
+  end
+  p.crest=c:CreateTexture(nil,"ARTWORK")
+  p.crest:SetPoint("TOPLEFT",80,-261)
+  p.crest:SetSize(52,52)
+  local function caption(y,font)
+    local text=UI.Text(c,BT.Font(font))
+    text:SetPoint("TOPLEFT",0,-y)
+    text:SetWidth(212)
+    text:SetJustifyH("CENTER")
+    text:SetWordWrap(false)
+    return text
+  end
+  p.guild=caption(319,"GameFontNormalLarge")
+  p.rank=caption(344,"GameFontHighlight")
+  p.class=caption(371,"GameFontHighlight")
+  for _,event in ipairs({"PLAYER_TARGET_CHANGED","PLAYER_FOCUS_CHANGED","GROUP_ROSTER_UPDATE",
+      "GUILD_ROSTER_UPDATE","UNIT_MODEL_CHANGED"}) do
+    pcall(box.RegisterEvent,box,event)
+  end
+  box:SetScript("OnEvent",function(_,event,unit)
+    if not rpWin:IsShown() then return end
+    if event=="UNIT_MODEL_CHANGED" then
+      if not unit or unit~=p.unit then return end
+      p.bound=nil
+    end
+    refreshPortrait()
+  end)
+  rpWin:HookScript("OnHide",function()
+    clearPortrait()
+    p.bound,p.member=nil,nil
+    if BT.NativeRP then BT.NativeRP.Close() end
+  end)
+end
+
 local function renderProfile()
   if not rpWin or not rpWin:IsShown() then return end
   local f = BT.RPFields(rpName)
   local member=BT.roster[rpName]
-  rpWin.name:SetText(BT.FullName(rpName,BT.ClassHex(member and member.class)))
+  local native=BT.NativeRP and BT.NativeRP.Read(rpName)
+  local external=f.NA or f.NT or f.DE or f.HI or f.CU or f.PS or f.PE or f.eyeHex
+  for _,line in ipairs(RP_LINES) do external=external or f[line[1]] end
+  local useNative=native and (preferNative or not external)
+  if BT.NativeRP and rpWin.mode then
+    rpWin.mode:SetShown(native~=nil and not not external)
+    rpWin.mode:SetLabel(useNative and L.native_external or "Blacktide")
+  end
+  local base=BT.RPBase and BT.RPBase(rpName,profileUnit(member)) or {}
+  if useNative then
+    -- Never write display defaults or imported fields into SavedVariables.
+    f=setmetatable({RA=f.RA,RC=f.RC,AE=f.AE,eyeHex=f.eyeHex},{__index=native})
+  end
+  f.RA=f.RA or base.RA
+  f.RC=f.RC or base.RC
+  rpWin.name:SetText(useNative and (f.NA or rpName) or BT.FullName(rpName,BT.ClassHex(member and member.class)))
   rpWin.titleLine:SetText(f.NA and f.NA~=rpName and rpName or "")
   local lines = {}
   if f.NT then lines[#lines+1]="|cffe3d8c4"..f.NT.."|r" end
   for _, l in ipairs(RP_LINES) do
-    if f[l[1]] then lines[#lines + 1] = "|cffe3d8c4" .. L[l[2]] .. ":|r " .. f[l[1]] end
+    local value=f[l[1]]
+    if l[1]=="AE" and f.eyeHex then value="|cff"..f.eyeHex.."●|r "..(value or "#"..f.eyeHex) end
+    if value then lines[#lines + 1] = "|cffe3d8c4" .. L[l[2]] .. ":|r " .. value end
   end
+  if f.PE then lines[#lines+1]="\n|cffe3d8c4"..L.native_glance.."|r\n"..f.PE end
   if f.CU then lines[#lines + 1] = "\n|cffe3d8c4" .. L.rp_currently .. "|r " .. f.CU end
   for _,section in ipairs({{"DE","rp_description"},{"PS","rp_personality"},{"HI","rp_history"}}) do
     local text=f[section[1]]
     if text then lines[#lines+1]="\n|cffe3d8c4"..L[section[2]].."|r\n"..text end
   end
-  if #lines == 0 then lines[1] = "|cff978f9a" .. L.rp_none .. "|r" end
+  if #lines == 0 and not f.NA then lines[1] = "|cff978f9a" .. L.native_empty .. "|r" end
   rpWin.body:SetText(table.concat(lines, "\n"))
   rpWin.bodyFrame:SetHeight(math.max(10,rpWin.body:GetStringHeight()+8))
   rpWin.scroll:UpdateScrollChildRect()
+  rpWin.scroll:SetVerticalScroll(math.min(rpWin.scroll:GetVerticalScroll(),rpWin.scroll:GetVerticalScrollRange()))
 end
 
-function P.ShowProfile(name)
+function P.ShowProfile(name,nativeFirst)
   if not rpWin then
-    rpWin = UI.Window("BlacktideRPProfileFrame", 480, 480, "rp_profile", { plaqueW = 260 })
-    rpWin.hintFn = function() return L.hint_list end
+    rpWin = UI.Window("BlacktideRPProfileFrame", 720, 510, "rp_profile", { plaqueW = 260 })
+    rpWin.hintFn = function() return L.native_view_hint end
     local c = rpWin.content
+    buildIdentity(c)
     rpWin.name = UI.Text(c, BT.Font("GameFontNormalLarge"))
-    rpWin.name:SetPoint("TOPLEFT", 0, 0)
+    rpWin.name:SetPoint("TOPLEFT", 230, -4)
     rpWin.name:SetWidth(440)
     rpWin.name:SetJustifyH("LEFT")
     rpWin.name:SetWordWrap(true)
@@ -794,7 +953,19 @@ function P.ShowProfile(name)
     rpWin.titleLine:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
     local sf = CreateFrame("ScrollFrame", nil, c)
     sf:SetPoint("TOPLEFT", rpWin.titleLine, "BOTTOMLEFT", 0, -10)
-    sf:SetPoint("BOTTOMRIGHT", 0, 0)
+    sf:SetPoint("BOTTOMRIGHT", 0, BT.NativeRP and 38 or 0)
+    if BT.NativeRP then
+      rpWin.mode=UI.Button(c,200,26,nil,function()
+        preferNative=not preferNative
+        rpWin.scroll:SetVerticalScroll(0)
+        renderProfile()
+      end)
+      rpWin.mode:SetPoint("BOTTOMLEFT",230,0)
+      rpWin.mode:SetPadKey("PAD3")
+      rpWin.edit=UI.Button(c,208,26,"native_edit",function() rpWin:Hide();BT.NativeRP.Open() end)
+      rpWin.edit:SetPoint("BOTTOMRIGHT",0,0)
+      rpWin.edit:SetPadKey("PAD4")
+    end
     local child = CreateFrame("Frame", nil, sf)
     rpWin.bodyFrame=child
     child:SetSize(430, 10)
@@ -817,13 +988,22 @@ function P.ShowProfile(name)
     rpWin.scroll = sf
     rpWin.ctx.onAction = function(action)
       if action == "BACK" then rpWin:Hide()
+      elseif action=="LEFT" then turnPortrait(-1)
+      elseif action=="RIGHT" then turnPortrait(1)
+      elseif action=="ALT" and BT.NativeRP and rpWin.mode:IsShown() then rpWin.mode:Click()
+      elseif action=="ALT2" and BT.NativeRP and rpWin.edit:IsShown() then rpWin.edit:Click()
       elseif action == "UP" or action == "PAGEUP" then scroll(-60)
       elseif action == "DOWN" or action == "PAGEDOWN" then scroll(60) end
     end
   end
-  rpName = name
+  rpName,preferNative=name,nativeFirst==true
+  if BT.NativeRP then
+    rpWin.edit:SetShown(BT.IsMe(name) and not BT.NativeRP.Import())
+    BT.NativeRP.Request(name,renderProfile)
+  end
   rpWin.scroll:SetVerticalScroll(0)
   rpWin:Show()
+  refreshPortrait()
   renderProfile()
   BT.RequestRP(name)
   BT.After(2, renderProfile)

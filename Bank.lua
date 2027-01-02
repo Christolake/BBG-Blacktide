@@ -584,12 +584,17 @@ function K.OpenBoard(showFirsts)
     end)
     bw.hintFn = function()
       if firsts then return L.rp_board_hint end
-      return L.hint_bank_board..(canSeeFirsts() and "  [X] "..L.rp_firsts or "")
+      return L.hint_bank_board..(BT.Vault and "  [A] "..L.vault_title or "")..(canSeeFirsts() and "  [X] "..L.rp_firsts or "")
     end
     local c = bw
     bw.title = UI.Text(c, BT.Font("GameFontNormalLarge"))
     bw.title:SetPoint("TOPLEFT", 6, -3)
-    bw.title:SetPoint("RIGHT", -220, 0)
+    bw.title:SetPoint("RIGHT", -390, 0)
+    if BT.Vault then
+      local vault=UI.Button(c,170,24,"vault_title",BT.Vault.Open)
+      vault:SetPoint("TOPRIGHT",-208,0)
+      vault:SetPadKey("PAD1")
+    end
     bw.title:SetJustifyH("LEFT")
     bw.note = UI.Text(c, BT.Font("GameFontHighlightSmall"))
     bw.note:SetPoint("TOPLEFT", 6, -33)
@@ -648,6 +653,7 @@ function K.OpenBoard(showFirsts)
     bList.onRight = function() cyclePeriod(1) end
     bw.onAction = function(action)
       if action == "BACK" then BT.Roleplay.CloseEmbedded("donors") return end
+      if action=="ACCEPT" and BT.Vault then BT.Vault.Open() return end
       if action=="ALT" then toggleFirsts() return end
       if firsts then
         if action~="LEFT" and action~="RIGHT" then bList:HandleAction(action) end

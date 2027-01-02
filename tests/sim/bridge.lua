@@ -46,6 +46,7 @@ BT = setmetatable({
                tiderises = { displayName = "The Tide Rises", chatTag = "TTR", nameMatch = { "the tide rises" } } } },
   L = setmetatable({}, { __index = function(_, k) return k end }),
   Lf = function(k, name)
+    if k=="bridge_heard" then return "heard" end
     if k == "chat_via" then return "(via " .. name .. ")" end
     if k == "chat_relayed_by" then return "[relayed by " .. name .. "]" end
     return k
@@ -86,6 +87,15 @@ assert(loadfile("Security.lua"))("Blacktide", BT)
 BT.Registry = stub()
 assert(loadfile("Network.lua"))("Blacktide", BT)
 local N = BT.Network
+do
+  local cfg,rules=BT.GuildCfgByName,BT.Ruleset
+  BT.GuildCfgByName=function() return {ruleset="HC"} end
+  BT.Ruleset=function() return "RPPVP" end
+  check(N.RulesetPrefix("Remote"):find("[HC]",1,true),"cross-ruleset prefix")
+  BT.Ruleset=function() return "HC" end
+  check(N.RulesetPrefix("Remote")=="","same ruleset stays compact")
+  BT.GuildCfgByName,BT.Ruleset=cfg,rules
+end
 check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|hchat_relayed|h",1,true) ~= nil,"relay marker defaults to compact clickable provenance")
 BT.db.chatBridgeFullName=true
 check(N.RelayMarker("Relay-Realm"):find("|Hplayer:Relay-Realm|h[relayed by Relay-Realm]|h",1,true) ~= nil,"relay marker optionally displays full sender")
@@ -98,6 +108,12 @@ BT.Fleet = { Member = function() return true end, Id = function() return joined 
 local channel, remote, outgoing, incoming = N.CompanyChatStatus()
 check(channel == "joined" and remote == "unknown" and outgoing == "self" and incoming == "self",
   "Company status distinguishes local relay election from unconfirmed remote traffic")
+BT.CompanyChatPaused=function() return true end
+check(not N.RelayCandidateName(),"live notification cannot announce a paused relay")
+check(N.BridgeFilter(nil,"CHAT_MSG_GUILD","[TTR] Tess: hello","Unknown"),"paused client hides early green copies before heartbeats")
+check(not N.BridgeFilter(nil,"CHAT_MSG_GUILD","ordinary guild message","Unknown"),"paused client keeps normal guild chat")
+check(not N.IBridge() and not N.CompanyChatRoles() and select(3,N.CompanyChatStatus())=="paused", "membership pause stops both bridge roles")
+BT.CompanyChatPaused=nil
 local relayName, bridgeName = N.CompanyChatRoles()
 check(relayName == "Bridger" and bridgeName == "Bridger", "Company roles name this client when it relays and bridges")
 BT.db.versions.Aaron, BT.roster.Aaron = "1.3.0-beta4", { rankIndex = 7, online = true }
@@ -123,6 +139,15 @@ local function gp(sender, verified, text, author, relayed)
 end
 local function last() return sent[#sent] and sent[#sent].text end
 
+do
+  local before=#sent
+  BT.ChatAuthorBlocked=function(_,name) return name=="Pending" end
+  gp("Pending",true,"unlinked")
+  gp("Tess",true,"forwarded unlinked","Pending",true)
+  run(4)
+  check(#sent==before,"a direct or forwarded line from a pending character cannot reach guild chat")
+  BT.ChatAuthorBlocked=nil
+end
 -- 1. a verified line of the other ship: written in our guild chat for the member without the addon
 gp("Tess", true, "hola a todos")
 run(5)
@@ -358,6 +383,37 @@ do
   local original="just dropped |cffffffff|Hitem:18600|h[#18600]|h|r in the guild bank if any mage needs =)"
   local function hidden(body,author) return filter(nil,"CHAT_MSG_GUILD",prefix..body,author or "Ana") end
   check(not hidden(message),"show elected bridge copy if the original was missed")
+  local lines={}
+  local frame={AddMessage=function(_,line) lines[#lines+1]=line end}
+  local function incoming(body) return filter(frame,"CHAT_MSG_GUILD",prefix..body,"Ana") end
+  check(incoming("incoming late") and #lines==0,"give repaired Company chat priority")
+  N.MarkShown("The Tide Rises","Test Mage","incoming late")
+  run(2)
+  check(#lines==0,"direct arrival cancels pending bridge copy")
+  local crew,colors,hex=BT.Crew,RAID_CLASS_COLORS,BT.ClassHex
+  BT.Crew={ChatClass=function(g,n) if g=="The Tide Rises" and n=="Test Mage" then return "MAGE" end end}
+  RAID_CLASS_COLORS={MAGE={}}
+  BT.ClassHex=function(c) return c=="MAGE" and "|cff40c7eb" or "|cffffffff" end
+  local fleet,joins=BT.Fleet,0
+  BT.Fleet={Id=function() return nil end,ChannelName=function() return "Test" end,Join=function() joins=joins+1 end}
+  check(incoming("fallback only"),"queue elected bridge fallback")
+  run(2)
+  check(#lines==1 and lines[1]:find("fallback only",1,true) and lines[1]:find("|Hplayer:Ana|h",1,true)
+    and not lines[1]:find("via Relay Name",1,true) and not lines[1]:find("|Hplayer:Test Mage",1,true),
+    "only copy survives with compact provenance and no invented identity")
+  check(joins==1,"fallback asks to rejoin a missing Company channel")
+  BT.db.chatBridgeFullName=true
+  incoming("another line")
+  run(2)
+  check(joins==1 and lines[2]:find("via Relay Name",1,true) and lines[2]:find("relayed by Ana",1,true),
+    "full provenance option and throttled recovery")
+  BT.db.chatBridgeFullName=false
+  local hideEarly,early,source=filter(frame,"CHAT_MSG_GUILD","[TTR] Test Mage (via Relay Name): hello","NoAddon")
+  check(not hideEarly and source=="NoAddon" and early and early:find("|cff40c7ebTest Mage|r",1,true)
+    and N.PlainText(early)=="[TTR] Test Mage (via Relay Name): hello","before election only color the quoted speaker")
+  check(lines[1]:find("|cff40c7eb[Test Mage]|r",1,true),"bridge uses class from the source guild")
+  BT.Crew,RAID_CLASS_COLORS,BT.ClassHex=crew,colors,hex
+  BT.Fleet=fleet
   local hide,tinted,sender,lang,extra=filter(nil,"CHAT_MSG_GUILD",prefix..original,"Ana","Orcish",42)
   check(not hide and sender=="Ana" and lang=="Orcish" and extra==42 and tinted
     and tinted:find("|cff978f9a (via Relay Name)|r",1,true) and tinted:sub(-#original)==original
@@ -405,6 +461,8 @@ BT.Crew = { SisterGuilds = function() return { "The Tide Rises" } end, SyncedAt 
 BT.Fleet.Id = function() return 7 end
 N.BridgeStatus()
 local all = table.concat(said, " / ")
+check(all:find("bridge_last_copy",1,true) and all:find("bridge_senders",1,true) and not all:find("nobody yet",1,true),
+  "bridge distinguishes guild copies from addon senders")
 check(all:find("joined", 1, true) and all:find("heard", 1, true) and all:find("verified lines", 1, true) and all:find("not received", 1, true), "bridge: /bt bridge reports channel, lines heard, roster and the bridge")
 
 -- 12b. Recipe and spell links in the bridged copy: two bridges, guildmates on
@@ -776,6 +834,9 @@ local joined = table.concat(texts, " / ")
 check(joined:find("NoAddon:hello from home", 1, true) and joined:find("Tess:desde el otro barco", 1, true) and not joined:find("[TTR]", 1, true) and not joined:find("[Bounty]", 1, true),
   "fleet log: both ships' lines under their real authors, never the addon's copies (" .. joined .. ")")
 -- the panel in Whisper Messenger
+BT.ChannelAccess=function() return true end
+BT.CompanyOf=function() return "blacktide" end
+BT.Identity=function() return "fixture" end
 local registered, refreshed = nil, 0
 _G.WhisperMessengerAPI = { Connect = function(who) return {
   RegisterPanel = function(id, p) registered = { id = id, p = p } return true end,
@@ -853,12 +914,24 @@ BT.roster.Alice, BT.db.versions.Alice, BT.roster.NewArrival = nil, nil, nil
 BT.roster.NoAddon.online = true
 
 -- BST considers only a guild-local heartbeat in the current generation.
-BT.Trust={Enabled=function() return true end}
+BT.Trust={Enabled=function() return true end,Domain=function() return "fixture" end}
 BT.ChatRelay={State=function() return "forever" end,Guard=function() return function() return true end end}
 BT.Comms.FleetRelayed=BT.Comms.Fleet
 local stamp="generation"
 BT.Fleet.TrustStamp=function() return stamp end
 BT.Fleet.Id=function() return stamp and 7 end
+do
+  local original,calls=BT.Fleet.TrustStamp,0
+  BT.Fleet.TrustStamp=function() calls=calls+1;return original() end
+  for i=1,100 do BT.roster["Fixture"..i]={online=true} end
+  local relay=N.RelayCandidateName()
+  local monitor=calls
+  calls=0
+  N.CompanyChatStatus()
+  check(relay==BT.me and monitor==1 and calls==2,"monitor and status resolve channel once per election with 100 extra peers")
+  for i=1,100 do BT.roster["Fixture"..i]=nil end
+  BT.Fleet.TrustStamp=original
+end
 BT.Officers.Full=function(n) return n end
 BT.roster.Aaron={rankIndex=7,online=true}
 BT.db.versions.Aaron="1.3.0-beta4"
@@ -867,6 +940,8 @@ local oldInfo=GetPlayerInfoByGUID
 GetPlayerInfoByGUID=function(id) if id=="test-guid" then return nil,nil,nil,"Orc",3 end end
 BT.roster.Aaron.guid="test-guid"
 events.CHAT_MSG_GUILD(nil,"legacy member message","Aaron")
+check(#fleetSent==before,"BST: a member known to have the addon is not relayed at once: its own copy may be coming")
+run(2)
 GetPlayerInfoByGUID=oldInfo
 check(fleetSent[#fleetSent][5]:find("|R1:Orc:3|1|",1,true),"GP2 sends portrait token for original author")
 check(#fleetSent>before and fleetSent[#fleetSent][1]=="GP2","BST old-version client is relayed")
@@ -886,7 +961,110 @@ check(#N.fleetLog==logSize,"BST peer without a recorded version does not duplica
 BT.db.versions.Aaron="1.3.0-beta4"
 run(46)
 events.CHAT_MSG_GUILD(nil,"stale member is relayed","Aaron")
+run(2)
 check(#fleetSent>before and N.IBridge(),"BST expired readiness fails over")
+-- the member's own addon is heard sending chat on the Company channel
+do
+  local n = #fleetSent
+  events.CHAT_MSG_GUILD(nil, "welcome", "Aaron")
+  run(1)
+  N.HeardDirect("Aaron","welcome")
+  run(3)
+  check(#fleetSent == n, "BST: the member's own copy arrived while I waited: no relayed copy")
+  -- only a frame after the line cancels: one heard before it proves nothing about this line
+  events.CHAT_MSG_GUILD(nil, "its addon stopped sending", "Aaron")
+  check(#fleetSent == n, "BST: still waited for")
+  run(2)
+  check(#fleetSent == n + 1 and fleetSent[#fleetSent][1] == "GP2" and fleetSent[#fleetSent][5]:match("its addon stopped sending$"),
+    "BST: no copy of its own came after the line: it is passed on, however lately the addon was heard")
+  -- the relayed copy carries the time the line was said, not the time I stopped waiting
+  local realNow = BT.Now
+  local said = realNow()
+  events.CHAT_MSG_GUILD(nil, "timed line", "Aaron")
+  BT.Now = function() return said + 2 end
+  run(2)
+  BT.Now = realNow
+  check(#fleetSent == n + 2 and fleetSent[#fleetSent][2]:match("^(%d+)%-") == tostring(said), "BST: a held relay is stamped with the time the line was said")
+  -- every spelling of the member's name counts; another member's addon does not
+  events.CHAT_MSG_GUILD(nil, "spelled another way", "Aaron")
+  N.HeardDirect("Aaron-Realm","spelled another way")
+  run(2)
+  check(#fleetSent == n + 2, "BST: the member's addon under another spelling of its name cancels too")
+  events.CHAT_MSG_GUILD(nil, "another line", "Aaron")
+  N.HeardDirect("Aaronson"); N.HeardDirect("Tess"); N.HeardDirect(me); N.HeardDirect(nil)
+  run(2)
+  check(#fleetSent == n + 3, "BST: only the member's own addon cancels its relay")
+  -- a member with no version on record whose addon was heard: waited for from then on
+  BT.roster.Fresh = { rankIndex = 7, online = true }
+  events.CHAT_MSG_GUILD(nil, "first line", "Fresh")
+  check(#fleetSent == n + 4, "BST: a member never seen with the addon is relayed without waiting")
+  N.HeardDirect("Fresh")
+  events.CHAT_MSG_GUILD(nil, "second line", "Fresh")
+  check(#fleetSent == n + 4, "BST: once its addon was heard, the next line is waited for")
+  run(1); N.HeardDirect("Fresh","second line"); run(2)
+  check(#fleetSent == n + 4, "BST: ... and its own copy cancels the relay")
+  -- the election changing while I wait loses nothing: the line still goes
+  events.CHAT_MSG_GUILD(nil, "during a change", "Aaron")
+  BT.roster.Aaa = { rankIndex = 7, online = true }
+  handlers.CG2("Aaa", "GUILD", "x", BT.Security.SHA256(stamp))
+  handlers.CR2("Aaa", "GUILD", "x", BT.Security.SHA256(stamp))
+  run(2)
+  check(#fleetSent == n + 5, "BST: a line I held is passed on even if the relay changed hands meanwhile")
+  BT.roster.Aaa, BT.roster.Fresh = nil, nil
+  -- cancelling can lose a line: a first name alone counts only when one guildmate has it
+  BT.roster["Throk Ironjaw"] = { rankIndex = 7, online = true }
+  BT.db.versions["Throk Ironjaw"] = "1.3.0-beta4"
+  n = #fleetSent
+  events.CHAT_MSG_GUILD(nil, "one Throk", "Throk Ironjaw")
+  N.HeardDirect("Throk","one Throk")
+  run(2)
+  check(#fleetSent == n, "BST: the first name alone is that member when nobody shares it")
+  BT.roster["Throk Stonefist"] = { rankIndex = 7, online = true }
+  events.CHAT_MSG_GUILD(nil, "two Throks", "Throk Ironjaw")
+  N.HeardDirect("Throk","two Throks")
+  run(2)
+  check(#fleetSent == n + 1, "BST: with two members of that first name, it cancels neither's relay")
+  events.CHAT_MSG_GUILD(nil, "exact spelling", "Throk Ironjaw")
+  N.HeardDirect("Throk-Ironjaw","exact spelling")
+  run(2)
+  check(#fleetSent == n + 1, "BST: the full name, however joined, still cancels")
+  events.CHAT_MSG_GUILD(nil, "another realm", "Throk Ironjaw")
+  N.HeardDirect("Throk Ironjaw-Other","another realm")
+  run(2)
+  check(#fleetSent == n + 2, "BST: the same names on another realm cancel nothing")
+  BT.roster["Throk Ironjaw"], BT.roster["Throk Stonefist"], BT.db.versions["Throk Ironjaw"] = nil, nil, nil
+  n=#fleetSent
+  events.CHAT_MSG_GUILD(nil,"first of two","Aaron")
+  events.CHAT_MSG_GUILD(nil,"second of two","Aaron")
+  N.DirectFrame("Aaron","123-123456-1",1,2,BT.Officers.Full("Aaron").."|MAGE||0|second ")
+  N.DirectFrame("Aaron","123-123456-1",2,2,"of two")
+  run(2)
+  check(#fleetSent==n+1 and fleetSent[#fleetSent][5]:match("first of two$"),"BST: direct copy cancels only its matching line")
+  n=#fleetSent
+  local oldGuard=BT.ChatRelay.Guard
+  local allowed=true
+  BT.ChatRelay.Guard=function() return function() return allowed end end
+  events.CHAT_MSG_GUILD(nil,"revoked during delay","Aaron")
+  allowed=false
+  run(2)
+  check(#fleetSent==n,"BST: losing relay authority while waiting cancels delivery")
+  BT.ChatRelay.Guard=oldGuard
+  -- a client that just arrived has heard nobody yet: it stands aside for a heartbeat round
+  BT.roster.Plain = { rankIndex = 7, online = true }
+  n = #fleetSent
+  check(not N.Listening() and N.IBridge(), "BST: settled, I bridge")
+  N.Arrived()                                             -- (logged in, reloaded, or joined this guild)
+  check(N.Listening() and not N.IBridge(), "BST: just arrived: not the bridge yet")
+  events.CHAT_MSG_GUILD(nil, "said while I listen", "Plain")
+  check(#fleetSent == n, "BST: just arrived: not the relay yet")
+  run(19)
+  check(N.Listening(), "BST: still listening before a heartbeat round has passed")
+  run(1)
+  events.CHAT_MSG_GUILD(nil, "said after", "Plain")
+  check(not N.Listening() and #fleetSent == n + 1 and N.IBridge(), "BST: having heard no other relay, I take it up")
+  BT.roster.Plain = nil
+  run(46)
+end
 do -- a line with its own ID is written whatever another bridge wrote; its second copy is not
   local oldSpell,oldLink,oldInfo=C_Spell,GetSpellLink,GetSpellInfo
   local gameRecipe="|cffffd000|Henchant:2018|h[Blacksmithing: Rough Sharpening Stone]|h|r"
@@ -960,6 +1138,16 @@ handlers.RLP("Officer", "WHISPER", "x", localGuild, now, "forever", now)
 check(not relay.Mode(), "Blacktide rank 4 and cross-transport relay policies are refused")
 handlers.RLP("Third", "GUILD", "x", localGuild, now, "hour", now)
 check(relay.Mode()=="hour","Blacktide rank 3 can publish relay policy")
+check(not relay.Option("strict") and not relay.Option("fresh") and not relay.Option("silent"),"legacy policy uses compatibility defaults")
+handlers.RLP("Fourth","GUILD","x",localGuild,now+1,"hour",now,"111")
+handlers.RLP("Third","GUILD","x",localGuild,now+1,"hour",now,"1X1")
+check(not relay.Option("strict"),"malformed and unauthorized flags ignored")
+handlers.RLP("Third","GUILD","x",localGuild,now+1,"hour",now,"101")
+check(relay.Option("strict") and not relay.Option("fresh") and relay.Option("silent"),"senior policy is applied")
+rank=4
+check(not relay.Toggle("fresh"),"rank 4 cannot toggle")
+rank=0
+check(relay.Toggle("fresh") and relay.Option("fresh") and relay.Mode()=="hour","senior toggle preserves duration")
 BT.db.companyChatRelay[localGuild]=nil
 for _, g in ipairs({"Blacktide", "The Tide Rises"}) do
   localGuild = g

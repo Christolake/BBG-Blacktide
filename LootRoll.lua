@@ -575,6 +575,50 @@ function LR.WhyNot()
   if not LR.IAmMasterLooter() then return "declare_need_ml" end
   return nil
 end
+-- One decision per character, guild, team and raid instance. The map and
+-- difficulty survive reloads and roster churn. Leaving the group ends the run.
+local function decisionScope(token)
+  local guid = call(UnitGUID,"player")
+  local guild = BT.GuildName()
+  if not guid or not guild or not token then return end
+  local ok,_,kind,diff,_,_,_,_,map = pcall(GetInstanceInfo)
+  if not ok or kind~="raid" or not safe(map) or not safe(diff) or not map then return end
+  return guid, table.concat({guild,token,map,diff or 0},"|")
+end
+local function skipped(guid,key)
+  local entry = BT.db.skippedRaids and BT.db.skippedRaids[guid]
+  return entry and entry[key] and BT.Now()<entry[key]
+end
+local function decide(crew,token)
+  local guid,key=decisionScope(token)
+  if not key then return false end
+  if skipped(guid,key) then return false,"skipped" end
+  local function choose(start)
+    if LR.WhyNot() or session() then return end
+    local ok,_,current=BT.RaidPointsSession.QuickCandidate()
+    local player,scope=decisionScope(current)
+    if not ok or guid~=player or key~=scope then return end
+    if start then LR.StartRaid(true);return end
+    BT.db.skippedRaids=BT.db.skippedRaids or {}
+    local entries=BT.db.skippedRaids[guid] or {}
+    BT.db.skippedRaids[guid]=entries
+    local now=BT.Now()
+    for k,expiry in pairs(entries) do if now>=expiry then entries[k]=nil end end
+    entries[key]=now+12*3600
+    BT.Print(L.raid_skip_done)
+  end
+  BT.UI.Menu(BT.Lf("raid_start_question",crew),{
+    {text=L.raid_start_now,onClick=function() choose(true) end},
+    {text=L.raid_skip_now,onClick=function() choose(false) end},
+    {text=L.cancel},
+  })
+  return false,"decision"
+end
+BT.On("GROUP_LEFT",function()
+  local guid=call(UnitGUID,"player")
+  if guid and BT.db and BT.db.skippedRaids then BT.db.skippedRaids[guid]=nil end
+end)
+
 function LR.StartRaid(say)
   local QS = BT.RaidPointsSession
   -- (say: tell why it can't start - asked for by hand)
@@ -588,8 +632,19 @@ function LR.StartRaid(say)
     if QS.Quick and QS.Quick() then pcall(QS.QuickRefresh); tellUnknown(); LR.AskDeclare(false) end
     return true
   end
-  local ok, started, crew, last = pcall(QS.QuickStart)
+  local practice=BT.RaidLedger.Practicing and BT.RaidLedger.Practicing()
+  local ok, started, crew, last
+  if not say and not practice and QS.QuickCandidate then
+    ok,started,crew,last=pcall(QS.QuickCandidate)
+    if ok and started then return decide(crew,last) end
+  else
+    ok,started,crew,last=pcall(QS.QuickStart)
+  end
   if ok and started then
+    if not practice and BT.db.skippedRaids then
+      local guid,key=decisionScope(last)
+      if key and BT.db.skippedRaids[guid] then BT.db.skippedRaids[guid][key]=nil end
+    end
     BT.Print(BT.Lf("loot_roll_quick_started", tostring(crew)))
     if BT.RaidLedger.Practicing and BT.RaidLedger.Practicing() then BT.Print(L.raid_practice_note) end
     local v = session()
@@ -774,6 +829,7 @@ function LR.Open(slot, allowPlain, expectedLink)
   -- the officers' journal: the raid's Dad KP starts on entering the raid (or
   -- with the first item), the next ones count whoever of the team joined since
   local _, why, detail = LR.StartRaid()
+  if why=="decision" or why=="skipped" then return false,why end
   local G = BT.RaidLedger
   local practice = G and G.Practicing and G.Practicing()
   -- a Spoils of War round still open (rolling, tie, result not recorded):
@@ -1331,6 +1387,10 @@ local function lootOpened()
     if BT.db.lootRollAuto == false then return end
     local G = BT.RaidLedger
     local practice = G and G.Practicing and G.Practicing()
+    if not practice and BT.db.skippedRaids and not session() and BT.RaidPointsSession and BT.RaidPointsSession.QuickCandidate then
+      local ok,_,token=BT.RaidPointsSession.QuickCandidate()
+      if ok and skipped(decisionScope(token)) then return end
+    end
     local items = (tonumber(call(GetNumLootItems)) or 0) > 0 and LR.LootItems() or {}
     if LR.IAmMasterLooter() and #items > 0 and LR.ShowMaster then LR.ShowMaster(true) return end
     -- practice: say what the game reports, so the test can go on

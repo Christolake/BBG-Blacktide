@@ -72,7 +72,19 @@ local function policy(x,k) return x.Trust.InstallPolicy(F[k].raw,F[k].sig,"gm") 
 local function roster(x,k) return x.Trust.InstallOfficerRoster(F[k].record,F[k].sig) end
 bootstrap(a)
 check(policy(a,"v1") and roster(a,"first"),"BST sync source has valid documents")
-a.TrustSync.Announce();advance(5)
+do
+  local original=a.Security.SHA256
+  local calls={}
+  a.Security.SHA256=function(text)
+    calls[text]=(calls[text] or 0)+1
+    return original(text)
+  end
+  a.TrustSync.Announce(true);advance(5)
+  a.Security.SHA256=original
+  for _,doc in ipairs(a.Trust.SyncDocuments()) do
+    check(calls[doc.raw]==1,"scheduled announcement hashes each document once across transports")
+  end
+end
 check(not b.Trust.Status().active,"disabled receiver ignores synchronization")
 bootstrap(b)
 advance(90);a.TrustSync.Announce();advance(45)

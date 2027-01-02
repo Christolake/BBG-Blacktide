@@ -365,6 +365,7 @@ local function setEmblem(d, unit, guild)
       if not (t and t.ec) and ti.emblemColor then t = { ec = hex(ti.emblemColor) } end
     end
   end
+  if style and (style<0 or style>255 or style~=math.floor(style)) then style=nil end
   d.emblem:ClearAllPoints()
   local size,visible=crestValue(1),crestValue(2)
   -- Older clients showing a whole tabard originally displayed its top 60%.
@@ -385,10 +386,15 @@ local function setEmblem(d, unit, guild)
     local ok = pcall(SetLargeGuildTabardTextures, unit, d.emblem, d.bg, d.border)
     if ok and d.emblem:GetTexture() then return tintEmblem(d,t) end
   end
-  -- 3. last resort: the small ones (made for ~16 px: blurry this big)
+  -- Keep the small fallback close to native resolution while tabard data loads.
   if SetSmallGuildTabardTextures then
     local ok = pcall(SetSmallGuildTabardTextures, unit, d.emblem, d.bg, d.border)
-    if ok and d.emblem:GetTexture() then return tintEmblem(d,t) end
+    if ok and d.emblem:GetTexture() then
+      local small=math.min(size,24)
+      d.full:SetSize(small,small)
+      d.icon:SetSize(small,small*visible/100)
+      return tintEmblem(d,t)
+    end
   end
   return false                                       -- no tabard to show: no crest
 end
@@ -814,7 +820,10 @@ end
 BT.On("UNIT_FACTION", function(_, unit)
   if type(unit) == "string" and unit:find("^nameplate") then pvpUpdate(unit) end
 end)
-BT.On("PLAYER_ENTERING_WORLD", function() BT.After(1, P.RefreshPvP) end)
+BT.On("PLAYER_ENTERING_WORLD", function()
+  BT.After(1, P.RefreshPvP)
+  BT.After(3, P.RefreshAll)
+end)
 -- plates change size (target, settings) and flags change without an event on
 -- some clients: a light pass over the visible plates
 if C_Timer and C_Timer.NewTicker then

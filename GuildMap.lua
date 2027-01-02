@@ -493,6 +493,8 @@ local function mapYards(map)
   return w, h
 end
 
+GMP.ViewRadius = viewRadius
+
 -- Minimap pins follow the player: placed a few times a second while visible.
 function GMP.RefreshMinimap()
   local showMembers, showHelps = onMini(), liveHelps()

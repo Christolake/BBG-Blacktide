@@ -32,6 +32,19 @@ for _,c in ipairs(all) do
 end
 check(not M.BT.RealOfficerSelf() and M.BT.Officers.CompanyOfficerGuild("Dgrunt")==nil,"rank 3 member denied locally")
 local B=A.BT
+do
+  local n=0
+  for _,client in ipairs({M,A}) do
+    local b=client.BT
+    local hello,broadcast=b.Ledger.Hello,b.Comms.Broadcast
+    b.Ledger.Hello=function() n=n+1 end
+    b.Comms.Broadcast=function() end
+    b.Crew.Ask(true)
+    b.Crew.Ask(true)
+    b.Ledger.Hello,b.Comms.Broadcast=hello,broadcast
+    check(n==(client==A and 1 or 0),"manual roster recovery is officer-only and throttled")
+  end
+end
 B.db.fleetChan.due=B.Now()
 B.Officers.Met("Tia")
 B.Fleet.MaybeRotate()
@@ -48,7 +61,7 @@ for _,c in ipairs(all) do check(c.BT.db.fleetChan.name==name,"new channel conver
 -- Activity must be individually selectable, and the combined view must only
 -- count intervals observed by all participating guilds.
 B.Identity=function(g) return "US:RPPVP:Horde:"..g:lower() end
-assert(loadfile("FleetIntelligence.lua"))("Blacktide",B)
+assert(loadfile("CompanyIntelligence.lua"))("Blacktide",B)
 local slot=math.floor(B.Now()/900)
 B.db.fleetIntelligence={}
 for i,g in ipairs({"Blacktide","The Tide Rises","Blacktide 2","Tides Still Rises"}) do

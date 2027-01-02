@@ -119,10 +119,100 @@ local function parse(text, guild, t)
   return members, n
 end
 
+-- Only compare consecutive, trusted observations made during this session.
+local observed,notices,reported={},{},{}
+local function silent()
+  return type(BT.ChatRelay)=="table" and BT.ChatRelay.Option and BT.ChatRelay.Option("silent")
+end
+local function noticeKey(guild,name) return guild:lower().."|"..name:lower() end
+local function showLogin(guild,name)
+  local k=noticeKey(guild,name)
+  if not DEFAULT_CHAT_FRAME or silent() or (notices[k] and BT.Now()-notices[k]<30) then return end
+  if BT.CompanyChatPaused and BT.CompanyChatPaused() then return end
+  notices[k]=BT.Now()
+  Sec.Cap(notices,1000)
+  local main,state=BT.Links.MainOf(name)
+  local alt=state=="confirmed" and BT.Lf("company_alt_of",BT.Short(main)) or ""
+  local color=ChatTypeInfo and ChatTypeInfo.SYSTEM
+  DEFAULT_CHAT_FRAME:AddMessage(BT.Lf("company_login",name,guild)..alt,
+    color and color.r or 1,color and color.g or 1,color and color.b or 0)
+end
+function Cr.RecentLogin(guild,name,at)
+  local t=reported[noticeKey(guild,name)]
+  return t and t>(at or 0)
+end
+BT.Comms.On("CLG",function(sender,dist,_,name,stamp,...)
+  local c,g=BT.Comms,BT.Comms.fromGuild
+  stamp=tonumber(stamp)
+  if dist~="CHANNEL" or c.fromChannel~="fleet" or c.fromVerified~=true or not g
+    or select("#",...)~=0 or type(name)~="string" or not stamp or math.abs(BT.Now()-stamp)>30 then return end
+  local k=noticeKey(g,name)
+  if c.fromOwn then
+    if BT.roster[name] and BT.roster[name].online then reported[k]=BT.Now() end
+    return
+  end
+  if not BT.IsSisterGuild(g) then return end
+  local members=Cr.ChatRoster(g,true)
+  if not members or not members[name] or not members[sender] then return end
+  -- A report can only restrict sharing. It cannot attest a logout or a link.
+  if (sender==name or BT.SameGuild(BT.Officers.CompanyOfficerGuild(sender),g))
+    and Sec.Allow("crew_confirmed_login",k,30) then
+    reported[k]=BT.Now()
+    Sec.Cap(reported,1000)
+    Cr.InviteLogin(name)
+  end
+  if Sec.Allow("crew_login",k,30) then showLogin(g,name) end
+end)
+
+local prior,priorGuild
+local function announceLogin(guild,name)
+  local k,now=noticeKey(guild,name),BT.Now()
+  BT.After((BT.RealOfficerSelf() and .2 or 1.6)+math.random(),function()
+    if BT.GuildName()~=guild or not BT.roster[name] or not BT.roster[name].online
+      or (reported[k] and reported[k]>=now) or silent() or not BT.HasSisterGuild()
+      or (BT.CompanyChatPaused and BT.CompanyChatPaused()) or not Sec.Allow("crew_login_out",k,30) then return end
+    BT.Comms.Fleet("CLG",name,now)
+  end)
+end
+BT.On("GUILD_ROSTER_UPDATE",function()
+  local g=BT.GuildName()
+  if not g or not BT.SameGuild(BT.rosterGuild,g) or not BT.rosterCount or BT.rosterCount==0
+    or (GetNumGuildMembers and GetNumGuildMembers()~=BT.rosterCount) then return end
+  local online,count={},0
+  for name,m in pairs(BT.roster) do online[name]=m.online; count=count+1 end
+  if count~=BT.rosterCount then return end
+  if prior and g==priorGuild then
+    for name,on in pairs(online) do
+      if on and not prior[name] then
+        announceLogin(g,name)
+        if Cr.InviteLogin then Cr.InviteLogin(name) end
+      end
+    end
+  end
+  prior,priorGuild=online,g
+end)
+local function reportLogins(guild,previous,previousAt,current)
+  local id=guild:lower()
+  local baseline=observed[id]
+  observed[id]=current
+  if not previous or previous~=baseline or not current or not DEFAULT_CHAT_FRAME then return end
+  if BT.CompanyChatPaused and BT.CompanyChatPaused() then return end
+  for name,m in pairs(current) do
+    if m.rank=="Ravager" and type(BT.Alerts)=="table" and BT.Alerts.RavagerChange then
+      BT.Alerts.RavagerChange(name,previous[name],m,guild)
+    end
+    if m.online and previous[name] and previous[name].online==false
+      and (notices[noticeKey(guild,name)] or 0)<previousAt then
+      showLogin(guild,name)
+    end
+  end
+end
+
 -- install a complete sync if it is newer than what I have
 local function install(guild, t, members, n, by, via)
   local old, key = stored(guild)
   if old and (old.t or 0) >= t then return false end
+  local previous=Cr.ChatRoster(guild)
   local entry={t=t,got=BT.Now(),by=by,via=via,members=members,n=n}
   if bst() then
     local state=BT.Trust.Status()
@@ -132,24 +222,36 @@ local function install(guild, t, members, n, by, via)
   BT.db.crewRoster[key or guild]=entry
   if type(BT.Mentions)=="table" then BT.Mentions.Invalidate() end
   if Cr.Refresh then Cr.Refresh() end
+  if type(BT.Links) == "table" and BT.Links.Refresh then BT.Links.Refresh() end
+  if type(BT.Fleet)=="table" and BT.Fleet.ReviewAccess then BT.Fleet.ReviewAccess() end
+  reportLogins(guild,previous,old and old.t,Cr.ChatRoster(guild))
+  Cr.InviteLogin()
   return true
 end
 
 -- parts of one sync, by sender and sync id
 local inbox = {}
-local function collect(sender, sid, part, total, payload)
+function Cr.SyncProgress(guild, within)
+  local best
+  for _,b in pairs(inbox) do
+    if b.guild and BT.SameGuild(b.guild,guild) and b.last and GetTime()-b.last<(within or 90)
+      and (not best or b.last>best.last) then best=b end
+  end
+  if best then return best.n,best.total,best.parts,best.last end
+end
+local function collect(sender, sid, part, total, payload, guild, shared)
   part, total = tonumber(part), tonumber(total)
   if type(sid) ~= "string" or not sid:match("^%d+$") or #sid > 16 then return nil end
   if not part or not total or total < 1 or total > MAX_PARTS or part < 1 or part > total then return nil end
   if type(payload) ~= "string" or #payload > PAYLOAD + 20 then return nil end
-  local k = sender .. "|" .. sid
+  local k = shared or (sender .. "|" .. sid)
   local b = inbox[k]
   if not b then
-    b = { total = total, parts = {}, n = 0, t = GetTime() }
+    b = { total = total, parts = {}, n = 0, t = GetTime(), guild=guild }
     inbox[k] = b
     Sec.Cap(inbox, 8, "t")                                       -- (abandoned syncs don't pile up)
   end
-  if b.total ~= total or b.parts[part] then return nil end      -- (inconsistent or a duplicate)
+  if b.guild~=guild or b.total ~= total or b.parts[part] then return nil end      -- (inconsistent or a duplicate)
   b.parts[part] = payload
   b.last = GetTime()                                             -- (the missing-parts check waits for the last one)
   b.n = b.n + 1
@@ -170,12 +272,26 @@ local sentSyncs = {}
 local function sendOwn(to)
   local tokens = {}
   for _, m in pairs(BT.roster) do tokens[#tokens + 1] = packMember(m) end
+  local listed = GetNumGuildMembers and GetNumGuildMembers()
+  -- Every row was read; names shared across connected realms count once.
+  local read = tonumber(BT.rosterRows) or #tokens
+  local shared = type(BT.rosterDupes) == "table" and #BT.rosterDupes or 0
+  local complete = read == BT.rosterCount and #tokens + shared == read
+  if type(BT.rosterCount) == "number" and (#tokens == 0 or not complete
+    or not BT.SameGuild(BT.rosterGuild, BT.GuildName())
+    or (listed and listed ~= read)) then
+    -- Never send a partial roster. Keep why, for the refresh bar's report.
+    Cr.sendSkipped = { at = GetTime(), have = #tokens, want = listed or BT.rosterCount }
+    return
+  end
+  Cr.sendSkipped = nil
   table.sort(tokens)
   local sid, t = newSid(), BT.Now()
   local chunks = chunk(tokens)
   sentSyncs[sid] = { to = to:lower(), t = t, chunks = chunks, at = GetTime() }
   Sec.Cap(sentSyncs, 10, "at")
   for i, c in ipairs(chunks) do queue(to, "XR", sid, t, i, #chunks, c) end
+  if Cr.wire then Cr.wire.sent, Cr.wire.sentTo, Cr.wire.sentAt = Cr.wire.sent + #chunks, BT.Short(to), GetTime() end
 end
 
 -- how each officer-to-officer roster sync ended (Handbook shows a failed one)
@@ -223,10 +339,28 @@ local function watch(sender, sid, g)
 end
 
 -- the ledger's hello met an authorized officer of the other guild (Ledger.lua)
+local function noteMet(target, outcome)
+  if Cr.wire then Cr.wire.met = { at = GetTime(), target = BT.Short(target), outcome = outcome } end
+end
 function Cr.OfficerMet(target)
-  if not BT.RealOfficerSelf() then return end
-  if not Sec.Allow("crew_send", target, 300) then return end
+  if not BT.RealOfficerSelf() then return noteMet(target, "not an officer") end
+  if not Sec.Allow("crew_send", target, 300) then return noteMet(target, "sent less than 5 min ago") end
   sendOwn(target)
+  noteMet(target, Cr.sendSkipped and "skipped" or "sent")
+end
+-- A refresh pressed by an officer sends the roster to the other guild's
+-- officers already in touch, without waiting for their next hello.
+function Cr.PushOwn()
+  if not BT.RealOfficerSelf() then return 0 end
+  local n = 0
+  for _, name in ipairs(BT.Officers.SisterInTouch(900)) do
+    if Sec.Allow("crew_push", name, 60) then
+      sendOwn(BT.WhisperTarget(name))
+      noteMet(name, Cr.sendSkipped and "skipped" or "sent")
+      n = n + 1
+    end
+  end
+  return n
 end
 
 -- officer -> members of my guild: what I have of the other guild
@@ -252,22 +386,28 @@ local function distribute(g, force)
   for i, c in ipairs(chunks) do BT.Comms.Broadcast("XB", key, sid, r.t, i, #chunks, c) end
 end
 
+-- Session counters for the refresh report. They never change a decision.
+Cr.wire = { heard = 0, sent = 0 }
+local function refused(why) Cr.wire.refused, Cr.wire.refusedAt = why, GetTime() end
 BT.Comms.On("XR", function(sender, dist, gk, sid, t, part, total, payload)
-  if dist ~= "WHISPER" or not BT.RealOfficerSelf() then return end
+  Cr.wire.heard, Cr.wire.heardAt, Cr.wire.from = Cr.wire.heard + 1, GetTime(), BT.Short(sender)
+  if dist ~= "WHISPER" or not BT.RealOfficerSelf() then return refused("not an officer whisper") end
   local g = BT.Officers.CompanyOfficerGuild(sender)               -- the signed list, not a claim
-  if not g or not BT.IsSisterGuild(g) then return end
-  if not BT.Officers.Expected(sender) then return end            -- (only after a hello)
-  if not Sec.Budget("crew_in:" .. sender, 3 * MAX_PARTS, 600) then return end
+  if not g or not BT.IsSisterGuild(g) then return refused("sender not on the signed officer list") end
+  if not BT.Officers.Expected(sender) then return refused("no recent hello from sender") end            -- (only after a hello)
+  if not Sec.Budget("crew_in:" .. sender, 3 * MAX_PARTS, 600) then return refused("rate limit") end
   t = saneTime(t)
-  if not t then return end
-  local text = collect(sender, sid, part, total, payload)
+  if not t then return refused("clock out of range") end
+  local text = collect(sender, sid, part, total, payload, g)
   if not text then watch(sender, sid, g) return end
   local members, n = parse(text, g, t)
-  if not members then logSync(sender, false, g) return end
+  if not members then logSync(sender, false, g) return refused("roster text refused") end
   logSync(sender, true, g)
   if install(g, t, members, n, bst() and sender or BT.Short(sender), nil) then
     distribute(g)                                                 -- my guild's members get it
     if Sec.Allow("crew_send", sender, 300) then sendOwn(BT.WhisperTarget(sender)) end   -- (and they get mine)
+  else
+    refused("not installed (older, or Company policy inactive)")
   end
 end)
 
@@ -298,7 +438,10 @@ BT.Comms.On("XB", function(sender, dist, gk, g, sid, t, part, total, payload)
   if not t then return end
   local old = stored(g)
   if old and (old.t or 0) >= t then return end                    -- (not newer: don't even collect)
-  local text = collect(sender, sid, part, total, payload)
+  -- Every officer holding this roster sends the same parts (same snapshot
+  -- time, same order). Pool them, so a busy guild fills in from several
+  -- officers instead of waiting for one slow stream. A mismatch fails parse.
+  local text = collect(sender, sid, part, total, payload, g, "xb|" .. g:lower() .. "|" .. t .. "|" .. tostring(total))
   if not text then return end
   local members, n = parse(text, g, t)
   if members then install(g, t, members, n, old and old.by or nil, bst() and sender or BT.Short(sender)) end
@@ -317,8 +460,153 @@ BT.Comms.On("XQ", function(sender, dist, gk, since)
   end)
 end)
 
-function Cr.Ask(force)
+-- ---------------------------------------------------------------------------
+--  A refresh the player asked for shows its steps on a small bar: the hello,
+--  an officer of the other guild answering, the roster's parts, installed.
+--  Display only: it reads the same state the exchange uses and decides nothing.
+-- ---------------------------------------------------------------------------
+local bar
+local WATCH_FOR, KEEP_ARRIVING, WATCH_MAX = 150, 60, 900
+local function watchBar()
+  if bar then return bar end
+  local f = CreateFrame("Frame", nil, UIParent)
+  f:SetSize(340, 74); f:SetPoint("TOP", UIParent, "TOP", 0, -150)
+  f:SetFrameStrata("DIALOG"); f:EnableMouse(false); f:Hide()
+  local bg = f:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(.06, .03, .02, .82)
+  local track = f:CreateTexture(nil, "BORDER")
+  track:SetPoint("BOTTOMLEFT", 10, 24); track:SetSize(320, 6); track:SetColorTexture(.22, .13, .08, 1)
+  f.fill = f:CreateTexture(nil, "ARTWORK")
+  f.fill:SetPoint("LEFT", track, "LEFT"); f.fill:SetSize(1, 6); f.fill:SetColorTexture(.72, .60, .38, 1)
+  f.label = UI.Text(f, BT.Font("GameFontHighlightSmall"))
+  f.label:SetPoint("TOP", 0, -7); f.label:SetWidth(320)
+  -- One segment per roster part: lit when that part has arrived.
+  f.strip = CreateFrame("Frame", nil, f)
+  f.strip:SetPoint("BOTTOMLEFT", 10, 8); f.strip:SetSize(320, 9)
+  local base = f.strip:CreateTexture(nil, "BACKGROUND")
+  base:SetAllPoints(); base:SetColorTexture(.14, .08, .05, 1)
+  f.segments = {}
+  f.strip:Hide()
+  bar = f
+  return f
+end
+local function drawParts(f, parts, total)
+  if not parts or not total or total < 1 then f.strip:Hide(); return end
+  local w = 320 / total
+  for i = 1, total do
+    local seg = f.segments[i]
+    if not seg then seg = f.strip:CreateTexture(nil, "ARTWORK"); f.segments[i] = seg end
+    seg:ClearAllPoints(); seg:SetPoint("LEFT", f.strip, "LEFT", (i - 1) * w, 0)
+    seg:SetSize(math.max(1, w - (w > 3 and 1 or 0)), 9)
+    if parts[i] then seg:SetColorTexture(.86, .72, .42, 1) else seg:SetColorTexture(.30, .18, .11, 1) end
+    seg:Show()
+  end
+  for i = total + 1, #f.segments do f.segments[i]:Hide() end
+  f.strip:Show()
+end
+local function step(f, frac, text)
+  f.fill:SetWidth(math.max(1, 320 * math.min(1, frac)))
+  local age = f.started and math.floor(GetTime() - f.started) or 0
+  f.label:SetText(("%s  |cffb89a62%d:%02d|r"):format(text, math.floor(age / 60), age % 60))
+end
+-- What went over the wire since the refresh began (officers only).
+local function wireReport(base)
+  local w, dropped = Cr.wire, BT.Comms.DroppedKinds or {}
+  if not w then return "" end
+  local out = BT.Lf("crew_sync_wire", w.heard - base.heard, w.sent - base.sent, (dropped.XR or 0) - base.dropped)
+  if w.refused and w.refusedAt and w.refusedAt >= base.at then out = out .. " " .. BT.Lf("crew_sync_refused", w.refused) end
+  -- The whole session, and the guild list the roster is built from.
+  local names = 0
+  for _ in pairs(BT.roster or {}) do names = names + 1 end
+  out = out .. "\n" .. BT.Lf("crew_sync_session", w.heard, w.sent, w.sentTo or "-",
+    names, tonumber(BT.rosterRows) or tonumber(BT.rosterCount) or 0, GetNumGuildMembers and GetNumGuildMembers() or 0)
+  local dupes = type(BT.rosterDupes) == "table" and BT.rosterDupes or {}
+  if #dupes > 0 then out = out .. " " .. BT.Lf("crew_sync_dupes", #dupes, table.concat(dupes, ", ", 1, math.min(#dupes, 5))) end
+  if w.met then out = out .. " " .. BT.Lf("crew_sync_last", w.met.target, w.met.outcome) end
+  -- The game lists only online members while offline ones are hidden: the
+  -- roster then looks incomplete and is never sent.
+  if GetGuildRosterShowOffline and not GetGuildRosterShowOffline() then out = out .. " " .. L.crew_sync_offline_hidden end
+  return out
+end
+function Cr.WatchRefresh()
+  if not BT.db or not BT.HasSisterGuild() then return end
+  local f = watchBar()
+  local started, since, last = GetTime(), BT.Now(), 0
+  f.reasks, f.reaskAt = 0, nil
+  f.started = started
+  local officer = BT.RealOfficerSelf()
+  local base = { at = started, heard = Cr.wire and Cr.wire.heard or 0, sent = Cr.wire and Cr.wire.sent or 0,
+    dropped = BT.Comms.DroppedKinds and BT.Comms.DroppedKinds.XR or 0 }
+  local function finish(text, ok)
+    if ok then drawParts(f, nil) end
+    step(f, ok and 1 or f.fill:GetWidth() / 320, text)
+    local elapsed = math.floor(GetTime() - started)
+    BT.Print(("%s (%d:%02d)"):format(text, math.floor(elapsed / 60), elapsed % 60)
+      .. (not ok and ("\n" .. wireReport(base)) or ""))
+    f:SetScript("OnUpdate", nil)
+    BT.After(ok and 3 or 8, function() if f:GetScript("OnUpdate") == nil then f:Hide() end end)
+  end
+  f:SetScript("OnUpdate", function()
+    if GetTime() - last < .25 then return end
+    last = GetTime()
+    local age = last - started
+    local guilds, fresh, partial, partialGuild = sisterGuilds(), 0, nil, nil
+    for _, g in ipairs(guilds) do
+      local t = Cr.SyncedAt(g)
+      if t and t >= since - 5 then fresh = fresh + 1 end
+      local n, total, parts, at = Cr.SyncProgress(g, WATCH_MAX)
+      if n and (not partial or n / total > partial[1] / partial[2]) then partial, partialGuild = { n, total, parts, at }, g end
+    end
+    drawParts(f, partial and partial[3], partial and partial[2])
+    if #guilds > 0 and fresh == #guilds then return finish(L.crew_sync_done, true) end
+    local met = BT.Officers.SisterInTouch(age + 1)
+    -- A stalled roster is asked for again. The officers send the same
+    -- snapshot, and its parts join the ones already here.
+    -- (a member with nothing yet asks again too: an officer may have skipped
+    -- the first request while another distribution was still going out)
+    local stalled = partial and partial[4] and last - partial[4] > 30
+    local silent = not partial and not officer and age > 45
+    if (stalled or silent) and last - (f.reaskAt or started) > 45
+      and (f.reasks or 0) < 6 and age < WATCH_MAX then
+      f.reasks, f.reaskAt = (f.reasks or 0) + 1, last
+      local t = (partialGuild and Cr.SyncedAt(partialGuild)) or 0
+      BT.Comms.Broadcast("XQ", t)
+      if officer and BT.Ledger and BT.Ledger.Hello then BT.Ledger.Hello() end
+    end
+    -- Keep watching while parts still arrive (or were just asked for again).
+    local arriving = age < WATCH_MAX and ((partial and partial[4] and last - partial[4] < KEEP_ARRIVING)
+      or (f.reaskAt and last - f.reaskAt < KEEP_ARRIVING))
+    if age >= WATCH_FOR and not arriving then
+      if partial then return finish(BT.Lf("crew_sync_partial", partialGuild, partial[1], partial[2])) end
+      if not officer then return finish(L.crew_sync_member) end
+      local skip = Cr.sendSkipped
+      if skip and GetTime() - skip.at < 600 then
+        return finish(BT.Lf("crew_sync_unloaded", skip.have, tostring(skip.want)))
+      end
+      if #met > 0 then return finish(BT.Lf("crew_sync_nodata", table.concat(met, ", "))) end
+      return finish(L.crew_sync_noone)
+    end
+    if partial then
+      step(f, .45 + .5 * partial[1] / partial[2], BT.Lf("crew_sync_parts", partialGuild, partial[1], partial[2])
+        .. "  " .. BT.Lf("crew_sync_lastpart", math.floor(last - (partial[4] or last))))
+    elseif #met > 0 then
+      step(f, .4, BT.Lf("crew_sync_met", table.concat(met, ", ")))
+    else
+      step(f, .05 + .3 * age / WATCH_FOR, officer and L.crew_sync_hello or L.crew_sync_asking)
+    end
+  end)
+  f:Show()
+end
+
+function Cr.Ask(force, show)
   if not BT.db or not BT.HasSisterGuild() or not BT.InGuild() then return end
+  if show then
+    Cr.WatchRefresh()
+    -- After our hello goes out, so their side expects our whispers.
+    if BT.RealOfficerSelf() then
+      if BT.Ledger and BT.Ledger.Hello then BT.Ledger.Hello() end
+      BT.After(3, Cr.PushOwn)
+    end
+  end
   if not Sec.Allow(force and "crew_ask_now" or "crew_ask", "me", force and 15 or 120) then return end
   local since
   for _, g in ipairs(sisterGuilds()) do
@@ -327,6 +615,12 @@ function Cr.Ask(force)
     since = since and math.min(since, t) or t
   end
   BT.Comms.Broadcast("XQ", since or 0)
+  -- A guild cache request alone cannot renew an expired sister roster.
+  -- Manual refresh also starts the normal rate-limited officer exchange.
+  if force and since and (since==0 or BT.Now()-since>FRESH)
+    and BT.RealOfficerSelf() and BT.Ledger and BT.Ledger.Hello then
+    BT.Ledger.Hello()
+  end
 end
 
 -- how fresh a guild's stored roster is (nil: never received)
@@ -335,6 +629,23 @@ function Cr.SyncedAt(g)
   return r and r.t, r and r.by, r and r.via
 end
 Cr.FRESH = FRESH
+
+function Cr.ChatRoster(g, allowCached)
+  local r = BT.db and stored(g)
+  if not r or not r.t or not BT.Fleet or not BT.Fleet.SisterMembers then return end
+  local age = BT.Now() - r.t
+  if age > FRESH and (not allowCached or age>86400) then return nil,nil,"stale" end
+  if age < -300 or BT.Fleet.SisterMembers(g) ~= r.members then return nil,nil,"unverified" end
+  return r.members, r.n
+end
+
+-- Presentation only. Quoted names never establish membership or identity.
+function Cr.ChatClass(guild,name)
+  if not BT.db or not BT.IsSisterGuild(guild) then return end
+  local roster=stored(guild)
+  local m=roster and roster.members and roster.members[BT.Short(name)]
+  return m and m.class
+end
 
 -- ---------------------------------------------------------------------------
 --  The list: characters of both guilds, grouped into players
@@ -511,6 +822,196 @@ end
 -- the menu: on a player row, every character that is online (a player may have
 -- several online - two accounts, a linked friend): whisper / invite each; on
 -- an alt row, that character
+-- officers: who invited a character of my guild (GuildLog.lua; nothing when
+-- that is off, or for anybody else)
+local function invitedLine(c)
+  if not (BT.GuildLog and BT.GuildLog.InvitedLine and BT.SameGuild(c.guild, BT.GuildName())) then return nil end
+  return BT.GuildLog.InvitedLine(c.name)
+end
+
+-- Private party requests only. The receiver resolves the main independently.
+-- Presence triggers a reminder, never an invitation or an access grant.
+do
+  local function member(name)
+    if BT.roster[name] then return BT.roster[name],BT.GuildName() end
+    for _,g in ipairs(sisterGuilds()) do
+      local roster=Cr.ChatRoster(g,false)
+      if roster and roster[name] then return roster[name],g end
+    end
+  end
+  function Cr.InvitePeer(name)
+    if not BT.db or not BT.me or not name or BT.IsMe(name) or not BT.HasSisterGuild()
+      or BT.CompanyChatPaused() or not BT.Fleet.Id() then return false end
+    local m,g=member(name)
+    return m and BT.Links.ChatAuthorAllowed(g,name)==true or false
+  end
+  local function main(name)
+    local n,state=BT.Links.MainOf(name)
+    if state=="confirmed" and n and member(n) then return n end
+  end
+  -- A recent self/officer report may precede a roster refresh. It is
+  -- only a presence hint after membership and the link are verified.
+  local function online(name)
+    local m,g=member(name)
+    if not m then return false end
+    if m.online then return true end
+    if BT.SameGuild(g,BT.GuildName()) then return false end
+    local at=Cr.SyncedAt(g)
+    return at and Cr.RecentLogin(g,name,math.max(at,BT.Now()-60))
+  end
+  local function store()
+    local id=BT.Identity().."|"..BT.Officers.CanonicalRealm().."|"..BT.me
+    local all=BT.db.partyRequests or {}
+    BT.db.partyRequests=all
+    local now=BT.Now()
+    for k,box in pairs(all) do
+      for key,r in pairs(box) do if r.expires<=now then box[key]=nil end end
+      if not next(box) then all[k]=nil end
+    end
+    all[id]=all[id] or {}
+    return all[id]
+  end
+  function Cr.InviteGuard(target,kind,msg)
+    local owner,guild=BT.me,BT.GuildName()
+    local key=(kind=="CIQ1" and "out:" or "in:")..target
+    local r=store()[key]
+    return function()
+      if not r or owner~=BT.me or guild~=BT.GuildName() or not Cr.InvitePeer(target)
+        or r.expires<=BT.Now() or store()[key]~=r or tonumber(msg:match("%^([0-9]+)$"))~=r.expires then return false end
+      if kind=="CIA1" then return main(target)==r.main end
+      return r.state=="pending" and main(owner)==r.main and online(target)
+        and msg:match("^[^^]+%^[^^]+%^([^^]+)%^")==r.main
+    end
+  end
+  local function send(r)
+    if r.state~="pending" or r.expires<=BT.Now() or store()["out:"..r.peer]~=r
+      or not Cr.InvitePeer(r.peer) or main(BT.me)~=r.main then return end
+    if online(r.peer) and Sec.Allow("ci_send",r.peer,15) then
+      BT.Comms.Whisper(r.peer,"CIQ1",r.main,r.activity,r.expires)
+      return true
+    end
+  end
+  function Cr.AskParty(peer,activity,hours)
+    if activity~="ci_raid" and activity~="ci_party" then return end
+    if hours~=1 and hours~=4 then hours=24 end
+    local n=main(BT.me)
+    if not n or n==peer or not Cr.InvitePeer(peer) then BT.Print(L.ci_block);return end
+    local box=store()
+    local old=box["out:"..peer]
+    if old and old.main==n and old.activity==activity then
+      if old.state=="delivered" then BT.Print(BT.Lf("ci_delivered",peer))
+      else send(old);BT.Print(BT.Lf("ci_pending",n,peer,math.ceil((old.expires-BT.Now())/3600))) end
+      return
+    end
+    local r={peer=peer,main=n,activity=activity,state="pending",expires=BT.Now()+hours*3600}
+    box["out:"..peer]=r
+    send(r)
+    BT.Print(BT.Lf("ci_pending",n,peer,hours))
+  end
+  local function valid(r)
+    return r.expires>BT.Now() and Cr.InvitePeer(r.peer) and store()["in:"..r.peer]==r and main(r.peer)==r.main
+  end
+  local function notify(r)
+    if r.state~="waiting" or (r.later or 0)>BT.Now() or not valid(r) or not online(r.main) then return end
+    r.state="notified"
+    BT.Print(BT.Lf("ci_ready",r.main,r.peer,L[r.activity]))
+  end
+  BT.Comms.On("CIQ1",function(sender,dist,_,name,activity,expires,...)
+    expires=tonumber(expires)
+    if dist~="WHISPER" or select("#",...)~=0 or not expires or expires<=BT.Now()
+      or expires>BT.Now()+86700 or (activity~="ci_party" and activity~="ci_raid")
+      or not name or not Sec.Allow("ci_recv",sender,10) or not Cr.InvitePeer(sender)
+      or main(sender)~=name then return end
+    local box=store()
+    local key="in:"..sender
+    local r=box[key]
+    if r and expires~=r.expires and (r.state=="done" or r.main~=name or r.activity~=activity) then
+      box[key]=nil;r=nil
+    end
+    if not r then
+      local count=0
+      for _ in pairs(box) do count=count+1 end
+      if count>=32 then return end
+      r={peer=sender,main=name,activity=activity,expires=expires,state="waiting"}
+      box[key]=r
+      notify(r)
+      if r.state=="waiting" then BT.Print(BT.Lf("ci_wait",sender,name,L[activity])) end
+    end
+    if r.expires==expires and r.main==name and r.activity==activity then
+      BT.Comms.Whisper(sender,"CIA1",expires)
+    end
+  end)
+  BT.Comms.On("CIA1",function(sender,dist,_,expires,...)
+    if dist~="WHISPER" or select("#",...)~=0 or not Cr.InvitePeer(sender) then return end
+    local r=store()["out:"..sender]
+    if r and r.state=="pending" and r.expires==tonumber(expires) then
+      r.state="delivered";BT.Print(BT.Lf("ci_delivered",sender))
+    end
+  end)
+  function Cr.InviteLogin(name)
+    if not BT.db or not BT.db.partyRequests or not BT.me then return end
+    for _,r in pairs(store()) do
+      if r.state=="pending" and (not name or name==r.peer) then send(r)
+      elseif r.state=="waiting" and (not name or name==r.main) then notify(r) end
+    end
+  end
+  local function later(r)
+    if r.later and r.later>BT.Now() and r.later<r.expires then
+      BT.After(r.later-BT.Now(),function() notify(r) end,"Crew.Reminder")
+    end
+  end
+  BT.On("PLAYER_LOGIN",function()
+    BT.After(20,function()
+      if not BT.db or not BT.db.partyRequests or not BT.me then return end
+      for _,r in pairs(store()) do if r.state=="waiting" then later(r) end end
+      Cr.InviteLogin()
+    end)
+  end)
+  local function actions(r)
+    if not valid(r) then BT.Print(L.ci_block);return end
+    local function act(fn)
+      if not valid(r) or r.state=="done" then return end
+      local m,g=member(r.main)
+      if not m or not online(r.main) then BT.Print(BT.Lf("crew_not_online",r.main));return end
+      fn({name=r.main,guild=g,online=true})
+      if fn==invite then r.state="done" end
+    end
+    UI.Menu(r.main,{
+      {text=BT.Lf("crew_invite_as",r.main),onClick=function()act(invite)end},
+      {text=BT.Lf("crew_whisper_as",r.main),onClick=function()act(whisper)end},
+      {text=L.ci_later.." (5 min)",onClick=function()
+        if valid(r) and r.state~="done" then r.state="waiting";r.later=BT.Now()+300;later(r) end
+      end},
+      {text=L.ci_dismiss,onClick=function()r.state="done" end},
+      {text=L.cancel}})
+  end
+  function Cr.Invitations()
+    local items={}
+    for _,r in pairs(store()) do
+      if r.state=="waiting" or r.state=="notified" then
+        items[#items+1]={text=L[r.activity].." · "..r.main.." ("..r.peer..")",onClick=function()actions(r)end}
+      elseif r.state=="pending" then
+        items[#items+1]={text=BT.Lf("ci_retry",r.peer),onClick=function()
+          if not send(r) then BT.Print(L.ci_block) end
+        end}
+      elseif r.state=="delivered" then
+        items[#items+1]={text=BT.Lf("ci_delivered",r.peer)}
+      end
+    end
+    items[#items+1]={text=L.cancel}
+    UI.Menu(L.ci_inbox,items)
+  end
+end
+
+local function duration(peer,activity)
+  local items={}
+  for _,hours in ipairs({24,4,1}) do
+    items[#items+1]={text=L[activity].." · "..hours.." h",onClick=function()Cr.AskParty(peer,activity,hours)end}
+  end
+  items[#items+1]={text=L.cancel}
+  UI.Menu(peer,items)
+end
+
 local function menu(it)
   local pl = it.pl
   local items = {}
@@ -518,9 +1019,20 @@ local function menu(it)
   for _, c in ipairs(targets) do
     items[#items + 1] = { text = BT.Lf("crew_whisper_as", c.name), onClick = function() whisper(c) end }
     if c.online then items[#items + 1] = { text = BT.Lf("crew_invite_as", c.name), onClick = function() invite(c) end } end
+    if not BT.IsMe(c.name) and BT.HasSisterGuild() then
+      items[#items+1]={text=BT.Lf("ci_ask",c.name),onClick=function()
+        UI.Menu(c.name,{{text=L.ci_party,onClick=function()duration(c.name,"ci_party")end},
+          {text=L.ci_raid,onClick=function()duration(c.name,"ci_raid")end},{text=L.cancel}})
+      end}
+    end
   end
+  if BT.HasSisterGuild() then items[#items+1]={text=L.ci_inbox,onClick=Cr.Invitations} end
   if #pl.chars > 1 then
     items[#items + 1] = { text = expanded[pl.key] and L.crew_fold or L.crew_unfold, onClick = function() expanded[pl.key] = not expanded[pl.key]; Cr.Refresh() end }
+  end
+  for _, c in ipairs(it.c and { it.c } or pl.chars) do       -- (in the menu too: a controller has no tooltip)
+    local line = invitedLine(c)
+    if line then items[#items + 1] = { text = "|cff978f9a" .. line .. "|r" } end
   end
   items[#items + 1] = { text = L.cancel }
   UI.Menu(pl.main.name, items)
@@ -575,7 +1087,7 @@ function Cr.Open()
     end)
     guildBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     guildBtn:SetPoint("LEFT", onlineBtn, "RIGHT", 8, 0)
-    local refresh = UI.Button(c, 120, 24, "refresh_btn", function() Cr.Ask(true); BT.RequestRoster(true) end)
+    local refresh = UI.Button(c, 120, 24, "refresh_btn", function() Cr.Ask(true, true); BT.RequestRoster(true) end)
     refresh:SetPoint("TOPRIGHT", 0, 0)
 
     local heads = { { "crew_col_player", 30 }, { "crew_col_guild", 250 }, { "crew_col_rank", 420 }, { "crew_col_level", 560 }, { "crew_col_status", 610 } }
@@ -617,6 +1129,10 @@ function Cr.Open()
       GameTooltip:ClearLines()                               -- (no title: the first line is the main itself)
       for _, ch in ipairs(pl.chars) do
         GameTooltip:AddDoubleLine(charLine(ch) .. "  " .. guildTag(ch.guild), stateText(charState(ch), ch.lastSeen, ch.rosterT), 1, 1, 1, 0.7, 0.7, 0.7)
+      end
+      for _, ch in ipairs(pl.chars) do
+        local line = invitedLine(ch)
+        if line then GameTooltip:AddLine(line, 0.7, 0.7, 0.7, true) end
       end
       if pl.link and not pl.link.direct then GameTooltip:AddLine(BT.Lf("links_tip_via", table.concat(pl.link.via, ", ")), 0.6, 0.6, 0.6, true) end
       if #pl.chars > 1 and not pl.isMainKnown then GameTooltip:AddLine(L.links_tip_nomain, 1, 0.6, 0.2, true) end
@@ -670,4 +1186,18 @@ end
 
 BT.Links.OnChange(function() if Cr.Refresh then Cr.Refresh() end end)
 BT.On("GUILD_ROSTER_UPDATE", function() if win and win:IsShown() then BT.After(0.5, Cr.Refresh) end end)
-BT.On("PLAYER_LOGIN", function() BT.After(50, function() if BT.db and BT.HasSisterGuild() then Cr.Ask() end end) end)
+BT.On("PLAYER_LOGIN", function()
+  BT.After(50, function() if BT.db and BT.HasSisterGuild() then Cr.Ask() end end)
+  C_Timer.NewTicker(300,function()
+    if not BT.db or not BT.HasSisterGuild() or not BT.InGuild() then return end
+    for _,g in ipairs(sisterGuilds()) do
+      local t=Cr.SyncedAt(g)
+      if not t or BT.Now()-t>=FRESH-600 then
+        if BT.RealOfficerSelf() then
+          if BT.Ledger and BT.Ledger.Hello then BT.Ledger.Hello() end
+        elseif not t or BT.Now()-t>FRESH then Cr.Ask() end
+        break
+      end
+    end
+  end)
+end)

@@ -413,7 +413,7 @@ BT.Comms.On("LH", function(sender, dist, gk, capability)
     if not BT.SameGuild(g, BT.GuildName()) and BT.Links then BT.Links.OfficerMet(target(sender)) end
     -- and their guilds' rosters, for the company crew list (Crew.lua)
     if not BT.SameGuild(g, BT.GuildName()) and BT.Crew then BT.Crew.OfficerMet(target(sender)) end
-    -- and the Fleet channel itself (Fleet.lua)
+    -- and the Fleet channel itself (Company.lua)
     if not BT.SameGuild(g, BT.GuildName()) and BT.Fleet then BT.Fleet.OfficerMet(target(sender)) end
   end)
 end)

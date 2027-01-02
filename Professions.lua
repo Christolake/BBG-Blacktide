@@ -309,7 +309,7 @@ end
 P.Owners = owners
 
 -- the Company's other guild a player is in, by the roster its officers shared
--- (Fleet.lua); nil when not known
+-- (Company.lua); nil when not known
 local function companyGuildOf(name)
   if type(BT.Fleet) ~= "table" or not BT.Fleet.Member or not (BT.HasSisterGuild and BT.HasSisterGuild()) then return nil end
   for _, cfg in pairs((BT.Config and BT.Config.guilds) or {}) do

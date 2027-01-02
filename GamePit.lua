@@ -67,6 +67,7 @@ G.GAMES = {
 }
 local GAME = {}
 for _, g in ipairs(G.GAMES) do GAME[g.key] = g end
+GAME.bluffhard={key="bluffhard",max=2,icon=GAME.bluff.icon}
 G.GAME = GAME
 local TURN_TIME = 90
 local LINES = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 }, { 1, 4, 7 }, { 2, 5, 8 }, { 3, 6, 9 }, { 1, 5, 9 }, { 3, 5, 7 } }
@@ -78,33 +79,49 @@ local R = {}
 G.Rules = R
 
 -- Bluff: card 1-10 = Swords 1-10, 11-20 = Shields 1-10. Moves sent as numbers:
--- a card (1-20) or one of these.
+-- Hard tables add Cups (21-30) and Coins (31-40). Moves above 100 are actions.
 local BLUFF_GOAL = 15
 R.BLUFF_GOAL = BLUFF_GOAL
 R.TURN_TIME = TURN_TIME
 R.RAISE, R.CALL, R.FOLD, R.RERAISE = 101, 102, 103, 104
 function R.CardValue(c) return (c - 1) % 10 + 1 end
-function R.CardSuit(c) return c <= 10 and "swords" or "shields" end
+function R.IsBluff(game) return game=="bluff" or game=="bluffhard" end
+local function deckSize(game) return game=="bluffhard" and 40 or 20 end
+local suits={"swords","shields","cups","coins"}
+function R.CardSuit(c) return suits[math.ceil(c/10)] end
 -- as in Truco, best to worst: 1 of Swords, 1 of Shields, 7 of Swords, 7 of
 -- Shields; then the rest by number, 10 down to 2. On equal cards Swords
 -- beats Shields. (Simpler than Truco's 3-and-2-on-top, and our deck has 8s and 9s.)
 local POWER = { [1] = 14, [11] = 13, [7] = 12, [17] = 11 }
-function R.Rank(c) return POWER[c] or R.CardValue(c) end
+-- Hard cards use the same compact IDs on the wire as Normal.
+function R.Face(c,game)
+  local v=R.CardValue(c)
+  return game=="bluffhard" and v>=8 and v+2 or v
+end
+local function spanish(c)
+  local suit=({0,20,60,40})[math.ceil(c/10)]
+  return suit+R.Face(c,"bluffhard")
+end
+function R.Rank(c,game)
+  if game=="bluffhard" then return BT.Truco.Power(spanish(c)) end
+  return POWER[c] or R.CardValue(c) end
 function R.Brava(c) return R.Rank(c) >= 11 end      -- the four best cards
-function R.Beats(a, b)
+function R.Beats(a, b, game)
+  if game=="bluffhard" then return R.Rank(a,game)>R.Rank(b,game) end
   local ra, rb = R.Rank(a), R.Rank(b)
   if ra ~= rb then return ra > rb end
-  return a <= 10
+  return a < b
 end
 function R.Deal(t, rng)
   rng = rng or math.random
   local deck = {}
-  for i = 1, 20 do deck[i] = i end
-  for i = 20, 2, -1 do local j = rng(i); deck[i], deck[j] = deck[j], deck[i] end
+  for i = 1, deckSize(t.game) do deck[i] = i end
+  for i = #deck, 2, -1 do local j = rng(i); deck[i], deck[j] = deck[j], deck[i] end
   t.hands = { { deck[1], deck[2], deck[3] }, { deck[4], deck[5], deck[6] } }
   -- (lastRound stays: the hand's last two cards remain in view until the next card)
   -- (the hand's cards so far: { card of 1, card of 2, winner } a round; the
   -- last hand's stay in prevHistory so a screen can show them being gathered)
+  t.envDone,t.envResult,t.savedRaise=nil,nil,nil
   t.prevHistory = t.history
   t.rounds, t.cards, t.worth, t.pending, t.raiseRight, t.history = {}, {}, 1, nil, nil, {}
   t.lead = t.lead and (3 - t.lead) or 1        -- who starts takes turns, hand by hand
@@ -138,7 +155,7 @@ end
 -- a table's goal: games to win (1-4), or in Bluff the points to reach (10, 15, 30)
 local function target(n, game)
   n = tonumber(n)
-  if game == "bluff" then return (n == 10 or n == 15 or n == 30) and n or 15 end
+  if R.IsBluff(game) then return (n == 10 or n == 15 or n == 30) and n or 15 end
   return (n == 2 or n == 3 or n == 4) and n or 1
 end
 R.Target = target
@@ -166,7 +183,7 @@ function R.Start(t)
     for seat = 1, 2 do draw(t, seat); draw(t, seat) end
   elseif t.game == "ttt" then
     t.board, t.turn = "---------", 1
-  elseif t.game == "bluff" then
+  elseif R.IsBluff(t.game) then
     t.score, t.lead, t.hand, t.lastHand = { 0, 0 }, nil, 0, nil
     R.Deal(t)
   end
@@ -177,9 +194,9 @@ local function finish(t, winner, loser, owed)
   t.status, t.winner, t.loser = "done", winner, loser
   if winner then t.wins[winner] = (t.wins[winner] or 0) + 1 end
   -- Bluff's goal is points: one game is the whole match
-  local need = t.game == "bluff" and 1 or t.goal
+  local need = R.IsBluff(t.game) and 1 or t.goal
   t.complete = winner and t.wins[winner] >= need or false
-  t.owed = t.complete and ((need > 1 or t.game == "bluff") and t.stake or owed) or 0
+  t.owed = t.complete and ((need > 1 or R.IsBluff(t.game)) and t.stake or owed) or 0
   return true
 end
 
@@ -189,6 +206,47 @@ local function endHand(t, w, points, how)
   t.lastHand = { winner = w, points = points, how = how }
   if t.score[w] >= (t.goal or BLUFF_GOAL) then return finish(t, t.players[w], t.players[3 - w], t.stake or 0) end
   R.Deal(t)
+  return true
+end
+
+R.ENV,R.REAL,R.FALTA=105,106,107
+function R.CanBid(t,me,value)
+  if t.game~="bluffhard" or t.envDone or not t.hands[me] or #t.hands[me]~=3 or #t.rounds>0 then return false end
+  local p=t.pending
+  if p and p.env then
+    return p.env~=107 and (value==107 or p.env==105 and (value==106 or value==105 and p.to==2))
+  end
+  return t.worth==1 and (value==105 or value==106 or value==107)
+end
+local function countHand(t,i)
+  local cards={}
+  for _,c in ipairs(t.hands[i]) do cards[#cards+1]=spanish(c) end
+  if t.cards[i] then cards[#cards+1]=spanish(t.cards[i]) end
+  return BT.Truco.Envido(cards)
+end
+local function bid(t,me,value)
+  local p=t.pending
+  if R.CanBid(t,me,value) then
+    local previous=p and p.env and p.to or 0
+    if previous==0 then t.savedRaise=p end
+    local goal=t.goal or BLUFF_GOAL
+    local leader=math.max(t.score[1],t.score[2])
+    local points=value==107 and ((leader<goal/2 and math.ceil(goal/2) or goal)-leader)
+      or previous+(value==106 and 3 or 2)
+    t.pending={env=value,by=me,to=points,back=previous>0 and p.back or me,decline=math.max(1,previous)}
+    t.turn=3-me
+    return true
+  end
+  if not p or not p.env or (value~=R.CALL and value~=R.FOLD) then return false end
+  local a,b=countHand(t,1),countHand(t,2)
+  local winner=value==R.FOLD and p.by or a==b and t.lead or a>b and 1 or 2
+  local points=value==R.CALL and p.to or p.decline
+  t.envResult=winner.."."..points
+  t.score[winner]=t.score[winner]+points
+  t.turn,t.pending,t.savedRaise,t.envDone=p.back,t.savedRaise,nil,true
+  if t.score[winner]>=(t.goal or BLUFF_GOAL) then
+    return finish(t,t.players[winner],t.players[3-winner],t.stake or 0)
+  end
   return true
 end
 
@@ -271,9 +329,14 @@ function R.Move(t, who, value)
     if not t.board:find("-", 1, true) then return finish(t, nil, nil, 0) end
     t.turn = 3 - t.turn
     return true
-  elseif t.game == "bluff" then
+  elseif R.IsBluff(t.game) then
     local me = (t.players[1] == who and 1) or (t.players[2] == who and 2) or nil
     if not me or t.turn ~= me then return false end
+    if t.game=="bluffhard" and (value>=105 or t.pending and t.pending.env) then
+      local changed=bid(t,me,value)
+      if changed then t.turnAt=BT.Now and BT.Now() or 0 end
+      return changed
+    end
     t.turnAt = BT.Now and BT.Now() or 0
     if t.pending then
       -- the other raised: Call (the hand is worth more), Fold (they take what
@@ -303,12 +366,19 @@ function R.Move(t, who, value)
     local other = 3 - me
     if not t.cards[other] then t.turn = other; return true end
     -- both played: the higher card takes the round; 2 rounds take the hand
-    local w = R.Beats(t.cards[1], t.cards[2]) and 1 or 2
+    local w = R.Beats(t.cards[1], t.cards[2],t.game) and 1 or 2
+    if t.game=="bluffhard" and R.Rank(t.cards[1],t.game)==R.Rank(t.cards[2],t.game) then w=0 end
     t.rounds[#t.rounds + 1] = w
     t.lastRound = { t.cards[1], t.cards[2], w }
     t.history = t.history or {}
     t.history[#t.history + 1] = t.lastRound
     t.cards = {}
+    if t.game=="bluffhard" then
+      local winner=BT.Truco.Winner(t.rounds,t.lead)
+      if winner then return endHand(t,winner,t.worth,"cards") end
+      t.turn=w==0 and 3-me or w
+      return true
+    end
     local won = 0
     for _, r in ipairs(t.rounds) do if r == w then won = won + 1 end end
     if won >= 2 then return endHand(t, w, t.worth, "cards") end
@@ -470,11 +540,11 @@ local function rounds(list)
   for _, r in ipairs(list or {}) do out[#out + 1] = r[1] .. "." .. r[2] .. "." .. r[3] end
   return table.concat(out, ",")
 end
-local function readRounds(text)
+local function readRounds(text,game)
   local out = {}
   for a, b, w in (text or ""):gmatch("(%d+)%.(%d+)%.(%d)") do
     a, b, w = tonumber(a), tonumber(b), tonumber(w)
-    if #out < 3 and a >= 1 and a <= 20 and b >= 1 and b <= 20 and (w == 1 or w == 2) then out[#out + 1] = { a, b, w } end
+    if #out < 3 and a >= 1 and a <= deckSize(game) and b >= 1 and b <= deckSize(game) and (w == 1 or w == 2 or game=="bluffhard" and w==0) then out[#out + 1] = { a, b, w } end
   end
   return out
 end
@@ -496,7 +566,7 @@ local function serialize(t, forPlayer)
     parts[3], parts[4] = tostring(#(t.deck or {})), tostring(t.discard or 0)   -- the shoe and the discards: counts only
     data = table.concat(parts, ";")
   elseif t.game == "ttt" then data = t.board or ""
-  elseif t.game == "bluff" and t.score then
+  elseif R.IsBluff(t.game) and t.score then
     local mine = forPlayer == t.players[2] and 2 or 1
     local lh, lr = t.lastHand, t.lastRound
     data = table.concat({ t.score[1], t.score[2], t.worth or 1, t.pending and t.pending.by or 0, t.pending and t.pending.to or 0,
@@ -504,6 +574,9 @@ local function serialize(t, forPlayer)
       t.cards and t.cards[1] or 0, t.cards and t.cards[2] or 0,
       lh and (lh.winner .. "." .. lh.points .. "." .. lh.how) or "", lr and table.concat(lr, ".") or "", t.hand or 0,
       #(t.hands and t.hands[3 - mine] or {}), rounds(t.history), rounds(t.prevHistory) }, ";")
+    if t.game=="bluffhard" then
+      data=data..";"..(t.pending and t.pending.env or t.envDone and 1 or 0)..";"..(t.envResult or "")
+    end
   elseif t.game == "deathroll" and t.lastRoll then data = t.lastRoll.who .. "," .. t.lastRoll.value end
   local result = t.status == "done" and ((t.winner or "") .. "," .. (t.loser or "") .. "," .. (t.owed or 0)) or ""
   local scores = {}
@@ -624,14 +697,18 @@ end
 -- Bluff: the strength of its hand (0..1), from its cards and the rounds won
 local function strength(t, me)
   local hand, sum = t.hands[me], 0
-  for _, c in ipairs(hand) do sum = sum + R.Rank(c) end
+  for _, c in ipairs(hand) do sum = sum + R.Rank(c,t.game) end
   local avg = #hand > 0 and sum / #hand / 14 or 0
   local won, lost = 0, 0
-  for _, r in ipairs(t.rounds) do if r == me then won = won + 1 else lost = lost + 1 end end
+  for _, r in ipairs(t.rounds) do if r == me then won = won + 1 elseif r~=0 then lost = lost + 1 end end
   return math.max(0, math.min(1, avg + won * .25 - lost * .25))
 end
 function Bot.Bluff(t, me, rng)
   rng = rng or math.random
+  if t.game=="bluffhard" then
+    if t.pending and t.pending.env then return countHand(t,me)>=24 and R.CALL or R.FOLD end
+    if R.CanBid(t,me,R.ENV) and countHand(t,me)>=26 then return R.ENV end
+  end
   local s = strength(t, me)
   if t.pending then
     if s > .75 and t.pending.to < 4 then return R.RERAISE end
@@ -643,9 +720,9 @@ function Bot.Bluff(t, me, rng)
     return R.RAISE
   end
   local hand, theirs = t.hands[me], t.cards[3 - me]
-  table.sort(hand, function(a, b) return R.Beats(b, a) end)        -- lowest first
+  table.sort(hand, function(a, b) return R.Beats(b, a,t.game) end)        -- lowest first
   if theirs then
-    for _, c in ipairs(hand) do if R.Beats(c, theirs) then return c end end
+    for _, c in ipairs(hand) do if R.Beats(c, theirs,t.game) then return c end end
     return hand[1]                                                  -- can't win it: the lowest
   end
   return hand[#hand]                                                -- leading: the highest
@@ -654,7 +731,7 @@ function Bot.Move(t, who)
   if t.game == "deadhand" then return R.Total(t.hands[t.turn]) < 17 and 1 or 2 end
   if t.game == "deathroll" or t.game == "highlow" then return math.random(t.max) end
   if t.game == "ttt" then return Bot.Cell(t.board, t.players[1] == who and "X" or "O") end
-  if t.game == "bluff" then return Bot.Bluff(t, t.players[1] == who and 1 or 2) end
+  if R.IsBluff(t.game) then return Bot.Bluff(t, t.players[1] == who and 1 or 2) end
 end
 local function botDue(t)
   if not t.practice or t.status ~= "play" then return false end
@@ -809,7 +886,7 @@ function G.Cell(i)
 end
 function G.Bluff(value)
   local t = G.mine
-  if not t or t.game ~= "bluff" or t.status ~= "play" or not BT.IsMe(t.players[t.turn] or "") then return false end
+  if not t or not R.IsBluff(t.game) or t.status ~= "play" or not BT.IsMe(t.players[t.turn] or "") then return false end
   return move(value)
 end
 function G.MyRoll(msg)
@@ -1027,14 +1104,14 @@ BT.Comms.On("GPS", function(sender, dist, gk, id, game, status, stake, turn, max
   elseif game == "deathroll" then
     local who, v = (data or ""):match("^(.-),(%d+)$")
     if who then t.lastRoll = { who = who, value = tonumber(v) } end
-  elseif game == "bluff" then
+  elseif R.IsBluff(game) then
     local f = {}
     for part in ((data or "") .. ";"):gmatch("([^;]*);") do f[#f + 1] = part end
     local function nums(text, max)
       local out = {}
       for n in (text or ""):gmatch("%d+") do
         n = tonumber(n)
-        if n >= 1 and n <= max and #out < 3 then out[#out + 1] = n end
+        if n >= (max==2 and game=="bluffhard" and 0 or 1) and n <= max and #out < 3 then out[#out + 1] = n end
       end
       return out
     end
@@ -1044,18 +1121,26 @@ BT.Comms.On("GPS", function(sender, dist, gk, id, game, status, stake, turn, max
     local by, to = tonumber(f[4]) or 0, tonumber(f[5]) or 0
     t.pending = (by == 1 or by == 2) and to >= 2 and to <= 4 and { by = by, to = to } or nil
     t.raiseRight = (tonumber(f[6]) == 1 or tonumber(f[6]) == 2) and tonumber(f[6]) or nil
+    if game=="bluffhard" then
+      local env=tonumber(f[17])
+      t.envDone=env==1
+      t.envResult=(f[18] or ""):match("^[12]%.%d%d?$")
+      if (env==105 or env==106 or env==107) and (by==1 or by==2) and to>=1 and to<=30 then
+        t.pending={env=env,by=by,to=to}
+      end
+    end
     t.rounds = nums(f[7], 2)
     t.hands = {}
-    t.hands[mine] = nums(f[8], 20)
+    t.hands[mine] = nums(f[8], deckSize(game))
     t.cards = {}
-    for i = 1, 2 do local c = tonumber(f[8 + i]); if c and c >= 1 and c <= 20 then t.cards[i] = c end end
+    for i = 1, 2 do local c = tonumber(f[8 + i]); if c and c >= 1 and c <= deckSize(game) and c==math.floor(c) then t.cards[i] = c end end
     local w, pts, how = (f[11] or ""):match("^(%d)%.(%d)%.(%a+)$")
     if w then t.lastHand = { winner = tonumber(w), points = tonumber(pts), how = how } end
     local a, b, rw = (f[12] or ""):match("^(%d+)%.(%d+)%.(%d)$")
-    if a then t.lastRound = { tonumber(a), tonumber(b), tonumber(rw) } end
+    if a and tonumber(a)>=1 and tonumber(a)<=deckSize(game) and tonumber(b)>=1 and tonumber(b)<=deckSize(game) then t.lastRound = { tonumber(a), tonumber(b), tonumber(rw) } end
     t.hand = tonumber(f[13]) or 0
     t.otherCards = math.min(3, tonumber(f[14]) or 0)
-    t.history, t.prevHistory = readRounds(f[15]), readRounds(f[16])
+    t.history, t.prevHistory = readRounds(f[15],game), readRounds(f[16],game)
   end
   if status == "done" then
     local w, l, o = (result or ""):match("^(.-),(.-),(%d+)$")

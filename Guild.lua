@@ -360,6 +360,7 @@ local function build()
 end
 
 function G.CanUse()
+  if BT.CouncilObserver and BT.CouncilObserver() then return false end
   return BT.InGuild() and (BT.IsOfficerSelf() or can("CanGuildPromote") or can("CanEditMOTD"))
 end
 

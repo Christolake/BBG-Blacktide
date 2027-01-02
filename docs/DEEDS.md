@@ -39,13 +39,24 @@ signature. New editions are consecutive regardless of format; clients with
 only DEEDS1 support cannot read illustrated editions and must update.
 No asset paths, images, downloaded files, arbitrary model settings, URLs,
 or executable instructions are accepted. Maps are bounded at 64 native
-tiles and creatures at four slots. The book has a story page and an
-illustration page with native map tiles and frozen, darkened PlayerModel
+tiles and creatures at four slots. The book paginates the complete story
+beside the index and illustrates passages with native tiles and frozen, darkened PlayerModel
 frames (native portrait fallback, then label). Map and model APIs vary with
 the client: test actual Forever rendering, crop, art availability,
 lighting, emissive models and fallback before release. No NPC-to-display
 database is bundled, and IDs are supplied by the Lorekeeper; automated
 event recording remains a separate feature.
+
+## Local website edition
+
+Save the public homepage as UTF-8 in the ignored build directory and run
+`python development/deeds_website.py .release/site.html`. In the local package
+use the generated `.release/DeedsSamples.lua` instead of the fixture file.
+This copies the full detailed account of each public Deed, preserving
+paragraphs. Check the rendered text against the source after pagination.
+The website snapshot stays out of source control and is never imported into
+the signed feed. The source switch opens the signed edition. Personal entries
+stay in the character notebook. Refresh the snapshot before packaging.
 
 ## Scope and trust
 

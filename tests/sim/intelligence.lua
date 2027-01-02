@@ -15,7 +15,7 @@ local function install(c)
       if fn==c.intelRoster then fn() end
     end
   end
-  assert(loadfile("FleetIntelligence.lua"))("Blacktide",c.BT)
+  assert(loadfile("CompanyIntelligence.lua"))("Blacktide",c.BT)
   c.intelRoster=c.events.GUILD_ROSTER_UPDATE[#c.events.GUILD_ROSTER_UPDATE]
   c.events.PLAYER_LOGIN[#c.events.PLAYER_LOGIN]()
 end

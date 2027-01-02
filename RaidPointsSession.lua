@@ -137,14 +137,33 @@ end
 -- No invocation of GoW debug or RCLC helpers, and no mutation of foreign data.
 -- The published schema does not expose a reliable export timestamp everywhere:
 -- even a non-stale indicator is not proof of freshness. Require explicit review.
+-- When this client's own GoW holds no current list for this guild: the import
+-- an officer pasted here (GoWShare.lua, S.Import), at most eight days old and
+-- kept on this client alone. Never what other members sent over the channel.
+-- A raider who is not in the import has no wishlist, and Start refuses.
+local function imported(s)
+  local G=BT.GoWShare
+  local imp=G and G.Imported and G.Imported()
+  if not imp or imp.guild~=s.guild then return nil end
+  local byName={}
+  for _,p in pairs(s.people) do
+    local list=G.ImportedItems(p.name)
+    if type(list)=="table" then
+      local items={}
+      for _,id in ipairs(list) do if int(id,99999999) then items[id]=true end end
+      byName[p.nameKey]=items
+    end
+  end
+  return byName,imp.at
+end
 local function wishes(s)
   local gow=rawget(_G,"GuildsOfWow")
   local w=type(gow)=="table" and gow.Wishlists
   local state=type(w)=="table" and w.state
   local d=type(state)=="table" and state.guildWishlistData
   if type(d)~="table" or d.guild~=s.guild or d.guildRealmNormalized~=s.realm
-    or d.guildRegionId~=s.region or type(d.wishlists)~="table" then return nil end
-  if type(w.IsWishlistDataStale)=="function" and call(w.IsWishlistDataStale,w)~=false then return nil end
+    or d.guildRegionId~=s.region or type(d.wishlists)~="table" then return imported(s) end
+  if type(w.IsWishlistDataStale)=="function" and call(w.IsWishlistDataStale,w)~=false then return imported(s) end
   local byName,seen={},{}
   if #d.wishlists>1500 then return nil end
   for i,e in pairs(d.wishlists) do
@@ -213,8 +232,8 @@ local function quickWishes(source)
   return out
 end
 local function gowWishes(s)
-  local ok,w=pcall(wishes,s)
-  return ok and w or nil
+  local ok,w,at=pcall(wishes,s)
+  if ok then return w,at end
 end
 -- the Main Spec a raider picked in the Roster (first role), until they declare one
 local SPEC_OF={T="tank",H="healer",D="dps",Y="dps",M="dps",R="dps"}
@@ -279,7 +298,7 @@ function S.Debug()
   end
 end
 
-function S.QuickStart()
+local function quickStart(checkOnly)
   if current() then return false,"active" end
   if not R.OfficerMode() then return false,"authority" end
   local view,domain,epoch,key=authority()
@@ -305,6 +324,7 @@ function S.QuickStart()
   for _,m in ipairs(view.members) do if m.crew==crew then token=m.crewToken or crew;break end end
   local last=S.RecentQuick(token)
   if last then return false,"tonight",last end
+  if checkOnly then return true,crew,token end
   local t=BT.Now()
   local id="q"..t
   if view.raids[id] then return false,"event" end
@@ -312,7 +332,6 @@ function S.QuickStart()
   local s={domain=domain,epoch=epoch,key=key,sequence=view.sequence,phase=view.phase,bonusRules=view.bonusRules,policy=R.Policy(),
     id=id,title=date and date("%d/%m %H:%M",t) or id,sourceId="-",t=t,scheduled=t,guild=guild,realm=realm,region=region or 0,
     crew=crew,people={},phaseOneRaids=view.phaseOneRaids,stage="running",receipts={},audit={},roundNo=0,quick=true}
-  local w=gowWishes(s) or {}
   for _,m in ipairs(view.members) do
     if m.crew==crew then
       s.crewToken=m.crewToken or crew
@@ -320,11 +339,15 @@ function S.QuickStart()
       if k then
         local p=g[k]
         s.people[m.id]={id=m.id,name=m.main,nameKey=k,balance=m.balance,initialBalance=m.balance,
-          guid=p and p.online and p.guid or nil,active=false,spec=roleSpec(m.main),rosterSpec=roleSpec(m.main),wishlist=quickWishes(w[k]),
+          guid=p and p.online and p.guid or nil,active=false,spec=roleSpec(m.main),rosterSpec=roleSpec(m.main),
           attendance=p and p.online and "present" or nil}
       end
     end
   end
+  -- Imported lists resolve against the assembled crew, including offline members.
+  local w,at=gowWishes(s)
+  s.wishlistImported=at
+  for _,member in pairs(s.people) do member.wishlist=quickWishes(w and w[member.nameKey]) end
   -- a member here on an alt: present (Dad KP is per member, on the main), but
   -- rolls as a guest: mains come first (the guide's Alt Protection)
   local alts=altsInGroup(g,realm)
@@ -336,8 +359,11 @@ function S.QuickStart()
   -- a leader still waiting for an officer: the raid is told its Dad KP stays pending
   if BT.RaidLog then pcall(BT.RaidLog.Start,s) end
   if BT.RaidLedger and BT.RaidLedger.WarnRaid then pcall(BT.RaidLedger.WarnRaid) end
-  return true,crew
+  return true,crew,token
 end
+-- Run exactly the same eligibility checks before offering a raid decision.
+function S.QuickCandidate() return quickStart(true) end
+function S.QuickStart() return quickStart(false) end
 -- someone of the team joined (or came back online) since: present now
 function S.QuickRefresh()
   local s=current()
@@ -423,6 +449,8 @@ function S.QuickAdopt(name)
       s.people[m.id]={id=m.id,name=m.main,nameKey=k,balance=m.balance,initialBalance=m.balance,
         guid=p and p.online and p.guid or nil,active=false,spec=roleSpec(m.main),rosterSpec=roleSpec(m.main),wishlist=quickWishes(),
         attendance=p and p.online and "present" or nil}
+      local w,at=gowWishes(s)
+      if w and at==s.wishlistImported then s.people[m.id].wishlist=quickWishes(w[k]) end
       s.sequence=view.sequence
       return true,m.id
     end
@@ -515,7 +543,7 @@ function S.Start(approved)
   for _,e in ipairs(BT.Voyages.RaidEvents()) do if e.id==s.id and (e.scheduled or e.t)==s.scheduled then valid=true end end
   if not valid then return false,"event" end
   if not groupMatches(s) then return false,"group" end
-  local w=wishes(s)
+  local w,importedAt=wishes(s)
   if not w then return false,"wishlist" end
   local present=0
   for _,p in pairs(s.people) do
@@ -527,6 +555,7 @@ function S.Start(approved)
   end
   if present==0 then return false,"group" end
   for _,p in pairs(s.people) do p.wishlist=w[p.nameKey] end
+  s.wishlistImported=importedAt
   s.stage="running"
   if BT.RaidLog then pcall(BT.RaidLog.Start,s) end
   if BT.RaidLedger and BT.RaidLedger.WarnRaid then pcall(BT.RaidLedger.WarnRaid) end
@@ -685,11 +714,14 @@ function S.CloseRoll()
   -- tie attempts. This evidence is still untrusted until independently reviewed.
   local evidence={}
   local record={item=r.item,drop=r.id,at=BT.Now(),tiebreak=r.restricted~=nil,contested=contested,score=score,winners=table.concat(winners,","),scores={}}
+  record.rolled={}                -- the same rolls, kept apart for the raid report
   for _,c in ipairs(candidates) do
     local p=s.people[c.member]
     evidence[#evidence+1]=table.concat({c.member,c.priority,c.roll,c.activated and c.balance or 0},":")
     record.scores[#record.scores+1]=p.name.." | "..r.tiers[c.member].." | "..c.roll.." | +"..
       ((c.activated and not c.spent) and c.balance or 0)
+    record.rolled[#record.rolled+1]={name=p.name,tier=r.tiers[c.member],roll=c.roll,
+      bonus=(c.activated and not c.spent) and c.balance or 0}
   end
   table.sort(record.scores)
   table.sort(evidence)
@@ -763,6 +795,8 @@ function S.ConfirmDelivery(confirmed)
   s.audit[#s.audit].delivered=true
   s.audit[#s.audit].debit=debit
   s.audit[#s.audit].remaining=p.balance
+  s.audit[#s.audit].to=p.name
+  s.audit[#s.audit].tier=r.tiers[id]
   if BT.RaidLog then pcall(BT.RaidLog.Delivery,s,r,p,debit) end
   s.round=nil
   return true
@@ -843,11 +877,120 @@ function S.Review()
   -- Plain clipboard text, no WoW markup or arbitrary notes.
   return (out:gsub("|","/"))
 end
+-- The raid's results as plain text for a Discord log channel: attendance, loot
+-- won, Dad KP used and every roll. The addon cannot reach Discord, so the raid
+-- leader copies it and pastes it there. It is the operator's own record, the
+-- same unsigned evidence as the review, and changes nothing in the session.
+-- A Discord message holds 2,000 characters, so the report comes as a list of
+-- messages, each whole lines and at most S.ReportMax bytes; nothing is left out.
+S.ReportMax=1900
+local function discord(v)
+  -- nothing a name or a title holds may read as markup, a mention or a link
+  v=tostring(v or ""):gsub("[%c|]"," "):gsub("([\\%*_~`>#%[%]%(%)])","\\%1"):gsub("@","@ "):gsub("://",": //")
+  return v
+end
+local function itemName(id)
+  local ok,name=pcall(function() return GetItemInfo and GetItemInfo(id) end)
+  name=ok and type(name)=="string" and name~="" and name or nil
+  return name and (discord(name).." (#"..id..")") or ("item #"..id)
+end
+local TIER={wish="wishlist",main="main spec",off="off spec"}
+-- one line of names too long for a message is cut between names
+local function fit(lines,line,max)
+  while #line>max do
+    local cut
+    for at in line:gmatch("(), ") do if at<=max then cut=at else break end end
+    if not cut then
+      cut=max+1
+      while cut>1 and line:byte(cut)>=128 and line:byte(cut)<192 do cut=cut-1 end
+    end
+    lines[#lines+1]=line:sub(1,cut-1)
+    line=(line:sub(cut):gsub("^,? *",""))
+  end
+  lines[#lines+1]=line
+end
+function S.Report()
+  local s=current()
+  if not s or (s.stage~="running" and s.stage~="closed") or s.round then return nil end
+  local title="**Raid report: "..BT.Clip(discord(s.title),200).."**"
+  local max=S.ReportMax-#title-16                -- (room for the title and "(12/12)" on each message)
+  local lines={}
+  local function add(line) fit(lines,line,max) end
+  add("Team: "..discord(s.crew).." · "..(date or os.date)("!%Y-%m-%d",s.t).." · run by "..discord(BT.me or "?")..
+    (s.stage=="closed" and "" or " · session still open"))
+  local kinds,uncredited={},{}
+  for _,p in pairs(s.people) do
+    if p.attendance then
+      kinds[p.attendance]=kinds[p.attendance] or {}
+      table.insert(kinds[p.attendance],discord(p.name))
+    elseif p.guid then uncredited[#uncredited+1]=discord(p.name) end
+  end
+  for _,kind in ipairs({"present","standby"}) do
+    local names=kinds[kind]
+    if names then
+      table.sort(names)
+      add("**"..(kind=="present" and "Attendance" or "Standby").." ("..#names..")**: "..table.concat(names,", "))
+    end
+  end
+  if #uncredited>0 then
+    table.sort(uncredited)
+    add("**In the raid, not credited ("..#uncredited..")**: "..table.concat(uncredited,", "))
+  end
+  local loot,rolls,used,spent,won={},{},{},{},0
+  for _,r in ipairs(s.audit) do
+    local item=itemName(r.item)
+    if r.winners=="PASS" then loot[#loot+1]="- "..item..": everyone passed"
+    elseif r.delivered then
+      won=won+1
+      local mine
+      for _,x in ipairs(r.rolled or {}) do if x.name==r.to then mine=x end end
+      loot[#loot+1]="- "..item.." to **"..discord(r.to).."** ("..(TIER[r.tier] or "roll")..
+        (mine and (r.tiebreak and (", won the tie-break with "..mine.roll)
+          or (", rolled "..mine.roll..(mine.bonus>0 and (" +"..mine.bonus) or ""))) or "")..")"..
+        ((r.debit or 0)>0 and (" · Dad KP used "..r.debit) or "")
+      if (r.debit or 0)>0 then
+        if not used[r.to] then used[r.to]=0;spent[#spent+1]=r.to end
+        used[r.to]=used[r.to]+r.debit
+      end
+    end
+    if r.rolled and #r.rolled>0 then
+      local parts={}
+      for _,x in ipairs(r.rolled) do
+        parts[#parts+1]=discord(x.name).." "..x.roll..(x.bonus>0 and ("+"..x.bonus) or "").." ("..(TIER[x.tier] or x.tier)..")"
+      end
+      table.sort(parts)
+      rolls[#rolls+1]="- "..item..(r.tiebreak and " (tie-break)" or "")..": "..table.concat(parts,", ")
+    end
+  end
+  add("**Loot won ("..won..")**")
+  if #loot==0 then add("- none") end
+  for _,line in ipairs(loot) do add(line) end
+  table.sort(spent)
+  local kp={}
+  for _,name in ipairs(spent) do kp[#kp+1]=discord(name).." "..used[name] end
+  add("**Dad KP used**: "..(#kp>0 and table.concat(kp,", ") or "none"))
+  if #rolls>0 then
+    add("**Rolls**")
+    for _,line in ipairs(rolls) do add(line) end
+  end
+  -- whole lines into as few messages as hold them
+  local bodies,body={},nil
+  for _,line in ipairs(lines) do
+    if body and #body+1+#line>max then bodies[#bodies+1]=body;body=nil end
+    body=body and (body.."\n"..line) or line
+  end
+  bodies[#bodies+1]=body
+  local out={}
+  for i,text in ipairs(bodies) do
+    out[i]=title..(#bodies>1 and (" ("..i.."/"..#bodies..")") or "").."\n"..text
+  end
+  return out
+end
 function S.Abort() session=nil end
 function S.View()
   local s=current()
   if not s then return nil end
-  local v={stage=s.stage,title=s.title,sourceId=s.sourceId,phase=s.phase,crew=s.crew,people={},receipts=#s.receipts,quick=s.quick}
+  local v={stage=s.stage,title=s.title,sourceId=s.sourceId,phase=s.phase,crew=s.crew,people={},receipts=#s.receipts,quick=s.quick,wishlistImported=s.wishlistImported}
   local r=s.round
   if r then
     v.round={state=r.state,item=r.item,score=r.score,winners={},pending=0,tiebreak=r.restricted~=nil}

@@ -5,14 +5,7 @@ BT.ModuleLabels=M
 
 -- Stable feature IDs are separate from existing tab keys and translations.
 -- Only the navigation reads this local preview. No DB or transport access.
-local modules={
-  {id="administration",key="tab_announce"},
-  {id="roster",key="tab_players"},
-  {id="social",key="tab_roleplay"},
-  {id="professions",key="tab_professions"},
-  {id="raidRewards",key="tab_spoils"},
-  {id="settings",key="tab_settings"},
-}
+local modules=BT.Modules.navigation
 local names,scope={},nil
 local win,rows
 function M.Allowed()

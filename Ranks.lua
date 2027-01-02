@@ -103,10 +103,18 @@ local function allowed(fn)
 end
 
 -- can I move this member to that rank? (true, or false and why)
+local function readOnlyCouncil()
+  return BT.CouncilObserver and BT.CouncilObserver() and not BT.ObserverSelf()
+end
+
 function K.CanSet(m, to)
+  if readOnlyCouncil() then return false, L.observer_no_rank end
   local mine = myRank()
   if not mine then return false, L.rk_why_norank end
   if not m or m.rankIndex == nil or to == nil then return false, "?" end
+  if BT.ObserverSelf and BT.ObserverSelf() and (to ~= REMOVE or not BT.GameCan("remove")) then
+    return false, L.rk_why_remove
+  end
   if to == REMOVE then
     local d = gdb()
     if m.rankIndex <= mine then return false, L.rk_why_above end
@@ -270,6 +278,7 @@ K.queue = {}          -- { name, to, why, tries }
 local expect = {}     -- name -> { rank (expected), t, job }
 
 function K.Queue(name, to, why)
+  if readOnlyCouncil() or (BT.ObserverSelf and BT.ObserverSelf() and not K.CanSet(BT.roster[name], to)) then return end
   for _, j in ipairs(K.queue) do
     if j.name == name then j.to, j.why = to, why or j.why; changed() return end
   end
@@ -277,9 +286,10 @@ function K.Queue(name, to, why)
   changed()
 end
 
-function K.ClearQueue() wipe(K.queue); changed() end
+function K.ClearQueue() if not readOnlyCouncil() then wipe(K.queue); changed() end end
 
 function K.QueuePlan()
+  if BT.CouncilObserver and BT.CouncilObserver() then return 0 end
   local n = 0
   for _, p in ipairs(K.Plan()) do K.Queue(p.m.name, p.to, p.why); n = n + 1 end
   return n
@@ -556,6 +566,11 @@ function K.RefreshCrew()
 end
 
 local function pickTarget()
+  if readOnlyCouncil() then return end
+  if BT.ObserverSelf and BT.ObserverSelf() then
+    if BT.GameCan("remove") then target = REMOVE; K.RefreshCrew() end
+    return
+  end
   local items = {}
   for rank = (myRank() or -1) + 1, K.NumRanks() - 1 do
     items[#items + 1] = {
@@ -572,6 +587,7 @@ local function pickTarget()
 end
 
 local function queueSelected()
+  if readOnlyCouncil() then return end
   local names = selectedNames()
   if #names == 0 then BT.Print(L.rk_none_selected) return end
   if target == nil then BT.Print(L.rk_pick_rank) return end
@@ -787,9 +803,9 @@ function K.BuildCrew(parent)
   -- bottom: rank for the selection, queue, apply
   -- (bigger buttons; the controller reaches them going Down past the last
   -- row of the list: Left / Right choose, A presses, Up goes back)
-  crew.rankBtn = UI.OfficerAction(UI.Button(f, 154, 40, nil, pickTarget), "promote")
+  crew.rankBtn = UI.OfficerAction(UI.Button(f, 154, 40, nil, pickTarget), "remove")
   crew.rankBtn:SetPoint("BOTTOMLEFT", 0, 28)
-  crew.queueBtn = UI.OfficerAction(UI.Button(f, 180, 40, nil, queueSelected), "promote")
+  crew.queueBtn = UI.OfficerAction(UI.Button(f, 180, 40, nil, queueSelected), "remove")
   crew.queueBtn:SetPoint("LEFT", crew.rankBtn, "RIGHT", 6, 0)
   crew.queueBtn:SetPadKey("PAD4")                        -- Y: queue the selected members
   crew.planBtn = UI.OfficerAction(UI.Button(f, 192, 40, nil, function() BT.Print(BT.Lf("rk_queued", K.QueuePlan())); K.RefreshCrew() end))
@@ -859,6 +875,7 @@ local function clearAll()
 end
 
 local function jobMenu(it)
+  if readOnlyCouncil() then return end
   if not it then return end
   UI.Menu(it.job.name, {
     { text = L.rk_remove_job, onClick = function() removeJob(it) end },
@@ -1101,6 +1118,7 @@ function K.BuildRules(parent)
   local function pick(it)
     if not it then return end
     local d = gdb()
+    if BT.CouncilObserver and BT.CouncilObserver() and it.kind ~= "preview" then return end
     if it.kind == "rule" then ruleMenu(it.i)
     elseif it.kind == "new" then K.OpenRuleForm(nil)
     elseif it.kind == "protected" then protectedMenu()
@@ -1256,6 +1274,7 @@ local function buildForm()
 end
 
 function K.OpenRuleForm(i)
+  if readOnlyCouncil() then return end
   if not form then buildForm() end
   local d = gdb()
   fIndex = i

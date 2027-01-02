@@ -67,7 +67,8 @@ local officerRanks = {
 function UI.RankColor(rank,index,guildKey)
   local key=(rank or ""):lower()
   local order=officerRanks[guildKey]
-  local k = index==0 and RANK_KIT.gm or RANK_KIT[key] or (order and RANK_KIT[order[index]])
+  local chief=guildKey=="tiderises" and key=="warchief"
+  local k = index==0 and not chief and RANK_KIT.gm or RANK_KIT[key] or (order and RANK_KIT[order[index]])
   if k and not k.labelOnly then return k.hex, true, k end
   return nil, false
 end
@@ -83,7 +84,9 @@ local RANK_MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\ranks\\"
 -- a rank's icon: { id, bars, emblem, hex }, or nil
 function UI.RankKit(rank, index, guild)
   if type(rank) ~= "string" or rank == "" then return nil end
-  local k = RANK_KIT[index == 0 and "guild master" or rank:lower()]
+  local key=rank:lower()
+  local cfg=index==0 and key=="warchief" and BT.GuildCfgByName and BT.GuildCfgByName(guild or BT.GuildName())
+  local k = RANK_KIT[index == 0 and not (cfg and cfg.key=="tiderises") and "guild master" or key]
   -- my own guild: its last rank (the game says how many it has)
   if not k and type(index) == "number" and (guild == nil or guild == BT.GuildName()) and GuildControlGetNumRanks then
     local ok, count = pcall(GuildControlGetNumRanks)
@@ -170,10 +173,26 @@ function UI.RankReflection(parent, tint, file, layer)
   end
 end
 
-function UI.RankIconFrame(parent, size)
+function UI.RankIconFrame(parent, size, standalone)
   local f = CreateFrame("Frame", nil, parent)
   f:SetSize(size or 12, size or 12)
   f.large = (size or 12) > 20                        -- (the 128 px art: Media/ranks/large)
+  f.standalone = standalone or false
+  if f.large and not standalone then
+    -- The Kraken carries a smaller rank seal. Keep the inline kit at full size.
+    f.kraken = f:CreateTexture(nil,"BACKGROUND")
+    f.kraken:SetTexture("Interface\\AddOns\\"..ADDON.."\\Media\\pins\\kraken")
+    f.kraken:SetSize(size*.86,size*.86)
+    f.kraken:SetPoint("TOPLEFT")
+    local seal = CreateFrame("Frame",nil,f)
+    seal:SetSize(size*.54,size*.54)
+    seal:SetPoint("BOTTOMRIGHT")
+    local disc = seal:CreateTexture(nil,"BACKGROUND")
+    disc:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    disc:SetAllPoints(seal)
+    disc:SetVertexColor(.045,.035,.05)
+    f.seal = seal
+  end
   f.layers = {}
   f.reflections = {}
   f:Hide()
@@ -186,11 +205,14 @@ function UI.SetRankIcon(f, rank, index, guild)
   if not files then f:Hide(); return false end
   local base = hex(k.hex,1)
   local edge = k.gradient and hex(k.gradient,1)
+  local canvas = f.large and not f.standalone and f.seal or f
+  if f.large and not f.standalone then f.kraken:SetVertexColor(unpack(base)) end
+  local shine=k.shine or (f.standalone and k.id=="ravager" and "e3f5ff")
   for i, file in ipairs(files) do
     local t = f.layers[i]
     if not t then
-      t = f:CreateTexture(nil, "ARTWORK", nil, i - 1)
-      t:SetAllPoints(f)
+      t = canvas:CreateTexture(nil, "ARTWORK", nil, i - 1)
+      t:SetAllPoints(canvas)
       f.layers[i] = t
     end
     if f.large then
@@ -205,20 +227,20 @@ function UI.SetRankIcon(f, rank, index, guild)
     else
       t:SetVertexColor(unpack(base))
     end
-    if f.large and k.shine and CreateColor and t.SetGradient then
+    if f.large and shine and CreateColor and t.SetGradient then
       local key=k.id..i
       if not f.reflections[key] then
-        f.reflections[key]=UI.RankReflection(f,k.shine,RANK_MEDIA.."large\\"..file,i+1)
+        f.reflections[key]=UI.RankReflection(canvas,shine,RANK_MEDIA.."large\\"..file,i+1)
       end
     end
     t:Show()
   end
   for i = #files + 1, #f.layers do f.layers[i]:Hide() end
-  if f.large and k.shine and f.reflections[k.id..1] then
+  if f.large and shine and f.reflections[k.id..1] then
     local first,second=f.reflections[k.id..1],f.reflections[k.id..2]
     local clock=0
     f:SetScript("OnUpdate",function(_,dt)
-      clock=(clock+dt)%8
+      clock=(clock+dt)%(f.standalone and 3 or 8)
       first(clock)
       if second then second(clock) end
     end)
@@ -285,6 +307,57 @@ function UI.PadAtlas(token)
   atlasCache[token] = a or false
   return a
 end
+-- Attach once to a centered Blizzard hold prompt. Play is idempotent
+-- until release. The prompt itself still owns the radial animation.
+function UI.HoldFeedback(icon)
+  local fx=CreateFrame("Frame",nil,icon)
+  fx:SetAllPoints(icon.NormalTexture or icon)
+  fx:EnableMouse(false)
+  local function layer(atlas)
+    local t=fx:CreateTexture(nil,"OVERLAY")
+    t:SetAtlas("gamepad-press&hold-"..atlas)
+    t:SetBlendMode("ADD")
+    t:SetPoint("CENTER")
+    return t
+  end
+  local wave=layer("loadBar")
+  local glow=layer("loadBar-glw-BG")
+  glow:SetAllPoints(fx)
+  local elapsed,scale,size
+  local function update(_,dt)
+    elapsed=elapsed+dt
+    local p=math.min(1,elapsed/.25)
+    if wave:IsShown() then
+      icon:SetScale(scale*(1+.10*(1-p)^2))
+      local width=size*(1+.32*p)
+      wave:SetSize(width,width)
+      wave:SetAlpha(.85*(1-p)^2)
+      if p==1 then wave:Hide() end
+    end
+    glow:SetAlpha(.12+.06*math.sin(elapsed*4)+.72*math.max(0,1-elapsed/.1))
+  end
+  function fx:Reset()
+    if not elapsed then return end
+    elapsed=nil
+    self:SetScript("OnUpdate",nil)
+    icon:SetScale(scale)
+    self:Hide()
+  end
+  function fx:Play()
+    if elapsed then return end
+    elapsed,scale,size=0,icon:GetScale() or 1,self:GetWidth()
+    if size<=0 then size=24 end
+    wave:Show()
+    self:Show()
+    update(self,0)
+    self:SetScript("OnUpdate",update)
+    if BT.db.alertSound and BT.PlaySound then BT.PlaySound("hold_complete") end
+  end
+  fx:Hide()
+  icon:HookScript("OnHide",function() fx:Reset() end)
+  return fx
+end
+
 function UI.PadIcon(token, size, label)
   local a = UI.PadAtlas(token)
   if not a then return "[" .. (label or token) .. "]" end
@@ -1101,7 +1174,10 @@ end
 -- "remove", "motd", "officernote"; nil = an addon-only officer action).
 function UI.OfficerAction(b, perm)
   local function locked()
-    return BT.ObserverSelf and BT.ObserverSelf() and not (perm and BT.GameCan(perm)) or false
+    if BT.CouncilObserver and BT.CouncilObserver() then
+      return not (perm == "remove" and BT.ObserverSelf() and BT.GameCan(perm))
+    end
+    return false
   end
   b.officerAction = locked
   local function shade() b:SetAlpha(locked() and .4 or 1) end
@@ -1139,6 +1215,10 @@ function UI.ScrollEditBox(parent, w, h)
       viewport:SetVerticalScroll(0)
     end
   end)
+  -- A multi-line box sizes itself to its text; keep the whole area writable.
+  field:HookScript("OnSizeChanged", function(self, _, height)
+    if type(height) == "number" and height < h - 0.5 then self:SetHeight(h) end
+  end)
   field:HookScript("OnCursorChanged", function(_, _, y, _, lineHeight)
     if type(y) ~= "number" or type(lineHeight) ~= "number" then return end
     local top = viewport:GetVerticalScroll()
@@ -1168,7 +1248,7 @@ function UI.ActiveSearch(frame)
     end
   end
 end
-local function searchControls(edit,fs,filter,active)
+local function searchControls(edit,fs,filter,active,clearFilter)
   local s={edit=edit,active=active}
   searches[#searches+1]=s
   local function focus()
@@ -1179,7 +1259,7 @@ local function searchControls(edit,fs,filter,active)
     edit:ClearFocus()
     local items=filter()
     if not items then return end
-    items[#items+1]={text=BT.L.clear,onClick=function() edit:SetText("") end}
+    items[#items+1]={text=BT.L.clear,onClick=function() edit:SetText("");if clearFilter then clearFilter() end end}
     UI.Menu(BT.L.menu_filters,items)
   end
   s.focus=focus;s.filter=options
@@ -1205,7 +1285,7 @@ local function searchControls(edit,fs,filter,active)
     b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
     return function(on)
       b:SetShown(on)
-      if caption then caption:SetShown(on) end
+      if caption then caption:SetShown(on or clearFilter~=nil) end
       if on then glyph:SetText(UI.PadIcon(token,21,fallback)) end
     end
   end
@@ -1220,7 +1300,7 @@ local function searchControls(edit,fs,filter,active)
     local wide=edit:GetWidth()>=180
     left(on);right(on);lens:SetShown(on and wide)
     local a=on and (wide and 43 or 27) or 8
-    local b=on and (edit:GetWidth()>=260 and 117 or 27) or 8
+    local b=on and (edit:GetWidth()>=260 and 117 or 27) or (clearFilter and edit:GetWidth()>=260 and 96 or 8)
     edit:SetTextInsets(a,b,0,0)
     fs:ClearAllPoints();fs:SetPoint("LEFT",a,0);fs:SetPoint("RIGHT",-b,0)
   end
@@ -1228,7 +1308,7 @@ local function searchControls(edit,fs,filter,active)
   refresh()
 end
 
-function UI.Placeholder(edit, key, filter, active)
+function UI.Placeholder(edit, key, filter, active, clearFilter)
   local fs = UI.Text(edit, BT.Font("GameFontDisableSmall"), key)
   fs:SetPoint("LEFT", 6, 0)
   fs:SetPoint("RIGHT", -6, 0)
@@ -1252,7 +1332,7 @@ function UI.Placeholder(edit, key, filter, active)
     end
   end
   upd(edit)
-  if filter then searchControls(edit,fs,filter,active) end
+  if filter then searchControls(edit,fs,filter,active,clearFilter) end
   return fs
 end
 
@@ -1842,7 +1922,12 @@ function UI.Window(name, w, h, titleKey, opts)
   f:SetClampedToScreen(true)
   local skin=BT.Skins.Current()
   f.sectionTitle = false
-  if skin.chrome=="classic" then
+  if opts.paper then
+    f:Hide()
+    opts.paper(f)
+    f.title=UI.Text(f,BT.Font("GameFontNormalLarge"),titleKey)
+    f.title:SetPoint("TOPLEFT",20,-6)
+  elseif skin.chrome=="classic" then
     -- the game's classic dialog frame (thick carved border), tinted with the
     -- guild colors: border = tabard border color, background = tabard color
     f:SetBackdrop({
@@ -2851,9 +2936,12 @@ function Grid:HandleAction(action)
   return true
 end
 
-function UI.Menu(titleText, items)
+-- opts.passive: a menu the player did not open (a request from someone else)
+-- never takes the controller (GamePad.lua ctx.passive).
+function UI.Menu(titleText, items, opts)
   if not menu then buildMenu() end
   if menu:IsShown() then menu:Hide() end
+  menu.ctx.passive = (type(opts) == "table" and opts.passive) and true or nil
   menu.title:SetText(titleText or "")
   local top = math.max(36, 12 + math.ceil(menu.title:GetStringHeight() or 0) + 10)
   menu.list.frame:ClearAllPoints()
@@ -2863,6 +2951,50 @@ function UI.Menu(titleText, items)
   menu.list:SetData(items)
   menu:Show()
   menu:Raise()
+end
+
+-- A line of text to type, in the addon's own window. Never a StaticPopup: on
+-- Forever a popup the addon defines taints the gamepad bindings when it
+-- closes (ADDON_ACTION_FORBIDDEN SetPreferredGamepadInteractTarget).
+-- opts: { maxLetters, text }. onAccept(text) runs on OK or Enter.
+local prompt
+function UI.Prompt(message, onAccept, opts)
+  opts = opts or {}
+  if not prompt then
+    prompt = UI.Window("BlacktidePromptFrame", 440, 170, nil)
+    prompt:SetFrameStrata("DIALOG")
+    local c = prompt.content
+    prompt.message = UI.Text(c, BT.Font("GameFontHighlight"))
+    prompt.message:SetPoint("TOPLEFT", 0, -2); prompt.message:SetWidth(400)
+    prompt.message:SetJustifyH("LEFT"); prompt.message:SetWordWrap(true)
+    prompt.box = UI.EditBox(c, 400, 30)
+    prompt.box:SetPoint("TOPLEFT", 0, -50)
+    local function accept()
+      local text, fn = prompt.box:GetText(), prompt.onAccept
+      prompt.box:ClearFocus(); prompt:Hide()
+      if fn then fn(text) end
+    end
+    prompt.box:SetScript("OnEnterPressed", accept)
+    prompt.box:SetScript("OnEscapePressed", function(s) s:ClearFocus(); prompt:Hide() end)
+    prompt.ok = UI.Button(c, 120, 26, nil, accept)
+    prompt.ok:SetLabel(ACCEPT or "OK"); prompt.ok:SetPoint("BOTTOMRIGHT", 0, 0); prompt.ok:SetPadKey("PAD1")
+    prompt.cancel = UI.Button(c, 120, 26, nil, function() prompt.box:ClearFocus(); prompt:Hide() end)
+    prompt.cancel:SetLabel(CANCEL or "Cancel"); prompt.cancel:SetPoint("RIGHT", prompt.ok, "LEFT", -8, 0)
+    prompt.cancel:SetPadKey("PAD2")
+    prompt.ctx.onAction = function(action)
+      if action == "ACCEPT" then accept()
+      elseif action == "BACK" then prompt.box:ClearFocus(); prompt:Hide()
+      elseif action == "UP" or action == "DOWN" then prompt.box:SetFocus() end
+    end
+    prompt.hintFn = function() return "" end
+  end
+  prompt.onAccept = onAccept
+  prompt.message:SetText(message or "")
+  prompt.box:SetMaxLetters(opts.maxLetters or 200)
+  prompt.box:SetText(opts.text or "")
+  prompt:Show(); prompt:Raise()
+  prompt.box:SetFocus()
+  return prompt
 end
 
 function UI.CloseMenu()

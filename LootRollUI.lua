@@ -375,6 +375,8 @@ LR.OnChange(function() W.RefreshOffer() end)
 local list
 local function openItem(slot, link)
   local ok, why, detail = LR.Open(slot, false, link)
+  if why=="decision" then return end
+  if why=="skipped" then BT.Print(L.raid_skip_done);return end
   if ok and BT.DeclareUI and BT.DeclareUI.HideBoard then BT.DeclareUI.HideBoard() end
   if not ok and why == "plain" then
     UI.Menu(BT.Lf("loot_roll_plain_q", detail), {

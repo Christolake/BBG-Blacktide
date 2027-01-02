@@ -108,17 +108,52 @@ local function client(me,admin)
 end
 local sender=client("Chief",true)
 local viewer=client("Viewer",false)
+viewer.roster.Chief.online=false
+viewer.RaidProgress.RequestHistory()
+verify(viewer.RaidProgress.HistoryStatus()=="rp_sync_none")
+viewer.roster.Chief.online=true
+now=now+6
 sender.db.raidProgress={["A:other"]=saved,["B:other"]={}}
 viewer.RaidProgress.RequestHistory()
+verify(viewer.RaidProgress.HistoryStatus()=="rp_sync_wait")
+local empty=client("Chief",true)
+local other=client("Viewer",false)
+other.RaidProgress.RequestHistory()
+empty.receive("Viewer",other.out[1])
+other.receive("Chief",empty.out[1])
+verify(other.RaidProgress.HistoryStatus()=="rp_sync_empty")
 sender.receive("Viewer",viewer.out[1])
 verify(#sender.out>1)
 viewer.receive("Unknown",sender.out[1])
 for i=#sender.out,2,-1 do viewer.receive("Chief",sender.out[i]) end
+verify(viewer.RaidProgress.HistoryStatus()=="rp_sync_parts")
+now=now+95
+viewer.RaidProgress.RequestHistory()
+verify(#viewer.out==1)
 verify(not next(viewer.RaidProgress.PublicData()))
 viewer.receive("Chief",sender.out[1])
 local data=viewer.RaidProgress.PublicData()["99:1"]
 verify(data and data.clear and data.bosses[1].first.red and #data.bosses[1].first.red.people==2)
 verify(not viewer.db.raidProgress and not data.bosses[3])
+-- A rejected final part must not leave the UI stuck at 100%.
+do
+  local retry=client("Viewer",false)
+  retry.RaidProgress.RequestHistory()
+  local id=retry.out[1].args[1]
+  retry.receive("Chief",{k="RHD1",args={id,"5","1","1","bad"}})
+  verify(retry.RaidProgress.HistoryStatus()=="rp_sync_invalid")
+  verify(not next(retry.RaidProgress.PublicData()))
+  now=now+181
+  retry.RaidProgress.RequestHistory()
+  verify(#retry.out==2 and retry.RaidProgress.HistoryStatus()=="rp_sync_wait")
+  retry.receive("Chief",{k="RHD1",args={id,"0","0","0","empty"}})
+  verify(retry.RaidProgress.HistoryStatus()=="rp_sync_wait")
+  local fresh=client("Chief",true)
+  fresh.db.raidProgress=sender.db.raidProgress
+  fresh.receive("Viewer",retry.out[2])
+  for _,part in ipairs(fresh.out) do retry.receive("Chief",part) end
+  verify(retry.RaidProgress.PublicData()["99:1"].clear and not retry.RaidProgress.HistoryStatus())
+end
 local guard=sender.RaidProgress.HistoryGuard("Viewer","RHD1")
 verify(guard())
 sender.roster.Viewer=nil

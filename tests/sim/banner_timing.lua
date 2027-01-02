@@ -245,6 +245,23 @@ do
     check(near(gapOf(1,2),case[3]),"welcome reading time for "..case[2].." characters with a queued alert")
   end
   do
+    local oldChat=DEFAULT_CHAT_FRAME
+    local lines=0
+    DEFAULT_CHAT_FRAME={AddMessage=function() lines=lines+1 end}
+    local example=A.BalanceBanner(-20,5)
+    A.RaidSample(example)
+    check(example.localSample and example.bannerOnly and example.test and A.Busy() and lines==0,
+      "Dad KP sample uses only the local overlay")
+    A.StopRaidSample()
+    check(not A.Busy(),"stop dismisses the practice overlay")
+    push("level")
+    A.RaidSample(A.BalanceBanner(5,30))
+    A.StopRaidSample()
+    check(A.Busy() and lines==1,"stopping a queued sample preserves a real banner")
+    runTo(clock+30)
+    DEFAULT_CHAT_FRAME=oldChat
+  end
+  do
     local join,leave=ERR_GUILD_JOIN_S,ERR_GUILD_LEAVE_S
     ERR_GUILD_JOIN_S,ERR_GUILD_LEAVE_S="%s joined.","%s left."
     local guild,delayed,shown="One",{},{}

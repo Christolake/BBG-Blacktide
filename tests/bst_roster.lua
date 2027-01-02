@@ -83,6 +83,15 @@ saved.payload=payload
 check(T.RosterContains("The Tide Rises","dora"),"restoring exact verified bytes works")
 BT.Security.SHA256=hash
 BT.roster.Dora={rankIndex=4}
+do
+  local saved=O.CanonicalRealm
+  O.CanonicalRealm=function()return "one" end
+  local first=O.RosterNormalizer()
+  O.CanonicalRealm=function()return "two" end
+  local second=O.RosterNormalizer()
+  check(first("Scout-One")=="Scout" and second("Scout-One")=="Scout-One","roster normalization keeps realm boundaries")
+  O.CanonicalRealm=saved
+end
 BT.rosterOfficerIndex=O.IndexLocalRoster(BT.roster)
 BT.rosterOfficerSource=BT.roster
 BT.rosterOfficerRealm=O.CanonicalRealm()

@@ -371,12 +371,104 @@ local function hubItems()
     items[3].hasFirsts=latest~=nil
   end
   if BT.LoreUI and BT.ExperimentalVisible("deeds") then
-    items[#items+1]=hubCard("deeds","companyChronicles",L.lore_title,L.lore_card,"")
+    items[#items+1]=hubCard("deeds","companyChronicles",L.lore_hub,L.lore_card,"")
   end
   -- (Truco is hidden for now: the Game Pit is the guild's table games)
   items[#items+1]=hubCard("games","gamePit",L.tr_games,L.gp_card,L.gp_card_sub)
   items[#items].beta=true                                   -- (the Game Pit is in beta)
   return items
+end
+
+-- A private notebook. This data never enters the roster, RP lookup or Company transport.
+local notebook
+function R.Personal()
+  local guid=UnitGUID("player")
+  if not guid or not BT.db then return end
+  if not notebook then
+    local w=UI.Window(ADDON.."PersonalJournal",930,620,"camp_journal")
+    notebook=w
+    local function heading(key,y)
+      local t=UI.Text(w.content,BT.Font("GameFontHighlight"),key)
+      t:SetPoint("TOPLEFT",12,y);t:SetWidth(854);t:SetJustifyH("LEFT")
+    end
+    heading("camp_private",-6)
+    heading("camp_identity",-48)
+    local identity=UI.EditBox(w.content,840,30)
+    identity:SetPoint("TOPLEFT",12,-75);identity:SetMaxLetters(140)
+    heading("camp_goal",-120)
+    local goal=UI.EditBox(w.content,840,30)
+    goal:SetPoint("TOPLEFT",12,-147);goal:SetMaxLetters(140)
+    heading("camp_memory",-194)
+    local entry,scroll=UI.ScrollEditBox(w.content,840,170)
+    scroll:SetPoint("TOPLEFT",12,-222);entry:SetMaxLetters(1200)
+    local stamp=UI.Text(w.content,BT.Font("GameFontHighlight"))
+    stamp:SetPoint("TOP",0,-405)
+    local record,index,owner,staged
+    local function leave()
+      identity:ClearFocus();goal:ClearFocus();entry:ClearFocus()
+    end
+    local function loadPage(n)
+      index=n
+      local leaf=staged[n] or record.pages[n]
+      entry:SetText(leaf and leaf.text or "")
+      scroll:SetVerticalScroll(0)
+      stamp:SetText((leaf and leaf.day or L.camp_new).."    "..BT.Lf("lore_page",n,#record.pages+1))
+    end
+    local function move(delta)
+      leave()
+      local leaf=record.pages[index]
+      staged[index]={day=leaf and leaf.day or date("%Y-%m-%d"),text=entry:GetText()}
+      loadPage(math.max(1,math.min(#record.pages+1,index+delta)))
+    end
+    local function save()
+      if not owner or owner~=UnitGUID("player") then return end
+      move(0)
+      local pages={}
+      for i=1,#record.pages+1 do
+        local p=staged[i] or record.pages[i]
+        if p and p.text:find("%S") then pages[#pages+1]=p end
+      end
+      if #pages>100 then BT.Print(L.camp_full);return end
+      BT.db.personalJournal=BT.db.personalJournal or {}
+      BT.db.personalJournal[owner]={identity=identity:GetText(),goal=goal:GetText(),pages=pages}
+      w:Hide()
+    end
+    local prev=UI.Button(w.content,175,28,"deed_prev",function()move(-1)end)
+    prev:SetPoint("TOPLEFT",12,-446)
+    local commit=UI.Button(w.content,200,28,"rk_save",save)
+    commit:SetPoint("TOP",0,-446)
+    local following=UI.Button(w.content,175,28,"deed_next",function()move(1)end)
+    following:SetPoint("TOPRIGHT",-20,-446)
+    w.ctx.onAction=function(a)
+      if a=="BACK" then w:Hide()
+      elseif a=="PREV" then move(-1)
+      elseif a=="NEXT" then move(1)
+      elseif a=="ACCEPT" then save()
+      elseif a=="ALT" then identity:SetFocus()
+      elseif a=="ALT2" then goal:SetFocus()
+      elseif a=="MENU" then entry:SetFocus() end
+    end
+    w.hintFn=function()return L.camp_keys end
+    w.openBook=function(id)
+      owner=id
+      record=BT.db.personalJournal and BT.db.personalJournal[id] or {pages={}}
+      staged={}
+      identity:SetText(record.identity or "");goal:SetText(record.goal or "")
+      loadPage(math.max(1,#record.pages))
+      w:Show()
+      if BT.Main and BT.Main.PlaceCampBook then BT.Main.PlaceCampBook(w) end
+    end
+    w:HookScript("OnHide",function()
+      leave()
+      if not UI.InFight() then owner=nil;record=nil;staged=nil end
+    end)
+  end
+  if not notebook:IsShown() then notebook.openBook(guid) end
+  return notebook
+end
+
+function R.OpenJournal()
+  if BT.Journal then BT.LoreUI.Open("journal") else R.Personal() end
 end
 
 local function buildHub()
@@ -389,6 +481,11 @@ local function buildHub()
   crest:SetTexture(BT.GuildEmblem(BT.GuildName()))
   crest:SetAlpha(0.35)
 
+  -- The diary lives in the Deeds book and the RP profile in Settings; only the
+  -- Tidecoin balance stays here, small, under the tools.
+  if BT.Tidecoin and BT.Tidecoin.Attach then
+    BT.Tidecoin.Attach(hub,nil,true):SetPoint("BOTTOMRIGHT",hub,"BOTTOMRIGHT",-14,10)
+  end
   local blurb = UI.Text(hub, BT.Font("GameFontHighlight"), "roleplay_blurb")
   blurb:SetPoint("TOP", crest, "BOTTOM", 0, -6)
   blurb:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
@@ -1435,7 +1532,7 @@ local function openCamp(key)
   elseif key == "voyages" then if BT.Voyages.On() then setView("voyages") else BT.Print(L.voy_soon_msg) end
   elseif key == "donors" then BT.Bank.OpenBoard(BT.RaidProgress and BT.ExperimentalVisible("spoils") and BT.RaidProgress.Firsts()[1] ~= nil)
   elseif key == "games" then BT.GamePit.OpenWindow()
-  elseif key == "deeds" and BT.LoreUI then BT.LoreUI.Open() end
+  elseif key == "deeds" and BT.LoreUI then setView("hub");BT.LoreUI.Open() end
 end
 local function buildCampBar()
   campBar = CreateFrame("Frame", nil, panel)
@@ -1445,7 +1542,7 @@ local function buildCampBar()
   campBar:Hide()
   local defs = {
     { "hub", "tab_roleplay" }, { "bounty", "bounty_board" }, { "voyages", "voy_title" },
-    { "donors", "bank_board_card" }, { "games", "tr_games" }, { "deeds", "lore_title", true },
+    { "donors", "bank_board_card" }, { "games", "tr_games" }, { "deeds", "lore_hub", true },
   }
   local prev
   for _, d in ipairs(defs) do
@@ -1702,22 +1799,16 @@ end
 -- ---------------------------------------------------------------------------
 --  Money matters of a bounty (BountyPay.lua)
 -- ---------------------------------------------------------------------------
-local potPopupFor
--- Do not reassign Blizzard's global (even to the same table). On Forever,
--- this can taint the Escape handler and its protected casting calls.
-local potDialog
-potDialog = {
-  text = "%s", button1 = ACCEPT or "OK", button2 = CANCEL or "Cancel", hasEditBox = true, maxLetters = 6,
-  timeout = 0, whileDead = true, hideOnEscape = true,
-  OnAccept = function(self)
-    local box = self.editBox or self.EditBox
-    local gold = tonumber(box and box:GetText() or "") or 0
-    local ok, err = BT.BountyPay.Back(potPopupFor, math.floor(gold) * 10000)
+-- Gold for a bounty's pot, typed in the addon's own prompt (a StaticPopup
+-- taints the gamepad bindings on Forever).
+local function askPot(id)
+  UI.Prompt(L.pot_ask, function(text)
+    local gold = tonumber(text or "") or 0
+    local ok, err = BT.BountyPay.Back(id, math.floor(gold) * 10000)
     if not ok then BT.Print(L[err or "pot_err_full"]) end
     R.RefreshDetail()
-  end,
-  EditBoxOnEnterPressed = function(self) local p = self:GetParent(); potDialog.OnAccept(p); p:Hide() end,
-}
+  end, { maxLetters = 6 })
+end
 
 function R.MoneyMenu(b)
   local Pay = BT.BountyPay
@@ -1735,11 +1826,7 @@ function R.MoneyMenu(b)
     end
     local mine = b.pot and b.pot[me] and b.pot[me].c or 0
     items[#items + 1] = { text = L.pot_add, onClick = function()
-      potPopupFor = b.id
-      if type(StaticPopupDialogs) == "table" and StaticPopup_Show then
-        StaticPopupDialogs.BLACKTIDE_BOUNTY_POT = potDialog
-        StaticPopup_Show("BLACKTIDE_BOUNTY_POT", L.pot_ask)
-      end
+      askPot(b.id)
     end }
     if mine > 0 then items[#items + 1] = { text = BT.Lf("pot_take_out", BT.Bounty.Money(mine)), onClick = function() Pay.Back(b.id, 0); R.RefreshDetail() end } end
   end

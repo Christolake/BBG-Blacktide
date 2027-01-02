@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the approved four-role concept sheet to the existing 64px WoW icons.
+"""Export Tank and DPS from the original sheet. See role_marks.html for Healer and Hybrid.
 
 The icons must stay distinct at the 16px roster size. Keep their assigned
 colors fixed, isolate each alpha silhouette, and preserve its proportions.
@@ -42,7 +42,8 @@ def build(source):
         icon = icon.resize(tuple(round(s * factor) for s in icon.size), Image.Resampling.LANCZOS)
         canvas = Image.new("RGBA", (SIZE, SIZE))
         canvas.paste(icon, ((SIZE - icon.width) // 2, (SIZE - icon.height) // 2))
-        validate(name, canvas)
+        if name in ("tank", "dps"):
+            validate(name, canvas)
         yield name, canvas
 
 
@@ -73,6 +74,12 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     for name, image in build(args.source):
         path = args.output / f"{name}.tga"
+        if name in ("heal", "hybrid"):
+            if args.check:
+                validate(name, Image.open(path))
+                minimal = Image.open(args.output / "minimal" / path.name)
+                assert minimal.mode == "RGBA" and minimal.size == (SIZE, SIZE) and minimal.getbbox()
+            continue
         if args.check:
             actual = Image.open(path)
             assert actual.mode == "RGBA" and actual.size == image.size

@@ -56,6 +56,9 @@ Lk.Full = full
 local function account()
   BT.db.account = BT.db.account or { chars = {} }
   BT.db.account.chars = BT.db.account.chars or {}
+  -- characters of ANOTHER game account, linked by a live two-way confirmation
+  -- (Lk.RequestLink): { [Name-Realm] = { name, guild, class, level, t } }
+  BT.db.account.linked = type(BT.db.account.linked) == "table" and BT.db.account.linked or {}
   return BT.db.account
 end
 
@@ -112,6 +115,9 @@ function Lk.MyChars()
   for _, c in pairs(account().chars) do
     if inCompany(c.guild) then out[#out + 1] = c end
   end
+  for _, c in pairs(account().linked) do
+    if inCompany(c.guild) and not account().chars[c.name] then c.linked = true; out[#out + 1] = c end
+  end
   table.sort(out, function(a, b) return a.name:lower() < b.name:lower() end)
   return out
 end
@@ -133,7 +139,7 @@ end
 -- my main: my choice while it is a character of the main guild, else the default
 function Lk.MyMain()
   local a = account()
-  local c = a.main and a.chars[a.main]
+  local c = a.main and (a.chars[a.main] or a.linked[a.main])
   if c and mainGuild(c.guild) then return a.main, true end
   return defaultMain(), false
 end
@@ -258,6 +264,7 @@ end
 
 local function build()
   local groupOf = {}
+  local mainGuilds={}
   for k in pairs(claims()) do
     if not groupOf[k] then
       local members, queue, seen = {}, { k }, { [k] = true }
@@ -288,7 +295,10 @@ local function build()
       for _, cx in ipairs(byRev) do
         local m = cx.main:lower()
         local cm = claims()[m]
-        if groupOf[m] == g and cm and mainGuild(cm.guild) then g.main = cm.who break end
+        if groupOf[m] == g and cm and cm.guild then
+          if mainGuilds[cm.guild]==nil then mainGuilds[cm.guild]=not not mainGuild(cm.guild) end
+          if mainGuilds[cm.guild] then g.main = cm.who break end
+        end
       end
       table.sort(g.members, function(a, b) return a:lower() < b:lower() end)
     end
@@ -425,8 +435,9 @@ local function snapshotMainGuild()
   -- (a roster still loading would make half the guild "leave": wait for a whole one)
   if r.n and n < r.n * 0.8 and r.n - n > 5 then return end
   local now = BT.Now()
+  local canonical=BT.Officers.RosterNormalizer and BT.Officers.RosterNormalizer() or full
   for short, m in pairs(BT.roster) do
-    local f = full(m.full or short)
+    local f = canonical(m.full or short)
     if f then r.members[f:lower()] = { name = f, rank = m.rank, rankIndex = m.rankIndex, seen = now } end
   end
   for k, e in pairs(r.members) do
@@ -434,6 +445,19 @@ local function snapshotMainGuild()
   end
   r.guild, r.t, r.n = g, now, n
   BT.db.mainRoster[g:lower()] = r
+  -- Keep only the character actually observed on this account. Never
+  -- insert this evidence into crewRoster or forward it as an officer report.
+  if BT.SameGuild(BT.rosterGuild,g) and BT.roster[BT.me] and type(BT.Identity)=="function" then
+    local id=BT.Identity(g)
+    local count=0
+    for _ in pairs(BT.roster) do count=count+1 end
+    if id and not id:find("?",1,true) and count==n and (not GetNumGuildMembers or GetNumGuildMembers()==n) then
+      local state=type(BT.Trust)=="table" and BT.Trust.Enabled() and BT.Trust.Status()
+      if not state or state.active then
+        BT.db.localChatMain={id=id,who=key(BT.roster[BT.me].full or BT.me),at=now,policy=state and state.version or 0}
+      end
+    end
+  end
 end
 Lk.SnapshotMainGuild = snapshotMainGuild      -- (tests)
 
@@ -713,10 +737,188 @@ function Lk.Unlinked()
   return out
 end
 
+-- A note is a hint for reminders, never evidence for chat access.
+function Lk.CanReview()
+  return BT.RealOfficerSelf() or (BT.ObserverSelf and BT.ObserverSelf())
+end
+
+local audit
+local function relayOption(k)
+  return type(BT.ChatRelay)=="table" and BT.ChatRelay.Option and BT.ChatRelay.Option(k)
+end
+local function complete(roster, expected, index)
+  local n = 0
+  local normalize=BT.Officers.RosterNormalizer and BT.Officers.RosterNormalizer() or full
+  for name, m in pairs(roster) do
+    if type(m) ~= "table" then return false end
+    local canonical=normalize(m.full or name)
+    if not canonical then return false end
+    if index then index[name]=canonical end
+    n = n + 1
+  end
+  return n > 0 and n == expected
+end
+
+function Lk.ChatAudit(review, accessOnly, personal)
+  local guild = BT.GuildName()
+  local cfg = BT.Config.guilds
+  local home, alt = cfg.blacktide.displayName, cfg.tiderises.displayName
+  local here = BT.SameGuild(guild, alt)
+  local other = here and home or alt
+  if not BT.db or not (here or BT.SameGuild(guild, home)) or not BT.IsSisterGuild(other)
+    or not BT.SameGuild(BT.rosterGuild, guild) or not BT.Crew or not BT.Crew.ChatRoster
+    or (GetNumGuildMembers and GetNumGuildMembers() ~= BT.rosterCount) then return {}, "missing", "incomplete", guild end
+  local remote, n, reason = BT.Crew.ChatRoster(other,personal or (not accessOnly and not review and not relayOption("fresh")))
+  if not BT.roster then return {}, "missing", "incomplete", guild end
+  if not remote then
+    -- Local TTR members without a mutual link can still be reviewed offline.
+    local rows = {}
+    if review and here and complete(BT.roster, BT.rosterCount) then
+      local links = groups()
+      for short, m in pairs(BT.roster) do
+        local name = full(m.full or short)
+        local group = links[key(name)]
+        if not group or not group.main or key(group.main) == key(name) then
+          rows[#rows + 1] = { name = name, short = short, m = m }
+        end
+      end
+      table.sort(rows, function(a,b) return a.name:lower() < b.name:lower() end)
+    end
+    return rows, "missing", reason or "waiting", other
+  end
+  local links = groups()
+  if not audit or audit.links ~= links or audit.guild ~= guild or audit.remote ~= remote
+    or audit.localRoster ~= BT.roster or audit.n ~= n or audit.count ~= BT.rosterCount then
+    local ownNames,otherNames={},{}
+    if not complete(BT.roster, BT.rosterCount,ownNames) then return {}, "missing", "incomplete", guild end
+    if not complete(remote, n,otherNames) then return {}, "missing", "incomplete", other end
+    local mains, rows, eligible = {}, {}, {}
+    for _,name in pairs(here and otherNames or ownNames) do mains[name:lower()] = true end
+    local alts=here and ownNames or otherNames
+    for short, m in pairs(here and BT.roster or remote) do
+      local name = alts[short]
+      local k = name:lower()
+      local group = links[k]
+      local main = group and key(group.main)
+      local claim = claims()[k]
+      if not main or main == k or not mains[main] or not claim or not BT.SameGuild(claim.guild, alt) then
+        rows[#rows + 1] = { name = name, short = short, m = m,
+          missingMain=main and main~=k and not mains[main] and claim and BT.SameGuild(claim.guild,alt) }
+      else
+        eligible[k] = true
+      end
+    end
+    table.sort(rows, function(a, b) return a.name:lower() < b.name:lower() end)
+    audit = { links = links, guild = guild, remote = remote, localRoster = BT.roster,
+      count = BT.rosterCount, n = n, rows = rows, eligible = eligible }
+  end
+  if not accessOnly and type(BT.ChatRelay)=="table" and BT.ChatRelay.Mode and BT.ChatRelay.Mode() == "off" then return audit.rows, "off" end
+  return audit.rows, #audit.rows == 0 and "ready" or "blocked"
+end
+
+-- A confirmed TTR character keeps direct chat even when another alt is pending.
+local function localMainAccess(guild,name,reason,other)
+  if not BT.SameGuild(guild,BT.GuildName()) or name~=BT.me or not BT.roster[name]
+    or (reason~="waiting" and reason~="stale") or not mainGuild(other) then return end
+  local proof=BT.db.localChatMain
+  if not proof or proof.id~=BT.Identity(other) or not proof.at or not proof.who then return end
+  local state=type(BT.Trust)=="table" and BT.Trust.Enabled() and BT.Trust.Status()
+  if (state and not state.active) or proof.policy~=(state and state.version or 0) then return end
+  local age=BT.Now()-proof.at
+  local newer=BT.Crew.SyncedAt and BT.Crew.SyncedAt(other)
+  if age<0 or age>86400 or (newer and newer>=proof.at) then return end
+  local k=key(BT.roster[name].full or name)
+  local group=groups()[k]
+  if k~=proof.who and group and key(group.main)==proof.who and BT.SameGuild(claims()[k].guild,guild) then
+    return true
+  end
+end
+
+function Lk.UsesLocalMain()
+  if not BT.db or not BT.db.localChatMain or not isAltGuild(BT.GuildName()) then return false end
+  local _,status,reason,other=Lk.ChatAudit(false,true,not relayOption("fresh"))
+  return status=="missing" and localMainAccess(BT.GuildName(),BT.me,reason,other)==true
+end
+
+function Lk.ChannelAccess(guild, name)
+  if not isAltGuild(guild) then return true end
+  local self=BT.SameGuild(guild,BT.GuildName()) and name==BT.me
+  local _, status, reason, other = Lk.ChatAudit(false,true,self and not relayOption("fresh"))
+  if status == "missing" then return localMainAccess(guild,name,reason,other) end
+  local m = BT.SameGuild(guild, BT.GuildName()) and BT.roster[name]
+  return audit.eligible[key(m and m.full or name)] == true
+end
+
+function Lk.ChatAuthorAllowed(guild, name)
+  if isAltGuild(guild) and (mainGuild(BT.GuildName()) or not relayOption("fresh")) then
+    local _,state=Lk.ChatAudit(false,true,true)
+    if state~="missing" then return audit.eligible[key(name)]==true end
+  end
+  return Lk.ChannelAccess(guild, name) == true
+end
+
+function Lk.ChatAllowed()
+  local guild = BT.GuildName()
+  if isAltGuild(guild) then
+    if type(BT.ChatRelay)=="table" and BT.ChatRelay.Mode and BT.ChatRelay.Mode() == "off" then return false end
+    return Lk.ChatAuthorAllowed(guild, BT.me)
+  end
+  local _, status = Lk.ChatAudit(false,false,true)
+  return status == "ready" or status == "blocked"
+end
+
+-- Review and credential checks still include offline characters. Only the
+-- audience of a live broadcast is filtered by current online status.
+function Lk.RelayAllowed()
+  local rows,status=Lk.ChatAudit()
+  if status=="ready" then return true end
+  if status~="blocked" then return false end
+  local pending=0
+  local strict=relayOption("strict")
+  local remote=not isAltGuild(BT.GuildName())
+  local guild=BT.Config.guilds.tiderises.displayName
+  local at=remote and BT.Crew.SyncedAt and BT.Crew.SyncedAt(guild)
+  for _,row in ipairs(rows) do
+    if (strict or row.missingMain) and (row.m.online~=false or (not remote and row.short==BT.me)
+      or (at and BT.Now()-at>1800) or (remote and BT.Crew.RecentLogin and BT.Crew.RecentLogin(guild,row.short,at))) then
+      pending=pending+1
+    end
+  end
+  return pending==0,pending
+end
+
+-- A native guild message has no per-recipient filter.
+function Lk.PublicCopyAllowed()
+  if not isAltGuild(BT.GuildName()) then
+    local _,status=Lk.ChatAudit()
+    return status=="ready" or status=="blocked"
+  end
+  return Lk.ChatAllowed() and Lk.RelayAllowed()
+end
+
+function Lk.ChatSummary()
+  local rows, status, reason, guild = Lk.ChatAudit()
+  if reason and guild then
+    if isAltGuild(BT.GuildName()) and Lk.ChatAllowed() then return L.chat_local_main end
+    if reason=="stale" and Lk.ChatAllowed() then return BT.Lf("chat_read_only",guild) end
+    return BT.Lf("chat_roster_"..reason,guild)
+  end
+  if status == "blocked" and not Lk.ChatAllowed() then return L.links_chat_personal end
+  if status=="blocked" then
+    local allowed,n=Lk.RelayAllowed()
+    if allowed then return L.links_chat_ready end
+    return BT.Lf("chat_online_pause",n)
+  end
+  return BT.Lf("links_chat_" .. status, #rows)
+end
+
 -- Remind: a whisper ready to send (the officer presses Enter)
 function Lk.Remind(short)
-  if not needsMain(short) then return end
-  local target = BT.WhisperTarget(short)
+  if not Lk.CanReview() then return end
+  local found
+  for _, r in ipairs(Lk.ChatAudit(true)) do if r.short == short then found = true break end end
+  if not found then return end
+  local target = isAltGuild(BT.GuildName()) and BT.WhisperTarget(short) or short
   if ChatFrame_OpenChat then
     ChatFrame_OpenChat("/w " .. target .. " " .. L.links_remind_text)
   end
@@ -734,6 +936,7 @@ local mw, mList
 local function behind(name)
   local c = claims()[name:lower()]
   if not c then return true end
+  if account().linked[name] and not account().chars[name] then return false end
   local said = {}
   for _, n in ipairs(c.names) do said[key(n) or n:lower()] = true end
   for _, mine in ipairs(Lk.MyChars()) do
@@ -763,13 +966,124 @@ end
 
 function Lk.SetMain(name)
   local a = account()
-  if not name or not a.chars[name] then return end
-  if not mainGuild(a.chars[name].guild) then BT.Print(L.links_main_guild_only) return end   -- (the main is in Blacktide)
+  local c = name and (a.chars[name] or a.linked[name])
+  if not c then return end
+  if not mainGuild(c.guild) then BT.Print(L.links_main_guild_only) return end   -- (the main is in Blacktide)
   a.main = name
   Lk.Announce()
   if Lk.Refresh then Lk.Refresh() end
   if BT.Settings and BT.Settings.Refresh then BT.Settings.Refresh() end
   BT.Print(BT.Lf("links_main_set", name))
+end
+
+-- ---------------------------------------------------------------------------
+--  Characters of another game account (two accounts, one player)
+--  The game keeps each account's saved data apart, so the addon cannot see the
+--  other account. Both characters must be online: the one asking whispers LA1,
+--  the other confirms BY HAND and answers LA2. Each side then lists the other
+--  in its own claim (LK), so the usual two-way rule still decides the link.
+--  LA3 undoes it. Names come from the game (the whisper's sender).
+-- ---------------------------------------------------------------------------
+local linkAsked = {}                 -- [lower Name-Realm] = GetTime() of my request
+-- The guild a character is known to be in, by my roster or a stored Company roster.
+local function knownGuild(name)
+  local short = BT.Short(name)
+  if BT.roster[short] then return BT.GuildName(), BT.roster[short] end
+  for g, r in pairs(BT.db.crewRoster or {}) do
+    local m = type(r) == "table" and type(r.members) == "table" and r.members[short]
+    if m and inCompany(g) then return g, m end
+  end
+  local seen = BT.Network and BT.Network.SeenGuildOf and BT.Network.SeenGuildOf(short)
+  if seen and inCompany(seen) then return seen end
+end
+local function keepLinked(name, guild, m)
+  local f = full(name)
+  if not f then return end
+  account().linked[f] = { name = f, guild = guild, class = m and m.class, level = m and m.level, t = BT.Now() }
+  changed()
+  Lk.Announce()
+  if Lk.Refresh then Lk.Refresh() end
+end
+function Lk.LinkedOthers()
+  local out = {}
+  for _, c in pairs(account().linked) do out[#out + 1] = c end
+  table.sort(out, function(a, b) return a.name:lower() < b.name:lower() end)
+  return out
+end
+function Lk.RequestLink(name)
+  name = type(name) == "string" and BT.Trim(name) or ""
+  local f = name ~= "" and full(name)
+  if not f or not BT.db or not inCompany(BT.GuildName()) then BT.Print(L.links_other_usage) return false end
+  if key(f) == key(myFullName() or "") or account().chars[f] then BT.Print(L.links_other_same) return false end
+  if not knownGuild(f) then BT.Print(BT.Lf("links_other_unknown", f)) return false end
+  if not Sec.Allow("links_ask", f:lower(), 30) or not Sec.Budget("links_ask_all", 5, 60) then
+    BT.Print(L.links_other_wait) return false
+  end
+  linkAsked[f:lower()] = GetTime()
+  BT.Comms.Whisper(BT.WhisperTarget(BT.Short(f)) or f, "LA1", myFullName() or BT.me, BT.GuildName())
+  BT.Print(BT.Lf("links_other_sent", f))
+  return true
+end
+function Lk.Unlink(name)
+  local f = full(name or "")
+  if not f or not account().linked[f] then return false end
+  account().linked[f] = nil
+  if account().main == f then account().main = nil end
+  changed()
+  Lk.Announce()
+  BT.Comms.Whisper(BT.WhisperTarget(BT.Short(f)) or f, "LA3", myFullName() or BT.me)
+  if Lk.Refresh then Lk.Refresh() end
+  BT.Print(BT.Lf("links_other_removed", f))
+  return true
+end
+-- A popup the player did not open: it never takes the controller's focus.
+local function confirmLink(who, guild, m)
+  local items = {
+    { text = L.links_other_yes, onClick = function()
+        if not knownGuild(who) then return end
+        keepLinked(who, guild, m)
+        BT.Comms.Whisper(BT.WhisperTarget(BT.Short(who)) or who, "LA2", myFullName() or BT.me, BT.GuildName())
+        BT.Print(BT.Lf("links_other_done", who))
+      end },
+    { text = L.links_other_no, onClick = function() end },
+  }
+  UI.Menu(BT.Lf("links_other_ask", who, guild), items, { passive = true })
+end
+BT.Comms.On("LA1", function(sender, dist, gk, claimed, guild)
+  if dist ~= "WHISPER" or not BT.db or not inCompany(BT.GuildName()) then return end
+  if not Sec.Budget("links_la1:" .. sender, 3, 600) then return end
+  local g, m = knownGuild(sender)
+  -- the guild the game or a Company roster shows, never only the one they name
+  if not g or (type(guild) == "string" and guild ~= "" and not BT.SameGuild(g, guild)) then return end
+  if key(claimed or "") ~= key(sender) then return end
+  confirmLink(full(sender), g, m)
+end)
+BT.Comms.On("LA2", function(sender, dist, gk, claimed, guild)
+  if dist ~= "WHISPER" or not BT.db then return end
+  local f = full(sender)
+  local at = f and linkAsked[f:lower()]
+  if not at or GetTime() - at > 180 or key(claimed or "") ~= key(sender) then return end
+  linkAsked[f:lower()] = nil
+  local g, m = knownGuild(sender)
+  if not g then return end
+  keepLinked(f, g, m)
+  BT.Print(BT.Lf("links_other_done", f))
+end)
+BT.Comms.On("LA3", function(sender, dist)
+  if dist ~= "WHISPER" or not BT.db then return end
+  local f = full(sender)
+  if f and account().linked[f] then
+    account().linked[f] = nil
+    if account().main == f then account().main = nil end
+    changed(); Lk.Announce()
+    if Lk.Refresh then Lk.Refresh() end
+    BT.Print(BT.Lf("links_other_removed", f))
+  end
+end)
+-- The prompt for a name, from the links window or First Time Setup
+-- (the addon's own prompt: a StaticPopup taints the gamepad bindings).
+function Lk.PromptLinkOther()
+  UI.Prompt(L.links_other_prompt, function(text) Lk.RequestLink(text) end, { maxLetters = 60 })
 end
 
 local function refreshMine()
@@ -801,9 +1115,13 @@ function Lk.OpenMine()
       cols = { { x = 8, w = 24 }, { x = 36, w = 190 }, { x = 230, w = 150 }, { x = 384, w = 170 } },
     })
     mList.frame:SetPoint("TOPLEFT", 0, -84)
+    mw.other = UI.Button(c, 270, 26, "links_other_add", function() Lk.PromptLinkOther() end)
+    mw.other:SetPoint("BOTTOMLEFT", 0, 0)
+    mw.other:SetPadKey("PAD3")
     mList.render = function(row, r)
       row.cols[1]:SetText(r.isMain and "|cffe3d8c4*|r" or "")
-      row.cols[2]:SetText(BT.ClassHex(r.c.class) .. r.c.name .. "|r" .. (r.c.level and (" |cff978f9a(" .. r.c.level .. ")|r") or ""))
+      row.cols[2]:SetText(BT.ClassHex(r.c.class) .. r.c.name .. "|r" .. (r.c.level and (" |cff978f9a(" .. r.c.level .. ")|r") or "")
+        .. (r.c.linked and (" |cffb89a62" .. L.links_other_tag .. "|r") or ""))
       row.cols[3]:SetText("|cff" .. BT.Network.AllyColor(r.c.guild or "") .. (r.c.guild or "?") .. "|r")
       local s = (r.status == "main" or r.status == "confirmed") and ("|cff6fae8f" .. L.links_confirmed .. "|r")
         or (r.status == "nomain" and ("|cffd8423f" .. L.links_nomain .. "|r"))
@@ -813,7 +1131,16 @@ function Lk.OpenMine()
       row.cols[4]:SetText(s)
     end
     mList.onActivate = function(r) Lk.SetMain(r.c.name) end
-    mList.onClick = function(r, _, button) if button == "LeftButton" then Lk.SetMain(r.c.name) end end
+    local function offerUnlink(r)
+      UI.Menu(BT.Lf("links_other_remove_ask", r.c.name), {
+        { text = L.links_other_remove, onClick = function() Lk.Unlink(r.c.name) end },
+        { text = L.links_other_no, onClick = function() end },
+      })
+    end
+    mList.onClick = function(r, _, button)
+      if button == "LeftButton" then Lk.SetMain(r.c.name)
+      elseif button == "RightButton" and r.c.linked then offerUnlink(r) end
+    end
     mList.onEnter = function(row, r)
       GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
       GameTooltip:SetText(r.c.name, 1, 1, 1)
@@ -829,11 +1156,18 @@ function Lk.OpenMine()
         GameTooltip:AddLine(L.links_tip_waiting, 0.8, 0.8, 0.8, true)
       end
       GameTooltip:AddLine(L.links_tip_pick, 1, 0.82, 0, true)
+      if r.c.linked then GameTooltip:AddLine(L.links_tip_other, 0.8, 0.8, 0.8, true) end
       GameTooltip:Show()
     end
     mList.onLeave = function() GameTooltip:Hide() end
     mw.ctx.onAction = function(action)
       if action == "BACK" then mw:Hide() return end
+      if action == "ALT" then Lk.PromptLinkOther() return end
+      if action == "ALT2" then
+        local r = mList.data and mList.data[mList.sel or 0]
+        if r and r.c.linked then offerUnlink(r) end
+        return
+      end
       mList:HandleAction(action)
     end
   end
@@ -845,13 +1179,14 @@ end
 local uw, uList
 local function refreshUnlinked()
   if not uw or not uw:IsShown() then return end
-  local rows = Lk.Unlinked()
+  if not Lk.CanReview() then uw:Hide() return end
+  local rows = Lk.ChatAudit(true)
   uList:SetData(rows, true)
-  uw.note:SetText(isAltGuild(BT.GuildName()) and BT.Lf("links_unlinked_count", #rows) or L.links_unlinked_altonly)
+  uw.note:SetText(Lk.ChatSummary())
 end
 
 function Lk.OpenUnlinked()
-  if not BT.IsOfficerSelf() then BT.Print(L.links_officers_only) return end
+  if not Lk.CanReview() then BT.Print(L.links_officers_only) return end
   if not uw then
     uw = UI.Window("BlacktideUnlinkedFrame", 640, 500, "links_unlinked_title", { plaqueW = 300 })
     uw.hintFn = function() return L.hint_unlinked end
@@ -882,6 +1217,7 @@ function Lk.OpenUnlinked()
   uw:Show()
   uw:Raise()
   BT.RequestRoster(true)
+  if BT.Crew and BT.Crew.Ask then BT.Crew.Ask(true) end
   refreshUnlinked()
 end
 
@@ -933,10 +1269,11 @@ BT.On("PLAYER_LOGIN", function()
   C_Timer.NewTicker(1800, function() pcall(Lk.Announce) end)
 end)
 
-BT.On("PLAYER_GUILD_UPDATE", function() BT.After(5, function() recordMe(); Lk.Announce() end) end)
+BT.On("PLAYER_GUILD_UPDATE", function() refreshUnlinked(); BT.After(5, function() recordMe(); Lk.Announce() end) end)
 BT.On("GUILD_ROSTER_UPDATE", function()
   cache = nil
+  refreshUnlinked()
   if snapPending then return end                     -- (the main guild's roster: once the update settles)
   snapPending = true
-  BT.After(3, function() snapPending = false; snapshotMainGuild() end)
+  BT.After(3, function() snapPending = false; snapshotMainGuild() end,"Links.Snapshot")
 end)

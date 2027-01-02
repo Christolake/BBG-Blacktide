@@ -57,6 +57,8 @@ UnitFactionGroup=oldFaction
 BT.Config.guilds.blacktide.observerRanks = { "Stone Guard" }
 GetGuildInfo = function() return "Blacktide", "Stone Guard", 4 end
 check(BT.ObserverSelf() and BT.CanSeeWarCouncil() and not BT.IsOfficerSelf() and not BT.RealOfficerSelf(), "Stone Guard: sees War Council, is not an officer")
+GetGuildInfo = function() return "Blacktide", "Iron Lord", 5 end
+check(BT.CanSeeWarCouncil() and BT.CouncilObserver() and not BT.ObserverSelf() and not BT.RealOfficerSelf(), "Iron Lord sees War Council without membership or officer rights")
 GetGuildInfo = function() return "Blacktide", "stone guard", 4 end
 check(BT.ObserverSelf(), "the rank name matches whatever its case")
 GetGuildInfo = function() return "Blacktide", "Grunt", 7 end

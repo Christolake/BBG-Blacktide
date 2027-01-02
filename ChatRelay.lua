@@ -16,8 +16,8 @@ local function guild()
   return BT.GuildName()
 end
 
-local function policy()
-  local name = guild()
+local function policy(knownGuild)
+  local name = knownGuild or guild()
   local policies = BT.db and BT.db.companyChatRelay
   return name and policies and policies[BT.Identity(name)]
 end
@@ -43,8 +43,17 @@ function R.Mode()
   return p and p.mode
 end
 
+-- Optional trailing field. Older clients still read the original four fields.
+R.options={"strict","fresh","silent"}
+local function flags(p) return p and p.options or "000" end
+function R.Option(key)
+  for i,k in ipairs(R.options) do
+    if key==k then return flags(policy()):sub(i,i)=="1" end
+  end
+  return false
+end
 local function publish(p)
-  BT.Comms.Broadcast("RLP", BT.Identity(), p.revision, p.mode, p.issued)
+  BT.Comms.Broadcast("RLP", BT.Identity(), p.revision, p.mode, p.issued, flags(p))
 end
 
 function R.SetMode(mode, confirmed)
@@ -52,14 +61,32 @@ function R.SetMode(mode, confirmed)
   local now, old = BT.Now(), policy()
   if old and old.revision >= now + 15 then return false end
   local p = { mode = mode, revision = math.max(now, old and old.revision + 1 or now), issued = now,
-    lastOfficer = now }
+    lastOfficer = now, options=flags(old) }
   BT.db.companyChatRelay = BT.db.companyChatRelay or {}
   BT.db.companyChatRelay[BT.Identity()] = p
   publish(p)
   return true
 end
 
-BT.Comms.On("RLP", function(sender, dist, _, identity, revision, mode, issued)
+function R.Toggle(key)
+  if not R.CanSet() then return false end
+  local p=policy()
+  if not p or BT.Now()-p.issued>=POLICY_TTL then return false end
+  for i,k in ipairs(R.options) do
+    if k==key then
+      local now,s=BT.Now(),flags(p)
+      if p.revision>=now+15 then return false end
+      p.options=s:sub(1,i-1)..(R.Option(key) and "0" or "1")..s:sub(i+1)
+      p.revision,p.issued=math.max(now,p.revision+1),now
+      publish(p)
+      return true
+    end
+  end
+  return false
+end
+
+BT.Comms.On("RLP", function(sender, dist, _, identity, revision, mode, issued, options,...)
+  if select("#",...)~=0 or (options~=nil and (type(options)~="string" or not options:match("^[01][01][01]$"))) then return end
   local name = guild()
   local member = BT.roster[sender]
   if not name or dist ~= "GUILD" or identity ~= BT.Identity(name) or rosterGuild ~= identity
@@ -69,11 +96,13 @@ BT.Comms.On("RLP", function(sender, dist, _, identity, revision, mode, issued)
   if not duration[mode] or not revision or not issued or revision ~= math.floor(revision) or issued ~= math.floor(issued)
     or issued < now - 90 or issued > now + 15 or revision <= 0 or revision > issued + 15 then return end
   local old = policy()
+  if revision==DEFAULT_REVISION and options and options~="000" then return end
+  if old and revision==old.revision and options and options~=flags(old) then return end
   if revision==DEFAULT_REVISION and mode~="day" then return end
   if old and (revision < old.revision or (old.revision~=DEFAULT_REVISION and issued < old.issued)
     or (revision == old.revision and (mode ~= old.mode or issued == old.issued))) then return end
   BT.db.companyChatRelay = BT.db.companyChatRelay or {}
-  BT.db.companyChatRelay[identity] = { mode = mode, revision = revision, issued = issued,
+  BT.db.companyChatRelay[identity] = { mode = mode, revision = revision, issued = issued, options=options or flags(old),
     lastOfficer = math.max(math.min(issued, now), officerAt or 0, old and old.lastOfficer or 0) }
 end)
 
@@ -178,8 +207,9 @@ function R.OfficerOnline()
 end
 
 function R.State()
-  local name, p = guild(), policy()
+  local name=guild()
   if not name then return "unavailable" end
+  local p=policy(name)
   if not p then return "policy_wait" end
   local now = BT.Now()
   if not duration[p.mode] or now - p.issued >= POLICY_TTL then return "policy_wait" end

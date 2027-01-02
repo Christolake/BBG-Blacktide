@@ -29,6 +29,30 @@ check(not b.BT.Fleet.ChannelName(),"other guild initially disconnected")
 ARMADA_OFF,FLEET_OFF=true,true
 check(b.BT.Fleet.Probe("Alice"),"authorized remote officer probes directly")
 check(b.BT.Fleet.ChannelName()==name,"direct authenticated recovery works across split channels")
+-- Members of The Tide Rises on 1.3.x only take the channel from a guild
+-- broadcast. A 1.14 officer sends it only while everyone online may have it.
+do
+  local x=b.BT
+  local versions={Old="1.3.17",New="1.14.0-beta1",Other="1.3.17"}
+  local allowed={Dora=true,Old=true,New=true,Other=true}
+  dr.Old={rankIndex=5,online=true};dr.New={rankIndex=5,online=true}
+  local saved={x.HasAddon,x.ChannelAccess,x.Comms.VersionAtLeast,x.Comms.Broadcast,x.db.versions}
+  x.db.versions=versions
+  x.HasAddon=function(n) return versions[n]~=nil end
+  x.ChannelAccess=function(g,n) if g=="The Tide Rises" then return allowed[n] end return true end
+  x.Comms.VersionAtLeast=function(v,min) return v==min end
+  local sent=0
+  x.Comms.Broadcast=function(kind,...) if kind=="FC2" then sent=sent+1 end return saved[4](kind,...) end
+  deliver("Dora","FQ2","GUILD","Old",table.pack(domain,1,0,nil))
+  run(35)
+  check(sent==1,"an older TTR member gets the channel while every online guildmate may have it")
+  allowed.Other=false
+  deliver("Dora","FQ2","GUILD","New",table.pack(domain,1,0,nil))
+  run(35)
+  check(sent==1,"no guild broadcast while an unconfirmed guildmate is online")
+  x.HasAddon,x.ChannelAccess,x.Comms.VersionAtLeast,x.Comms.Broadcast,x.db.versions=unpack(saved,1,5)
+  dr.Old,dr.New=nil,nil
+end
 local function packet(sender,dist,rev,p,nonce,pw)
   deliver("Dora","FC2",dist,sender,table.pack(domain,p,rev,"BBGFbad000001",pw or "badpassword1",nonce or ""))
 end
@@ -85,10 +109,62 @@ deliver("Dora","LD2","WHISPER","Alice",table.pack("Blacktide","m",2,payload))
 check(#bd.money==2,"BST cumulative ledger replay rejected")
 deliver("Dora","LD","WHISPER","Alice",table.pack("Blacktide","m",hour..",deposit,OtherDonor,20000"))
 check(#bd.money==2,"BST refuses legacy ledger protocol")
+-- Only the hint is broadcast. Simulate an unlinked TTR member and an
+-- officer who loses access after requesting the private generation.
+do
+  local other=makeClient("Other","The Tide Rises",dr,5)
+  enable(other)
+  local allowed={Dora=true}
+  local function access(g,n)
+    if g=="The Tide Rises" then return allowed[n] end
+    return g=="Blacktide"
+  end
+  local secrets=0
+  for _,c in ipairs({a,b,m,other}) do
+    c.BT.ChannelAccess=access
+    local broadcast=c.BT.Comms.Broadcast
+    c.BT.Comms.Broadcast=function(kind,...)
+      if kind=="FC2" or kind=="FC3" or kind=="FK" then secrets=secrets+1 end
+      return broadcast(kind,...)
+    end
+  end
+  local old=a.BT.Fleet.ChannelName()
+  check(a.BT.Fleet.New(true),"Blacktide officer starts private generation")
+  local private=a.BT.Fleet.ChannelName()
+  check(private and private~=old,"private rotation replaces the previous channel")
+  run(55)
+  b.BT.Fleet.Probe("Alice")
+  run(15)
+  check(m.BT.Fleet.ChannelName()==private and b.BT.Fleet.ChannelName()==private,"both guilds can recover without the previous channel")
+  check(not other.BT.Fleet.ChannelName() and secrets==0,"no credential in guild broadcasts or to an unconfirmed member")
+  deliver("Dora","FQ3","GUILD","Other",table.pack(domain,1,"100-1-120000"))
+  check(not other.BT.db.privateFleet,"unapproved request does not install a channel")
+  allowed.Other=true
+  run(16)
+  other.BT.Fleet.Ask(true)
+  check(other.BT.Fleet.ChannelName()==private,"confirmed TTR character can join by directed reply")
+  local last=other.BT.db.privateFleet and other.BT.db.privateFleet[domain]
+  if last then
+    allowed.Other=nil
+    other.BT.Fleet.ReviewAccess()
+    check(not other.BT.Fleet.ChannelName() and last.pw,"missing evidence suspends without erasing")
+    allowed.Other=false
+    other.BT.Fleet.ReviewAccess()
+    check(not last.name and not last.pw and not other.BT.Fleet.ChannelName(),"lost link forgets credentials")
+    allowed.Other=true
+    deliver("Other","FC2","GUILD","Dora",table.pack(domain,1,last.rev+1,"BBGFbad000001","badpassword1",""))
+    check(not other.BT.Fleet.ChannelName(),"legacy reply cannot restore a retired channel")
+    run(31)
+    other.BT.Fleet.ReviewAccess()
+    check(other.BT.Fleet.ChannelName()==private,"link recovery can request the same private generation")
+  end
+end
 -- Policy replacement invalidates channel, and an older policy cannot reactivate it.
 check(a.BT.Trust.InstallPolicy(K.v2.raw,K.v2.sig,"gm"),"policy revision changes")
 check(not a.BT.Fleet.ChannelName() and not a.BT.Fleet.TrustStamp(),"old channel generation invalidated")
 check(not a.BT.Trust.InstallPolicy(K.v1.raw,K.v1.sig,"gm"),"policy rollback denied")
+check(a.BT.Fleet.New() and a.BT.db.privateFleet[domain].policy==2 and not a.BT.db.bstFleetChannels[domain],
+  "policy renewal never downgrades private channel delivery")
 ARMADA_OFF,FLEET_OFF=nil,nil
 
 -- Normal departures wait on the existing channel. Exercise the real localized

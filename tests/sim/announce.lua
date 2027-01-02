@@ -356,6 +356,19 @@ do
   local before = #pushed
   BT.Config.guilds.tiderises.milestones = { levels = { 10, 60 } }
   BT.Comms.fromChannel, BT.Comms.fromOwn, BT.Comms.fromGuild, BT.Comms.fromVerified = "fleet", false, "The Tide Rises", true
+  check(BT.Alerts.BossSource("CHANNEL")=="The Tide Rises","verified linked guild can report a victory")
+  local sister,own=BT.IsSisterGuild,BT.GuildName
+  BT.GuildName=function() return "The Tide Rises" end
+  BT.IsSisterGuild=function(g) return g=="Blacktide" end
+  BT.Comms.fromGuild="Blacktide"
+  check(BT.Alerts.BossSource("CHANNEL")=="Blacktide","victory source works in the opposite direction")
+  BT.IsSisterGuild,BT.GuildName,BT.Comms.fromGuild=sister,own,"The Tide Rises"
+  BT.Comms.fromVerified=false
+  check(not BT.Alerts.BossSource("CHANNEL"),"unverified boss report ignored")
+  BT.Comms.fromVerified=true
+  BT.Comms.fromOwn=true
+  check(not BT.Alerts.BossSource("CHANNEL"),"own Company echo ignored")
+  BT.Comms.fromOwn=false
   handlers.L("TideMember", "CHANNEL", "x", 60)
   local p = pushed[#pushed]
   check(#pushed == before + 1 and not p.chatOnly and p.guild == "The Tide Rises" and p.kind == "level" and p.title == BT.Lf("alert_t_ding", 60)
@@ -416,6 +429,11 @@ do
   handlers.M("Nobody", "CHANNEL", "x", "epic")
   handlers.E("Nobody","CHANNEL","x",5)
   check(#pushed==before+5, "company milestones off: nothing shown")
+  check(not BT.Alerts.BossSource("CHANNEL"),"linked boss notices respect disabled Company alerts")
+  BT.db.companyAlerts="chat"
+  BT.Alerts.CompanyBoss("The Tide Rises",{kind="boss",text="Example"})
+  check(pushed[#pushed].chatOnly and pushed[#pushed].kind=="boss","chat-only boss report")
+  table.remove(pushed)
   BT.db.companyAlerts=nil
   -- a member of the other guild without the addon: passed on by their relay
   local oldTag,oldShort=BT.PlayerTag,BT.Short
@@ -477,4 +495,69 @@ do
   check(#sent==n+1 and sent[#sent][1]=="LR" and sent[#sent][2]=="NoAddon" and sent[#sent][3]==60,
     "the relay passes on a level milestone of a member without the addon, and only theirs")
   BT.Network.CompanyChatRoles,BT.HasAddon=oldRoles,oldHas
+end
+
+do
+  clock=clock+700
+  BT.PlayerTag=tostring
+  BT.Short=tostring
+  local old={rank="Grunt",rankIndex=9}
+  local new={rank="Ravager",rankIndex=7}
+  local n=#pushed
+  BT.Network.CompanyChatRoles=function()return BT.me end
+  BT.Comms.FleetRelayed=BT.Comms.Fleet
+  local sentBefore=#sent
+  BT.Alerts.RavagerChange("Scout",nil,new)
+  BT.Alerts.RavagerChange("Scout",{rank="Iron Lord",rankIndex=5},new)
+  check(#pushed==n and #sent==sentBefore,"no Ravager banner on baseline or demotion")
+  BT.Alerts.RavagerChange("Scout",old,new)
+  check(#pushed==n+1 and sent[#sent][1]=="RV1","Ravager promotion and outbound relay")
+  BT.Network.ShowsBanners=function()return true end
+  BT.Crew={ChatRoster=function()return {Runner=new} end}
+  BT.Comms.fromGuild="The Tide Rises";BT.Comms.fromOwn=false;BT.Comms.fromChannel="fleet"
+  BT.Comms.fromVerified=false
+  handlers.RV1("Relay","CHANNEL","x","Runner")
+  BT.Comms.fromVerified=true
+  handlers.RV1("Relay","CHANNEL","x","Stranger")
+  check(#pushed==n+1,"unverified or absent Ravager ignored")
+  handlers.RV1("Relay","CHANNEL","x","Runner")
+  BT.Alerts.RavagerChange("Runner",old,new,"The Tide Rises")
+  check(#pushed==n+2 and pushed[#pushed].guild=="The Tide Rises" and not pushed[#pushed].chatOnly,"one verified sister banner including roster fallback")
+  local reviews=0
+  BT.Print=function()reviews=reviews+1 end
+  BT.roster.Scout=old
+  BT.CanSeeWarCouncil=function()return false end
+  handlers.RP14("Scout","WHISPER","x")
+  BT.CanSeeWarCouncil=function()return true end
+  handlers.RP14("Scout","GUILD","x")
+  handlers.RP14("Scout","WHISPER","x","Other")
+  check(reviews==0,"private and self-only officer review")
+  handlers.RP14("Scout","WHISPER","x")
+  handlers.RP14("Scout","WHISPER","x")
+  BT.roster.Runner=new
+  handlers.RP14("Runner","WHISPER","x")
+  check(reviews==1,"one review and none for existing Ravager")
+  BT.roster[BT.me]=old
+  local rank=13
+  BT.Plates={PvPRank=function()return rank end}
+  BT.WhisperTarget=tostring
+  BT.IsOfficerName=function()return false end
+  BT.IsObserverName=function()return false end
+  BT.HasAddon=function()return true end
+  BT.roster.Leader={online=true,rank="Iron Lord"}
+  BT.roster.Member={online=true,rank="Grunt"}
+  local reports={}
+  BT.Comms.Paced=function(name,_,kind)reports[#reports+1]=name..kind end
+  BT.Alerts.RavagerSelf()
+  check(#reports==0,"rank 13 does not report")
+  rank=14
+  BT.Alerts.RavagerSelf()
+  BT.Alerts.RavagerSelf()
+  local guard=BT.Alerts.RavagerGuard("Leader")
+  check(#reports==1 and reports[1]=="LeaderRP14" and guard(),"one private report to eligible Iron Lord")
+  BT.roster.Leader.rank="Grunt"
+  check(not guard(),"recipient demotion cancels queued report")
+  BT.roster.Leader.rank="Iron Lord"
+  BT.roster[BT.me]=new
+  check(not guard(),"promotion cancels pending review")
 end

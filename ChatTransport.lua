@@ -11,6 +11,10 @@ local function live(msg)
   if BT.db and BT.db.bstLiveProgress and BT.Print then BT.Print("[Network] "..msg) end
 end
 local function context()
+  if BT.CompanyChatPaused and BT.CompanyChatPaused() then
+    if stamp then cache,pending,done,compact={},{},{},{}; stamp=nil end
+    return false
+  end
   local s=type(BT.Trust)=="table" and BT.Trust.Enabled() and BT.Fleet and BT.Fleet.TrustStamp()
   local g=s and BT.GuildName()
   if s~=stamp or g~=guild then
@@ -43,12 +47,13 @@ local function prune()
   for k,v in pairs(done) do if t-v.at>110 then done[k]=nil end end
 end
 local function allowed(x)
+  if BT.ChatAuthorBlocked and BT.ChatAuthorBlocked(BT.GuildName(), x.author) then return false end
   if not x.relayed then return true end
   return x.guard and x.guard() and BT.roster[x.author]~=nil and BT.ChatRelay and BT.ChatRelay.Guard()
 end
 local function transmit(x,mode,missing)
   if not context() or x.stamp~=stamp or not allowed(x) then return false end
-  local send=x.relayed and C.FleetRelayed or C.Fleet
+  local send=x.relayed and (C.RelaySender and C.RelaySender(x.author) or C.FleetRelayed) or C.Fleet
   local parts=mode=="C" and x.compact or x.parts
   if not parts then return false end
   for i,p in ipairs(parts) do

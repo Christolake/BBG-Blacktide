@@ -23,6 +23,7 @@ local function notOfficer() return not (BT.CanSeeWarCouncil and BT.CanSeeWarCoun
 local TAB_DEFS = {
   { key = "announce",    build = function() return BT.Quarterdeck.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\warCouncil", locked = notOfficer },
   { key = "players",     build = function() return BT.Players.Build() end,        icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\roster" },
+  { key = "vault", build = function() return BT.Vault.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\quarterdeck\\warCouncil\\coffers" },
   { key = "roleplay",    build = function() return BT.Roleplay.Build() end,       icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\campfire" },
   { key = "professions", build = function() return BT.Professions.Build() end,    icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\workshop" },
   { key = "spoils",      build = function() return BT.RaidPoints.Build() end, icon = "Interface\\AddOns\\Blacktide\\Media\\tabs\\spoilsOfWar", locked = function() return not BT.ExperimentalVisible("spoils") end },
@@ -118,7 +119,10 @@ function M.RefreshModuleLabels()
   if not win or not BT.ModuleLabels then return end
   for i,t in ipairs(tabs) do
     local key="tab_"..TAB_DEFS[i].key
-    if rawget(t.button,"label") then t.button.label:SetText(BT.ModuleLabels.Get(key) or L[key]) end
+    if rawget(t.button,"label") then
+      local compact=key=="tab_vault" and BT.Skins.Current().navigation=="horizontal"
+      t.button.label:SetText(BT.ModuleLabels.Get(key) or (compact and L.vault_short or L[key]))
+    end
   end
   M.UpdateTitle()
 end
@@ -156,13 +160,9 @@ function M.SetSecure(map)
 end
 
 -- ---------------------------------------------------------------------------
---  The swirl: a slowly turning golden whirl BEHIND whatever shows our minimap
---  button - our button itself, or, when a button collector has put it away
---  (OneForAll, MinimapButtonBag...), that collector's button; with neither in
---  sight, round the minimap. It says "something is waiting inside".
+--  Notifications belong to the Blacktide button, even when a minimap
+--  collector reparents it. Never decorate the collector or the minimap.
 -- ---------------------------------------------------------------------------
-local COLLECTORS = { "OneForAllMinimapCollector", "MBB_MinimapButtonFrame", "MinimapButtonFrame", "MinimapButtonButton",
-                     "BugSackMinimapButtonCollector" }
 local swirl
 local noticePreviewUntil = 0
 local noticeMedia = "Interface\\AddOns\\Blacktide\\Media\\"
@@ -228,6 +228,7 @@ end
 
 local function buildSwirl(parent)
   local swirl = CreateFrame("Frame", nil, parent)
+  swirl.previewEffect = false
   swirl.elapsed=0
   swirl:EnableMouse(false)
   swirl.tex = swirl:CreateTexture(nil, "BACKGROUND")
@@ -255,11 +256,6 @@ local function buildSwirl(parent)
   a:SetToAlpha(0.45)
   a:SetDuration(0.6)
   pulse:Play()
-  swirl.halo = swirl:CreateTexture(nil, "BACKGROUND")
-  swirl.halo:SetTexture(noticeMedia .. "swirl")
-  swirl.halo:SetAllPoints()
-  swirl.halo:SetBlendMode("ADD")
-  swirl.halo:SetVertexColor(.85, .23, .23)
   swirl.arms = {}
   for i = 1, 4 do
     swirl.arms[i] = krakenArm(swirl)
@@ -271,18 +267,17 @@ local function buildSwirl(parent)
   swirl:SetScript("OnUpdate", function(frame, dt)
     frame.elapsed = frame.elapsed + dt
     local time = frame.elapsed
-    local effect = BT.db.noticeEffect or "tentacles"
+    local effect = frame.previewEffect or BT.db.noticeEffect or "glow"
     local tentacles = effect == "tentacles"
     local glow = effect == "glow"
     local shield = frame.shieldSize
     frame.tex:SetShown(not tentacles and not glow)
     frame.tex2:SetShown(not tentacles and not glow)
-    frame.halo:SetShown(glow and not shield)
     shieldGlow:SetShown(shield ~= nil)
     if shield then
       shieldGlow:SetSize(shield * 4 / 3, shield * 4 / 3)
       shieldGlow:SetAlpha(.66 + .26 * math.cos(time * 5))
-    elseif glow then frame.halo:SetAlpha(.5 + .3 * math.cos(time * 5)) end
+    end
     for i, arm in ipairs(frame.arms) do
       local phase = (time - (i - 1) * .34) % (3.1+i*.17)
       local reach = math.max(0, math.min(1, phase / .24, (2.87 - phase) / .38))
@@ -304,7 +299,11 @@ function M.BuildNoticeSample(parent)
   effect:SetAllPoints()
   effect.shieldSize = 20
   effect:Show()
-  local face=CreateFrame("Frame",nil,effect)
+  function sample:SetEffect(value)
+    effect.previewEffect = value
+    effect:SetShown(value ~= "off")
+  end
+  local face=CreateFrame("Frame",nil,sample)
   face:SetAllPoints()
   face:SetFrameLevel(effect:GetFrameLevel()+2)
   local shield = face:CreateTexture(nil, "OVERLAY")
@@ -314,17 +313,6 @@ function M.BuildNoticeSample(parent)
   return sample
 end
 
--- what shows us now: our button, a collector's button, or the minimap
-local function swirlTarget()
-  local b = M.minimapBtn
-  if b and b:IsVisible() then return b, 2.2 end
-  for _, name in ipairs(COLLECTORS) do
-    local c = _G[name]
-    if type(c) == "table" and c.IsVisible and c:IsVisible() then return c, 2.4 end
-  end
-  if Minimap and Minimap:IsVisible() and BT.db and BT.db.minimap ~= false then return Minimap, 1.25 end
-end
-
 local swirlWatch = CreateFrame("Frame")
 local swirlElapsed = 0
 swirlWatch:SetScript("OnUpdate", function(_, e)
@@ -332,19 +320,31 @@ swirlWatch:SetScript("OnUpdate", function(_, e)
   if swirlElapsed < 0.5 then return end
   swirlElapsed = 0
   local on = (M.minimapAlert or 0) > 0 or GetTime() < noticePreviewUntil
-  if not on or (BT.db and BT.db.noticeEffect=="off") then if swirl then swirl:Hide() end return end
-  if not swirl then swirl = buildSwirl(UIParent) end
-  local t, k = swirlTarget()
-  if not t then swirl:Hide() return end
-  swirl.shieldSize = t == M.minimapBtn and t:GetWidth() or nil
-  if swirl.target ~= t then
+  if not on or not BT.db or BT.db.minimap == false or BT.db.noticeEffect == "off" then
+    if swirl then swirl:Hide() end
+    return
+  end
+  local t = M.minimapBtn
+  if not t or not t:IsVisible() then
+    if swirl then swirl:Hide() end
+    return
+  end
+  if not swirl then
+    swirl = buildSwirl(UIParent)
+    t:HookScript("OnHide",function() swirl:Hide() end)
+  end
+  -- Keep the pulse behind its own shield, outside any clipped parent.
+  local scale = t:GetEffectiveScale() / UIParent:GetEffectiveScale()
+  local s = math.max(t:GetWidth() or 30, t:GetHeight() or 30) * 2.2 * scale
+  local strata, level = t:GetFrameStrata(), math.max(0, t:GetFrameLevel() - 1)
+  swirl.shieldSize = t:GetWidth() * scale
+  if swirl.target ~= t or swirl:GetWidth() ~= s or swirl:GetFrameStrata() ~= strata or swirl:GetFrameLevel() ~= level then
     swirl.target = t
-    local s = math.max(t:GetWidth() or 30, t:GetHeight() or 30) * k
     swirl:ClearAllPoints()
     swirl:SetPoint("CENTER", t, "CENTER")
     swirl:SetSize(s, s)
-    swirl:SetFrameStrata(t:GetFrameStrata())
-    swirl:SetFrameLevel(math.max(0, t:GetFrameLevel() - 1))   -- behind it
+    swirl:SetFrameStrata(strata)
+    swirl:SetFrameLevel(level)
     for _,arm in ipairs(swirl.arms) do arm:SetFrameLevel(swirl:GetFrameLevel()) end
   end
   swirl:Show()
@@ -416,6 +416,20 @@ function M.IsTabShown(key)
   return d ~= nil and d.key == key
 end
 
+-- Keep Campfire under its reader so closing the book restores the hub and pad focus.
+function M.CampBookWidth()
+  return BT.Skins.Current().navigation=="horizontal" and MAIN_WIDTH or 780
+end
+function M.PlaceCampBook(book)
+  local scale=book:GetScale()
+  if type(scale)=="number" and UIParent then
+    book:SetScale(math.min(scale,UIParent:GetWidth()/(book:GetWidth()+20),
+      UIParent:GetHeight()/(book:GetHeight()+20)))
+  end
+  book:ClearAllPoints()
+  book:SetPoint("CENTER",M.IsTabShown("roleplay") and win or UIParent,"CENTER")
+end
+
 function M.OpenTab(key)
   for i, d in ipairs(TAB_DEFS) do
     if d.key == key then M.Open(i) return end
@@ -438,13 +452,14 @@ UI.OnRefresh(function() M.UpdateTitle(); M.UpdateHint() end)
 local function build()
   -- contentTop 84: room under the big crest (the top rows no longer touch it)
   local horizontal = BT.Skins.Current().navigation == "horizontal"
-  local width=horizontal and MAIN_WIDTH or 780
+  local width=M.CampBookWidth()
   win = UI.Window("BlacktideMainFrame", width, 600, "title",
     { crest = not horizontal, topTabs = horizontal, contentTop = 84, plaqueW = 300, main = true })
   local tabBar = horizontal and UI.TopTabBar(win)
   local x = 26 -- reserve the ends of the row for the controller shoulder hints
   local available = width - 2 - 52
-  local regularWidth = math.floor((available - 186) / (#TAB_DEFS - 1))
+  local councilWidth=150
+  local regularWidth = math.floor((available - councilWidth) / (#TAB_DEFS - 1))
 
   for i, d in ipairs(TAB_DEFS) do
     local panel = d.build()
@@ -470,8 +485,8 @@ local function build()
     end
     local b
     if horizontal then
-      local width = i == 1 and 186 or regularWidth
-      b = UI.TopTab(tabBar, x, width, "tab_" .. d.key, "tab_tip_" .. d.key, d.key=="announce", click, d.topIcon and d.icon)
+      local width = i == 1 and councilWidth or regularWidth
+      b = UI.TopTab(tabBar, x, width, d.key=="vault" and "vault_short" or "tab_" .. d.key, "tab_tip_" .. d.key, d.key=="announce", click, d.topIcon and d.icon)
       x = x + width
     else
       b = UI.SideTab(win, i, d.icon, "tab_" .. d.key, "tab_tip_" .. d.key, click)
@@ -512,7 +527,7 @@ local function build()
     end
     if lastOfficer == mask then return end
     lastOfficer = mask
-    local normalWidth = math.floor((available - (officer and 186 or 0)) / (count - (officer and 1 or 0)))
+    local normalWidth = math.floor((available - (officer and councilWidth or 0)) / (count - (officer and 1 or 0)))
     local position, left = 0, 26
     for i, t in ipairs(tabs) do
       local b, show = t.button, not isLocked(i)
@@ -521,8 +536,11 @@ local function build()
       if show then
         position = position + 1
         if horizontal then
-          local width = i == 1 and 186 or normalWidth
+          local width = i == 1 and councilWidth or normalWidth
           b:SetLayout(left, width)
+          if TAB_DEFS[i].key=="vault" then
+            b.label:SetText(BT.ModuleLabels and BT.ModuleLabels.Get("tab_vault") or L.vault_short)
+          end
           left = left + width
         else
           b.baseY = -54 - (position - 1) * 52
@@ -639,7 +657,14 @@ function M.Toggle()
 end
 
 function _G.BlacktideToggle() M.Toggle() end
-function _G.BlacktideOpenTab(i) if type(i) == "string" then M.OpenTab(i) else M.Open(i) end end
+-- Legacy numeric shortcuts predate the move of Company Vault.
+function _G.BlacktideDiscoverNote()
+  BT.Modules.Call("deeds","Engine","Notes","compass")
+end
+
+function _G.BlacktideOpenTab(i)
+  if type(i)=="string" then M.OpenTab(i) else M.Open(({[3]=4,[4]=5,[5]=6,[6]=7,[7]=3})[i] or i) end
+end
 
 -- ---------------------------------------------------------------------------
 --  Minimap button
@@ -647,15 +672,31 @@ function _G.BlacktideOpenTab(i) if type(i) == "string" then M.OpenTab(i) else M.
 local btn
 local atan2 = math.atan2 or math.atan
 
+function M.MinimapOffset(angle, width, height, shape)
+  local x, y = math.cos(angle), math.sin(angle)
+  local rx = (width and width > 0 and width or 140) / 2 + 5
+  if shape == "SQUARE" then
+    local ry = height and height > 0 and height / 2 + 5 or rx
+    local r = 1 / math.max(math.abs(x) / rx, math.abs(y) / ry)
+    return x * r, y * r
+  end
+  return x * rx, y * rx
+end
+
 function M.UpdateMinimap()
   if not btn then return end
   if BT.db.minimap then btn:Show() else btn:Hide() end
   local a = math.rad(BT.db.minimapAngle or 215)
   btn:ClearAllPoints()
   -- sit on the minimap's rim: radius follows the real minimap size (it differs on Forever)
-  local w = Minimap:GetWidth()
-  local r = ((w and w > 0) and w or 140) / 2 + 5
-  btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+  local shape = GetMinimapShape and GetMinimapShape()
+  local x, y = M.MinimapOffset(a, Minimap:GetWidth(), Minimap:GetHeight(), shape)
+  btn:SetPoint("CENTER", Minimap, "CENTER", x, y)
+  if btn:GetParent() == Minimap then
+    local strata = Minimap:GetFrameStrata()
+    btn:SetFrameStrata((strata == "LOW" or strata == "BACKGROUND") and "MEDIUM" or strata)
+    btn:SetFrameLevel(math.max(8, Minimap:GetFrameLevel() + 2))
+  end
 end
 
 local function buildMinimap()
@@ -674,6 +715,9 @@ local function buildMinimap()
   UI.AddAlert(btn, icon, 10, true)
   btn:SetAlert(M.minimapAlert or 0)
   M.minimapBtn = btn
+  Minimap:HookScript("OnSizeChanged", function()
+    if btn:GetParent() == Minimap then M.UpdateMinimap() end
+  end)
   local glow = btn:CreateTexture(nil, "HIGHLIGHT")
   glow:SetTexture(BT.Config.icon)
   glow:SetAllPoints()
@@ -816,6 +860,12 @@ SlashCmdList["BLACKTIDE"] = function(input)
   cmd = (cmd or ""):lower()
   if cmd == "" then
     M.Toggle()
+  elseif cmd == "perf" then
+    BT.Perf()
+  elseif cmd == "invites" then
+    BT.Crew.Invitations()
+  elseif cmd == "raidstart" then
+    BT.LootRoll.StartRaid(true)
   elseif cmd == "declare" then
     -- who runs the raid's Dad KP: the board (like a ready check); a raider: my window
     local S = BT.RaidPointsSession
@@ -844,8 +894,12 @@ SlashCmdList["BLACKTIDE"] = function(input)
   elseif cmd == "mention" then
     BT.Mentions.Preview(rest:lower()=="rank")
   elseif cmd == "deeds" then
-    if rest:lower()=="drafts" then BT.LoreDraftsUI.Open()
-    elseif rest:lower()=="inbox" then BT.LoreInboxUI.Open() else BT.LoreUI.Open() end
+    local sub,args=rest:match("^(%S*)%s*(.*)$")
+    sub=sub:lower()
+    if sub=="drafts" then BT.Modules.Call("deeds","Engine","Drafts")
+    elseif sub=="inbox" then BT.Modules.Call("deeds","Engine","Inbox")
+    elseif sub=="notes" or sub=="note" then BT.Modules.Call("deeds","Engine","Notes",args)
+    else BT.Modules.Call("deeds","Reader","Book") end
   elseif cmd == "minimap" then
     flip("minimap")
     M.UpdateMinimap()
@@ -855,8 +909,11 @@ SlashCmdList["BLACKTIDE"] = function(input)
     flip("emblemChat")
   elseif cmd == "sound" then
     flip("alertSound")
+  elseif cmd=="coin" or cmd=="tidecoin" then BT.Tidecoin.Open()
+  elseif cmd == "raidtest" then
+    BT.BossKills.Trial(rest)
   elseif cmd == "test" then
-    BT.Alerts.Test()
+    BT.Previews.Open(rest)
   elseif cmd == "lang" then
     local v = rest:lower()
     if v == "auto" or v == "en" or v == "es" or v == "fr" or v == "pt" then
@@ -866,6 +923,9 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else
       BT.Print(L.help_lang)
     end
+  elseif cmd == "news" then BT.News.Open()
+  elseif cmd == "setup" then
+    if rest:lower()=="officer" then BT.Modules.Call("administration","Engine","OfficerGuide") else BT.Welcome.Open() end
   elseif cmd == "skin" then
     local skin = rest:lower()
     if skin == "blacktide" or skin == "horde" then
@@ -895,9 +955,14 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else
       BT.Print(L.help_gamepad)
     end
+  elseif cmd == "rp" or cmd == "profile" then
+    if rest:lower()=="view" then BT.Players.ShowProfile(BT.me,true) else BT.NativeRP.Open() end
+  elseif cmd=="vault" then
+    if rest:lower()=="check" then BT.Vault.Check() else BT.Modules.Call("administration","Reader","Vault") end
   elseif cmd == "bank" then
     local v = rest:lower()
     if v == "check" then BT.Bank.Check()
+    elseif v == "vault" or v == "items" then BT.Modules.Call("administration","Reader","Vault")
     elseif v == "log" then BT.Bank.OpenLog()
     else BT.Bank.OpenBoard() end
   elseif cmd == "join" then
@@ -958,6 +1023,10 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.RecordsUI.Open()                -- guild totals and biggest catches (Records.lua)
   elseif cmd == "bug" or cmd == "report" then
     BT.BugReport.Open()
+  elseif cmd=="discover" or cmd=="discovery" or cmd=="compass" then
+    BT.Modules.Call("deeds","Engine","Notes","compass")
+  elseif cmd == "note" or cmd == "notes" then
+    BT.Modules.Call("deeds","Engine","Notes",rest or "")
   elseif cmd == "channel" then
     local sub, a1, a2 = rest:match("^(%S*)%s*(%S*)%s*(%S*)")
     sub = (sub or ""):lower()
@@ -976,10 +1045,14 @@ SlashCmdList["BLACKTIDE"] = function(input)
     else BT.Trust.OpenImport() end
   elseif cmd == "authority" then
     if BT.Trust.Enabled() then BT.Trust.OpenImport() else BT.Security.OpenKeyWindow() end
-  elseif cmd == "chat" then
+  elseif cmd == "chat" or cmd == "company" then
     local sub = rest:lower():match("^%s*(%S*)")
     if sub == "status" then BT.Print(BT.Network.ChatDiagnostics())
-    elseif sub == "new" then BT.Fleet.New() else BT.Fleet.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
+    elseif sub == "secure" then
+      if rest:lower():match("^%s*secure%s+confirm%s*$") then BT.Fleet.New(true)
+      else BT.Print(L.fleet_private_confirm) end
+    elseif sub == "reconnect" then BT.Company.Reconnect()
+    elseif sub == "new" then BT.Company.New() else BT.Company.Show() end      -- the Fleet's own channel (officers: details; members: state, ask again)
   elseif cmd == "guide" or cmd == "handbook" then
     BT.Handbook.Open(true)                      -- officers: the Officer's Handbook; everyone else: the Crew Guide
   elseif cmd == "gow" then
@@ -1008,6 +1081,13 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.Crew.Open()                              -- the company crew: both guilds, alts under their main
   elseif cmd == "main" then
     if rest:lower():match("^%s*debug") then BT.Links.Debug() else BT.Links.OpenMine() end   -- my characters, pick my main
+  elseif cmd == "alt" then
+    -- a character of another game account: /bt alt add Name, /bt alt remove Name
+    local verb, who = (rest or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    verb = (verb or ""):lower()
+    if verb == "add" then BT.Links.RequestLink(who)
+    elseif verb == "remove" then if not BT.Links.Unlink(who) then BT.Print(BT.L.links_other_usage) end
+    else BT.Links.PromptLinkOther() end
   elseif cmd == "alts" then
     BT.Links.OpenUnlinked()                     -- officers: characters with no confirmed main
   elseif cmd == "officers" then
@@ -1037,7 +1117,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
   else
     BT.Print(L.help_title)
     for _, k in ipairs({ "help_toggle", "help_minimap", "help_alert", "help_logo", "help_sound",
-                         "help_lang", "help_gamepad", "help_bounty", "help_loot", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_sos", "help_claims", "help_warband", "help_vc", "help_records", "help_bug", "help_ctest", "help_test", "help_emblem", "help_debug" }) do
+                         "help_lang", "help_gamepad", "help_bounty", "help_loot", "help_musters", "help_guild", "help_guildlog", "help_channel", "help_bank", "help_authority", "help_bst", "help_officers", "help_guide", "help_chat", "help_members", "help_main", "help_alts", "help_sos", "help_claims", "help_warband", "help_vc", "help_records", "help_bug", "help_note", "help_ctest", "help_raidtest", "help_test", "help_news", "help_setup", "help_emblem", "help_debug" }) do
       DEFAULT_CHAT_FRAME:AddMessage("  " .. L[k])
       if k=="help_bst" then
         DEFAULT_CHAT_FRAME:AddMessage("  "..BT.TrustSetup.Help())

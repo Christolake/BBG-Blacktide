@@ -113,6 +113,7 @@ function makeClient(me, guild, roster, rankMine)
     HasSisterGuild = function() return BTc.CompanyOf(guild) ~= nil end,
     IsSisterGuild = function(g) return g ~= nil and not BTc.SameGuild(g,guild) and BTc.CompanyOf(g) ~= nil and BTc.CompanyOf(g) == BTc.CompanyOf(guild) end,
     GuildCfgByName = function(g) for _, c in pairs(BTc.Config.guilds) do if g and g:lower() == c.nameMatch[1] then return c end end end,
+    ChannelAccess = function() return true end,
     RealOfficerSelf = function() local cap=BTc.CompanyOfficerMaxRank(BTc.GuildCfgByName(guild)); return cap ~= nil and rankMine <= cap end,
     IsOfficerSelf = function() return BTc.RealOfficerSelf() end,
     IsOfficerName = function(n) local r,cap=roster[n],BTc.CompanyOfficerMaxRank(BTc.GuildCfgByName(guild)); return r ~= nil and cap ~= nil and r.rankIndex <= cap end,
@@ -129,6 +130,12 @@ function makeClient(me, guild, roster, rankMine)
     On = function(k, fn) handlers[k] = fn end,
     VersionAtLeast = function() return true end,
     Lobby = noop, LobbyId = function() return 1 end,
+    PrivateChannelReply = function(to,guard,...)
+      if guard() then
+        local bst=type(BTc.Trust)=="table" and BTc.Trust.Enabled()
+        BTc.Comms.Whisper(to,bst and "FC3" or "FM3",...)
+      end
+    end,
     Whisper = function(to, kind, ...)
       -- (meter: whispers from me to "to" in the current minute)
       local mk = me .. ">" .. to .. ">" .. math.floor(clock / 60)
@@ -186,7 +193,7 @@ function makeClient(me, guild, roster, rankMine)
   assert(loadfile("Config.lua"))("Blacktide", productionConfig)
   BTc.CompanyOfficerMaxRank = productionConfig.CompanyOfficerMaxRank
   local function load(file) assert(loadfile(file))("Blacktide", BTc) end
-  load("Security.lua"); load("Officers.lua"); load("Fleet.lua"); load("Bank.lua"); load("Ledger.lua"); load("Links.lua"); load("Crew.lua"); load("Handbook.lua")
+  load("Security.lua"); load("Officers.lua"); load("Company.lua"); load("Bank.lua"); load("Ledger.lua"); load("Links.lua"); load("Crew.lua"); load("Handbook.lua")
   BTc.Network = { Authenticate = function(sender, g) return AUTH[sender] == g end, AllyColor = function() return "ffffff" end, ChannelName = function() return nil end,
     RandomString = function(n) SEQ = SEQ + 1; return ("R" .. SEQ .. string.rep("x", n)):sub(1, n) end }
   BTc.db.versions = { Tia = "1.3.0-beta1", Ali = "1.3.0-beta1", Alice = "1.3.0-beta1", Bob = "1.3.0-beta1" }

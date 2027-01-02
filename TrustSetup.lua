@@ -145,6 +145,34 @@ end
 local function statusLine(name,ok,absent)
   return name..": "..(ok and "|cff6fae8f"..L().ready or "|cffb89a62"..(absent and L().notadmitted or L().pending)).."|r"
 end
+-- Shared read-only diagnostics. The wizard and renewal tool keep their
+-- own permission checks. Viewing this page never acknowledges a reminder.
+function W.Overview()
+  if not W.Role() then return BT.L.setup_rank_wait,"" end
+  local l=L()
+  if not BT.Trust.Enabled() then return l.disabled,BT.L.setup_local_only end
+  local s=W.State()
+  local lines={statusLine(l.policy,s.policy)}
+  local nextStep
+  local expires=BT.Trust.Status().expires
+  if not s.policy then nextStep=BT.L.setup_check_policy end
+  for _,g in ipairs(s.guilds) do
+    lines[#lines+1]=statusLine(g.name,g.active,s.policy and not g.admitted)
+    if not g.active and not nextStep then nextStep=BT.Lf("setup_check_roster",g.name) end
+    local untilAt=BT.Trust.RosterStatus(g.name).expires
+    if untilAt and (not expires or untilAt<expires) then expires=untilAt end
+  end
+  lines[#lines+1]=statusLine(l.own,s.own)
+  local channel=BT.Network and BT.Network.CompanyChatStatus and BT.Network.CompanyChatStatus()
+  lines[#lines+1]=statusLine(l.channel,s.channel)..(channel and "  ·  "..BT.L["company_status_"..channel] or "")
+  if not nextStep and not s.own then nextStep=BT.L.setup_check_self end
+  if not nextStep and not s.channel then nextStep=BT.L.setup_check_chat end
+  if expires and expires>BT.Now() then
+    lines[#lines+1]=BT.Lf("setup_valid_until",date("%Y-%m-%d %H:%M",expires))
+    if not nextStep and expires-BT.Now()<=7*86400 then nextStep=BT.L.setup_check_renew end
+  end
+  return table.concat(lines,"\n"),nextStep or l.good
+end
 local function render()
   local role=W.Role()
   if not role then win:Hide(); return end
@@ -231,7 +259,7 @@ end
 local started=false
 local function auto()
   if win and win:IsShown() and not W.Role() then win:Hide() end
-  if started and W.ShouldAuto() then W.Open() end
+  if started and W.ShouldAuto() and not (BT.Welcome and BT.Welcome.IsOpen()) then W.Open() end
 end
 BT.On("PLAYER_LOGIN",function() BT.After(35,function() started=true;auto() end) end)
 BT.On("PLAYER_REGEN_ENABLED",auto)

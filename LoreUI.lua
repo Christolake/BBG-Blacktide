@@ -34,12 +34,35 @@ local function manuscript(fs,kind,size)
   fs:SetTextColor(.23,.13,.075)
   if fs.SetShadowColor then fs:SetShadowColor(0,0,0,0) end
 end
+-- Dates written inside chronicle text (display only, the record is unchanged):
+-- every year carries its era, and Settings > General "moon" writes
+-- "the 18th day of the Twelfth Moon". The chronicle is written in English.
+local MONTHS={January=1,February=2,March=3,April=4,May=5,June=6,July=7,August=8,
+  September=9,October=10,November=11,December=12}
+local MOONS={"First","Second","Third","Fourth","Fifth","Sixth","Seventh","Eighth","Ninth","Tenth","Eleventh","Twelfth"}
+local function nth(d)
+  d=tonumber(d) or 0
+  local teen=d%100>=11 and d%100<=13
+  return d..(not teen and ({"st","nd","rd"})[d%10] or "th")
+end
+function P.TextDates(text,moon)
+  if type(text)~="string" then return text end
+  text=text:gsub("Year (%d+)","Year %1 ADP"):gsub(" ADP ADP"," ADP"):gsub(" ADP BDP"," BDP")
+  if not moon then return text end
+  return (text:gsub("()(%u%l+) (%d%d?)(%f[%D])",function(at,month,day)
+    local i=MONTHS[month]
+    if not i then return nil end
+    local before=text:sub(math.max(1,at-2),at-1)
+    local article=(at==1 or before:match("[%.!?]%s$") or before:match("\n$")) and "The" or "the"
+    return ("%s %s day of the %s Moon"):format(article,nth(day),MOONS[i])
+  end))
+end
 local function dateText(r)
   if r.events or r.at then return r.subtitle end
   local year=BT.LoreYear and BT.LoreYear(r.year) or tostring(r.year)
   if r.month==0 then return BT.Lf("lore_year",year) end
   local month=L["lore_month_"..r.month]
-  if r.day==0 then return BT.Lf("lore_month_year",BT.MonthName and BT.MonthName(month,r.month) or month,year) end
+  if r.day==0 then return BT.Lf("lore_month_year",month,year) end
   return BT.Lf("lore_full_date",BT.DayMonth and BT.DayMonth(r.day,month,r.month) or (r.day.." "..month),year)
 end
 -- Local illustration hints from the same small catalogue as tools/lore_suggest.py.
@@ -345,15 +368,10 @@ function P.Open(showSamples)
       b.animate=animate
       ribbons[i]=b
     end
-    -- The guild's own emblem in white; the kraken when none is configured.
+    -- The Company's kraken, in white, for every guild of the Company.
     local function companyMark()
-      local crest=BT.GuildEmblem and BT.GuildEmblem(BT.GuildName and BT.GuildName())
       local m=ribbons[2].mark
-      if not crest or crest==(BT.Config and BT.Config.crest) then
-        m:SetTexture(MEDIA.."markKraken");m:SetDesaturated(false);m:SetBlendMode("BLEND");m:SetTexCoord(0,1,0,1)
-      else
-        m:SetTexture(crest);m:SetDesaturated(true);m:SetBlendMode("ADD");m:SetTexCoord(.2,.8,.2,.8)
-      end
+      m:SetTexture(MEDIA.."markKraken");m:SetDesaturated(false);m:SetBlendMode("BLEND");m:SetTexCoord(0,1,0,1)
     end
     -- A legend beside the ribbons, on the leather, with small bookmarks.
     local legend={}
@@ -367,7 +385,7 @@ function P.Open(showSamples)
       local name=UI.Text(key,BT.Font("GameFontHighlightSmall"),keyNames[i])
       name:SetPoint("LEFT",key,"RIGHT",4,0)
       -- From the left edge of the leather, so the first name never leaves the window.
-      if i==1 then key:SetPoint("TOPLEFT",c,"TOPLEFT",24,-500)
+      if i==1 then key:SetPoint("TOPLEFT",c,"TOPLEFT",24,-522)
       else key:SetPoint("LEFT",legend[i-1].name,"RIGHT",12,0) end
       key.name=name
       legend[i]=key
@@ -734,6 +752,10 @@ function P.Open(showSamples)
       leaves={}
       if not r then return end
       story:SetWidth(column)
+      -- Chronicle prose (not Echoes, not the diary) shows dates in the chosen style.
+      if not r.events and not library and type(r.story)=="string" then
+        r=setmetatable({story=P.TextDates(r.story,BT.db and BT.db.loreDates=="moon")},{__index=r})
+      end
       if r.events then
         manuscript(measure,"journal",14)
         leaves=BT.Journal.Pages(r,function(text,map,inset)
@@ -939,48 +961,61 @@ function P.Open(showSamples)
       local ok,scan=BT.Modules.Call("deeds","Engine","Notes","compass")
       if ok and scan then win:Hide() end
     end
-    -- The compass as an item slot: an icon box with its name on a fading band.
-    local parts="Interface\\AddOns\\Blacktide\\Media\\deeds\\archaeologyparts"
-    local compass=CreateFrame("Button",nil,win.content)
-    -- Under the book with a small margin, inside the window (content ends at -530).
-    compass:SetSize(right-30,50);compass:SetPoint("TOPLEFT",fold+22,-492)
-    compass:RegisterForClicks("LeftButtonUp");compass:RegisterForDrag("LeftButton")
-    local band=compass:CreateTexture(nil,"BACKGROUND")
-    band:SetTexture(parts);band:SetTexCoord(76/512,340/512,14/256,68/256)
-    band:SetPoint("LEFT",44,0);band:SetSize(right-84,40)
-    local icon=compass:CreateTexture(nil,"ARTWORK",nil,1)
-    icon:SetTexture("Interface\\AddOns\\Blacktide\\Media\\deeds\\trade_archaeology")
-    icon:SetSize(37,37);icon:SetPoint("LEFT",6,0)
-    local box=compass:CreateTexture(nil,"ARTWORK",nil,2)
-    box:SetTexture(parts);box:SetTexCoord(0,82/512,0,82/256)
-    box:SetSize(50,50);box:SetPoint("CENTER",icon,"CENTER")
-    local name=UI.Text(compass,BT.Font("GameFontNormalLarge"),"note_compass_item")
-    name:SetPoint("TOPLEFT",band,"TOPLEFT",12,-4);name:SetTextColor(.12,1,0)
-    local hint=UI.Text(compass,BT.Font("GameFontHighlightSmall"),"echo_drag")
-    hint:SetPoint("TOPLEFT",name,"BOTTOMLEFT",0,-1);hint:SetWidth(right-96);hint:SetWordWrap(false)
-    hint:SetJustifyH("LEFT");hint:SetTextColor(.86,.78,.64)
-    compass:SetScript("OnClick",discover)
-    -- An account macro carries the compass to an action bar.
-    compass:SetScript("OnDragStart",function()
-      if InCombatLockdown and InCombatLockdown() then return end
-      if not(CreateMacro and PickupMacro and GetMacroIndexByName) then return end
-      local index=GetMacroIndexByName("Echo Compass")
-      if not index or index==0 then
-        local ok,made=pcall(CreateMacro,"Echo Compass","INV_Misc_Spyglass_02","/bt discovery")
-        index=ok and made or 0
-      end
-      if not index or index==0 then BT.Print(L.echo_macro_full);return end
-      PickupMacro(index)
-    end)
-    compass:SetScript("OnEnter",function(self)
-      band:SetVertexColor(1.25,1.15,1)
-      GameTooltip:SetOwner(self,"ANCHOR_TOP")
-      GameTooltip:SetText(L.note_compass_item,.12,1,0)
-      GameTooltip:AddLine(L.echo_uncommon,1,1,1)
-      GameTooltip:AddLine(L.echo_description,1,.82,0,true)
-      GameTooltip:Show()
-    end)
-    compass:SetScript("OnLeave",function() band:SetVertexColor(1,1,1);GameTooltip:Hide() end)
+    -- Item slots under the book: an icon box with its name on a fading band.
+    -- Dragging one carries an account macro to an action bar.
+    local parts=MEDIA.."archaeologyparts"
+    local slotWidth=math.floor((right-40)/2)
+    local function itemSlot(o)
+      local b=CreateFrame("Button",nil,win.content)
+      b:SetSize(slotWidth,50)
+      b:RegisterForClicks("LeftButtonUp");b:RegisterForDrag("LeftButton")
+      local band=b:CreateTexture(nil,"BACKGROUND")
+      band:SetTexture(parts);band:SetTexCoord(76/512,340/512,14/256,68/256)
+      band:SetPoint("LEFT",44,0);band:SetSize(slotWidth-44,40)
+      local icon=b:CreateTexture(nil,"ARTWORK",nil,1)
+      icon:SetTexture(o.icon);icon:SetSize(37,37);icon:SetPoint("LEFT",6,0)
+      local box=b:CreateTexture(nil,"ARTWORK",nil,2)
+      box:SetTexture(parts);box:SetTexCoord(0,82/512,0,82/256)
+      box:SetSize(50,50);box:SetPoint("CENTER",icon,"CENTER")
+      local name=UI.Text(b,BT.Font("GameFontNormal"),o.name)
+      name:SetPoint("TOPLEFT",band,"TOPLEFT",10,-5);name:SetTextColor(unpack(o.color))
+      name:SetWidth(slotWidth-58);name:SetWordWrap(false);name:SetJustifyH("LEFT")
+      local hint=UI.Text(b,BT.Font("GameFontHighlightSmall"),"echo_drag")
+      hint:SetPoint("TOPLEFT",name,"BOTTOMLEFT",0,-2);hint:SetWidth(slotWidth-58);hint:SetWordWrap(false)
+      hint:SetJustifyH("LEFT");hint:SetTextColor(.86,.78,.64)
+      b:SetScript("OnClick",o.use)
+      b:SetScript("OnDragStart",function()
+        if InCombatLockdown and InCombatLockdown() then return end
+        if not(CreateMacro and PickupMacro and GetMacroIndexByName) then return end
+        local index=GetMacroIndexByName(o.macro)
+        if not index or index==0 then
+          local ok,made=pcall(CreateMacro,o.macro,o.macroIcon,o.command)
+          index=ok and made or 0
+        end
+        if not index or index==0 then BT.Print(L.echo_macro_full);return end
+        PickupMacro(index)
+      end)
+      b:SetScript("OnEnter",function(self)
+        band:SetVertexColor(1.25,1.15,1)
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        GameTooltip:SetText(L[o.name],unpack(o.color))
+        GameTooltip:AddLine(L[o.quality],1,1,1)
+        GameTooltip:AddLine(L[o.desc],1,.82,0,true)
+        GameTooltip:Show()
+      end)
+      b:SetScript("OnLeave",function() band:SetVertexColor(1,1,1);GameTooltip:Hide() end)
+      return b
+    end
+    local compass=itemSlot({name="note_compass_item",quality="echo_uncommon",desc="echo_description",
+      color={.12,1,0},icon=MEDIA.."trade_archaeology",use=discover,
+      macro="Echo Compass",macroIcon="INV_Misc_Spyglass_02",command="/bt discovery"})
+    compass:SetPoint("TOPLEFT",fold+22,-492)
+    -- Leave an Echo where the player stands: opens the form, never casts.
+    local scroll=itemSlot({name="echo_scroll_item",quality="echo_rare",desc="echo_scroll_description",
+      color={0,.44,.87},icon=MEDIA.."echoScroll",
+      use=function() if BT.PlacedNotesUI and BT.PlacedNotesUI.Open then BT.PlacedNotesUI.Open() end end,
+      macro="Echo Scroll",macroIcon="INV_Scroll_03",command="/bt note"})
+    scroll:SetPoint("LEFT",compass,"RIGHT",10,0)
     local function switchBook()
       if samples then
         samples=false;website=BT.WebDeeds~=nil
@@ -1045,7 +1080,7 @@ function P.Open(showSamples)
       end
       local canImport=not library and not diary and not samples and not website and BT.RealOfficerSelf()
       area:SetShown(canImport);import:SetShown(diary or canImport)
-      compass:SetShown(library and true or false)
+      compass:SetShown(library and true or false);scroll:SetShown(library and true or false)
       erase:SetShown(false)
       import:SetLabel(diary and L.journal_write or L.lore_import)
       journal:SetShown(false)
@@ -1068,6 +1103,7 @@ function P.Open(showSamples)
       end
       if action=="BACK" then win:Hide()
       elseif library and action=="ALT" then discover()
+      elseif library and action=="ALT2" then scroll:Click()
       elseif diary and action=="ALT2" then return
       elseif action=="MENU" or action=="PAGEUP" then switchBook()
       elseif reading and action=="RIGHT" and mapIndex==1 and maps(2) then
@@ -1088,7 +1124,7 @@ function P.Open(showSamples)
       elseif reading and action=="DOWN" then turn(1)
       else list:HandleAction(action) end
     end
-    win.hintFn=function() if library then return L.lore_sample_hint.."  [X] "..L.note_discover.."  "..L.lore_switch_hint end;if diary then return L.journal_hint.."  "..L.lore_switch_hint end;return ((library or samples or website or not BT.RealOfficerSelf()) and L.lore_sample_hint or L.lore_hint).."  "..L.lore_switch_hint end
+    win.hintFn=function() if library then return L.lore_sample_hint.."  [X] "..L.note_discover.."  [Y] "..L.echo_scroll_use.."  "..L.lore_switch_hint end;if diary then return L.journal_hint.."  "..L.lore_switch_hint end;return ((library or samples or website or not BT.RealOfficerSelf()) and L.lore_sample_hint or L.lore_hint).."  "..L.lore_switch_hint end
     win:HookScript("OnHide",function() putAway();paste:SetText("");paste:ClearFocus();clear();stopSweep() end)
     local elapsed=0
     win:SetScript("OnUpdate",function(_,dt)

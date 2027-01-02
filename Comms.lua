@@ -77,6 +77,7 @@ local function priorityOf(kind)
 end
 Comms.PriorityOf=priorityOf
 local wireStats={submitted=0,confirmed=0,errors=0,retries=0,dropped=0,compressed=0,saved=0,decoded=0}
+Comms.DroppedKinds={}
 Comms.TransportStats=wireStats
 local codecPeers={}
 local urgentRun=0
@@ -272,6 +273,8 @@ local function pump()
     local function bump(k)
       wireStats[k]=wireStats[k]+1
       if item.bst then stats[k]=stats[k]+1 end
+      -- per kind, for diagnostics (the Company roster refresh report)
+      if k=="dropped" and item.kind then Comms.DroppedKinds[item.kind]=(Comms.DroppedKinds[item.kind] or 0)+1 end
     end
     if outboundPaused(item.kind) or GetTime()-item.at>(item.chat and 115 or 300) or (item.guard and not item.guard())
       or (item.dist=="WHISPER" and isGone(item.target)) then
@@ -444,7 +447,8 @@ local function pacedPump()
   end
   if best then
     local m = table.remove(paced, best)
-    if not m.guard or m.guard() then enqueue("WHISPER",m.to,m.msg,2,m.guard) end
+    if not m.guard or m.guard() then enqueue("WHISPER",m.to,m.msg,2,m.guard)
+    else Comms.DroppedKinds[m.msg:match("^([^%^]+)") or "?"]=(Comms.DroppedKinds[m.msg:match("^([^%^]+)") or "?"] or 0)+1 end
   end
   if #paced == 0 and pacedTicker then pacedTicker:Cancel(); pacedTicker = nil end
 end

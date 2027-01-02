@@ -480,6 +480,7 @@ local pastNames={["Blacktide Compass"]=true,["Echo Hunter’s Kit"]=true,["Echo 
   ["Equipo de rastreo de ecos"]=true,["Trousse de recherche d’échos"]=true,["Kit de rastreamento de ecos"]=true}
 local function useRPItem(name)
   if pastNames[name] or name==L.note_compass_item then NU.Survey()
+  elseif name==L.echo_scroll_item then NU.Open()
   elseif name=="Tidecoin" and BT.Tidecoin then BT.Tidecoin.Open() end
 end
 local trpBound,kinBound
@@ -489,34 +490,44 @@ local function onKinshipUse(self,slot)
   if def and not def.consume then useRPItem(def.name) end
 end
 -- Use the inventory APIs only. A full bag never drops an item or replaces a slot.
+-- Two reusable RP items share one path: the compass (discover) and the Echo
+-- scroll (open the form to leave an Echo where the player stands).
 local compassIcon="trade_archaeology"
-local function isCompass(name)
-  return pastNames[name] or name==L.note_compass_item
-end
-local function giveKinship(k)
+local SPECS={
+  {kin="compassKinshipDesign",trp="compassTRPDesign",prefix="",icon=compassIcon,quality=2,
+    name=function() return L.note_compass_item end,desc=function() return L.echo_description end,
+    action=function() return L.note_discover end,past=pastNames},
+  {kin="scrollKinshipDesign",trp="scrollTRPDesign",prefix="scroll:",icon="INV_Scroll_03",quality=3,
+    name=function() return L.echo_scroll_item end,desc=function() return L.echo_scroll_description end,
+    action=function() return L.echo_scroll_use end,past={}},
+}
+local function isItem(spec,name) return spec.past[name] or name==spec.name() end
+local function isCompass(name) return isItem(SPECS[1],name) end
+local function isScroll(name) return isItem(SPECS[2],name) end
+local function giveKinship(k,spec)
   local items=k.Items
   if not k.db or not k:ExtOn("inventory") or items:FreeSlots()<1 then return end
   for _,row in pairs(items:Bag()) do
     local def=items:Get(row.def)
-    if def and isCompass(def.name) then return end
+    if def and isItem(spec,def.name) then return end
   end
-  local id=BT.db.compassKinshipDesign
+  local id=BT.db[spec.kin]
   if id then
     local def=items:Get(id)
-    if not def or def.consume or not isCompass(def.name) or def.useText~="|" then return end
+    if not def or def.consume or not isItem(spec,def.name) or def.useText~="|" then return end
   else
     -- Kinship requires a use field. Its Use handler strips pipe separators
     -- before sending an emote and skips the send when nothing remains.
-    local def=items:SaveDesign({name=L.note_compass_item,icon=compassIcon,quality=2,
-      description=L.echo_description,stack=1,useText="|",copies="off"})
+    local def=items:SaveDesign({name=spec.name(),icon=spec.icon,quality=spec.quality,
+      description=spec.desc(),stack=1,useText="|",copies="off"})
     if not def or not def.id then return end
     id=def.id
-    BT.db.compassKinshipDesign=id
+    BT.db[spec.kin]=id
   end
   return items:Add(id,1)==0
 end
 
-local function giveTRP(api)
+local function giveTRP(api,spec)
   local ex,inv=api.extended,api.inventory
   if not inv or not inv.getInventory or not inv.addItem or not inv.getItemCount then return end
   local bag=inv.getInventory()
@@ -531,23 +542,23 @@ local function giveTRP(api)
   if not slot then return end
   for _,row in pairs(bag.content) do
     local def=ex.getClass(row.id)
-    if def and def.BA and isCompass(def.BA.NA) then return end
+    if def and def.BA and isItem(spec,def.BA.NA) then return end
   end
-  local id=BT.db.compassTRPDesign
+  local id=BT.db[spec.trp]
   if id then
     if not ex.classExists(id) or inv.getItemCount(id,bag)>0 then return end
     local item=ex.getClass(id)
-    if not item.BA or not isCompass(item.BA.NA) or not item.BA.US then return end
+    if not item.BA or not isItem(spec,item.BA.NA) or not item.BA.US then return end
   else
     local tools=ex.tools
     if not tools or not tools.createItem or not tools.getBlankItemData then return end
     local item=tools.getBlankItemData()
-    item.BA={NA=L.note_compass_item,IC=compassIcon,QA=2,US=true,UN=1,WE=0,VA=0,DE=L.echo_description}
-    item.US={AC=L.note_discover,SC="onUse"}
+    item.BA={NA=spec.name(),IC=spec.icon,QA=spec.quality,US=true,UN=1,WE=0,VA=0,DE=spec.desc()}
+    item.US={AC=spec.action(),SC="onUse"}
     item.SC={onUse={ST={}}}
     id=tools.createItem(item)
     if not id then return end
-    BT.db.compassTRPDesign=id
+    BT.db[spec.trp]=id
   end
   local code,count=inv.addItem(bag,id,{count=1},false,slot)
   return code==0 and count==1
@@ -559,35 +570,38 @@ local function provision()
   if not guid then return end
   -- Respect deliberate removal. Retry a full bag on the next world entry.
   local given=BT.db.compassIssued or {}
-  local function issue(kind,fn,addon)
-    local key=kind..guid
+  local function issue(kind,fn,addon,spec)
+    local key=spec.prefix..kind..guid
     if not addon then return end
-    local id=kind=="kin:" and BT.db.compassKinshipDesign or BT.db.compassTRPDesign
+    local id=kind=="kin:" and BT.db[spec.kin] or BT.db[spec.trp]
     if id and kind=="kin:" and addon.db and addon.db.itemDefs then
       local def=addon.db.itemDefs[id]
-      if def and def.useText=="|" and (def.name~=L.note_compass_item or def.icon~=addon.Items.IconTexture(compassIcon)) then
+      if def and def.useText=="|" and (def.name~=spec.name() or def.icon~=addon.Items.IconTexture(spec.icon)
+        or def.description~=spec.desc()) then
         local revised={}
         for field,value in pairs(def) do revised[field]=value end
-        revised.name,revised.icon=L.note_compass_item,compassIcon
-        revised.description=L.echo_description
+        revised.name,revised.icon=spec.name(),spec.icon
+        revised.description=spec.desc()
         addon.Items:SaveDesign(revised,id)
       end
     elseif id and kind=="trp:" and addon.extended.classExists and addon.extended.classExists(id) then
       local item=addon.extended.getClass(id)
-      if item and item.BA and (pastNames[item.BA.NA] or item.BA.NA==L.note_compass_item) then
-        item.BA.NA,item.BA.IC,item.BA.DE=L.note_compass_item,compassIcon,L.echo_description
-        if item.US then item.US.AC=L.note_discover end
+      if item and item.BA and isItem(spec,item.BA.NA) then
+        item.BA.NA,item.BA.IC,item.BA.DE=spec.name(),spec.icon,spec.desc()
+        if item.US then item.US.AC=spec.action() end
       end
     end
     if given[key] then return end
-    local ok,added=pcall(fn,addon)
+    local ok,added=pcall(fn,addon,spec)
     if ok and added then
       given[key]=true
       BT.db.compassIssued=given
     end
   end
-  if kinBound then issue("kin:",giveKinship,KinshipRP) end
-  if trpBound then issue("trp:",giveTRP,TRP3_API) end
+  for _,spec in ipairs(SPECS) do
+    if kinBound then issue("kin:",giveKinship,KinshipRP,spec) end
+    if trpBound then issue("trp:",giveTRP,TRP3_API,spec) end
+  end
 end
 local function bindRPItems()
   local api,ext=TRP3_API,TRP3_Extended

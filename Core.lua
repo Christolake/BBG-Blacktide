@@ -528,7 +528,8 @@ end
 
 -- "December 19th" in English; the other languages keep their own order
 -- ("19 de diciembre"). month is the localized month name.
--- Settings > General: "moon" writes "19th day of the Twelfth Moon" instead.
+-- Headings always read "December 19th"; moon=true gives "19th day of the
+-- Twelfth Moon" (Settings > General rewrites dates inside chronicle text).
 function BT.Ordinal(n)
   n = tonumber(n) or 0
   local style = BT.L.lore_ordinal
@@ -539,20 +540,14 @@ function BT.Ordinal(n)
   elseif style == "o" then return n .. "º" end
   return tostring(n)
 end
-function BT.DayMonth(day, month, monthIndex)
+function BT.DayMonth(day, month, monthIndex, moon)
   local n = tonumber(day) or 0
   local moonName = monthIndex and BT.L["lore_moon_" .. tonumber(monthIndex)]
-  if BT.db and BT.db.loreDates == "moon" and moonName then
+  if moon and moonName then
     return BT.Lf("lore_moon_date", BT.Ordinal(n), moonName)
   end
   if BT.L.lore_day_month == "month-first" then return month .. " " .. BT.Ordinal(n) end
   return BT.Lf("lore_day_month", n, month)
-end
--- A month alone, in the chosen style.
-function BT.MonthName(month, monthIndex)
-  local moonName = monthIndex and BT.L["lore_moon_" .. tonumber(monthIndex)]
-  if BT.db and BT.db.loreDates == "moon" and moonName then return BT.Lf("lore_moon_month", moonName) end
-  return month
 end
 -- Chronicle years count from the Dark Portal: "25 ADP", "3 BDP".
 function BT.LoreYear(year)

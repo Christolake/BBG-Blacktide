@@ -547,7 +547,7 @@ do
     check(created==0 and designs==0 and not bag.content["17"],"no designs or quick slot when both bags full")
     bag.content["8"]=nil;free=1
     enter();enter()
-    check(created==1 and added==1 and designs==1 and copies==1,"one reusable compass per available RP bag")
+    check(created==1 and added==1 and designs==2 and copies==2,"one compass and one Echo scroll per free RP bag slot")
     TRP3_API,TRP3_Extended,KinshipRP,hooksecurefunc=api,ext,k,hook
   end
   NU.Slash("list")

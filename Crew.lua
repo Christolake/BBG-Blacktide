@@ -287,6 +287,7 @@ local function sendOwn(to)
   sentSyncs[sid] = { to = to:lower(), t = t, chunks = chunks, at = GetTime() }
   Sec.Cap(sentSyncs, 10, "at")
   for i, c in ipairs(chunks) do queue(to, "XR", sid, t, i, #chunks, c) end
+  if Cr.wire then Cr.wire.sent, Cr.wire.sentTo, Cr.wire.sentAt = Cr.wire.sent + #chunks, BT.Short(to), GetTime() end
 end
 
 -- how each officer-to-officer roster sync ended (Handbook shows a failed one)
@@ -363,22 +364,28 @@ local function distribute(g, force)
   for i, c in ipairs(chunks) do BT.Comms.Broadcast("XB", key, sid, r.t, i, #chunks, c) end
 end
 
+-- Session counters for the refresh report. They never change a decision.
+Cr.wire = { heard = 0, sent = 0 }
+local function refused(why) Cr.wire.refused, Cr.wire.refusedAt = why, GetTime() end
 BT.Comms.On("XR", function(sender, dist, gk, sid, t, part, total, payload)
-  if dist ~= "WHISPER" or not BT.RealOfficerSelf() then return end
+  Cr.wire.heard, Cr.wire.heardAt, Cr.wire.from = Cr.wire.heard + 1, GetTime(), BT.Short(sender)
+  if dist ~= "WHISPER" or not BT.RealOfficerSelf() then return refused("not an officer whisper") end
   local g = BT.Officers.CompanyOfficerGuild(sender)               -- the signed list, not a claim
-  if not g or not BT.IsSisterGuild(g) then return end
-  if not BT.Officers.Expected(sender) then return end            -- (only after a hello)
-  if not Sec.Budget("crew_in:" .. sender, 3 * MAX_PARTS, 600) then return end
+  if not g or not BT.IsSisterGuild(g) then return refused("sender not on the signed officer list") end
+  if not BT.Officers.Expected(sender) then return refused("no recent hello from sender") end            -- (only after a hello)
+  if not Sec.Budget("crew_in:" .. sender, 3 * MAX_PARTS, 600) then return refused("rate limit") end
   t = saneTime(t)
-  if not t then return end
+  if not t then return refused("clock out of range") end
   local text = collect(sender, sid, part, total, payload, g)
   if not text then watch(sender, sid, g) return end
   local members, n = parse(text, g, t)
-  if not members then logSync(sender, false, g) return end
+  if not members then logSync(sender, false, g) return refused("roster text refused") end
   logSync(sender, true, g)
   if install(g, t, members, n, bst() and sender or BT.Short(sender), nil) then
     distribute(g)                                                 -- my guild's members get it
     if Sec.Allow("crew_send", sender, 300) then sendOwn(BT.WhisperTarget(sender)) end   -- (and they get mine)
+  else
+    refused("not installed (older, or Company policy inactive)")
   end
 end)
 
@@ -438,7 +445,7 @@ local WATCH_FOR = 150
 local function watchBar()
   if bar then return bar end
   local f = CreateFrame("Frame", nil, UIParent)
-  f:SetSize(340, 42); f:SetPoint("TOP", UIParent, "TOP", 0, -150)
+  f:SetSize(340, 58); f:SetPoint("TOP", UIParent, "TOP", 0, -150)
   f:SetFrameStrata("DIALOG"); f:EnableMouse(false); f:Hide()
   local bg = f:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(.06, .03, .02, .82)
   local track = f:CreateTexture(nil, "BORDER")
@@ -452,16 +459,30 @@ local function watchBar()
 end
 local function step(f, frac, text)
   f.fill:SetWidth(math.max(1, 320 * math.min(1, frac)))
-  f.label:SetText(text)
+  local age = f.started and math.floor(GetTime() - f.started) or 0
+  f.label:SetText(("%s  |cffb89a62%d:%02d|r"):format(text, math.floor(age / 60), age % 60))
+end
+-- What went over the wire since the refresh began (officers only).
+local function wireReport(base)
+  local w, dropped = Cr.wire, BT.Comms.DroppedKinds or {}
+  if not w then return "" end
+  local out = BT.Lf("crew_sync_wire", w.heard - base.heard, w.sent - base.sent, (dropped.XR or 0) - base.dropped)
+  if w.refused and w.refusedAt and w.refusedAt >= base.at then out = out .. " " .. BT.Lf("crew_sync_refused", w.refused) end
+  return out
 end
 function Cr.WatchRefresh()
   if not BT.db or not BT.HasSisterGuild() then return end
   local f = watchBar()
   local started, since, last = GetTime(), BT.Now(), 0
+  f.started = started
   local officer = BT.RealOfficerSelf()
+  local base = { at = started, heard = Cr.wire and Cr.wire.heard or 0, sent = Cr.wire and Cr.wire.sent or 0,
+    dropped = BT.Comms.DroppedKinds and BT.Comms.DroppedKinds.XR or 0 }
   local function finish(text, ok)
     step(f, ok and 1 or f.fill:GetWidth() / 320, text)
-    BT.Print(text)
+    local elapsed = math.floor(GetTime() - started)
+    BT.Print(("%s (%d:%02d)"):format(text, math.floor(elapsed / 60), elapsed % 60)
+      .. (officer and not ok and ("\n" .. wireReport(base)) or ""))
     f:SetScript("OnUpdate", nil)
     BT.After(ok and 3 or 8, function() if f:GetScript("OnUpdate") == nil then f:Hide() end end)
   end

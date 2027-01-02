@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.14.0-beta1
 
+- Company roster refresh shows each step and every arriving part, with a timer. Members combine parts sent by several officers and ask again when a roster stalls; officers send their roster directly when they refresh.
+- Link a character of another game account: both online, one asks (/bt alt add Name, the links window or First Time Setup) and the other confirms by hand.
+- Members of The Tide Rises on older versions can still receive the Company channel when every guildmate online may have it.
+- Leave an Echo with the new Echo Scroll; discover them with the Echo Compass of Discovery. Collected Echoes show a map, the readers and your own Echoes.
+- The diary accepts hand-written lines in quotes. Recording and clearing moved to Settings, beside your RP profile.
+- Deeds pages fill to the foot, titles balance over two lines, and chronicle dates can read "19th day of the Twelfth Moon". Years carry ADP/BDP.
+- Text prompts use the addon's own window, so closing one no longer interrupts the controller.
 - Company chat waits for the original before relaying messages from known addon users. Thanks to Karl (CyberM00) for the startup delay and name matching in [PR #71](https://github.com/Christolake/BBG-Blacktide/pull/71).
 - Copy raid reports for Discord from session actions. Import Guilds of WoW wishlists in Spoils of War when live lists are unavailable. Adapted from the wishlist-import branch.
 
@@ -68,13 +75,19 @@
 
 - Placed Notes (first step, local only): pin an in-character note to the spot where you stand with `/bt note`. A notice board fades in when you walk within reach of a note (5 to 40 yards, 15 by default) and out when you leave; it stays away during a fight and inside instances, and never takes the controller. Notes can be edited or taken down by their author or an officer, and can come down by themselves after 1, 7 or 30 days. `/bt note list`, `/bt note delete <number>`, `/bt note off`. For now a note is kept on your own account and seen by your own characters in the same guild: sharing notes with the guild is the next step. Not yet tried in the game.
 
+## 1.3.17
+
+- Company chat matches direct messages with relayed copies, including delayed deliveries. Intentional repeats from the same sender still appear.
+- Spoils of War restores Raids for every member. Open a boss and an attempt to see the team and participating Company players.
+- Raid history survives reloads and requests available records from online officers running this update. Guest names, loot and points stay out of shared history.
+
 ## 1.3.16
 
 - Company chat drops returning copies of guild messages, including those relayed while the roster is loading.
 - Guild welcome alerts appear once per member per minute. A confirmed departure allows another welcome sooner.
 - Bounty screenshots skip stale kills and wait for a readable player status.
 - The nameplate preview has its own space below the settings. Guild tags, emblems and PvP badges update as you adjust them.
--
+- Discord icons follow the chat font size.
 - Previewing an update notice leaves active announcements in place.
 
 ## 1.3.15

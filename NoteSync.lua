@@ -73,7 +73,7 @@ function S.Send(n)
   last[n.id]={rev=n.edited,at=now}
   local seq=serial(n)
   if n.deleted then send("PNX1",seq,n.edited);return end
-  local raw=table.concat({n.created,n.mapID,n.x,n.y,n.radius,n.expires or 0,n.title,n.text},"\t")
+  local raw=table.concat({n.created,n.mapID,n.x,n.y,n.radius+(n.model==198451 and .01 or n.model==243446 and .02 or 0),n.expires or 0,n.title,n.text},"\t")
   local wire=BT.Compression.Pack(raw,true)
   if not wire or #raw>2800 then return end
   local total=math.ceil(#wire/160)
@@ -130,8 +130,11 @@ C.On("PND1",function(who,dist,_,seq,rev,size,i,total,chunk,...)
   local created,map,x,y,radius,expires,title,text=raw:match("^(%d+)\t(%d+)\t([^\t]+)\t([^\t]+)\t([^\t]+)\t(%d+)\t([^\t]+)\t([^\t]+)$")
   created,map,expires=number(created,tonumber(rev)),number(map,1000000),tonumber(expires)
   if not created or not map or not expires or expires>9999999999 then return end
-  PN.Receive({public=true,id=id,authorGUID=guid,author=who,created=created,edited=tonumber(rev),
-    mapID=map,x=tonumber(x),y=tonumber(y),radius=tonumber(radius),expires=expires>0 and expires or nil,title=title,text=text})
+  local r=tonumber(radius)
+  if not r then return end
+  local variant=math.floor((r%1)*100+.5)
+  PN.Receive({model=({[0]=243438,198451,243446})[variant],public=true,id=id,authorGUID=guid,author=who,created=created,edited=tonumber(rev),
+    mapID=map,x=tonumber(x),y=tonumber(y),radius=math.floor(r),expires=expires>0 and expires or nil,title=title,text=text})
 end)
 
 -- Exchange small revision lists, then request only missing or newer notes.

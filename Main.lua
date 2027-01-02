@@ -1023,7 +1023,7 @@ SlashCmdList["BLACKTIDE"] = function(input)
     BT.RecordsUI.Open()                -- guild totals and biggest catches (Records.lua)
   elseif cmd == "bug" or cmd == "report" then
     BT.BugReport.Open()
-  elseif cmd=="discover" or cmd=="compass" then
+  elseif cmd=="discover" or cmd=="discovery" or cmd=="compass" then
     BT.Modules.Call("deeds","Engine","Notes","compass")
   elseif cmd == "note" or cmd == "notes" then
     BT.Modules.Call("deeds","Engine","Notes",rest or "")

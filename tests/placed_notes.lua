@@ -370,8 +370,7 @@ check(form and form.shown and not form.canSave, "placed notes: /bt note pin open
 form.titleBox:SetText("Muster at dusk")
 form.text:SetText("Dynasty riders were seen on the Gold Road again.")
 check(form.canSave and form.titleLeft.text == "46", "placed notes: with words it can be saved; the title counts down")
-form.more:Click(); form.expiry:Click()
-check(form.expiry.label == EN.note_in_day, "placed notes: one day is not \"1 days\"")
+form.choose:Click()
 form.save:Click()
 local board = made.board
 check(not form.shown and board and board.shown, "placed notes: saving closes the form and brings the board")
@@ -596,6 +595,8 @@ do
   PlaySound=originalSound
   check(played==26905 and printed[#printed]==B.Lf("note_archived",first.title),"archive feedback")
   check(#PN.Library().entries==1 and B.Tidecoin.Balance()==0,"own copy has no reward")
+  local mine=PN.Library().mine
+  check(#mine==1 and mine[1].echo.mapID==first.mapID and mine[1].readers==first.readers,"My Echoes lists live notes by this account with their readers")
   check(not board.shown and not seal.shown and not PN.Nearest() and not PN.Running(),"read: remove active presentation and ticker")
   check(PN.Get(first.id)==first and PN.Hidden(first,actor().guid) and not PN.Hidden(first,"reader2"),"read: keep original and isolate characters")
   PN.Refresh()
@@ -633,12 +634,13 @@ check(board.done.label==EN.note_mark_read and board.edit.label==EN.note_edit and
   "placed notes: reopening restores all action labels alongside controller icons")
 Minimap, GetPlayerFacing, GetCVar, CreateFrame = oldMini, oldFacing, oldCVar, oldFrame
 B.GuildMap=nil
-check(first.radius == 20 and first.expires == first.created + DAY, "placed notes: distance and expiry as chosen")
+check(first.radius == PN.DEFAULT_RADIUS and first.expires == first.created + 30*DAY, "placed notes: default reading distance and a 30-day expiry")
 board.edit:Click()
 check(form.shown and form.titleBox.text == "Muster at dusk" and form.title.text == EN.note_form_edit, "placed notes: Edit opens the form on the note")
+check(form.remove.shown, "placed notes: editing your own note offers to delete it")
 form.titleBox:SetText("Muster at |cffff0000dawn|r")
 form.save:Click()
-check(board.title.text == "Muster at dawn" and first.expires == first.created + DAY, "placed notes: the board shows the edit; the expiry is kept")
+check(board.title.text == "Muster at dawn" and first.expires == first.created + 30*DAY, "placed notes: the board shows the edit; the expiry is kept")
 board.close:Click(); settle()
 check(not board.shown, "placed notes: the X hides the board")
 tick()

@@ -164,18 +164,29 @@ end
 function PN.Library()
   local guid=PN.Actor().guid
   local shelf=guild and guild.library and guild.library[guid]
-  local rows={}
-  for id,n in pairs(shelf or {}) do
+  local rows,mine={},{}
+  local function echo(n,id,at)
     local info=C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(n.mapID)
-    local place=info and info.name or "#"..n.mapID
-    rows[#rows+1]={id="note:"..id,at=n.at,title=PN.Display(n.title),subtitle=PN.Display(n.author),
-      story=("%s  (%.1f, %.1f)\n\n%s"):format(place,n.x*100,n.y*100,PN.Display(n.text))}
+    local live=guild and guild.notes[n.id]
+    return {id=id,at=at,title=PN.Display(n.title),subtitle=PN.Display(n.author),
+      place=info and info.name or "#"..n.mapID,echo={mapID=n.mapID,x=n.x,y=n.y},
+      readers=live and live.readers,story=PN.Display(n.text)}
   end
-  table.sort(rows,function(a,b)
+  for id,n in pairs(shelf or {}) do rows[#rows+1]=echo(n,"note:"..id,n.at) end
+  -- Echoes that any character of this account still has standing in the world.
+  local own=store and store.characters or {}
+  local now=api.Now()
+  for id,n in pairs(guild and guild.notes or {}) do
+    if type(n)=="table" and own[n.authorGUID] and PN.Live(n,now) then
+      mine[#mine+1]=echo(n,"mine:"..id,n.created or 0)
+    end
+  end
+  local function newest(a,b)
     if a.at==b.at then return a.id<b.id end
     return a.at>b.at
-  end)
-  return {entries=rows}
+  end
+  table.sort(rows,newest);table.sort(mine,newest)
+  return {entries=rows,mine=mine}
 end
 
 -- Tombstones older than 30 days go, and so do notes that came down that long ago.
@@ -199,6 +210,9 @@ function PN.Open(db, key, now)
   store.counters = type(store.counters) == "table" and store.counters or {}
   guildKey = key
   PN.libraryRevision=(PN.libraryRevision or 0)+1
+  store.characters=type(store.characters)=="table" and store.characters or {}
+  local me=PN.Actor().guid
+  if me then store.characters[me]=true end
   byMap = {}
   if not key then guild = nil return end
   -- Claim the legacy name-keyed collection once, without publishing it.
@@ -314,7 +328,7 @@ function PN.Create(f, actor, now)
 
   local note = {
     id = id, author = actor.name, authorGUID = actor.guid,
-    mapID = f.mapID, x = f.x, y = f.y, radius = radius,
+    mapID = f.mapID, x = f.x, y = f.y, radius = radius, model=f.model,
     title = title, text = text,
     created = now, edited = now, expires = f.expires, deleted = false,
     public = BT.NoteSync~=nil,
@@ -344,6 +358,7 @@ function PN.Edit(id, f, actor, now)
     expires = f.expires
   end
   if note.title~=title or note.text~=text then note.hiddenBy=nil end
+  note.model=f.model or note.model
   note.title, note.text, note.radius, note.expires = title, text, radius, expires
   -- "edited" decides which copy wins once notes are shared: it never goes back
   note.edited = math.max(now, (note.edited or 0) + 1)
@@ -672,6 +687,7 @@ end
 
 changed = function()
   insideKey = ""      -- a note in reach may have new words: the board is told again
+  PN.libraryRevision=(PN.libraryRevision or 0)+1  -- My Echoes and read receipts
   PN.Refresh()
 end
 

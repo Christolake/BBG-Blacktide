@@ -184,7 +184,7 @@ function P.Open(showSamples)
     local span=width-40
     local fold=math.floor(span*.41)
     local right=span-fold-10
-    local column=right-42
+    local column=right-54 -- text keeps clear of the binding curve
     local function strip(parent,x,y,w,h,layer,r,g,b,a)
       local t=parent:CreateTexture(nil,layer)
       t:SetPoint("TOPLEFT",x,-y);t:SetSize(w,h);t:SetColorTexture(r,g,b,a or 1)
@@ -286,31 +286,30 @@ function P.Open(showSamples)
     local ribbons={}
     local labels={"lore_diary","lore_company","lore_found"}
     local modes={"journal",false,"library"}
-    for i,color in ipairs({{.14,.36,.18},{.55,.10,.08},{.2,.29,.56}}) do
+    -- Muted silk, grouped near the spine and tucked under the page edge.
+    for i,color in ipairs({{.30,.55,.33},{.62,.21,.16},{.29,.42,.66}}) do
       local b=CreateFrame("Button",nil,c)
-      local width=math.floor((fold-18)/3)
-      b:SetPoint("TOPLEFT",9+(i-1)*width,-474);b:SetSize(width,65)
-      local function bookmark(x,y,w,h)
-        strip(b,x,y,w,h,"ARTWORK",unpack(color))
-        for j=1,w/2-1 do
-          strip(b,x,y+h+j-1,w/2-j,1,"ARTWORK",unpack(color))
-          strip(b,x+w/2+j,y+h+j-1,w/2-j,1,"ARTWORK",unpack(color))
-        end
-      end
+      b:SetPoint("TOPLEFT",fold-150+(i-1)*32,-466);b:SetSize(30,48)
       local ribbon=CreateFrame("Frame",nil,b)
-      ribbon:SetSize(18,32);ribbon:EnableMouse(false)
+      ribbon:SetSize(26,32);ribbon:EnableMouse(false)
       b.ribbon=ribbon
       local tab=ribbon:CreateTexture(nil,"ARTWORK")
       tab:SetAllPoints()
-      tab:SetTexture("Interface\\AddOns\\Blacktide\\Media\\deeds\\archaeologyparts")
+      tab:SetTexture("Interface\\AddOns\\Blacktide\\Media\\deeds\\echoRibbons")
       tab:SetDesaturated(true)
       tab:SetVertexColor(unpack(color))
       b.tabArt=tab
-      bookmark(2,45,8,10)
-      local label=UI.Text(b,BT.Font("GameFontHighlightSmall"),labels[i])
-      label:SetPoint("LEFT",14,-18);label:SetWidth(width-16);label:SetTextColor(1,.91,.70)
-      b:SetScript("OnEnter",function() b:SetAlpha(1) end)
-      b:SetScript("OnLeave",function() b:SetAlpha(b.chosen and 1 or .78) end)
+      -- The page casts a thin shadow where the silk disappears under it.
+      local tuck=ribbon:CreateTexture(nil,"OVERLAY")
+      tuck:SetPoint("TOPLEFT");tuck:SetPoint("TOPRIGHT");tuck:SetHeight(3)
+      tuck:SetColorTexture(.16,.07,.03,.45)
+      local label=labels[i]
+      b:SetScript("OnEnter",function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        GameTooltip:SetText(L[label])
+        GameTooltip:Show()
+      end)
+      b:SetScript("OnLeave",function() GameTooltip:Hide() end)
       local mode=modes[i]
       b:SetScript("OnClick",function() if not b.chosen then P.Open(mode) end end)
       ribbons[i]=b
@@ -321,10 +320,19 @@ function P.Open(showSamples)
         row.bg:SetColorTexture(.36,.23,.14,.025)
         row.selTex:SetColorTexture(.50,.22,.16,.26)
         row.cols[1]:SetWordWrap(true);row.cols[1]:SetHeight(44)
+        row.rule=row:CreateTexture(nil,"ARTWORK")
+        row.rule:SetPoint("TOPLEFT",6,-10);row.rule:SetPoint("TOPRIGHT",-6,-10)
+        row.rule:SetHeight(1);row.rule:SetColorTexture(.38,.20,.08,.5)
       end})
     list.frame:SetPoint("TOPLEFT",23,-96)
     list.render=function(row,r)
-      row.cols[1]:SetText(r.title.."\n"..dateText(r))
+      row.rule:SetShown(r.header==true)
+      if r.header then
+        row.cols[1]:SetText("\n"..r.title);manuscript(row.cols[1],"title",15)
+      else
+        row.cols[1]:SetFontObject(BT.Font("GameFontHighlightSmall"))
+        row.cols[1]:SetText(r.title.."\n"..dateText(r))
+      end
       row.cols[1]:SetTextColor(.31,.105,.065)
       row.cols[1]:SetShadowColor(0,0,0,0)
     end
@@ -452,17 +460,21 @@ function P.Open(showSamples)
     -- Only the outgoing viewport narrows. Reuse both leaves on rapid turns.
     local function makeLeaf(book)
       local entryTitle=UI.Text(book,BT.Font("GameFontNormalLarge"))
-      entryTitle:SetPoint("TOPLEFT",23,-14);entryTitle:SetWidth(column);entryTitle:SetHeight(46)
+      entryTitle:SetPoint("TOPLEFT",35,-14);entryTitle:SetWidth(column);entryTitle:SetHeight(46)
       local flourish=book:CreateTexture(nil,"ARTWORK")
       flourish:SetTexture("Interface\\AddOns\\Blacktide\\Media\\deeds\\archaeologyparts")
       flourish:SetTexCoord(4/512,51/512,146/256,176/256)
-      flourish:SetSize(19,12)
+      local endFlourish=book:CreateTexture(nil,"ARTWORK")
+      endFlourish:SetTexture(flourish:GetTexture())
+      endFlourish:SetTexCoord(51/512,4/512,146/256,176/256)
+      endFlourish:SetSize(38,24)
+      flourish:SetSize(38,24)
       flourish:SetPoint("RIGHT",entryTitle,"TOPLEFT",-2,-10)
       entryTitle:SetJustifyH("LEFT");entryTitle:SetWordWrap(true);manuscript(entryTitle,"title",18)
       local date=UI.Text(book,BT.Font("GameFontHighlightSmall"))
-      date:SetPoint("TOPLEFT",24,-61);date:SetWidth(column);date:SetJustifyH("LEFT");manuscript(date,"italic",17)
+      date:SetPoint("TOPLEFT",36,-61);date:SetWidth(column);date:SetJustifyH("LEFT");manuscript(date,"italic",17)
       local story=UI.Text(book,BT.Font("GameFontHighlight"))
-      story:SetPoint("TOPLEFT",24,-91);story:SetJustifyH("LEFT");story:SetWordWrap(true)
+      story:SetPoint("TOPLEFT",36,-91);story:SetJustifyH("LEFT");story:SetWordWrap(true)
       story:SetNonSpaceWrap(true);manuscript(story,"italic",17)
       local lead=UI.Text(book,BT.Font("GameFontHighlight"))
       lead:SetJustifyH("LEFT");lead:SetJustifyV("TOP")
@@ -472,7 +484,7 @@ function P.Open(showSamples)
       local second=BT.LoreArt.New(book)
       local caption=UI.Text(book,BT.Font("GameFontHighlightSmall"))
       caption:SetWidth(column);caption:SetWordWrap(true);caption:SetJustifyH("LEFT")
-      caption:SetPoint("TOPLEFT",22,-243);manuscript(caption,"italic",14)
+      caption:SetPoint("TOPLEFT",34,-243);manuscript(caption,"italic",14)
       local pageText=UI.Text(book,BT.Font("GameFontHighlightSmall"))
       pageText:SetPoint("TOP",0,-436);manuscript(pageText,"italic",16)
       local signature=UI.Text(book,BT.Font("GameFontHighlightSmall"))
@@ -501,6 +513,19 @@ function P.Open(showSamples)
         rank:SetText(signed and "Scribe of Blacktide" or "")
         flourish:SetShown(website and entry~=nil)
         entryTitle:SetText(entry and entry.title or "")
+        endFlourish:SetShown(website and entry~=nil)
+        entryTitle:ClearAllPoints()
+        entryTitle:SetJustifyH(website and "CENTER" or "LEFT")
+        entryTitle:SetWidth(website and column-90 or column)
+        -- A wrapped title is only as wide as its longest line, not the box.
+        local inked=entryTitle.GetWrappedWidth and entryTitle:GetWrappedWidth() or entryTitle:GetStringWidth()
+        local span=website and math.min(column-90,math.ceil(tonumber(inked) or 0)+4) or column
+        entryTitle:SetWidth(math.max(1,span))
+        entryTitle:SetPoint("TOPLEFT",35+(column-span)/2,-14)
+        flourish:ClearAllPoints()
+        flourish:SetPoint("RIGHT",entryTitle,"LEFT",-5,0)
+        endFlourish:ClearAllPoints()
+        endFlourish:SetPoint("LEFT",entryTitle,"RIGHT",5,0)
         date:SetText(entry and dateText(entry) or "")
         clear();caption:SetText("");lead:SetText("")
         local leaf=leaves[page]
@@ -511,18 +536,18 @@ function P.Open(showSamples)
           for i,p in ipairs(leaf.panels) do
             panels[i]=panels[i] or BT.LoreArt.TravelPanel(book,manuscript,enlarge)
             local panel=panels[i]
-            panel:ClearAllPoints();panel:SetPoint("TOPLEFT",23,i==1 and -54 or -248)
+            panel:ClearAllPoints();panel:SetPoint("TOPLEFT",35,i==1 and -54 or -248)
             panel:Draw(p,column,split and 172 or 365,(page+i)%2==1)
           end
           return
         end
         story:ClearAllPoints()
         local top=leaf and leaf.top or 86
-        story:SetPoint("TOPLEFT",22,-top)
+        story:SetPoint("TOPLEFT",34,-top)
         story:SetHeight((leaf and leaf.bottom or 416)-top)
         if leaf and leaf.lead then
           lead:ClearAllPoints()
-          lead:SetPoint("TOPLEFT",22+leaf.art.sheet.width+16,-86)
+          lead:SetPoint("TOPLEFT",34+leaf.art.sheet.width+16,-86)
           lead:SetSize(leaf.sideWidth,146)
           lead:SetText(leaf.lead)
         end
@@ -532,7 +557,7 @@ function P.Open(showSamples)
           local anchor=(leaf.art.sheet or leaf.other) and "TOPLEFT" or "TOP"
           local top=leaf.art.sheet and -80 or -77/scale
           art:ClearAllPoints();art:SetScale(scale)
-          art:SetPoint(anchor,book,anchor,anchor=="TOPLEFT" and 22/scale or 0,top)
+          art:SetPoint(anchor,book,anchor,anchor=="TOPLEFT" and 34/scale or 0,top)
           art:ShowEntry(leaf.art,true,enlarge)
           if leaf.other then
             second:ClearAllPoints();second:SetScale(scale)
@@ -540,7 +565,7 @@ function P.Open(showSamples)
             second:ShowEntry(leaf.other,true,enlarge)
           end
           caption:ClearAllPoints()
-          caption:SetPoint("TOPLEFT",22,-238)
+          caption:SetPoint("TOPLEFT",34,-238)
           caption:SetHeight(20);caption:SetWordWrap(false)
           caption:SetText(leaf.caption or "")
         end
@@ -677,7 +702,12 @@ function P.Open(showSamples)
         -- Website leaves follow the passage. Signed artwork stays authoritative.
         local context=website and {title=at==1 and r.title or ""} or r
         pic=not library and P.Context(context,text) or {}
-        if (pic.mapID or 0)>0 or #(pic.objectives or {})>0 then
+        if library then
+          -- An Echo opens on its zone, with the scroll where it was left.
+          local e=at==1 and r.echo
+          pic=e and (e.mapID or 0)>0 and {mapID=e.mapID,pin=e,
+            focus={x=e.x,y=e.y,dx=.34,dy=.34,label=r.place}} or nil
+        elseif (pic.mapID or 0)>0 or #(pic.objectives or {})>0 then
           local short=passage(at,column,bottom-266)
           local candidate=P.Context(context,short)
           if (candidate.mapID or 0)>0 or #(candidate.objectives or {})>0 then
@@ -765,7 +795,27 @@ function P.Open(showSamples)
       mapIndex=maps(1) and 1 or maps(2) and 2 or 1
       focusMap()
     end
+    -- Readers keep the page's ink; only each name takes its class colour.
+    local function readersLine(r)
+      local seen={}
+      for _,who in pairs(type(r.readers)=="table" and r.readers or {}) do
+        if type(who)=="table" and type(who.name)=="string" then seen[#seen+1]=who end
+      end
+      if #seen==0 then return L.echo_unread end
+      table.sort(seen,function(a,b) return (tonumber(a.at) or 0)<(tonumber(b.at) or 0) end)
+      local names={}
+      for i,who in ipairs(seen) do
+        local name=BT.PlacedNotes.Display(who.name)
+        local m=BT.roster and BT.Short and BT.roster[BT.Short(who.name)]
+        names[i]=m and m.class and (BT.ClassHex(m.class)..name.."|r") or name
+      end
+      return L.echo_readers.." "..table.concat(names,", ").."."
+    end
     local function show(r,motion)
+      if r and r.header then r=nil end
+      if library and r and r.echo and not r.signed then
+        r.story=r.story.."\n\n"..readersLine(r);r.signed=true
+      end
       local changed=r and r.id~=selected
       local keep=not changed and page and page<#leaves and page
       putAway()
@@ -799,19 +849,47 @@ function P.Open(showSamples)
       local ok,scan=BT.Modules.Call("deeds","Engine","Notes","compass")
       if ok and scan then win:Hide() end
     end
-    local compass=UI.Button(win.content,245,30,"note_discover",discover)
-    compass:SetPoint("TOPLEFT",fold+5,-493)
-    compass:SetPadKey("PAD3")
-    local icon=compass:CreateTexture(nil,"ARTWORK")
-    icon:SetPoint("RIGHT",-4,0);icon:SetSize(24,24)
+    -- The compass as an item slot: an icon box with its name on a fading band.
+    local parts="Interface\\AddOns\\Blacktide\\Media\\deeds\\archaeologyparts"
+    local compass=CreateFrame("Button",nil,win.content)
+    compass:SetSize(right-30,60);compass:SetPoint("TOPLEFT",fold+22,-482)
+    compass:RegisterForClicks("LeftButtonUp");compass:RegisterForDrag("LeftButton")
+    local band=compass:CreateTexture(nil,"BACKGROUND")
+    band:SetTexture(parts);band:SetTexCoord(76/512,340/512,14/256,68/256)
+    band:SetPoint("LEFT",56,0);band:SetSize(right-96,40)
+    local icon=compass:CreateTexture(nil,"ARTWORK",nil,1)
     icon:SetTexture("Interface\\AddOns\\Blacktide\\Media\\deeds\\trade_archaeology")
-    compass:HookScript("OnEnter",function(self)
+    icon:SetSize(44,44);icon:SetPoint("LEFT",8,0)
+    local box=compass:CreateTexture(nil,"ARTWORK",nil,2)
+    box:SetTexture(parts);box:SetTexCoord(0,82/512,0,82/256)
+    box:SetSize(60,60);box:SetPoint("CENTER",icon,"CENTER")
+    local name=UI.Text(compass,BT.Font("GameFontNormalLarge"),"note_compass_item")
+    name:SetPoint("TOPLEFT",band,"TOPLEFT",12,-3);name:SetTextColor(.12,1,0)
+    local hint=UI.Text(compass,BT.Font("GameFontHighlightSmall"),"echo_drag")
+    hint:SetPoint("TOPLEFT",name,"BOTTOMLEFT",0,-3);hint:SetWidth(right-120)
+    hint:SetJustifyH("LEFT");hint:SetTextColor(.86,.78,.64)
+    compass:SetScript("OnClick",discover)
+    -- An account macro carries the compass to an action bar.
+    compass:SetScript("OnDragStart",function()
+      if InCombatLockdown and InCombatLockdown() then return end
+      if not(CreateMacro and PickupMacro and GetMacroIndexByName) then return end
+      local index=GetMacroIndexByName("Echo Compass")
+      if not index or index==0 then
+        local ok,made=pcall(CreateMacro,"Echo Compass","INV_Misc_Spyglass_02","/bt discovery")
+        index=ok and made or 0
+      end
+      if not index or index==0 then BT.Print(L.echo_macro_full);return end
+      PickupMacro(index)
+    end)
+    compass:SetScript("OnEnter",function(self)
+      band:SetVertexColor(1.25,1.15,1)
       GameTooltip:SetOwner(self,"ANCHOR_TOP")
-      GameTooltip:SetText(L.note_compass_item)
-      GameTooltip:AddLine("/bt discover",1,.86,.58)
+      GameTooltip:SetText(L.note_compass_item,.12,1,0)
+      GameTooltip:AddLine(L.echo_uncommon,1,1,1)
+      GameTooltip:AddLine(L.echo_description,1,.82,0,true)
       GameTooltip:Show()
     end)
-    compass:HookScript("OnLeave",function() GameTooltip:Hide() end)
+    compass:SetScript("OnLeave",function() band:SetVertexColor(1,1,1);GameTooltip:Hide() end)
     local function switchBook()
       if samples then
         samples=false;website=BT.WebDeeds~=nil
@@ -839,6 +917,13 @@ function P.Open(showSamples)
       if library then
         if not force and last==libKey then return end
         v=BT.PlacedNotes.Library()
+        local all={}
+        for _,r in ipairs(v.entries) do all[#all+1]=r end
+        if #(v.mine or {})>0 then
+          all[#all+1]={id="mine",header=true,title=L.echo_mine}
+          for _,r in ipairs(v.mine) do all[#all+1]=r end
+        end
+        v={entries=all,found=#v.entries}
       elseif diary then
         if not force and last=="diary"..BT.Journal.revision then return end
         v=BT.Journal.View()
@@ -850,18 +935,18 @@ function P.Open(showSamples)
       for i,b in ipairs(ribbons) do
         b.chosen=i==(library and 3 or diary and 1 or 2)
         b.ribbon:ClearAllPoints()
-        b.ribbon:SetPoint("TOP",b,"TOP",0,b.chosen and -8 or 0)
-        local left,right,top,bottom=109/512,154/512,148/256,198/256
-        if b.chosen then left,right,top,bottom=437/512,498/512,5/256,54/256 end
+        b.ribbon:SetPoint("TOP",b,"TOP",0,0)
+        local left,right,top,bottom=0,45/128,0,50/64
+        if b.chosen then left,right,top,bottom=64/128,125/128,0,49/64 end
         b.tabArt:SetTexCoord(left,bottom,right,bottom,left,top,right,top)
-        b.ribbon:SetSize(18,b.chosen and 29 or 19)
-        b:SetAlpha(b.chosen and 1 or .78)
+        b.ribbon:SetSize(24,b.chosen and 40 or 27)
+        b:SetAlpha(1)
         b:SetShown(not samples and (i==2 or i==1 and BT.Journal~=nil or i==3 and BT.PlacedNotes and BT.PlacedNotes.Library~=nil))
       end
       heading:SetText(library and L.lore_found or diary and (BT.me or L.camp_journal) or L.lore_title)
       list.nRows=diary and 4 or 7
       list.frame:SetHeight(list.nRows*44)
-      status:SetText(library and (#v.entries==0 and L.lore_found_empty or BT.me or "") or diary and (v.paused and L.journal_resume or L.journal_private) or website and L.lore_company or samples and L.lore_sample_status or v and BT.Lf("lore_verified",v.revision,v.grant)
+      status:SetText(library and (v.found==0 and L.lore_found_empty or BT.me or "") or diary and (v.paused and L.journal_resume or L.journal_private) or website and L.lore_company or samples and L.lore_sample_status or v and BT.Lf("lore_verified",v.revision,v.grant)
         or L["lore_"..(why or "missing")] or L.lore_missing)
       if diary and UnitLevel and UnitRace and UnitClass then
         local level,race,class=BT.U(UnitLevel,"player"),BT.U(UnitRace,"player"),BT.U(UnitClass,"player")
@@ -881,9 +966,9 @@ function P.Open(showSamples)
       list:SetData(latest,true)
       local found
       for i,r in ipairs(latest) do if r.id==selected then found=r;list.sel=i end end
-      if not found then list.sel=1 end
+      if not found then list.sel=latest[1] and latest[1].header and 2 or 1;found=latest[list.sel] end
       list:EnsureVisible();list:Refresh()
-      show(found or latest[1])
+      show(found)
     end
     win.ctx.onAction=function(action)
       if zoom:IsShown() then

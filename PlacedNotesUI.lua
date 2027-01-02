@@ -27,7 +27,7 @@ local function askDelete(note)
       if not selected or PN.Get(selected.id) ~= selected then BT.Print(L.note_err_not_found) return end
       local title=PN.Display(selected.title)
       local ok, err, n = PN.Delete(selected.id, PN.Actor(), PN.api.Now())
-      if ok then BT.Print(BT.Lf("note_taken_down",title)) else BT.Print(PN.Reason(err, n)) end
+      if ok then if form then form:Hide() end;BT.Print(BT.Lf("note_taken_down",title)) else BT.Print(PN.Reason(err, n)) end
     end,
   }
   StaticPopup_Show(key, PN.Display(note.title), nil, note)
@@ -287,7 +287,7 @@ local function render()
   local note = notes[at]
   if not note then return end
   -- Match the local preview model without changing the shared note format.
-  local model=BT.Relic and BT.Relic.ScrollModel and BT.Relic.ScrollModel()
+  local model=note.model or BT.Relic and BT.Relic.ScrollModel and BT.Relic.ScrollModel()
   if model==198451 then
     f.sheet:SetVertexColor(.84,.91,1)
   elseif model==243446 then
@@ -457,8 +457,11 @@ BT.On("ZONE_CHANGED_NEW_AREA",endSurvey)
 
 -- Optional RP item bridges. Only react to a local use of a reusable
 -- item; never interpret received text or execute an item's scripts.
+-- Earlier names stay recognised so items already in a bag keep working.
+local pastNames={["Blacktide Compass"]=true,["Echo Hunter’s Kit"]=true,["Echo Discovery Compass"]=true,
+  ["Equipo de rastreo de ecos"]=true,["Trousse de recherche d’échos"]=true,["Kit de rastreamento de ecos"]=true}
 local function useRPItem(name)
-  if name=="Blacktide Compass" or name==L.note_compass_item then NU.Survey()
+  if pastNames[name] or name==L.note_compass_item then NU.Survey()
   elseif name=="Tidecoin" and BT.Tidecoin then BT.Tidecoin.Open() end
 end
 local trpBound,kinBound
@@ -470,7 +473,7 @@ end
 -- Use the inventory APIs only. A full bag never drops an item or replaces a slot.
 local compassIcon="trade_archaeology"
 local function isCompass(name)
-  return name=="Blacktide Compass" or name==L.note_compass_item
+  return pastNames[name] or name==L.note_compass_item
 end
 local function giveKinship(k)
   local items=k.Items
@@ -487,7 +490,7 @@ local function giveKinship(k)
     -- Kinship requires a use field. Its Use handler strips pipe separators
     -- before sending an emote and skips the send when nothing remains.
     local def=items:SaveDesign({name=L.note_compass_item,icon=compassIcon,quality=2,
-      description=L.note_discover.." (/bt discover)",stack=1,useText="|",copies="off"})
+      description=L.echo_description,stack=1,useText="|",copies="off"})
     if not def or not def.id then return end
     id=def.id
     BT.db.compassKinshipDesign=id
@@ -521,7 +524,7 @@ local function giveTRP(api)
     local tools=ex.tools
     if not tools or not tools.createItem or not tools.getBlankItemData then return end
     local item=tools.getBlankItemData()
-    item.BA={NA=L.note_compass_item,IC=compassIcon,QA=2,US=true,UN=1,WE=0,VA=0,DE="/bt discover"}
+    item.BA={NA=L.note_compass_item,IC=compassIcon,QA=2,US=true,UN=1,WE=0,VA=0,DE=L.echo_description}
     item.US={AC=L.note_discover,SC="onUse"}
     item.SC={onUse={ST={}}}
     id=tools.createItem(item)
@@ -540,7 +543,25 @@ local function provision()
   local given=BT.db.compassIssued or {}
   local function issue(kind,fn,addon)
     local key=kind..guid
-    if not addon or given[key] then return end
+    if not addon then return end
+    local id=kind=="kin:" and BT.db.compassKinshipDesign or BT.db.compassTRPDesign
+    if id and kind=="kin:" and addon.db and addon.db.itemDefs then
+      local def=addon.db.itemDefs[id]
+      if def and def.useText=="|" and (def.name~=L.note_compass_item or def.icon~=addon.Items.IconTexture(compassIcon)) then
+        local revised={}
+        for field,value in pairs(def) do revised[field]=value end
+        revised.name,revised.icon=L.note_compass_item,compassIcon
+        revised.description=L.echo_description
+        addon.Items:SaveDesign(revised,id)
+      end
+    elseif id and kind=="trp:" and addon.extended.classExists and addon.extended.classExists(id) then
+      local item=addon.extended.getClass(id)
+      if item and item.BA and (pastNames[item.BA.NA] or item.BA.NA==L.note_compass_item) then
+        item.BA.NA,item.BA.IC,item.BA.DE=L.note_compass_item,compassIcon,L.echo_description
+        if item.US then item.US.AC=L.note_discover end
+      end
+    end
+    if given[key] then return end
     local ok,added=pcall(fn,addon)
     if ok and added then
       given[key]=true
@@ -596,10 +617,10 @@ local function drawMarkers()
           dot=CreateFrame("Frame",nil,Minimap)
           dots[count]=dot
           dot:EnableMouse(false)
-          dot:SetSize(24,24)
+          dot:SetSize(16,16)
           local icon=dot:CreateTexture(nil,"ARTWORK")
           icon:SetAllPoints()
-          icon:SetTexture("Interface\\AddOns\\"..ADDON.."\\Media\\deedMedallion")
+          icon:SetTexture("Interface\\AddOns\\"..ADDON.."\\Media\\deeds\\echoPin")
         end
         local x,y=(row.east*c+row.north*s)*scale,(row.north*c-row.east*s)*scale
         dot:ClearAllPoints()
@@ -632,7 +653,7 @@ local function mark()
     glow:SetSize(68, 68)
     glow:SetPoint("RIGHT", seal, "LEFT", 12, 0)
     local icon = seal:CreateTexture(nil, "OVERLAY")
-    icon:SetTexture("Interface\\AddOns\\"..ADDON.."\\Media\\deedMedallion")
+    icon:SetTexture("Interface\\AddOns\\"..ADDON.."\\Media\\deeds\\echoPin")
     icon:SetSize(30, 30)
     icon:SetPoint("CENTER", glow, "CENTER")
     local elapsed, pulse = 0, 0
@@ -745,21 +766,12 @@ BT.On("PLAYER_REGEN_ENABLED", function() BT.After(0.5, function() PN.Refresh(); 
 -- ---------------------------------------------------------------------------
 local editing     -- the note being edited, or nil for a new one
 local place       -- { mapID, x, y } for a new note, taken when the form opens
-local radius, expiry
-
-local function expiryLabel()
-  if expiry == "keep" then return L.note_expiry_keep end
-  local days = EXPIRIES[expiry]
-  if days == 0 then return L.note_never end
-  if days == 1 then return L.note_in_day end
-  return BT.Lf("note_in_days", days)
-end
+local radius, model
+local models={243438,198451,243446}
 
 local function refreshForm()
   local w = form
   if not w or not radius then return end
-  w.radiusValue:SetText(BT.Lf("note_yards", radius))
-  w.expiry:SetLabel(expiryLabel())
   local title, text = PN.Clean(w.titleBox:GetText(), false), PN.Clean(w.text:GetText(), true)
   local tl, xl = PN.MAX_TITLE - PN.Length(title), PN.MAX_TEXT - PN.Length(text)
   w.titleLeft:SetText(tostring(tl))
@@ -776,11 +788,11 @@ local function save()
   local w = form
   if not w.canSave then return end
   local now = PN.api.Now()
-  local days = expiry ~= "keep" and EXPIRIES[expiry] or nil
+  local lifetime=30*DAY
   local note, err, n
   if editing then
-    local f = { title = w.titleBox:GetText(), text = w.text:GetText(), radius = radius }
-    if days == 0 then f.expires = false elseif days then f.expires = now + days * DAY end
+    local f = { title = w.titleBox:GetText(), text = w.text:GetText(), radius = editing.radius or PN.DEFAULT_RADIUS, model=models[model] }
+    f.expires=editing.expires or now+lifetime
     focus = editing.id
     note, err, n = PN.Edit(editing.id, f, PN.Actor(), now)
   else
@@ -788,7 +800,7 @@ local function save()
     note, err, n = PN.Create({
       mapID = place[1], x = place[2], y = place[3],
       title = w.titleBox:GetText(), text = w.text:GetText(),
-      radius = radius, expires = (days and days > 0) and (now + days * DAY) or nil,
+      radius=PN.DEFAULT_RADIUS, model=models[model], expires=now+lifetime,
     }, PN.Actor(), now)
   end
   if not note then
@@ -829,39 +841,44 @@ local function buildForm()
   w.textLeft = UI.Text(c, BT.Font("GameFontHighlightSmall"))
   w.textLeft:SetPoint("TOPRIGHT", 0, -56)
   local area
-  w.text, area = UI.ScrollEditBox(c, 440, 150)
+  w.text, area = UI.ScrollEditBox(c, 440, 185)
   area:SetPoint("TOPLEFT", 0, -74)
   w.text:SetTextInsets(8, 8, 6, 6)
   w.text:SetScript("OnEnterPressed", nil)                -- Enter = a new line here
   w.text:SetScript("OnTabPressed", function() w.titleBox:SetFocus() end)
   w.text:HookScript("OnTextChanged", refreshForm)
 
-  local rl = UI.Text(c, BT.Font("GameFontNormal"), "note_f_radius")
-  rl:SetPoint("TOPLEFT", 0, -240)
-  rl:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  w.less = UI.Button(c, 26, 24, nil, function() radius = math.max(PN.MIN_RADIUS, radius - 5); refreshForm() end)
-  w.less:SetLabel("-")
-  w.less:SetPoint("TOPLEFT", 150, -236)
-  w.radiusValue = UI.Text(c, BT.Font("GameFontHighlight"))
-  w.radiusValue:SetPoint("LEFT", w.less, "RIGHT", 6, 0)
-  w.radiusValue:SetWidth(90)
-  w.radiusValue:SetJustifyH("CENTER")
-  w.more = UI.Button(c, 26, 24, nil, function() radius = math.min(PN.MAX_RADIUS, radius + 5); refreshForm() end)
-  w.more:SetLabel("+")
-  w.more:SetPoint("LEFT", w.radiusValue, "RIGHT", 6, 0)
-
-  local el = UI.Text(c, BT.Font("GameFontNormal"), "note_f_expires")
-  el:SetPoint("TOPLEFT", 0, -274)
-  el:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
-  w.expiry = UI.Button(c, 154, 24, nil, function()
-    if expiry == "keep" then expiry = 1 else expiry = expiry % #EXPIRIES + 1 end
-    refreshForm()
+  -- A small framed window shows the Echo's bubble as others will see it.
+  local media="Interface\\AddOns\\"..ADDON.."\\Media\\"
+  local frame=CreateFrame("Frame",nil,c,BackdropTemplateMixin and "BackdropTemplate" or nil)
+  frame:SetPoint("TOPLEFT",0,-268);frame:SetSize(84,84)
+  if frame.SetBackdrop then
+    frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8x8",edgeFile="Interface\\Buttons\\WHITE8x8",edgeSize=1})
+    frame:SetBackdropColor(.12,.07,.04,.55);frame:SetBackdropBorderColor(.37,.17,.045,.6)
+  end
+  local haze=frame:CreateTexture(nil,"ARTWORK")
+  haze:SetPoint("CENTER");haze:SetSize(80,80)
+  haze:SetTexture(media.."fx\\glow");haze:SetVertexColor(.52,.91,1,.7)
+  local preview=CreateFrame("PlayerModel",nil,frame)
+  preview:SetPoint("CENTER");preview:SetSize(58,58)
+  local glass=CreateFrame("Frame",nil,frame)
+  glass:SetAllPoints();glass:SetFrameLevel((preview:GetFrameLevel() or 1)+2)
+  local ring=glass:CreateTexture(nil,"OVERLAY")
+  ring:SetPoint("CENTER");ring:SetSize(80,80);ring:SetTexture(media.."relicOrb")
+  function w:Preview()
+    preview:SetModel(models[model]);preview:SetPortraitZoom(.1)
+  end
+  w.choose=UI.Button(c,160,28,"echo_model",function()
+    model=model%#models+1;w:Preview()
   end)
-  w.expiry:SetPoint("TOPLEFT", 150, -270)
-
+  w.choose:SetPoint("TOPLEFT",frame,"TOPRIGHT",12,-6)
+  w.remove=UI.Button(c,115,26,"note_delete",function()
+    if editing then askDelete(editing) end
+  end)
+  w.remove:SetPoint("BOTTOMLEFT")
   w.status = UI.Text(c, BT.Font("GameFontHighlightSmall"), "note_f_local")
-  w.status:SetPoint("TOPLEFT", 0, -306)
-  w.status:SetWidth(440)
+  w.status:SetPoint("TOPLEFT", w.choose, "BOTTOMLEFT", 0, -8)
+  w.status:SetWidth(344)
   w.status:SetJustifyH("LEFT")
   w.status:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
@@ -878,11 +895,11 @@ local function buildForm()
     field:SetBackdropBorderColor(.37,.17,.045,.45)
     field:SetTextColor(.19,.085,.025)
   end
-  for _,label in ipairs({w.title,tl,xl,rl,el,w.status,w.radiusValue,w.titleLeft,w.textLeft}) do
+  for _,label in ipairs({w.title,tl,xl,w.status,w.titleLeft,w.textLeft}) do
     label:SetShadowOffset(0,0)
     label:SetTextColor(.24,.10,.04)
   end
-  for _,b in ipairs({w.less,w.more,w.expiry,w.save,w.cancel}) do paperButton(b) end
+  for _,b in ipairs({w.choose,w.remove,w.save,w.cancel}) do paperButton(b) end
   w.ctx.onAction = function(action)
     if action == "BACK" then
       local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
@@ -910,8 +927,11 @@ function NU.Open(note)
   w.status:SetText(note and not note.public and L.note_f_local or L.note_public)
   w.titleBox:SetText(note and note.title or "")
   w.text:SetText(note and note.text or "")
-  radius = math.max(PN.MIN_RADIUS, math.min(PN.MAX_RADIUS, note and note.radius or PN.DEFAULT_RADIUS))
-  expiry = (note and note.expires) and "keep" or 1
+  radius=note and note.radius or PN.DEFAULT_RADIUS -- seen from PN.VISUAL_RADIUS; read up close
+  model=1
+  for i,id in ipairs(models) do if note and note.model==id then model=i end end
+  w:Preview()
+  w.remove:SetShown(note~=nil and note.authorGUID==PN.Actor().guid)
   refreshForm()
   w:Show()
   w.titleBox:SetFocus()

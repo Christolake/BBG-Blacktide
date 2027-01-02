@@ -256,10 +256,11 @@ function A.New(parent)
     label:SetWidth(106);label:SetHeight(32);label:SetWordWrap(true);label:SetTextColor(.24,.15,.09);label:SetShadowColor(0,0,0,0)
     cards[i]={frame=panel,portrait=art,label=label,generation=0}
   end
-  local sheetMap,thread
+  local sheetMap,thread,pin
   function f:Clear()
     self.pageMap=nil
     if sheetMap then sheetMap:Hide() end
+    if pin then pin:Hide() end
     clearInk(thread)
     for _,t in ipairs(tiles) do t:Hide();t:SetTexture(nil) end
     for _,c in ipairs(cards) do clear(c);c.frame:Hide() end
@@ -309,8 +310,16 @@ function A.New(parent)
     map:SetScale(side and .64 or 1)
     map:SetPoint(side and "LEFT" or "TOP",0,side and 0 or -9)
     map:SetHeight(compact and 150 or count>0 and 214 or 288)
-    local list=A.MapTiles(r.mapID,300,map:GetHeight(),true,r.focus)
+    local list,frame=A.MapTiles(r.mapID,300,map:GetHeight(),true,r.focus)
     mount(list)
+    -- An Echo marks its spot with the same scroll the minimap shows.
+    if r.pin and list and frame and tonumber(r.pin.x) and tonumber(r.pin.y) then
+      pin=pin or map:CreateTexture(nil,"OVERLAY",nil,4)
+      pin:SetTexture(MEDIA.."echoPin");pin:SetSize(26,26)
+      pin:ClearAllPoints()
+      pin:SetPoint("CENTER",map,"TOPLEFT",frame.x+r.pin.x*frame.w,-(frame.y+r.pin.y*frame.h))
+      pin:Show()
+    end
     if list then
       for i,p in ipairs(list) do
         local t=tiles[i] or map:CreateTexture(nil,"ARTWORK");tiles[i]=t

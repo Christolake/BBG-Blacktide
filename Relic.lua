@@ -586,6 +586,9 @@ function R.Follows(note)
 end
 
 function R.Sync(note,explicit)
+  if note and note.model then
+    for i,id in ipairs(files) do if id==note.model and index~=i then index=i;if active then selectModel() end end end
+  end
   if not note or nearby~=note.id then
     if target then stop() end
     retryAt,delay=0,1

@@ -1215,6 +1215,10 @@ function UI.ScrollEditBox(parent, w, h)
       viewport:SetVerticalScroll(0)
     end
   end)
+  -- A multi-line box sizes itself to its text; keep the whole area writable.
+  field:HookScript("OnSizeChanged", function(self, _, height)
+    if type(height) == "number" and height < h - 0.5 then self:SetHeight(h) end
+  end)
   field:HookScript("OnCursorChanged", function(_, _, y, _, lineHeight)
     if type(y) ~= "number" or type(lineHeight) ~= "number" then return end
     local top = viewport:GetVerticalScroll()
